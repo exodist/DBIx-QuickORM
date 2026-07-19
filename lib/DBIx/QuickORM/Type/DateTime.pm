@@ -32,13 +32,22 @@ Stringification always returns the original database string - it never builds
 the DateTime - so printing a value is cheap and predictable.
 
 The affinity is C<string>, and the parse/format comes from the dialect
-(C<datetime_formatter>).
+(C<datetime_formatter>). For row assignment, C<qorm_value_type> classifies an
+unblessed scalar as raw; blessed DateTime and mask values are recognized as
+inflated by the row layer.
 
 =cut
 
 sub qorm_affinity { 'string' }
 
 sub qorm_sql_type { 'DATETIME' }
+
+sub qorm_value_type {
+    my $class  = shift;
+    my $params = parse_conflate_args(class => $class, @_);
+    return 'raw' unless ref($params->{value});
+    return undef;
+}
 
 sub qorm_inflate {
     my $params = parse_conflate_args(@_);

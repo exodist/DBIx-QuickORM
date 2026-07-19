@@ -10,7 +10,9 @@ use DBIx::QuickORM::Util qw/load_class/;
 
 use DBIx::QuickORM::Connection::RowData qw{
     STORED
-    PENDING
+    PENDING_RAW
+    PENDING_INFLATED
+    PENDING_LITERAL
     DESYNC
     TRANSACTION
     ROW_DATA
@@ -204,7 +206,12 @@ that row is stored in the database.
 
 If a row matching the data's primary key is already loaded, that existing row
 is returned as-is (it already carries known state, so it wins). Otherwise a
-new row is created with the supplied data as its pending (unsaved) state.
+new row is created and the supplied values are classified and staged as its
+pending (unsaved) state.
+
+Classification follows C<< $row->field(name => $value) >>. If a typed value
+is ambiguous, vivify an empty row and use C<raw_field> or C<inflated_field> to
+state its representation explicitly before saving it.
 
 C<vivify> does B<not> query the database and does B<not> guarantee the row
 exists there. On a cache hit the supplied data is B<not> applied to the
@@ -228,7 +235,9 @@ sub vivify {
         return $row;
     }
 
-    return $self->_vivify($source, $self->_state(pending => $fetched));
+    my $new = $self->_vivify($source, $self->_state(PENDING_RAW() => {}));
+    $new->_stage_fields($fetched, 'auto') if keys %$fetched;
+    return $new;
 }
 
 =pod
@@ -305,7 +314,12 @@ sub do_insert {
     my $self = shift;
     my ($source, $fetched, $old_pk, $new_pk, $row) = @_;
 
-    my $state = $self->_state(stored => $fetched, pending => undef);
+    my $state = $self->_state(
+        STORED()           => $fetched,
+        PENDING_RAW()      => undef,
+        PENDING_INFLATED() => undef,
+        PENDING_LITERAL()  => undef,
+    );
 
     $row->{+ROW_DATA}->change_state($state) if $row;
 
@@ -328,7 +342,13 @@ sub do_update {
     my $self = shift;
     my ($source, $fetched, $old_pk, $new_pk, $row) = @_;
 
-    my $state = $self->_state(stored => $fetched, pending => undef, desync => undef);
+    my $state = $self->_state(
+        STORED()           => $fetched,
+        PENDING_RAW()      => undef,
+        PENDING_INFLATED() => undef,
+        PENDING_LITERAL()  => undef,
+        DESYNC()           => undef,
+    );
 
     if ($row) {
         $row->{+ROW_DATA}->change_state($state);
@@ -355,7 +375,7 @@ sub do_delete {
     my $self = shift;
     my ($source, $fetched, $old_pk, $new_pk, $row) = @_;
 
-    $row->{+ROW_DATA}->change_state($self->_state(stored => undef));
+    $row->{+ROW_DATA}->change_state($self->_state(STORED() => undef));
 
     return $row;
 }
@@ -374,7 +394,7 @@ sub do_select {
     my $self = shift;
     my ($source, $fetched, $old_pk, $new_pk, $row) = @_;
 
-    my $state = $self->_state(stored => $fetched);
+    my $state = $self->_state(STORED() => $fetched);
 
     # No existing row, make a new one
     return $self->_vivify($source, $state)

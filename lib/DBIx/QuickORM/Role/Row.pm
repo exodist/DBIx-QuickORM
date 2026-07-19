@@ -43,7 +43,8 @@ Consumers must provide the state predicates and accessors (C<source>,
 C<connection>, C<is_invalid>, C<is_valid>, C<in_storage>, C<is_desynced>,
 C<has_pending>), the sync check (C<check_sync>), the manipulation primitives
 (C<force_sync>, C<refresh>, C<discard>, C<update>), and the field views
-(C<field>, C<raw_field>, C<fields>, C<raw_fields>, C<stored_field>,
+(C<field>, C<inflated_field>, C<raw_field>, C<literal_field>, C<fields>,
+C<raw_fields>, C<stored_field>,
 C<pending_field>, C<raw_stored_field>, C<raw_pending_field>,
 C<stored_fields>, C<pending_fields>, C<raw_stored_fields>,
 C<raw_pending_fields>, C<field_is_desynced>).
@@ -282,7 +283,9 @@ sub delete {
 
 requires qw{
     field
+    inflated_field
     raw_field
+    literal_field
     fields
     raw_fields
     stored_field

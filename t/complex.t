@@ -58,8 +58,8 @@ do_for_all_dbs {
         {
             id   => 2,
             name => 'a',
-            uuid => $a_uuid,
-            data => {name => 'a'},
+            uuid => $is_bin ? $uuid_bin : "$a_uuid",
+            data => match qr/\{"name":\s*"a"\}/,
         },
         "Got stored data with correct (orm) field names, and in uninflated forms"
     );
@@ -92,8 +92,8 @@ do_for_all_dbs {
     is($a_row->field('data'),       {name => 'a2'},             "Updated json");
 
     $a_row->field(data => {name => 'a3'});
-    is($a_row->pending_data->{data}, {name => "a3"}, "Updated in pending");
-    is($a_row->stored_data->{data},  {name => 'a2'}, "Old data is still listed in stored");
+    is($a_row->pending_inflated_data->{data}, {name => "a3"},             "Updated in pending inflated data");
+    is($a_row->stored_data->{data},           match qr/{"name":\s*"a2"}/, "Old raw data is still listed in stored");
     $a_row->save;
     $a_row = undef;
     $a_row = $s->one(name => 'a');
@@ -110,9 +110,9 @@ do_for_all_dbs {
     like(
         $a_row->row_data,
         {
-            stored  => {name => 'ax'},
-            pending => {name => 'aa'},
-            desync  => {name => 1},
+            stored      => {name => 'ax'},
+            pending_raw => {name => 'aa'},
+            desync      => {name => 1},
         },
         "Row is desynced, pending changes were made before a refresh showed changes",
     );

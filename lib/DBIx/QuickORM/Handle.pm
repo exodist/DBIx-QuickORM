@@ -1898,6 +1898,10 @@ otherwise a new row is created with the provided data. The Row will NOT be
 inserted into the database unless you call C<< $row->insert >> or
 C<< $row->save >>.
 
+New-row values are classified like C<< $row->field(name => $value) >>. If a
+typed value is ambiguous, first call C<< $h->vivify({}) >>, then use the row's
+C<raw_field> or C<inflated_field> setter to state its representation.
+
 This does not query the database and does not guarantee the row exists there.
 On a hit the provided data is not applied to the existing row (existing values
 win); a warning is emitted if that would silently drop differing data. To

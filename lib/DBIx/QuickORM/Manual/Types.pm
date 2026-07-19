@@ -51,10 +51,36 @@ Convert an inflated Perl value back into the form to store in the database.
 
 =back
 
-The remaining contract methods (C<qorm_compare>, C<qorm_affinity>, and
-C<qorm_sql_type>) let the type compare two values for equality, declare its
-storage affinity, and pick a SQL column type. See
+The C<qorm_value_type> method classifies an unblessed value supplied to a row
+setter as C<raw>, C<inflated>, or undef when it cannot tell. The remaining
+contract methods (C<qorm_compare>, C<qorm_affinity>, and C<qorm_sql_type>) let
+the type compare two values for equality, declare its storage affinity, and
+pick a SQL column type. See
 L<DBIx::QuickORM::Role::Type> for the full contract.
+
+=head1 ASSIGNING TYPED ROW VALUES
+
+A row keeps raw database values separate from inflated Perl values. When you
+call C<< $row->field(name => $value) >> on a typed field, a blessed value is
+inflated and an unblessed value is classified by C<qorm_value_type>. The type
+returns undef when both interpretations are possible; C<field> then croaks
+instead of guessing.
+
+Use an explicit setter when you already know the representation:
+
+    $row->raw_field(payload      => $json_text);
+    $row->inflated_field(payload => {answer => 42});
+    $row->literal_field(updated  => 'CURRENT_TIMESTAMP');
+    $row->literal_field(total    => \'price + ?', $increment);
+
+C<literal_field> accepts a SQL string or scalar reference and optional bind
+values. Values shaped like legacy SQL literals are deliberately ambiguous
+through C<field>; use C<literal_field> for SQL, or an explicit data setter when
+the reference shape is data.
+
+Deflation of an inflated assignment happens when it is staged. The raw result
+is the authoritative write snapshot. If you mutate an inflated reference
+after assigning it, assign the field again to stage the mutation.
 
 =head1 AFFINITY IN BRIEF
 
@@ -81,6 +107,8 @@ decodes the stored JSON into a Perl reference; deflation encodes a reference
 back to JSON. Comparison uses a canonical encoding so structurally identical
 values compare equal. Its affinity is C<string>, and its SQL type prefers a
 native C<jsonb>/C<json> column, falling back to C<longtext>/C<text>.
+References classify as inflated; scalar JSON is ambiguous because both raw
+JSON text and an inflated JSON scalar are scalars.
 
 =head2 UUID
 
@@ -88,6 +116,8 @@ L<DBIx::QuickORM::Type::UUID> handles UUID columns. Values inflate to the
 canonical hyphenated string. Deflation honors the affinity: C<string> produces
 the hyphenated form, C<binary> produces the packed 16-byte form. Its SQL type
 uses a native C<uuid> type when available, otherwise C<VARCHAR(36)>.
+UUID strings classify as inflated. Packed UUIDs classify as raw for binary
+storage.
 
 C<< DBIx::QuickORM::Type::UUID->new >> returns a fresh v7 UUID string, which
 makes it convenient as a Perl C<default> for a UUID column.
@@ -96,6 +126,8 @@ makes it convenient as a Perl C<default> for a UUID column.
 
 L<DBIx::QuickORM::Type::DateTime> handles date/time columns. Its affinity is
 C<string>, and the parse/format come from the dialect.
+Unblessed scalar assignments classify as raw; blessed DateTime and lazy mask
+objects are inflated.
 
 It is B<lazy>: the inflated value is a L<DBIx::QuickORM::Util::Mask> wrapping a
 L<DateTime>, and the DateTime is not built until you actually use it (call a
@@ -184,6 +216,14 @@ an array reference:
     with 'DBIx::QuickORM::Role::Type';
 
     sub qorm_affinity { 'string' }
+
+    sub qorm_value_type {
+        my $params = parse_conflate_args(@_);
+        my $val    = $params->{value};
+        return 'inflated' if ref($val) eq 'ARRAY';
+        return 'raw' unless ref($val);
+        return undef;
+    }
 
     sub qorm_inflate {
         my $params = parse_conflate_args(@_);

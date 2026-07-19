@@ -1,5 +1,12 @@
 {{$NEXT}}
 
+    Behavior Changes:
+    - Raw stored-field readers now preserve the exact database bytes, including JSON formatting and key order.
+    - Reading a typed field no longer mutates stored row state; inflations now live in a per-row view evicted field-by-field as raw values change.
+    - Row assignments now keep pending raw, inflated, and SQL-literal values distinct; ambiguous typed values require raw_field, inflated_field, or literal_field to state their representation, and literal-shaped values passed through row setters or row update() require literal_field plus save() even though direct Handle write hashes continue to accept SQL literals.
+    - vivify() now classifies supplied values like row field assignment; vivify an empty row and use raw_field or inflated_field when a typed value is ambiguous.
+    - Classes consuming Role::Row must now provide inflated_field and literal_field in addition to the existing field accessors.
+
     Bug Fixes:
     - auto_retry/auto_retry_txn validate the retry count: 0 means no retries, negative or non-integer counts croak.
     - auto_retry_txn now requires an action coderef instead of silently returning a live manual transaction without running the intended callback.

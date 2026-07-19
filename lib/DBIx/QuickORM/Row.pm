@@ -4,16 +4,20 @@ use warnings;
 
 use Carp qw/confess croak/;
 use Storable qw/dclone/;
-use Scalar::Util qw/blessed/;
+use Scalar::Util qw/blessed reftype/;
 use DBIx::QuickORM::Util qw/literal_write_value/;
+use DBIx::QuickORM::Raw();
 
 our $VERSION = '0.000029';
 
 use DBIx::QuickORM::Connection::RowData qw{
     STORED
-    PENDING
+    PENDING_RAW
+    PENDING_INFLATED
+    PENDING_LITERAL
     DESYNC
     TRANSACTION
+    INFLATED
 };
 
 use Object::HashBase qw{
@@ -39,11 +43,10 @@ link traversal); this class supplies the low-level state and field
 accessors that role builds on.
 
 Row state is held in a row-data object (see
-L<DBIx::QuickORM::Connection::RowData>) that tracks three views of the
-data: C<STORED> (raw values as last seen in the database), C<PENDING>
-(unsaved changes), and C<DESYNC> (fields whose stored value changed out
-from under pending changes). Values are inflated/deflated through the
-source's field types on demand.
+L<DBIx::QuickORM::Connection::RowData>) that keeps database-format values
+separate from typed Perl values. Stored raw values have an inflated cache;
+unsaved values have raw, inflated-cache, and SQL-literal views. C<DESYNC>
+flags fields whose stored value changed underneath a pending edit.
 
 =head1 SYNOPSIS
 
@@ -60,8 +63,9 @@ source's field types on demand.
 
 =item row_data
 
-The row-data object holding the C<STORED> / C<PENDING> / C<DESYNC> views
-and transaction tracking. Required at construction.
+The row-data object holding the stored, pending-raw, pending-inflated,
+pending-literal, and desync views and transaction tracking. Required at
+construction.
 
 =back
 
@@ -81,7 +85,11 @@ and transaction tracking. Required at construction.
 
 =item $stored = $row->stored_data
 
-=item $pending = $row->pending_data
+=item $pending = $row->pending_raw_data
+
+=item $cache = $row->pending_inflated_data
+
+=item $literals = $row->pending_literal_data
 
 =item $desynced = $row->desynced_data
 
@@ -113,9 +121,11 @@ sub connection { $_[0]->{+ROW_DATA}->connection }
 sub row_data_obj { $_[0]->{+ROW_DATA} }
 sub row_data     { $_[0]->{+ROW_DATA}->active }
 
-sub stored_data   { $_[0]->row_data->{+STORED} }
-sub pending_data  { $_[0]->row_data->{+PENDING} }
-sub desynced_data { $_[0]->row_data->{+DESYNC} }
+sub stored_data           { $_[0]->row_data->{+STORED} }
+sub pending_raw_data      { $_[0]->row_data->{+PENDING_RAW} }
+sub pending_inflated_data { $_[0]->row_data->{+PENDING_INFLATED} }
+sub pending_literal_data  { $_[0]->row_data->{+PENDING_LITERAL} }
+sub desynced_data         { $_[0]->row_data->{+DESYNC} }
 
 # A real boolean, based on state validity rather than the truthiness of the
 # invalidation reason (which may legitimately be 0 or '').
@@ -125,7 +135,8 @@ sub is_valid   { $_[0]->{+ROW_DATA}->valid ? 1 : 0 }
 sub in_storage  { my $a = $_[0]->{+ROW_DATA}->active(no_fatal => 1); $a && $a->{+STORED} ? 1 : 0 }
 sub is_stored   { $_[0]->in_storage }
 sub is_desynced { my $a = $_[0]->{+ROW_DATA}->active(no_fatal => 1); $a && $a->{+DESYNC} ? 1 : 0 }
-sub has_pending { my $a = $_[0]->{+ROW_DATA}->active(no_fatal => 1); $a && $a->{+PENDING} ? 1 : 0 }
+
+sub has_pending { $_[0]->{+ROW_DATA}->has_pending }
 
 sub init {
     my $self = shift;
@@ -150,19 +161,26 @@ sub clone {
     my $self      = shift;
     my %overrides = @_;
 
-    my $row_data = $self->row_data;
-    my $data     = +{%{$row_data->{+STORED} // {}}, %{$row_data->{+PENDING} // {}}};
+    # Copy the raw field view. Staging it explicitly as raw avoids both a
+    # second deflation and cloning lazy inflated values that contain coderefs.
+    my $data = {%{$self->raw_fields}};
 
     # Remove primary key fields
     delete $data->{$_} for $self->primary_key_field_list;
 
-    # Use dclone in case there is an inflated json object or similar that we do not want shared
+    my $pending_literal = $self->pending_literal_data // {};
+    my %literal_fields  = map { $_ => 1 } grep { exists $pending_literal->{$_} } keys %$data;
+
+    # Use dclone in case an untyped raw value is a reference we do not want shared.
     $data = dclone($data);
 
-    # Add in any overrides
-    %$data = (%$data, %overrides);
+    my %literals = map { $_ => delete $data->{$_} } keys %literal_fields;
 
-    return $self->handle->vivify($data);
+    my $clone = $self->handle->vivify({});
+    $clone->_stage_fields($data,       'raw');
+    $clone->_stage_fields(\%literals,  'literal') if %literals;
+    $clone->_stage_fields(\%overrides, 'auto')    if %overrides;
+    return $clone;
 }
 
 #####################
@@ -239,6 +257,12 @@ Apply changes to the pending data and save the row. Croaks when a change
 names a field the row does not have, or one owned by the database (a
 generated column).
 
+Values use the same classification as C<field>. A SQL-literal-shaped value is
+ambiguous here; stage it with C<literal_field> and call C<save>. A hash passed
+directly to L<DBIx::QuickORM::Handle/update> still accepts SQL literal shapes;
+the direct Handle write interface is intentionally separate pending a unified
+provenance API.
+
 Updating a field clears that field's desync flag, so an update is an
 explicit overwrite of a conflicting value. If a B<different> field is still
 desynced the save will croak; resolving the full conflict (via C<discard>,
@@ -290,7 +314,9 @@ sub discard {
     my $self = shift;
 
     delete $self->row_data->{+DESYNC};
-    delete $self->row_data->{+PENDING};
+    delete $self->row_data->{+PENDING_RAW};
+    delete $self->row_data->{+PENDING_INFLATED};
+    delete $self->row_data->{+PENDING_LITERAL};
 
     return $self;
 }
@@ -329,7 +355,7 @@ sub update {
     $self->_check_stale;
 
     # Validate desync BEFORE staging so that a croak never leaves
-    # the update's changes armed in PENDING.  The fields being
+    # the update's changes armed in pending state. The fields being
     # updated are allowed to be desynced (they are about to be
     # overwritten), but any *other* desynced field is an error.
     if ($self->track_desync) {
@@ -353,15 +379,7 @@ date data.
         }
     }
 
-    # Stage the changes against the current transaction so a rollback
-    # discards them along with the transaction's frame.
-    $self->{+ROW_DATA}->change_state({TRANSACTION() => $self->connection->current_txn, PENDING() => {%$changes}});
-
-    my $row_data = $self->row_data;
-    if (my $desync = $row_data->{+DESYNC}) {
-        delete $desync->{$_} for keys %$changes;
-        delete $row_data->{+DESYNC} unless keys %$desync;
-    }
+    $self->_stage_fields($changes, 'auto');
 
     $self->save();
     return $self;
@@ -383,10 +401,34 @@ date data.
 
 =item $row->field($name => $value)
 
+=item $val = $row->inflated_field($name)
+
+=item $row->inflated_field($name => $value)
+
 =item $val = $row->raw_field($name)
 
-Get (or, with a value, set) a single field. C<field> returns the inflated
-value; C<raw_field> returns the deflated/raw value.
+=item $row->raw_field($name => $raw_value)
+
+=item $literal = $row->literal_field($name)
+
+=item $row->literal_field($name => $sql)
+
+=item $row->literal_field($name => $sql, @binds)
+
+Get (or, with a value, set) a single field. C<field> classifies a typed input
+before staging it and returns the inflated value. C<inflated_field> and
+C<raw_field> explicitly state the representation being set. C<literal_field>
+marks its plain string or scalar-reference argument as SQL to be emitted by
+the database; optional bind values produce the usual C<[\'sql ?', @binds]>
+literal form. Reading C<literal_field> returns only a currently pending
+literal.
+
+Blessed typed values are treated as inflated. Other typed values are
+classified by the type's C<qorm_value_type> method. If the type cannot tell
+whether a value is raw or inflated, C<field> croaks and asks the caller to use
+C<raw_field> or C<inflated_field>. Values shaped like SQL literals are also
+ambiguous through C<field> and must use C<literal_field> (or an explicit data
+accessor when that shape is intended as data). Untyped values are raw.
 
 Setting a field stages the change against the current transaction (when one
 is open), so rolling back that transaction or savepoint discards the staged
@@ -435,22 +477,69 @@ True if the named field is marked out of sync.
 
 =cut
 
-sub field     { my $self = shift; $self->_field(_inflated_field => @_) }
-sub raw_field { my $self = shift; $self->_field(_raw_field      => @_) }
+sub field          { my $self = shift; $self->_field(inflated => auto     => @_) }
+sub inflated_field { my $self = shift; $self->_field(inflated => inflated => @_) }
+sub raw_field      { my $self = shift; $self->_field(raw      => raw      => @_) }
 
-sub fields     { my $d = $_[0]->row_data; $_[0]->_fields(_inflated_field => $d->{+PENDING}, $d->{+STORED}) }
-sub raw_fields { my $d = $_[0]->row_data; $_[0]->_fields(_raw_field      => $d->{+PENDING}, $d->{+STORED}) }
+sub literal_field {
+    my $self = shift;
+    return $self->_field(literal => literal => @_) if @_ == 1;
 
-sub stored_field  { $_[0]->_inflated_field($_[0]->row_data->{+STORED},  $_[1]) }
-sub pending_field { $_[0]->_inflated_field($_[0]->row_data->{+PENDING}, $_[1]) }
+    croak "Must specify a field name and SQL literal" unless @_ >= 2;
+    my ($field, $sql, @binds) = @_;
+    croak "SQL literal for field '$field' must be a string or scalar reference"
+        unless defined $sql;
 
-sub raw_stored_field  { $_[0]->_raw_field($_[0]->row_data->{+STORED},  $_[1]) }
-sub raw_pending_field { $_[0]->_raw_field($_[0]->row_data->{+PENDING}, $_[1]) }
+    my $ref;
+    if (ref $sql) {
+        croak "SQL literal for field '$field' must be a string or scalar reference"
+            unless (reftype($sql) // '') eq 'SCALAR';
+        $ref = $sql;
+    }
+    else {
+        my $text = "$sql";
+        $ref = \$text;
+    }
 
-sub stored_fields      { $_[0]->_fields(_inflated_field => $_[0]->row_data->{+STORED}) }
-sub pending_fields     { $_[0]->_fields(_inflated_field => $_[0]->row_data->{+PENDING}) }
-sub raw_stored_fields  { $_[0]->_fields(_raw_field      => $_[0]->row_data->{+STORED}) }
-sub raw_pending_fields { $_[0]->_fields(_raw_field      => $_[0]->row_data->{+PENDING}) }
+    my $literal = @binds ? [$ref, @binds] : $ref;
+    return $self->_field(literal => literal => $field => $literal);
+}
+
+sub fields     { my $d = $_[0]->row_data; $_[0]->_fields(field     => $d->{+PENDING_LITERAL}, $d->{+PENDING_RAW}, $d->{+STORED}) }
+sub raw_fields { my $d = $_[0]->row_data; $_[0]->_fields(raw_field => $d->{+PENDING_LITERAL}, $d->{+PENDING_RAW}, $d->{+STORED}) }
+
+sub stored_field {
+    my $self = shift;
+    my ($field) = @_;
+    return $self->_stored_inflated_field($self->row_data->{+STORED}, $field);
+}
+
+sub pending_field {
+    my $self    = shift;
+    my ($field) = @_;
+    my $data    = $self->row_data;
+    return $data->{+PENDING_LITERAL}->{$field} if $data->{+PENDING_LITERAL} && exists $data->{+PENDING_LITERAL}->{$field};
+    return $self->_pending_inflated_field($field);
+}
+
+sub raw_stored_field {
+    my $self = shift;
+    my ($field) = @_;
+    return $self->_raw_from($self->row_data->{+STORED}, $field);
+}
+
+sub raw_pending_field {
+    my $self    = shift;
+    my ($field) = @_;
+    my $data    = $self->row_data;
+    return $data->{+PENDING_LITERAL}->{$field} if $data->{+PENDING_LITERAL} && exists $data->{+PENDING_LITERAL}->{$field};
+    return $self->_raw_from($data->{+PENDING_RAW}, $field);
+}
+
+sub stored_fields      { my $d = $_[0]->row_data; $_[0]->_fields(stored_field      => $d->{+STORED}) }
+sub pending_fields     { my $d = $_[0]->row_data; $_[0]->_fields(pending_field     => $d->{+PENDING_LITERAL}, $d->{+PENDING_RAW}) }
+sub raw_stored_fields  { my $d = $_[0]->row_data; $_[0]->_fields(raw_stored_field  => $d->{+STORED}) }
+sub raw_pending_fields { my $d = $_[0]->row_data; $_[0]->_fields(raw_pending_field => $d->{+PENDING_LITERAL}, $d->{+PENDING_RAW}) }
 
 sub field_is_desynced {
     my $self = shift;
@@ -478,28 +567,51 @@ it. Shared preamble for C<refresh> / C<delete> / C<cas>.
 Croak when a transaction is open but this row's state predates the current
 transaction stack; such a row must be refreshed before changes are staged.
 
-=item $val = $row->_field($view_method, $name)
+=item $val = $row->_field($view, $setter_kind, $name)
 
-=item $row->_field($view_method, $name => $value)
+=item $row->_field($view, $setter_kind, $name => $value)
 
-Shared getter/setter behind C<field> / C<raw_field>: resolves the value
-from pending or stored data (fetching a missing stored field on demand)
-and runs it through C<$view_method>. When the on-demand fetch finds the
-row gone from the database, the row is invalidated and this croaks.
+Shared getter/setter behind the single-field accessors. It stages an optional
+value with the requested provenance, then resolves pending literal, pending
+raw/inflated, and stored raw/inflated data in that order. When an on-demand
+fetch finds the row gone from the database, the row is invalidated and this
+croaks.
 
-=item $hash = $row->_fields($view_method, @data_hashes)
+=item $hash = $row->_fields($accessor, @data_hashes)
 
 Build a field-name to value hash from the given data hashes using
-C<$view_method>, earlier hashes winning.
+C<$accessor>, earlier hashes winning.
 
-=item $val = $row->_inflated_field($from, $name)
+=item $row->_stage_fields(\%changes, $kind)
 
-Return the inflated value of C<$name> from data hash C<$from>, inflating
-and caching via the source's field type when needed.
+Validate, classify, and atomically stage fields as C<auto>, C<raw>,
+C<inflated>, or C<literal>. A staged raw value is always authoritative;
+pending inflated values are disposable caches.
 
-=item $val = $row->_raw_field($from, $name)
+=item $kind = $row->_value_kind($field, $value, $requested_kind)
 
-Return the deflated/raw value of C<$name> from data hash C<$from>.
+Resolve an automatic assignment to C<raw> or C<inflated>, or return an
+explicit requested representation unchanged.
+
+=item $data = $row->_pending_write_data
+
+Return pending data in the shape consumed by the SQL layer. Raw values are
+wrapped in L<DBIx::QuickORM::Raw> so the SQL bind path does not deflate them a
+second time; literal values pass through unchanged.
+
+=item $val = $row->_pending_inflated_field($name)
+
+Return or lazily build the inflated cache entry corresponding to a pending
+raw value.
+
+=item $val = $row->_stored_inflated_field($from, $name)
+
+Return the inflated value of C<$name> from stored data, using RowData's
+field-local cache.
+
+=item $val = $row->_raw_from($from, $name)
+
+Return an already-raw value unchanged.
 
 =back
 
@@ -530,7 +642,8 @@ You can do this with a call to ->refresh().
 
 sub _field {
     my $self = shift;
-    my $meth = shift;
+    my $view = shift;
+    my $kind = shift;
     croak "Must specify a field name" unless @_;
     my $field = shift;
     croak "Must specify a field name" unless defined $field && length $field;
@@ -546,13 +659,20 @@ sub _field {
         $self->check_pk if $row_data->{+STORED};    # We can set a field if the row has not been inserted yet, or if it has a pk
         $self->_check_stale;
 
-        # Stage the edit against the current transaction so a rollback
-        # discards it along with the transaction's frame.
-        $self->{+ROW_DATA}->change_state({TRANSACTION() => $self->connection->current_txn, PENDING() => {$field => shift}});
+        croak "Too many values provided for field '$field'" unless @_ == 1;
+        $self->_stage_fields({$field => shift}, $kind);
         $row_data = $self->row_data;
     }
 
-    return $self->$meth($row_data->{+PENDING}, $field) if $row_data->{+PENDING} && exists $row_data->{+PENDING}->{$field};
+    my $literal = $row_data->{+PENDING_LITERAL};
+    return $literal->{$field} if $literal && exists $literal->{$field};
+    return undef              if $view eq 'literal';
+
+    my $raw = $row_data->{+PENDING_RAW};
+    if ($raw && exists $raw->{$field}) {
+        return $raw->{$field} if $view eq 'raw';
+        return $self->_pending_inflated_field($field);
+    }
 
     if (my $st = $row_data->{+STORED}) {
         unless (exists $st->{$field}) {
@@ -568,7 +688,8 @@ sub _field {
             $st       = $row_data->{+STORED};
         }
 
-        return $self->$meth($st, $field);
+        return $st->{$field} if $view eq 'raw';
+        return $self->_stored_inflated_field($st, $field);
     }
 
     return undef;
@@ -586,34 +707,122 @@ sub _fields {
             # An exists check, not //=, so a pending undef (staged NULL) is
             # not masked by a defined stored value.
             next if exists $out{$field};
-            $out{$field} = $self->$meth($hr, $field);
+            $out{$field} = $self->$meth($field);
         }
     }
 
     return \%out;
 }
 
-sub _inflated_field {
+sub _stage_fields {
     my $self = shift;
-    my ($from, $field) = @_;
+    my ($changes, $kind) = @_;
 
-    croak "This row does not have a '$field' field" unless $self->has_field($field);
+    croak "Changes must be a hashref" unless ref($changes) eq 'HASH';
+    croak "Unknown field value representation '$kind'"
+        unless $kind eq 'auto' || $kind eq 'raw' || $kind eq 'inflated' || $kind eq 'literal';
+    return $self unless keys %$changes;
 
-    return undef unless $from;
-    return undef unless exists $from->{$field};
+    my $source = $self->source;
+    my (%raw, %inflated, %literal);
 
-    my $val = $from->{$field};
+    for my $field (keys %$changes) {
+        croak "This row does not have a '$field' field" unless $source->has_field($field);
+        croak "Cannot set field '$field': it is a database-generated column"
+            if $source->field_is_generated($field);
 
-    return $val if ref($val);    # Inflated already
+        my $value = $changes->{$field};
+        my $value_kind =
+            !defined($value) && $kind ne 'literal'
+            ? 'raw'
+            : $self->_value_kind($field, $value, $kind);
 
-    if (my $type = $self->source->field_type($field)) {
-        return $from->{$field} = $type->qorm_inflate($self->conflate_args($field, $val));
+        if ($value_kind eq 'literal') {
+            croak "Invalid SQL literal for field '$field'" unless literal_write_value($value);
+            $literal{$field} = $value;
+        }
+        elsif ($value_kind eq 'raw') {
+            $raw{$field} = $value;
+        }
+        else {
+            $inflated{$field} = $value;
+            $raw{$field}      = $self->_deflate_value($field, $value);
+        }
     }
 
-    return $from->{$field};
+    my $state = {TRANSACTION() => $self->connection->current_txn};
+    $state->{+PENDING_RAW}      = \%raw      if keys %raw;
+    $state->{+PENDING_INFLATED} = \%inflated if keys %inflated;
+    $state->{+PENDING_LITERAL}  = \%literal  if keys %literal;
+    $self->{+ROW_DATA}->change_state($state);
+
+    return $self;
 }
 
-sub _raw_field {
+sub _value_kind {
+    my $self = shift;
+    my ($field, $value, $kind) = @_;
+
+    return $kind unless $kind eq 'auto';
+
+    if (defined($value) && !blessed($value) && literal_write_value($value)) {
+        croak "Cannot tell whether value for field '$field' is data or a SQL literal; use ->literal_field('$field' => \$sql), ->raw_field('$field' => \$value), or ->inflated_field('$field' => \$value) to specify its representation";
+    }
+
+    my $type = $self->source->field_type($field) or return 'raw';
+    return 'raw' unless defined $value;
+    return 'inflated' if blessed $value;
+
+    my $value_kind = $type->qorm_value_type($self->conflate_args($field, $value));
+    croak "Cannot tell whether value for typed field '$field' is raw or inflated; use ->raw_field('$field' => \$value) or ->inflated_field('$field' => \$value) to specify its representation"
+        unless defined($value_kind) && ($value_kind eq 'raw' || $value_kind eq 'inflated');
+
+    return $value_kind;
+}
+
+sub _pending_write_data {
+    my $self = shift;
+    my $data = $self->row_data;
+    my %out  = %{$data->{+PENDING_LITERAL} // {}};
+
+    my $raw = $data->{+PENDING_RAW} // {};
+    $out{$_} = DBIx::QuickORM::Raw->new($raw->{$_}) for keys %$raw;
+    return \%out;
+}
+
+sub _deflate_value {
+    my $self = shift;
+    my ($field, $value) = @_;
+
+    return $value->qorm_deflate($self->conflate_args($field, $value))
+        if blessed($value) && $value->can('qorm_deflate');
+
+    my $type = $self->source->field_type($field) or return $value;
+    return $type->qorm_deflate($self->conflate_args($field, $value));
+}
+
+sub _pending_inflated_field {
+    my $self = shift;
+    my ($field) = @_;
+
+    croak "This row does not have a '$field' field" unless $self->has_field($field);
+
+    my $data     = $self->row_data;
+    my $raw      = $data->{+PENDING_RAW};
+    my $inflated = $data->{+PENDING_INFLATED};
+    return $inflated->{$field} if $inflated && exists $inflated->{$field};
+    return undef unless $raw && exists $raw->{$field};
+
+    my $value = $raw->{$field};
+    my $type  = $self->source->field_type($field) or return $value;
+    $value = $type->qorm_inflate($self->conflate_args($field, $value));
+
+    $inflated           = $data->{+PENDING_INFLATED} //= {};
+    $inflated->{$field} = $value;
+    return $value;
+}
+
+sub _stored_inflated_field {
     my $self = shift;
     my ($from, $field) = @_;
 
@@ -621,23 +830,29 @@ sub _raw_field {
 
     return undef unless $from;
     return undef unless exists $from->{$field};
+
     my $val = $from->{$field};
 
-    # A staged SQL literal (\'NOW()' or [\'expr ?', @binds]) is not table data;
-    # it must pass through untouched. Deflating it would corrupt the literal.
-    # This is deliberately narrow: a decoded JSON hashref/arrayref is data and
-    # must still be deflated back to its stored form, so only literal shapes
-    # pass through here.
-    return $val if literal_write_value($val);
+    my $type = $self->source->field_type($field) or return $val;
+    my $data = $self->{+ROW_DATA};
 
-    return $val->qorm_deflate($self->conflate_args($field, $val))
-        if blessed($val) && $val->can('qorm_deflate');
+    my $inflated = $data->{+INFLATED} //= {};
+    return $inflated->{$field} if exists $inflated->{$field};
 
-    if (my $type = $self->source->field_type($field)) {
-        return $type->qorm_deflate($self->conflate_args($field, $val));
-    }
+    my $value = $type->qorm_inflate($self->conflate_args($field, $val));
+    $inflated->{$field} = $value;
+    return $value;
+}
 
-    return $val;
+sub _raw_from {
+    my $self = shift;
+    my ($from, $field) = @_;
+
+    croak "This row does not have a '$field' field" unless $self->has_field($field);
+
+    return undef unless $from;
+    return undef unless exists $from->{$field};
+    return $from->{$field};
 }
 
 #####################

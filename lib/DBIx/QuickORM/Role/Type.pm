@@ -51,6 +51,41 @@ Return the SQL column type to use for the given dialect.
 
 =cut
 
+=pod
+
+=head1 PUBLIC METHODS
+
+=over 4
+
+=item $kind = $type->qorm_value_type(...)
+
+Classify a caller-supplied value as C<raw> or C<inflated>. Return undef when
+the representation cannot be determined safely. Row setters use this only
+for defined, typed, unblessed values; SQL NULL is raw, blessed values are
+inflated, and SQL-literal shapes require explicit disambiguation before this
+method is called.
+
+The default is deliberately unable to classify a value.
+
+=back
+
+=cut
+
+sub qorm_value_type { undef }
+
+=pod
+
+=over 4
+
+=item $type->qorm_register_type(...)
+
+Register the type for schema autofill. The default croaks because not every
+per-value type wrapper is a column type.
+
+=back
+
+=cut
+
 sub qorm_register_type {
     my $this  = shift;
     my $class = ref($this) || $this;
