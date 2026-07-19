@@ -18,6 +18,7 @@ use constant TRANSACTION      => 'transaction';
 use constant ROW_DATA         => 'row_data';
 use constant INFLATED         => 'inflated';
 use constant INFLATED_DIRTY   => 'inflated_dirty';
+use constant STORED_CLEAR     => 'stored_clear';
 
 use Importer Importer => 'import';
 our @EXPORT_OK = qw{
@@ -29,6 +30,7 @@ our @EXPORT_OK = qw{
     TRANSACTION
     ROW_DATA
     INFLATED
+    STORED_CLEAR
 };
 
 use Object::HashBase qw{
@@ -68,11 +70,16 @@ A row becomes invalid when the transaction it was created in rolls back, or
 when explicitly invalidated; an invalid row has an empty stack and a reason.
 
 The state-frame keys (C<STORED>, C<PENDING_RAW>, C<PENDING_INFLATED>,
-C<PENDING_LITERAL>, C<DESYNC>, C<TRANSACTION>, C<ROW_DATA>) are available
-as exported constants. C<INFLATED> names the
-non-frame cache of typed field values. When STORED changes, only inflated
-entries for changed fields are evicted. Transaction frames remember those
-fields so rollback can evict values inflated from the discarded raw state.
+C<PENDING_LITERAL>, C<DESYNC>, C<TRANSACTION>, C<ROW_DATA>,
+C<STORED_CLEAR>) are available as exported constants. C<STORED_CLEAR> is a
+per-field set removing distrusted stored values during a state merge. The set
+survives transaction-frame commits until it clears the lower frame, unless a
+later stored value supersedes it.
+
+C<INFLATED> names the non-frame cache of typed field values. When STORED
+changes or a stored field is cleared, only inflated entries for those fields
+are evicted. Transaction frames remember those fields so rollback can evict
+values inflated from discarded raw state.
 
 =head1 SYNOPSIS
 
@@ -137,6 +144,12 @@ A non-frame slot (C<< { field => inflated } >>) holding the value last computed
 for a typed field. It is sparse, holds both reference and scalar inflations,
 and is not part of the transaction stack. An entry is deleted when that field's
 STORED value changes.
+
+=item STORED_CLEAR
+
+A per-field state set used internally to remove distrusted STORED values. A
+transaction frame carries the set through commit folds until it reaches the
+frame whose value must be cleared.
 
 =back
 
@@ -332,6 +345,7 @@ sub active {
             # stack empties under a committed frame, so it becomes the base.
             delete $done->{+TRANSACTION};
             delete $done->{+INFLATED_DIRTY};
+            delete $done->{+STORED_CLEAR};
             push @$stack => $done;
         }
     }
@@ -562,6 +576,11 @@ sub _up_state {
     my $txn = $state->{+TRANSACTION};
 
     unless ($txn) {
+        if (my $clear = $state->{+STORED_CLEAR}) {
+            delete @{$state->{+STORED}}{keys %$clear} if $state->{+STORED};
+            delete @{$state->{+DESYNC}}{keys %$clear} if $state->{+DESYNC};
+        }
+        delete $state->{+STORED_CLEAR};
         unshift @$stack => $state;
         return $self;
     }
@@ -645,7 +664,10 @@ sub _carry_frame {
 
 Merges the C<$merge> state frame into the C<$into> frame, reconciling
 stored, pending, and desync fields. C<preserve_inflated> keeps inflations when
-a committed frame is folded down without changing the visible values.
+a committed frame is folded down without changing the visible values. A
+C<STORED_CLEAR> set removes only the named stored/desync fields and survives
+on transaction frames; an incoming stored value for a field supersedes its
+clear.
 
 =item $data->_merge_pending_maps($merge, $into)
 
@@ -681,6 +703,11 @@ sub _merge_state {
         }
 
         $into->{+STORED} = $into->{+STORED} ? {%{$into->{+STORED}}, %{$stored}} : {%$stored};
+
+        if (my $clear = $into->{+STORED_CLEAR}) {
+            delete @{$clear}{keys %$stored};
+            delete $into->{+STORED_CLEAR} unless keys %$clear;
+        }
     }
     elsif (exists $merge->{+STORED}) {
         $self->_evict_inflated unless $params{preserve_inflated};
@@ -693,6 +720,24 @@ sub _merge_state {
         else                       { delete $into->{+STORED} }
         delete $into->{+DESYNC};
         delete $merge->{+DESYNC};
+        delete $into->{+STORED_CLEAR};
+        delete $merge->{+STORED_CLEAR};
+    }
+
+    if (my $clear = $merge->{+STORED_CLEAR}) {
+        my @fields = grep { !($merge->{+STORED} && exists $merge->{+STORED}->{$_}) } keys %$clear;
+
+        if (@fields) {
+            delete @{$into->{+STORED}}{@fields} if $into->{+STORED};
+            delete @{$into->{+DESYNC}}{@fields} if $into->{+DESYNC};
+            $self->_evict_inflated(\@fields);
+            $self->_mark_inflated_dirty($into, \@fields);
+
+            if ($into->{+TRANSACTION}) {
+                my $into_clear = $into->{+STORED_CLEAR} //= {};
+                $into_clear->{$_} = 1 for @fields;
+            }
+        }
     }
 
     delete $into->{+DESYNC} if exists $merge->{+DESYNC} && !$merge->{+DESYNC};

@@ -77,7 +77,8 @@ do_for_all_dbs {
 
         my $res = $row->cas([qw/revision/], {revision => 4, name => 'wrapped'});
         ok($res, "row->cas with field list wins");
-        is($row->field('name'), 'wrapped', "row updated");
+        is($row->field('name'),     'wrapped', "row updated");
+        is($row->field('revision'), 4,         "the changed volatile guard lazily fetches before it is reused");
 
         ok($row->cas('revision',      {revision => 5, name => 'wrap2'}), "row->cas with single field wins");
         ok($row->cas({revision => 5}, {revision => 6, name => 'wrap3'}), "row->cas with where hashref wins");
@@ -135,6 +136,7 @@ do_for_all_dbs {
         like($same_where->[0], qr/do not advance any guard column/, "warns when a hashref guard is set to its own value");
 
         # Advancing the guard column is correct usage: no warning.
+        is($row->field('revision'), 1, "the changed volatile guard lazily fetches before it is reused");
         my $clean = warnings { $h->row($row)->cas([qw/revision/], {revision => 2, name => 'changed2'}) };
         is(@$clean, 0, "no warning when the guard column advances");
     };

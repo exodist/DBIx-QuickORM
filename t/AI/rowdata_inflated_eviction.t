@@ -8,7 +8,7 @@ BEGIN {
 }
 
 use DBIx::QuickORM;
-use DBIx::QuickORM::Connection::RowData qw/INFLATED STORED PENDING_RAW TRANSACTION/;
+use DBIx::QuickORM::Connection::RowData qw/INFLATED STORED STORED_CLEAR PENDING_RAW TRANSACTION/;
 
 my $dir = tempdir(CLEANUP => 1);
 my $dsn = "dbi:SQLite:dbname=$dir/rowdata-inflated-eviction.sqlite";
@@ -117,6 +117,24 @@ subtest nested_commit_tracks_outer_rollback => sub {
     $rd->active;
     ok(!exists($rd->{+INFLATED}->{a}), 'outer rollback evicts a field changed by the committed inner frame');
     ref_is($rd->{+INFLATED}->{b}, $cached_b, 'nested resolution keeps an untouched field cached');
+};
+
+subtest rollback_evicts_inflation_made_after_stored_clear => sub {
+    my ($row, $rd) = fresh_rd(2);
+    my $cached_b = {};
+    $rd->{+INFLATED} = {a => {}, b => $cached_b};
+
+    my $txn = $con->txn;
+    $rd->change_state({TRANSACTION() => $con->current_txn, STORED_CLEAR() => {a => 1}});
+    ok(!exists($rd->{+INFLATED}->{a}), 'the clear immediately evicted its field');
+
+    $rd->{+INFLATED}->{a} = {};
+    $txn->rollback;
+    $rd->active;
+
+    ok(!exists($rd->{+INFLATED}->{a}), 'rollback evicted an inflation made after the clear');
+    ref_is($rd->{+INFLATED}->{b}, $cached_b, 'rollback kept an unrelated inflation');
+    is($rd->stored_data->{a}, 20, 'rollback restored the lower stored value');
 };
 
 subtest whole_state_clear_frees_cache => sub {

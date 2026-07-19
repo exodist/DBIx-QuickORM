@@ -458,6 +458,8 @@ metadata:
   PENDING_LITERAL still held a change to them (a conflict marker).
 - **TRANSACTION** — the `Transaction` that owns a given state layer (undef at
   base level).
+- **STORED_CLEAR** — an internal per-field set of distrusted STORED values to
+  remove as the state merges into lower frames.
 
 `RowData` holds a `stack` of state dicts ordered by transaction nesting, plus
 the INFLATED map, `connection`, `source`, and an `invalid` reason. Transaction
@@ -481,7 +483,10 @@ and an identical refresh leave it cached. A transaction frame records those
 fields so rollback evicts values inflated from discarded raw state. Commit
 keeps inflations because the committed raw values remain visible, and carries
 the changed-field set into an enclosing transaction for a possible later
-rollback. Clearing STORED or invalidating a row clears the complete view.
+rollback. A per-field STORED clear removes only those stored/desync fields,
+evicts their inflations immediately, and remains on a transaction frame until
+commit applies it to the lower frame. A later fetched STORED value supersedes
+the clear. Clearing all STORED or invalidating a row clears the complete view.
 
 ## 12. RowManager — dedup / cache
 
@@ -958,7 +963,9 @@ a non-omitted column on insert is kept (a server default does not override it). 
 column both **volatile and omitted** has any sent value dropped after the write
 (the omit+volatile clear-and-lazy). On **update**, where an `ON UPDATE` or trigger
 may change a value, any volatile column not read back by a literal-write readback
-is dropped → lazily re-read. A primary-key column is never dropped. (An earlier
+is explicitly cleared from stored row state and lazily re-read. The per-field
+clear survives transaction/savepoint commit folds and never clears a primary
+key. (An earlier
 eager design added non-omitted volatile columns to `RETURNING`; that broke a
 plain insert's "DB-set columns stay lazy" contract and dropped supplied `cas`
 guard values, so volatile is lazy.)
@@ -1040,7 +1047,11 @@ field is recorded on that frame. Rollback deletes those entries again because
 older raw values become visible, while commit preserves them because the
 visible values do not change and propagates the changed-field set to an
 enclosing frame. A whole-STORED clear or row invalidation clears INFLATED
-immediately. Pending caches live in their transaction frames and commit or
+immediately. A per-field STORED clear evicts only the named inflations and
+marks those fields dirty on a transaction frame so rollback cannot retain an
+inflation made from discarded state. It survives commit folds until it reaches
+the lower stored value, while a later fetched STORED value supersedes it.
+Pending caches live in their transaction frames and commit or
 roll back with pending raw/literal state; map merges enforce per-field
 raw/inflated/literal exclusivity across savepoint commits.
 

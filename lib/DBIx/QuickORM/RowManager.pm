@@ -16,6 +16,7 @@ use DBIx::QuickORM::Connection::RowData qw{
     DESYNC
     TRANSACTION
     ROW_DATA
+    STORED_CLEAR
 };
 
 use Object::HashBase qw{
@@ -288,7 +289,7 @@ updating the cache accordingly, and return the row.
 
 =item $row = $mgr->do_insert($source, $fetched, $old_pk, $new_pk, $row)
 
-=item $row = $mgr->do_update($source, $fetched, $old_pk, $new_pk, $row)
+=item $row = $mgr->do_update($source, $fetched, $old_pk, $new_pk, $row, $stored_clear)
 
 =item $row = $mgr->do_delete($source, $fetched, $old_pk, $new_pk, $row)
 
@@ -296,7 +297,8 @@ updating the cache accordingly, and return the row.
 
 Backend state transitions invoked by the matching public method, after
 parameters have been parsed. They change the row's state and skip cache
-maintenance.
+maintenance. C<$stored_clear> is optional and names fields whose existing
+stored values C<do_update> must remove.
 
 =cut
 
@@ -330,9 +332,9 @@ sub do_insert {
 
 sub update {
     my $self = shift;
-    my ($source, $fetched, $old_pk, $new_pk, $row) = $self->parse_params({@_});
+    my ($source, $fetched, $old_pk, $new_pk, $row, $params, $stored_clear) = $self->parse_params({@_});
 
-    $row = $self->do_update($source, $fetched, $old_pk, $new_pk, $row);
+    $row = $self->do_update($source, $fetched, $old_pk, $new_pk, $row, $stored_clear);
     $self->cache($source, $row, $old_pk, $new_pk);
 
     return $row;
@@ -340,7 +342,7 @@ sub update {
 
 sub do_update {
     my $self = shift;
-    my ($source, $fetched, $old_pk, $new_pk, $row) = @_;
+    my ($source, $fetched, $old_pk, $new_pk, $row, $stored_clear) = @_;
 
     my $state = $self->_state(
         STORED()           => $fetched,
@@ -348,6 +350,7 @@ sub do_update {
         PENDING_INFLATED() => undef,
         PENDING_LITERAL()  => undef,
         DESYNC()           => undef,
+        ($stored_clear && @$stored_clear ? (STORED_CLEAR() => {map { $_ => 1 } @$stored_clear}) : ()),
     );
 
     if ($row) {
@@ -407,12 +410,15 @@ sub do_select {
 
 =pod
 
-=item ($source, $fetched, $old_pk, $new_pk, $row, $params) = $mgr->parse_params(\%params, %skip)
+=item ($source, $fetched, $old_pk, $new_pk, $row, $params, $stored_clear) = $mgr->parse_params(\%params, %skip)
 
 Validate and normalize the common operation parameters: confirm the source
 role, extract old/new primary keys from the fetched data, validate any
 passed-in row against the source and connection, and resolve a cached row.
 Returns the unpacked values plus the original params hashref.
+C<$stored_clear> is an optional arrayref of field names whose stored values
+must be removed by C<do_update> because a completed write could not trust
+them.
 
 =cut
 
@@ -474,7 +480,11 @@ sub parse_params {
     confess "Cached row does not match operating row" if $cached && $row && $cached != $row;
     $row //= $cached;
 
-    return ($source, $fetched, $old_pk, $new_pk, $row, $params);
+    my $stored_clear = $params->{stored_clear};
+    confess "'stored_clear' must be an arrayref of field names"
+        if $stored_clear && ref($stored_clear) ne 'ARRAY';
+
+    return ($source, $fetched, $old_pk, $new_pk, $row, $params, $stored_clear);
 }
 
 =pod

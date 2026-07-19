@@ -2229,12 +2229,10 @@ sub _source_volatile_columns {
     return grep { $_->can('volatile') && $_->volatile } $source->columns;
 }
 
-# Columns that are BOTH volatile and omitted. A volatile value the caller sent
-# is trusted (kept) unless the column is also on the omit list, in which case the
-# omit+volatile contract clears it after the write so the next access lazily
-# re-fetches the real stored value. (A non-omitted volatile column that was NOT
-# sent is simply never in the stored data and lazily fetches on access; nothing
-# special to do for it here.)
+# Columns that are BOTH volatile and omitted. On insert, a caller-sent volatile
+# value is trusted unless the column is also omitted. Updates distrust every
+# volatile field, while CAS additionally uses this subset to deny the raw-guard
+# exception when the database always owns the field.
 sub _omitted_volatile_field_names {
     my $self = shift;
     return map { $_->name } grep { $_->omit } $self->_source_volatile_columns;
@@ -2703,16 +2701,16 @@ sub update {
         }
 
         # A volatile column's value after this write is untrusted: take it from
-        # the RETURNING row when we have it, otherwise drop it so the next access
-        # lazily re-fetches. This clears a volatile+omit column, and any volatile
-        # column on a dialect without RETURNING (the refresh fallback below then
-        # re-reads the non-omitted ones). Never drop a primary-key column.
+        # the RETURNING row when we have it, otherwise drop it and explicitly
+        # clear any older stored value so the next access lazily re-fetches.
+        # Never clear a primary-key column.
+        my @stored_clear;
         if (@volatile_names) {
             my %is_pk = map { $_ => 1 } @{$pk_fields || []};
             for my $v (@volatile_names) {
                 next if $is_pk{$v};
                 if (exists $got->{$v}) { $fetched->{$v} = $got->{$v} }
-                else                   { delete $fetched->{$v} }
+                else                   { delete $fetched->{$v}; push @stored_clear => $v }
             }
         }
 
@@ -2726,7 +2724,8 @@ sub update {
             new_primary_key => $new_pk,
             fetched         => $fetched,
             source          => $source,
-            (blessed($row) ? (row => $row) : ()),
+            (blessed($row) ? (row          => $row)           : ()),
+            (@stored_clear ? (stored_clear => \@stored_clear) : ()),
         );
     };
 
@@ -2862,7 +2861,7 @@ sub cas {
 
     $self->_cas_warn_found_rows;
 
-    my $resolver = $self->_cas_resolver($row, \%clean, $pk_fields, $sql);
+    my $resolver = $self->_cas_resolver($row, \%clean, $pk_fields, $sql, $raw_fields);
     my $sth      = $self->_make_sth($sql, no_rows => 1);
 
     require DBIx::QuickORM::CAS::Result;
@@ -2929,16 +2928,18 @@ being deflated a second time.
 Return a field-list guard's stored raw value, croaking if the row has not
 fetched that field.
 
-=item $resolver = $h->_cas_resolver($row, \%changes, $pk_fields, $sql)
+=item $resolver = $h->_cas_resolver($row, \%changes, $pk_fields, $sql, $raw_guard_fields)
 
 Return a coderef that reads the affected-row count from a finished statement
 handle, applying the row update on a win and croaking if more than one row
 matched.
 
-=item $h->_cas_sync_row($row, \%changes, $pk_fields, $sql)
+=item $h->_cas_sync_row($row, \%changes, $pk_fields, $sql, $raw_guard_fields)
 
 Apply a winning compare-and-set's database-format changes to the row object and
-the cache.
+the cache. Volatile values that the write cannot trust are cleared for lazy
+re-fetch. An untouched raw guard field is retained because the winning WHERE
+proved its stored value, unless the field is omitted and database-owned.
 
 =item $h->_cas_warn_found_rows
 
@@ -3123,7 +3124,7 @@ sub _cas_raw_stored_guard {
 
 sub _cas_resolver {
     my $self = shift;
-    my ($row, $changes, $pk_fields, $sql) = @_;
+    my ($row, $changes, $pk_fields, $sql, $raw_guard_fields) = @_;
 
     return sub {
         my ($sth) = @_;
@@ -3143,7 +3144,7 @@ sub _cas_resolver {
         }
         croak "cas() matched more than one row; the guard does not identify a single row" if $count > 1;
 
-        $self->_cas_sync_row($row, $changes, $pk_fields, $sql) if $count == 1;
+        $self->_cas_sync_row($row, $changes, $pk_fields, $sql, $raw_guard_fields) if $count == 1;
 
         return $count;
     };
@@ -3151,7 +3152,7 @@ sub _cas_resolver {
 
 sub _cas_sync_row {
     my $self = shift;
-    my ($row, $changes, $pk_fields, $sql) = @_;
+    my ($row, $changes, $pk_fields, $sql, $raw_guard_fields) = @_;
 
     # Literal SQL write values are computed by the database. cas() recovers them
     # with a refresh, not RETURNING: RETURNING moves the affected-row count into
@@ -3168,6 +3169,17 @@ sub _cas_sync_row {
 
     delete @{$fetched}{@literal} if @literal;
 
+    my %is_pk     = map { $_ => 1 } @$pk_fields;
+    my %omit      = map { $_ => 1 } $self->_omitted_volatile_field_names;
+    my %raw_guard = map { $_ => 1 } @{$raw_guard_fields // []};
+    my @stored_clear;
+    for my $field ($self->_volatile_field_names) {
+        next if $is_pk{$field};
+        next if !$omit{$field} && $raw_guard{$field} && !exists $changes->{$field};
+        delete $fetched->{$field};
+        push @stored_clear => $field;
+    }
+
     my $old_pk = $changes_pk ? [$row->primary_key_value_list]       : undef;
     my $new_pk = $changes_pk ? [map { $fetched->{$_} } @$pk_fields] : undef;
 
@@ -3177,6 +3189,7 @@ sub _cas_sync_row {
         fetched         => $fetched,
         source          => $self->{+SOURCE},
         row             => $row,
+        (@stored_clear ? (stored_clear => \@stored_clear) : ()),
     );
 
     $row->refresh if @literal;

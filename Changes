@@ -8,6 +8,7 @@
     - Classes consuming Role::Row must now provide inflated_field and literal_field in addition to the existing field accessors.
 
     Bug Fixes:
+    - Updates and winning compare-and-set operations now clear distrusted volatile fields from cached row state so the next access fetches the database value.
     - discard() inside a transaction now remains discarded after commit instead of resurrecting pending values from an outer row-state frame.
     - Typed writes now keep database-format values in cached STORED state; forked updates relay the exact values bound by the child.
     - auto_retry/auto_retry_txn validate the retry count: 0 means no retries, negative or non-integer counts croak.

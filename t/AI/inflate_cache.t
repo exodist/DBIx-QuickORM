@@ -43,7 +43,7 @@ BEGIN {
 }
 
 use DBIx::QuickORM;
-use DBIx::QuickORM::Connection::RowData qw/INFLATED/;
+use DBIx::QuickORM::Connection::RowData qw/INFLATED STORED_CLEAR/;
 
 my $dir = tempdir(CLEANUP => 1);
 my $dsn = "dbi:SQLite:dbname=$dir/inflate_cache.sqlite";
@@ -174,6 +174,23 @@ subtest reference_type_is_cached_outside_stored => sub {
     is($first, {a => 1}, 'JSON inflates to a structure');
     ref_is($row->field('meta'), $first, 'the inflated reference is reused');
     is($row->stored_data->{meta}, '{"a":1}', 'stored retains the raw JSON');
+};
+
+subtest stored_clear_evicts_only_its_typed_field => sub {
+    my $other = orm('my_orm')->connect;
+    my $row   = $other->by_id(items => 1);
+    my $data  = $row->row_data_obj;
+
+    $row->field('val');
+    $row->field('other');
+    my $cached_other = $data->{+INFLATED}->{other};
+
+    $data->change_state({STORED_CLEAR() => {val => 1}});
+
+    ok(!exists($data->{+INFLATED}->{val}), 'the cleared typed field lost its stored inflation');
+    is($data->{+INFLATED}->{other}, $cached_other, 'an unrelated typed field kept its stored inflation');
+    ok(!exists($row->stored_data->{val}),  'the cleared field was removed from stored data');
+    ok(exists($row->stored_data->{other}), 'an unrelated stored field remains present');
 };
 
 done_testing;
