@@ -58,8 +58,8 @@ subtest temp_shadows_permanent => sub {
 };
 
 subtest no_doubling => sub {
-    is($foo->primary_key, ['k1', 'k2'], "composite primary key has exactly its 2 columns, not doubled");
-    is(scalar @{$foo->primary_key}, 2, "primary key length is 2 (doubling would make it 4)");
+    is($foo->primary_key,           ['k1', 'k2'], "composite primary key has exactly its 2 columns, not doubled");
+    is(scalar @{$foo->primary_key}, 2,            "primary key length is 2 (doubling would make it 4)");
 
     ok($foo->unique->{'ref_id'}, "UNIQUE(ref_id) recorded");
     ok($foo->unique->{'k1, k2'}, "composite primary key recorded as a unique key with its real signature");
@@ -73,9 +73,9 @@ subtest no_doubling => sub {
     }
 
     my @links = @{$foo->links};
-    is(scalar @links, 1, "exactly one foreign-key link (not duplicated)");
+    is(scalar @links,            1,          "exactly one foreign-key link (not duplicated)");
     is($links[0]->local_columns, ['ref_id'], "link local columns not doubled");
-    is($links[0]->other_table, 'base', "link points at the referenced table");
+    is($links[0]->other_table,   'base',     "link points at the referenced table");
 };
 
 done_testing;

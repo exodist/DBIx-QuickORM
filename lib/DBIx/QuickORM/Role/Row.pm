@@ -136,7 +136,7 @@ Human-readable identifier: the source name plus the primary-key values.
 =cut
 
 sub display {
-    my $self = shift;
+    my $self   = shift;
     my $source = $self->source;
     return $source->source_orm_name . "(" . join(', ' => $self->primary_key_value_list) . ")";
 }
@@ -370,7 +370,7 @@ sub insert_related {
     $self->connection->insert($link->other_table() => $row_data);
 }
 
-sub siblings { # This includes the original
+sub siblings {    # This includes the original
     my $self = shift;
     my ($link_or_fields) = @_;
 
@@ -385,7 +385,7 @@ sub siblings { # This includes the original
         $fields = $link->local_columns;
     }
 
-    my $where = +{ map { $_ => $self->field($_) } @$fields };
+    my $where = +{map { $_ => $self->field($_) } @$fields};
     return $self->handle(where => $where);
 }
 

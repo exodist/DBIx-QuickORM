@@ -51,7 +51,7 @@ subtest reconnect_rebuilds_dialect => sub {
         1;
     };
     my $err = $@;
-    ok($ok, "post-reconnect transaction committed without error") or diag $err;
+    ok($ok,                                                     "post-reconnect transaction committed without error") or diag $err;
     ok((grep { $_ eq 'post-reconnect-commit' } @{raw_names()}), "committed row visible to an independent connection");
 
     my $ok2 = eval {
@@ -61,7 +61,7 @@ subtest reconnect_rebuilds_dialect => sub {
         });
         1;
     };
-    ok(!$ok2, "post-reconnect transaction rolled back via exception");
+    ok(!$ok2,                                                      "post-reconnect transaction rolled back via exception");
     ok(!(grep { $_ eq 'post-reconnect-rollback' } @{raw_names()}), "rolled back row really was rolled back on the new handle");
 };
 
@@ -76,7 +76,7 @@ subtest reconnect_guards => sub {
     # Simulate a previously failed reconnect that left no dbh behind.
     delete $con->{dbh};
     ok(lives { $con->reconnect }, "reconnect survives a missing dbh from a prior failed reconnect");
-    ok($con->dbh->ping, "fresh dbh works");
+    ok($con->dbh->ping,           "fresh dbh works");
 };
 
 subtest source_no_fatal => sub {
@@ -103,8 +103,8 @@ subtest blessed_manager_validation => sub {
     my $manager = DBIx::QuickORM::RowManager::Cached->new(connection => $con);
     my $con2;
     ok(lives { $con2 = DBIx::QuickORM::Connection->new(orm => $orm, manager => $manager) }, "a real RowManager instance is accepted") or diag $@;
-    ref_is($con2->manager, $manager, "the provided manager instance is used");
-    ref_is($manager->connection, $con2, "the manager was re-pointed at the new connection");
+    ref_is($con2->manager,       $manager, "the provided manager instance is used");
+    ref_is($manager->connection, $con2,    "the manager was re-pointed at the new connection");
 
     require Scalar::Util;
     ok(Scalar::Util::isweak($manager->{connection}), "the manager's connection reference is weak (no cycle)");
@@ -123,7 +123,7 @@ subtest live_manager_cannot_be_shared => sub {
     ref_is($mgr->connection, $con1, "the manager belongs to its connection");
     my $err = dies { DBIx::QuickORM::Connection->new(orm => $orm, manager => $mgr) };
     like($err, qr/already in use by another live connection/, "rebinding a live connection's manager croaks");
-    ref_is($con1->manager, $mgr, "the original connection keeps its manager");
+    ref_is($con1->manager,   $mgr,  "the original connection keeps its manager");
     ref_is($mgr->connection, $con1, "and the manager still points at the original connection");
 };
 
@@ -157,13 +157,15 @@ subtest auto_retry_terminal_failure => sub {
     my $calls = 0;
     my ($err, $warnings);
     $warnings = warns {
-        $err = dies { $con->auto_retry(2, sub { $calls++; die "always fails\n" }) };
+        $err = dies {
+            $con->auto_retry(2, sub { $calls++; die "always fails\n" })
+        };
     };
 
-    is($calls, 3, "auto_retry attempted count + 1 times");
+    is($calls,    3, "auto_retry attempted count + 1 times");
     is($warnings, 2, "warned for each retry, but not for the terminal failure");
     like($err, qr/auto_retry did not succeed \(attempted 3 times\)/, "terminal croak reports the attempt count");
-    like($err, qr/always fails/, "terminal croak includes the last exception");
+    like($err, qr/always fails/,                                     "terminal croak includes the last exception");
 };
 
 subtest handle_undef => sub {

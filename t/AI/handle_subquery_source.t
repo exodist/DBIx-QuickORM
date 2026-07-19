@@ -39,8 +39,10 @@ subtest round_trip_and_bind_order => sub {
     my $outer = $con->handle($sub)->where({kind => 'click'})->order_by('id');
 
     my $sql = $outer->sql_builder->qorm_select(%{$outer->_builder_args});
-    like($sql->{statement}, qr/FROM \( SELECT .* FROM "events" WHERE "ts" > \? \) AS recent/,
-        "inner query is spliced in as a derived table");
+    like(
+        $sql->{statement}, qr/FROM \( SELECT .* FROM "events" WHERE "ts" > \? \) AS recent/,
+        "inner query is spliced in as a derived table"
+    );
     is(
         [map { $_->{value} } @{$sql->{bind}}],
         [15, 'click'],
@@ -48,8 +50,10 @@ subtest round_trip_and_bind_order => sub {
     );
 
     my @rows = $outer->all;
-    is([map { $_->field('id') } @rows], [3, 4],
-        "outer WHERE filters the subquery result (inner ts>15 then outer kind=click)");
+    is(
+        [map { $_->field('id') } @rows], [3, 4],
+        "outer WHERE filters the subquery result (inner ts>15 then outer kind=click)"
+    );
 };
 
 subtest typed_real_column => sub {
@@ -59,7 +63,7 @@ subtest typed_real_column => sub {
     isa_ok($rows[0], ['DBIx::QuickORM::Row'], "rows from a subquery are Row objects");
     # ts is a real inner column; its value comes through inflated by the inner
     # source's metadata (here a plain integer).
-    is($rows[0]->field('ts'), 10, "a real column is fetched through the subquery");
+    is($rows[0]->field('ts'),           10,        "a real column is fetched through the subquery");
     is([map { $_->field('id') } @rows], [1, 3, 4], "all matching rows returned");
 };
 
@@ -67,7 +71,7 @@ subtest computed_column_is_untyped_but_accessible => sub {
     my $sub  = $con->handle('events')->fields(['id', \'ts * 2 AS doubled'])->where({kind => 'click'})->subquery_alias('c');
     my @rows = $con->handle($sub)->order_by('id')->all;
 
-    is($rows[0]->field('id'), 1, "selected real column is accessible");
+    is($rows[0]->field('id'),      1,  "selected real column is accessible");
     is($rows[0]->field('doubled'), 20, "computed column is accessible (untyped, raw value)");
     is($rows[1]->field('doubled'), 60, "computed column for the second row");
 };
@@ -104,11 +108,15 @@ subtest plain_handle_is_used_as_source => sub {
     ref_is_not($outer, $h, "passing a handle to handle() builds a new handle around it, not the same object");
 
     my $sql = $outer->sql_builder->qorm_select(%{$outer->_builder_args});
-    like($sql->{statement}, qr/FROM \( SELECT .* FROM "events" WHERE "kind" = \? \) AS subquery/,
-        "an unmarked handle is wrapped as a derived table aliased 'subquery'");
+    like(
+        $sql->{statement}, qr/FROM \( SELECT .* FROM "events" WHERE "kind" = \? \) AS subquery/,
+        "an unmarked handle is wrapped as a derived table aliased 'subquery'"
+    );
 
-    is([map { $_->field('id') } $outer->order_by('id')->all], [1, 3, 4],
-        "the wrapped handle queries through the subquery");
+    is(
+        [map { $_->field('id') } $outer->order_by('id')->all], [1, 3, 4],
+        "the wrapped handle queries through the subquery"
+    );
 };
 
 subtest handle_with_where_filters_the_subquery => sub {
@@ -117,8 +125,10 @@ subtest handle_with_where_filters_the_subquery => sub {
     my $inner = $con->handle('events')->where({ts => {'>' => 15}});
 
     my @rows = $con->handle($inner, where => {kind => 'click'})->order_by('id')->all;
-    is([map { $_->field('id') } @rows], [3, 4],
-        "the where filters the subquery result (inner ts>15 then outer kind=click)");
+    is(
+        [map { $_->field('id') } @rows], [3, 4],
+        "the where filters the subquery result (inner ts>15 then outer kind=click)"
+    );
 
     # Refining without wrapping is done on the handle directly, and is
     # non-mutating: it returns a clone and leaves the original alone.
@@ -128,10 +138,14 @@ subtest handle_with_where_filters_the_subquery => sub {
     my $rsql = $refined->sql_builder->qorm_select(%{$refined->_builder_args});
     unlike($rsql->{statement}, qr/FROM \(/, "a refined handle queries the table directly, not a subquery");
 
-    is([map { $_->field('id') } $refined->order_by('id')->all], [1, 3, 4],
-        "the refined clone's WHERE replaced the original's (kind=click, no ts filter)");
-    is([map { $_->field('id') } $inner->order_by('id')->all], [2, 3, 4],
-        "the original handle is unchanged (still ts>15)");
+    is(
+        [map { $_->field('id') } $refined->order_by('id')->all], [1, 3, 4],
+        "the refined clone's WHERE replaced the original's (kind=click, no ts filter)"
+    );
+    is(
+        [map { $_->field('id') } $inner->order_by('id')->all], [2, 3, 4],
+        "the original handle is unchanged (still ts>15)"
+    );
 };
 
 subtest writes_through_a_subquery_source_croak => sub {

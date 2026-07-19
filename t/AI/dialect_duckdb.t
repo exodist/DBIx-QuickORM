@@ -43,7 +43,7 @@ subtest dialect_selected => sub {
     isa_ok($con->dialect, ['DBIx::QuickORM::Dialect::DuckDB'], "auto-selected the DuckDB dialect from the DBD::DuckDB driver");
     like($con->dialect->db_version, qr/^v?\d/, "db_version reports a DuckDB version");
     ok($con->dialect->supports_returning_insert, "reports RETURNING-on-insert support");
-    ok(!$con->dialect->async_supported, "reports no async support");
+    ok(!$con->dialect->async_supported,          "reports no async support");
 };
 
 subtest introspection => sub {
@@ -51,7 +51,7 @@ subtest introspection => sub {
     isa_ok($posts, ['DBIx::QuickORM::Schema::Table'], "posts introspected as a table");
 
     is([sort map { $_->name } $posts->columns], [sort qw/id user_id title a b/], "all posts columns introspected");
-    is($posts->primary_key, ['id'], "primary key introspected");
+    is($posts->primary_key,                     ['id'],                          "primary key introspected");
 
     my $users = $con->source('users');
     ok(!$users->column('email')->nullable, "NOT NULL column introspected as not-nullable");
@@ -65,9 +65,9 @@ subtest introspection => sub {
     # foreign-key link posts.user_id -> users.id
     my ($link) = @{$posts->links};
     ok($link, "a foreign-key link was introspected");
-    is($link->other_table, 'users', "link points at users");
+    is($link->other_table,   'users',     "link points at users");
     is($link->local_columns, ['user_id'], "link local column is user_id");
-    is($link->other_columns, ['id'], "link references users.id");
+    is($link->other_columns, ['id'],      "link references users.id");
 
     # the view came through as a view source
     isa_ok($con->source('recent'), ['DBIx::QuickORM::Schema::View'], "view introspected as a View");

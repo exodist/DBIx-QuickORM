@@ -15,7 +15,7 @@ my $introspected = DBIx::QuickORM::Schema::Table->new(
     db_name => 'example',
     columns => {
         id   => $C->new(name => 'id',   db_name => 'id',   order => 1, identity => 1, nullable => 0, affinity => 'numeric'),
-        uuid => $C->new(name => 'uuid', db_name => 'uuid', order => 2,                nullable => 0, affinity => 'binary'),
+        uuid => $C->new(name => 'uuid', db_name => 'uuid', order => 2, nullable => 0, affinity => 'binary'),
     },
     primary_key => ['id'],
     unique      => {'uuid' => ['uuid']},
@@ -34,7 +34,7 @@ my $user = DBIx::QuickORM::Schema::Table->new(
 my $merged = $introspected->merge($user);
 
 is([sort $merged->column_names], ['my_id', 'my_uuid'], "merged columns are keyed by ORM name");
-is($merged->primary_key, ['my_id'], "primary key translated to ORM name");
+is($merged->primary_key,         ['my_id'],            "primary key translated to ORM name");
 
 my $my_id = $merged->column('my_id');
 is($my_id->db_name, 'id', "aliased column keeps its database name");
@@ -94,12 +94,12 @@ subtest source_has_aliases => sub {
 subtest unique_and_index_translation => sub {
     my $unique = $merged->unique;
     is([sort keys %$unique], ['my_uuid'], "unique constraint re-keyed to ORM column_key");
-    is($unique->{my_uuid}, ['my_uuid'], "unique constraint columns translated to ORM names");
+    is($unique->{my_uuid},   ['my_uuid'], "unique constraint columns translated to ORM names");
 
     my $indexes = $merged->indexes;
-    is(scalar(@$indexes), 1, "one index preserved");
-    is($indexes->[0]->{columns}, ['my_uuid'], "index columns translated to ORM names");
-    is($indexes->[0]->{name}, 'example_uuid_idx', "index name preserved");
+    is(scalar(@$indexes),        1,                  "one index preserved");
+    is($indexes->[0]->{columns}, ['my_uuid'],        "index columns translated to ORM names");
+    is($indexes->[0]->{name},    'example_uuid_idx', "index name preserved");
 };
 
 done_testing;

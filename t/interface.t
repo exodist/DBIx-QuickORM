@@ -7,6 +7,7 @@ BEGIN {
 }
 
 {
+
     package DBIx::QuickORM::DB::Fake;
     $INC{'DBIx/QuickORM/DB/Fake.pm'} = __FILE__;
     our @ISA = ('DBIx::QuickORM::DB');
@@ -46,6 +47,7 @@ BEGIN {
 }
 
 {
+
     package Test::ORM;
     use Test2::V0 qw/!pass !meta/;
     use Scalar::Util qw/blessed/;
@@ -98,10 +100,11 @@ BEGIN {
     });
 
     {
+
         package Another::Importer;
         use Test2::V0 qw/imported_ok/;
         use DBIx::QuickORM(
-            only => ['password'],
+            only   => ['password'],
             rename => {pass => 'password'},
         );
 
@@ -777,24 +780,24 @@ BEGIN {
                             created       => T(),
                         },
                         {
-                          local_table => 'foo',
-                          other_table => 'bar',
-                          key => 'x',
-                          aliases => [],
-                          local_columns => [ 'x' ],
-                          other_columns => [ 'x' ],
-                          unique => F(),
-                          created => T(),
+                            local_table   => 'foo',
+                            other_table   => 'bar',
+                            key           => 'x',
+                            aliases       => [],
+                            local_columns => ['x'],
+                            other_columns => ['x'],
+                            unique        => F(),
+                            created       => T(),
                         },
                         {
-                          local_table => 'foo',
-                          other_table => 'bar',
-                          key => 'x',
-                          aliases => [],
-                          local_columns => [ 'x' ],
-                          other_columns => [ 'x' ],
-                          unique => F(),
-                          created => T(),
+                            local_table   => 'foo',
+                            other_table   => 'bar',
+                            key           => 'x',
+                            aliases       => [],
+                            local_columns => ['x'],
+                            other_columns => ['x'],
+                            unique        => F(),
+                            created       => T(),
                         },
                         {
                             local_table   => 'foo',

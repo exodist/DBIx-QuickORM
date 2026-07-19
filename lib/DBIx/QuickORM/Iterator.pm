@@ -183,7 +183,7 @@ was supplied.
 
 sub ready {
     my $self = shift;
-    my $cb = $self->{+READY} or return 1;
+    my $cb   = $self->{+READY} or return 1;
     return $self->{+IS_READY} ||= $cb->();
 }
 

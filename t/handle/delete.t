@@ -28,14 +28,14 @@ do_for_all_dbs {
     ok($row->in_storage, "stored");
 
     $row->delete;
-    ok(!$row->in_storage, "Not stored anymore");
+    ok(!$row->in_storage,   "Not stored anymore");
     ok(!$h->one({id => 1}), "Cannot fetch row, it does not exist");
 
     subtest mass_delete => sub {
         my @rows = map { [$_, $h->insert({name => $_})] } 'b' .. 'e';
         ok($_->[1]->in_storage, "$_->[0] is stored") for @rows;
         $h->delete;
-        ok(!$_->[1]->in_storage, "$_->[0] is deleted") for @rows;
+        ok(!$_->[1]->in_storage,        "$_->[0] is deleted")               for @rows;
         ok(!$h->one({name => $_->[0]}), "Cannot fetch deleted row $_->[0]") for @rows;
     };
 
@@ -43,10 +43,10 @@ do_for_all_dbs {
         my @rows = map { [$_, $h->insert({name => $_})] } 'b' .. 'e';
         ok($_->[1]->in_storage, "$_->[0] is stored") for @rows;
         $h->delete({name => {-in => ['c', 'd']}});
-        ok(!$_->[1]->in_storage, "$_->[0] is deleted") for @rows[1,2];
-        ok(!$h->one({name => $_->[0]}), "Cannot fetch deleted row $_->[0]") for @rows[1,2];
-        ok($_->[1]->in_storage, "$_->[0] is still stored") for @rows[0,3];
-        ok($h->one({name => $_->[0]}), "fetched row $_->[0]") for @rows[0,3];
+        ok(!$_->[1]->in_storage,        "$_->[0] is deleted")               for @rows[1, 2];
+        ok(!$h->one({name => $_->[0]}), "Cannot fetch deleted row $_->[0]") for @rows[1, 2];
+        ok($_->[1]->in_storage,         "$_->[0] is still stored")          for @rows[0, 3];
+        ok($h->one({name => $_->[0]}),  "fetched row $_->[0]")              for @rows[0, 3];
     };
 
     my $dialect = $h->dialect;
@@ -66,10 +66,10 @@ do_for_all_dbs {
             $async->result;
             ok($async->ready, "async is ready");
 
-            ok(!$_->[1]->in_storage, "$_->[0] is deleted") for @rows[1,2];
-            ok(!$h->one({name => $_->[0]}), "Cannot fetch deleted row $_->[0]") for @rows[1,2];
-            ok($_->[1]->in_storage, "$_->[0] is still stored") for @rows[0,3];
-            ok($h->one({name => $_->[0]}), "fetched row $_->[0]") for @rows[0,3];
+            ok(!$_->[1]->in_storage,        "$_->[0] is deleted")               for @rows[1, 2];
+            ok(!$h->one({name => $_->[0]}), "Cannot fetch deleted row $_->[0]") for @rows[1, 2];
+            ok($_->[1]->in_storage,         "$_->[0] is still stored")          for @rows[0, 3];
+            ok($h->one({name => $_->[0]}),  "fetched row $_->[0]")              for @rows[0, 3];
         }
         else {
             like(

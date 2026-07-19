@@ -14,9 +14,9 @@ use DBIx::QuickORM::STH::Fork;
 # Minimal stand-in for the owning connection. STH::Fork only calls clear_fork
 # on us (via its clear()); record the calls so the ownership guard is testable.
 package My::Mock::Connection {
-    sub new { bless {cleared => []}, shift }
+    sub new        { bless {cleared => []}, shift }
     sub clear_fork { push @{$_[0]->{cleared}} => $_[1]; return }
-    sub cleared { $_[0]->{cleared} }
+    sub cleared    { $_[0]->{cleared} }
 }
 
 my $JSON = Cpanel::JSON::XS->new->utf8(1)->convert_blessed(1)->allow_nonref(1);
@@ -51,29 +51,33 @@ sub fork_handle {
 }
 
 subtest clean_stream => sub {
-    my ($sth) = fork_handle(frames => [
-        {result => 1},
-        {row => {id => 1, name => 'a'}},
-        {row => {id => 2, name => 'b'}},
-        {done => 1},
-    ]);
+    my ($sth) = fork_handle(
+        frames => [
+            {result => 1},
+            {row    => {id => 1, name => 'a'}},
+            {row    => {id => 2, name => 'b'}},
+            {done   => 1},
+        ]
+    );
 
-    is($sth->result, 1, "result frame decoded");
-    is($sth->next, {id => 1, name => 'a'}, "first row");
-    is($sth->next, {id => 2, name => 'b'}, "second row");
-    is($sth->next, undef, "done frame ends the stream cleanly");
+    is($sth->result, 1,                      "result frame decoded");
+    is($sth->next,   {id => 1, name => 'a'}, "first row");
+    is($sth->next,   {id => 2, name => 'b'}, "second row");
+    is($sth->next,   undef,                  "done frame ends the stream cleanly");
     ok($sth->done, "handle is finalized after a clean end");
 };
 
 subtest child_error_frame => sub {
-    my ($sth) = fork_handle(frames => [
-        {result => 1},
-        {row => {id => 1}},
-        {error => 'boom in the child'},
-    ]);
+    my ($sth) = fork_handle(
+        frames => [
+            {result => 1},
+            {row    => {id => 1}},
+            {error  => 'boom in the child'},
+        ]
+    );
 
-    is($sth->result, 1, "result frame decoded");
-    is($sth->next, {id => 1}, "row before the error");
+    is($sth->result, 1,         "result frame decoded");
+    is($sth->next,   {id => 1}, "row before the error");
 
     my $err = dies { $sth->next };
     like($err, qr/Forked query failed in the child process: boom in the child/, "child error surfaces with its message");
@@ -81,9 +85,11 @@ subtest child_error_frame => sub {
 };
 
 subtest error_before_result => sub {
-    my ($sth) = fork_handle(frames => [
-        {error => 'execute failed'},
-    ]);
+    my ($sth) = fork_handle(
+        frames => [
+            {error => 'execute failed'},
+        ]
+    );
 
     my $err = dies { $sth->result };
     like($err, qr/Forked query failed in the child process: execute failed/, "error frame in place of the result surfaces");
@@ -92,13 +98,15 @@ subtest error_before_result => sub {
 
 subtest truncated_stream => sub {
     # Child sends a result and one row, then exits without a terminal frame.
-    my ($sth) = fork_handle(frames => [
-        {result => 1},
-        {row => {id => 1}},
-    ]);
+    my ($sth) = fork_handle(
+        frames => [
+            {result => 1},
+            {row    => {id => 1}},
+        ]
+    );
 
-    is($sth->result, 1, "result frame decoded");
-    is($sth->next, {id => 1}, "the row that did arrive");
+    is($sth->result, 1,         "result frame decoded");
+    is($sth->next,   {id => 1}, "the row that did arrive");
 
     my $err = dies { $sth->next };
     like($err, qr/truncated|before the child signalled completion/i, "EOF with no terminal frame is reported as truncation");
@@ -119,7 +127,7 @@ subtest ownership_guard => sub {
         source     => 'fake-source',
         pid        => $pid,
         pipe       => $rh,
-        owner_pid  => $pid + 1,    # pretend we are not the owner
+        owner_pid  => $pid + 1,        # pretend we are not the owner
     );
 
     ok(!$sth->in_owner_process, "not in the owning process");

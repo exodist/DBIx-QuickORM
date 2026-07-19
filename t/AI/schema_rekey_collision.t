@@ -30,13 +30,13 @@ subtest collision_croaks => sub {
 subtest clean_alias_still_works => sub {
     # A db_name alias with no collision (physical foo, declared ORM-name widget)
     # collapses to one source under the declared name without complaint.
-    my $intro = DBIx::QuickORM::Schema->new(name => 'i', tables => {foo => tbl('foo')});
+    my $intro = DBIx::QuickORM::Schema->new(name => 'i', tables => {foo    => tbl('foo')});
     my $decl  = DBIx::QuickORM::Schema->new(name => 'd', tables => {widget => tbl('widget', db_name => 'foo')});
 
     my $merged;
     ok(lives { $merged = $intro->merge($decl) }, "a non-colliding db_name alias merges cleanly") or note $@;
-    ok($merged->maybe_table('widget'), "the physical table is reachable under the declared ORM name");
-    ok(!$merged->maybe_table('foo'),   "and not left behind under its database name");
+    ok($merged->maybe_table('widget'),           "the physical table is reachable under the declared ORM name");
+    ok(!$merged->maybe_table('foo'),             "and not left behind under its database name");
 };
 
 done_testing;

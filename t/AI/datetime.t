@@ -14,15 +14,15 @@ require DBIx::QuickORM;
 # ---- Util::Mask: lazy build, stringify-without-build, dump-hidden ----
 subtest mask_basics => sub {
     my $built = 0;
-    my $m = mask(string => "display-only", generator => sub { $built++; bless {v => 42}, 'Foo::Wrapped' });
+    my $m     = mask(string => "display-only", generator => sub { $built++; bless {v => 42}, 'Foo::Wrapped' });
 
-    is("$m", "display-only", "stringifies to the display string");
-    is($built, 0, "generator NOT run by stringification");
-    ok(masked($m), "masked() is true for a mask");
+    is("$m",   "display-only", "stringifies to the display string");
+    is($built, 0,              "generator NOT run by stringification");
+    ok(masked($m),              "masked() is true for a mask");
     ok(!$m->qorm_mask_inflated, "not inflated yet");
 
     my $obj = unmask($m);
-    is($built, 1, "generator ran once on first use");
+    is($built,    1,              "generator ran once on first use");
     is(ref($obj), 'Foo::Wrapped', "got the wrapped object");
     ok($m->qorm_mask_inflated, "now inflated");
 
@@ -38,8 +38,8 @@ subtest mask_basics => sub {
 };
 
 # ---- DateTime type over a real SQLite db ----
-my $dir  = tempdir(CLEANUP => 1);
-my $dsn  = "dbi:SQLite:dbname=$dir/dt.sqlite";
+my $dir = tempdir(CLEANUP => 1);
+my $dsn = "dbi:SQLite:dbname=$dir/dt.sqlite";
 {
     my $dbh = DBI->connect($dsn, '', '', {RaiseError => 1, PrintError => 0});
     $dbh->do('CREATE TABLE events (id INTEGER PRIMARY KEY, created DATETIME)');
@@ -53,16 +53,16 @@ subtest lazy_inflate => sub {
     my ($row) = $con->handle('events')->all;
     my $v = $row->field('created');
 
-    ok(masked($v), "datetime column inflated to a mask");
+    ok(masked($v),                                "datetime column inflated to a mask");
     ok($v->isa('DBIx::QuickORM::Type::DateTime'), "isa the type (no build needed)");
-    ok(!$v->qorm_mask_inflated, "isa(type) did not build the DateTime");
+    ok(!$v->qorm_mask_inflated,                   "isa(type) did not build the DateTime");
 
     is("$v", '2020-01-02 03:04:05', "stringifies to the database string");
     ok(!$v->qorm_mask_inflated, "stringify did not build the DateTime");
 
     is($v->year, 2020, "delegates a method to the DateTime (builds it now)");
     ok($v->qorm_mask_inflated, "now built");
-    ok($v->isa('DateTime'), "isa('DateTime') via delegation");
+    ok($v->isa('DateTime'),    "isa('DateTime') via delegation");
 
     is("$v", '2020-01-02 03:04:05', "still the database string after the DateTime was built and used");
 };

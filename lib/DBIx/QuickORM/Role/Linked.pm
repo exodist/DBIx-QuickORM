@@ -73,8 +73,8 @@ connection or can resolve a sub-source by name.
 
 =cut
 
-sub connection {}
-sub from {}
+sub connection { }
+sub from       { }
 
 =pod
 
@@ -128,9 +128,9 @@ sub resolve_link {
     }
 
     return DBIx::QuickORM::Link->parse(
-        source => $self,
-        link        => $spec,
-        connection  => $params{connection} // $self->connection,
+        source     => $self,
+        link       => $spec,
+        connection => $params{connection} // $self->connection,
     ) if ref $spec;
 
     my $found = $self->_link_from_name(%params) or croak "Could not resolve link";
@@ -176,10 +176,7 @@ sub _link_from_name {
         # audit/address_id columns across joined tables) are distinct
         # relationships; Link::merge would croak on them, so they stay separate.
         my %merged;
-        for my $l (
-            sort { $a->local_table cmp $b->local_table || $a->other_table cmp $b->other_table || $a->key cmp $b->key }
-            @{$self->links}
-        ) {
+        for my $l (sort { $a->local_table cmp $b->local_table || $a->other_table cmp $b->other_table || $a->key cmp $b->key } @{$self->links}) {
             my $fk = join("\0" => $l->local_table, $l->other_table, $l->key);
             my $f  = $merged{$fk};
             $merged{$fk} = $f ? $f->merge($l) : $l;
@@ -214,15 +211,15 @@ sub _link_from_name {
 
     my $out;
     $out //= $cache->{+BY_TABLE_ALIAS}->{$table}->{$alias} if $table && $alias;
-    $out //= $cache->{+BY_TABLE_ALIAS}->{$table}->{$spec}  if $table && $spec && !$alias;
+    $out //= $cache->{+BY_TABLE_ALIAS}->{$table}->{$spec}  if $table && $spec  && !$alias;
     $out //= $cache->{+BY_TABLE_ALIAS}->{$spec}->{$alias}  if $spec  && $alias && !$table;
 
-    $out //= $cache->{+BY_TABLE_KEY}->{$table}->{$key} if $table && $key;
-    $out //= $cache->{+BY_TABLE_KEY}->{$spec}->{$key} if $key && $spec && !$table;
+    $out //= $cache->{+BY_TABLE_KEY}->{$table}->{$key}  if $table && $key;
+    $out //= $cache->{+BY_TABLE_KEY}->{$spec}->{$key}   if $key   && $spec && !$table;
     $out //= $cache->{+BY_TABLE_KEY}->{$table}->{$spec} if $table && $spec && !$key;
 
     $out //= $cache->{+BY_ALIAS}->{$alias} if $alias;
-    $out //= $cache->{+BY_ALIAS}->{$spec} if $spec && !$alias;
+    $out //= $cache->{+BY_ALIAS}->{$spec}  if $spec && !$alias;
 
     $out //= $cache->{+BY_TABLE}->{$table} if $table;
     $out //= $cache->{+BY_TABLE}->{$spec}  if $spec && !$table;

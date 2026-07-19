@@ -80,7 +80,7 @@ Async query lifecycle: collect a result, check readiness, or cancel.
 sub dbi_driver   { 'DBD::Pg' }
 sub dialect_name { 'PostgreSQL' }
 
-sub quote_binary_data { { pg_type => DBD::Pg::PG_BYTEA() } }
+sub quote_binary_data { {pg_type => DBD::Pg::PG_BYTEA()} }
 
 sub supports_returning_update { 1 }
 sub supports_returning_insert { 1 }
@@ -136,6 +136,7 @@ my %TYPES = (
     timestamp   => 'TIMESTAMP',
     timestamptz => 'TIMESTAMPTZ',
 );
+
 sub supports_type {
     my $self = shift;
     my ($type) = @_;
@@ -200,7 +201,7 @@ unqualified names.
 =cut
 
 sub build_tables_from_db {
-    my $self = shift;
+    my $self   = shift;
     my %params = @_;
 
     my $dbh = $self->{+DBH};
@@ -208,7 +209,7 @@ sub build_tables_from_db {
     my $schemas = $self->_search_path_schemas;
     return {} unless @$schemas;
 
-    my $in = join(', ' => ('?') x @$schemas);
+    my $in  = join(', ' => ('?') x @$schemas);
     my $sth = $dbh->prepare(<<"    EOT");
         SELECT table_name, table_type, table_schema
           FROM information_schema.tables
@@ -347,10 +348,10 @@ sub build_columns_from_db {
 
         $params{autofill}->hook(pre_column => {column => $col, table_name => $table, column_info => $res});
 
-        $col->{name} = $res->{column_name};
-        $col->{db_name} = $res->{column_name};
-        $col->{order} = $res->{ordinal_position};
-        $col->{type} = \"$res->{udt_name}";
+        $col->{name}     = $res->{column_name};
+        $col->{db_name}  = $res->{column_name};
+        $col->{order}    = $res->{ordinal_position};
+        $col->{type}     = \"$res->{udt_name}";
         $col->{nullable} = $self->_col_field_to_bool($res->{is_nullable});
 
         $col->{identity} //= 1 if grep { $self->_col_field_to_bool($res->{$_}) } grep { m/identity/ } keys %$res;
@@ -525,7 +526,7 @@ sub _fetch_all_columns {
     my ($schemas) = @_;
 
     my $dbh = $self->{+DBH};
-    my $in = join(', ' => ('?') x @$schemas);
+    my $in  = join(', ' => ('?') x @$schemas);
     my $sth = $dbh->prepare(<<"    EOT");
         SELECT *
           FROM information_schema.columns
@@ -564,7 +565,7 @@ sub _fetch_all_keys {
     my ($schemas) = @_;
 
     my $dbh = $self->{+DBH};
-    my $in = join(', ' => ('?') x @$schemas);
+    my $in  = join(', ' => ('?') x @$schemas);
 
     # Join on oids rather than casting conrelid through regclass (whose text
     # form is search_path- and quoting-sensitive) or using regnamespace
@@ -622,7 +623,7 @@ sub _fetch_all_indexes {
     my ($schemas) = @_;
 
     my $dbh = $self->dbh;
-    my $in = join(', ' => ('?') x @$schemas);
+    my $in  = join(', ' => ('?') x @$schemas);
 
     # Read the catalogs instead of regex-parsing pg_indexes.indexdef, which
     # breaks on quoted mixed-case index names. The generate_series join with

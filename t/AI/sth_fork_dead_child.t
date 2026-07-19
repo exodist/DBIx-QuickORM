@@ -17,6 +17,7 @@ require DBIx::QuickORM::STH::Fork;
 # A connection stub: cancel()/set_done() only need clear_fork() to release the
 # (non-existent) fork slot; ready() never touches the connection at all.
 {
+
     package t::FakeCon;
     sub clear_fork { }
 }
@@ -50,7 +51,7 @@ my $ok = eval {
     1;
 };
 
-ok($ok, "wait() returns once the dead child is detected") or diag($@);
+ok($ok,         "wait() returns once the dead child is detected") or diag($@);
 ok($sth->ready, "ready() reports true for a child that died before writing a frame");
 
 done_testing;

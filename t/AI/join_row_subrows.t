@@ -10,11 +10,13 @@ use Test2::V0;
 require DBIx::QuickORM::Join::Row;
 
 {
+
     package t::FakeJoin;
     sub new        { bless {}, shift }
     sub components { {a => 1, b => 1, c => 1} }    # 'c' is a valid component that missed the LEFT JOIN
 }
 {
+
     package t::FakeSubRow;
     sub new        { my ($c, %a) = @_; bless {%a}, $c }
     sub is_valid   { $_[0]->{valid} ? 1 : 0 }
@@ -33,7 +35,8 @@ sub join_row {
             a => t::FakeSubRow->new(valid => 1, tag => 'A'),
             b => t::FakeSubRow->new(valid => 1, tag => 'B'),
         },
-    }, 'DBIx::QuickORM::Join::Row';
+        },
+        'DBIx::QuickORM::Join::Row';
 }
 
 subtest field_accessor_guards => sub {
@@ -42,7 +45,7 @@ subtest field_accessor_guards => sub {
     is($jr->field('a.name'), 'A:name', "field() dispatches to a present sub-row");
     is($jr->field('c.name'), undef,    "field() on a known-but-absent (LEFT-JOIN-missed) sub-row returns undef");
 
-    like(dies { $jr->field('zzz.x') }, qr/No subrow with alias 'zzz'/, "field() on an unknown alias croaks cleanly");
+    like(dies { $jr->field('zzz.x') }, qr/No subrow with alias 'zzz'/,  "field() on an unknown alias croaks cleanly");
     like(dies { $jr->field('name') },  qr/No subrow with alias 'name'/, "a bare proto (no alias) croaks cleanly");
 
     is($jr->field_is_desynced('c.name'), undef, "other accessors also guard the absent sub-row");
@@ -51,12 +54,12 @@ subtest field_accessor_guards => sub {
 subtest is_valid_is_all_semantics => sub {
     my $jr = join_row();
 
-    ok($jr->is_valid,   "a join row with all sub-rows valid is valid");
+    ok($jr->is_valid,    "a join row with all sub-rows valid is valid");
     ok(!$jr->is_invalid, "and is not invalid");
 
     $jr->{by_alias}{b}{valid} = 0;    # invalidate one sub-row
 
-    ok(!$jr->is_valid, "a join row with an invalidated sub-row is not valid");
+    ok(!$jr->is_valid,  "a join row with an invalidated sub-row is not valid");
     ok($jr->is_invalid, "and it reports invalid (never both true)");
 };
 

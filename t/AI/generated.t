@@ -29,7 +29,7 @@ do_for_all_dbs {
         return;
     }
 
-    ok($col, "introspected the generated column");
+    ok($col,            "introspected the generated column");
     ok($col->generated, "generated column flagged as generated");
 
     ok(my $row = $orm->handle('widgets')->insert({name => 'Foo'}), "insert succeeds without providing derived");

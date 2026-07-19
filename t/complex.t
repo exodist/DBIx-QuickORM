@@ -47,7 +47,7 @@ do_for_all_dbs {
 
     my $s = $con->handle('example');
 
-    my $a_uuid = DBIx::QuickORM::Type::UUID->new;
+    my $a_uuid   = DBIx::QuickORM::Type::UUID->new;
     my $uuid_bin = DBIx::QuickORM::Type::UUID::qorm_deflate($a_uuid, affinity => 'binary');
 
     my $x_row = $s->insert({name => 'x', uuid => DBIx::QuickORM::Type::UUID->new, data => {name => 'x'}});
@@ -86,7 +86,8 @@ do_for_all_dbs {
     is($a_row->field('data'),      {name => 'a'}, "deserialized json");
 
     $a_row->update({data => {name => 'a2'}});
-    $a_row = undef; $a_row = $s->one(name => 'a');
+    $a_row = undef;
+    $a_row = $s->one(name => 'a');
     is($a_row->stored_data->{data}, match qr/{"name":\s*"a2"}/, "Updated in storage");
     is($a_row->field('data'),       {name => 'a2'},             "Updated json");
 
@@ -94,7 +95,8 @@ do_for_all_dbs {
     is($a_row->pending_data->{data}, {name => "a3"}, "Updated in pending");
     is($a_row->stored_data->{data},  {name => 'a2'}, "Old data is still listed in stored");
     $a_row->save;
-    $a_row = undef; $a_row = $s->one(name => 'a');
+    $a_row = undef;
+    $a_row = $s->one(name => 'a');
     is($a_row->stored_data->{data}, match qr/{"name":\s*"a3"}/, "Updated in storage");
 
     ref_is($s->one({uuid => $a_uuid}),   $a_row, "Found a by UUID string");
@@ -118,7 +120,7 @@ do_for_all_dbs {
     {
         my $a_row2;
         {
-            local $s->connection->{dbh} = 'oops'; # Make sure no sql can be executed
+            local $s->connection->{dbh} = 'oops';    # Make sure no sql can be executed
             like(dies { $s->one({id => 2}) }, qr/Can't locate object method "prepare" via package "oops"/, "Sanity check, db requests do not work");
 
             ok(lives { $a_row2 = $s->by_id(2) }, "Did not make a query, fetched from cache (single value id)");
@@ -132,15 +134,15 @@ do_for_all_dbs {
         }
 
         {
-            local $s->connection->manager->{cache}->{$s->source->source_orm_name}->{2}; # Remove from cache
+            local $s->connection->manager->{cache}->{$s->source->source_orm_name}->{2};    # Remove from cache
             ok($a_row2 = $s->by_id(2), "Fetched row");
             ref_is_not($a_row2, $a_row, "Not the previously cached copy, newly fetched (single id)");
 
-            delete $s->connection->manager->{cache}->{$s->source->source_orm_name}->{2}; # Remove from cache
+            delete $s->connection->manager->{cache}->{$s->source->source_orm_name}->{2};    # Remove from cache
             ok($a_row2 = $s->by_id([2]), "Fetched row");
             ref_is_not($a_row2, $a_row, "Not the previously cached copy, newly fetched (array id)");
 
-            delete $s->connection->manager->{cache}->{$s->source->source_orm_name}->{2}; # Remove from cache
+            delete $s->connection->manager->{cache}->{$s->source->source_orm_name}->{2};    # Remove from cache
             ok($a_row2 = $s->by_id({id => 2}), "Fetched row");
             ref_is_not($a_row2, $a_row, "Not the previously cached copy, newly fetched (hash id)");
         }
@@ -148,13 +150,14 @@ do_for_all_dbs {
 
     my $b_uuid = DBIx::QuickORM::Type::UUID->new;
     $uuid_bin = DBIx::QuickORM::Type::UUID::qorm_deflate($b_uuid, affinity => 'binary');
-    my $b_row  = $s->insert({name => 'b', uuid => DBIx::QuickORM::Type::UUID->qorm_deflate($b_uuid, affinity => 'binary'), data => {name => 'b'}});
-    $b_row = undef; $b_row = $s->one(name => 'b');
+    my $b_row = $s->insert({name => 'b', uuid => DBIx::QuickORM::Type::UUID->qorm_deflate($b_uuid, affinity => 'binary'), data => {name => 'b'}});
+    $b_row = undef;
+    $b_row = $s->one(name => 'b');
     is(
         $b_row->stored_data,
         {
-            id      => 3,
-            name    => 'b',
+            id   => 3,
+            name => 'b',
             uuid => $is_bin ? $uuid_bin : $b_uuid,
             data => match qr/{"name":\s*"b"}/,
         },
@@ -177,7 +180,7 @@ do_for_all_dbs {
 
     $y->insert;
 
-    ok($y->in_storage, "Stored the row");
+    ok($y->in_storage,  "Stored the row");
     ok($y->field('id'), "Got new primary key " . $y->field('id'));
 };
 

@@ -47,7 +47,7 @@ subtest default_manager_is_cached => sub {
     my $con = connect_orm();
     isa_ok($con->manager, ['DBIx::QuickORM::RowManager::Cached'], "default manager is Cached");
     ok($con->manager->does_cache, "does_cache is true for the default manager");
-    ok($con->state_does_cache, "connection reports caching is on");
+    ok($con->state_does_cache,    "connection reports caching is on");
 };
 
 subtest identity_same_object => sub {
@@ -122,7 +122,10 @@ subtest no_pk_not_cached => sub {
     my @again = $con->handle('logs')->all;
     is(scalar(@again), 2, "fetched again");
 
-    my $same = grep { my $l = $_; grep { $l == $_ } @again } @logs;
+    my $same = grep {
+        my $l = $_;
+        grep { $l == $_ } @again
+    } @logs;
     is($same, 0, "pk-less rows are never deduplicated into the same object");
 
     # A pk-less source can never resolve through the identity cache.
@@ -131,7 +134,7 @@ subtest no_pk_not_cached => sub {
 };
 
 subtest per_connection_caches_are_independent => sub {
-    my $dsn = fresh_db();
+    my $dsn  = fresh_db();
     my $con1 = connect_orm($dsn);
     my $con2 = connect_orm($dsn);
 

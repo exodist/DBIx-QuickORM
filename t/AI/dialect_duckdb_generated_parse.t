@@ -18,8 +18,7 @@ my $dialect = bless {}, 'DBIx::QuickORM::Dialect::DuckDB';
 
 subtest comma_bearing_type => sub {
     # DuckDB renders GENERATED as `GENERATED ALWAYS AS((expr))`.
-    my $ddl = 'CREATE TABLE t(amount DECIMAL(10,2) NOT NULL, '
-        . 'total DECIMAL(10,2) GENERATED ALWAYS AS((amount * 2)))';
+    my $ddl = 'CREATE TABLE t(amount DECIMAL(10,2) NOT NULL, ' . 'total DECIMAL(10,2) GENERATED ALWAYS AS((amount * 2)))';
 
     my %gen = $dialect->_parse_generated($ddl);
 

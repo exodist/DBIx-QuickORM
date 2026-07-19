@@ -47,19 +47,19 @@ my $dialect = $con->dialect;
 
 subtest rowid_alias_identity => sub {
     ok($schema->table('plain_pk')->column('id')->identity, "plain INTEGER PRIMARY KEY (rowid alias) is identity");
-    ok($schema->table('auto_pk')->column('id')->identity, "INTEGER PRIMARY KEY AUTOINCREMENT is identity");
+    ok($schema->table('auto_pk')->column('id')->identity,  "INTEGER PRIMARY KEY AUTOINCREMENT is identity");
 
-    ok(!$schema->table('text_pk')->column('id')->identity, "TEXT PRIMARY KEY is not identity");
-    ok(!$schema->table('int_pk')->column('id')->identity, "INT (not INTEGER) PRIMARY KEY does not alias rowid, not identity");
+    ok(!$schema->table('text_pk')->column('id')->identity,  "TEXT PRIMARY KEY is not identity");
+    ok(!$schema->table('int_pk')->column('id')->identity,   "INT (not INTEGER) PRIMARY KEY does not alias rowid, not identity");
     ok(!$schema->table('no_rowid')->column('id')->identity, "INTEGER PRIMARY KEY in a WITHOUT ROWID table is not identity");
-    ok(!$schema->table('multi_pk')->column('a')->identity, "multi-column primary key columns are not identity");
-    ok(!$schema->table('multi_pk')->column('b')->identity, "multi-column primary key columns are not identity");
+    ok(!$schema->table('multi_pk')->column('a')->identity,  "multi-column primary key columns are not identity");
+    ok(!$schema->table('multi_pk')->column('b')->identity,  "multi-column primary key columns are not identity");
 };
 
 subtest autoinc_detection => sub {
-    ok($dialect->table_has_autoinc('auto_pk'), "AUTOINCREMENT in the column definition is detected");
-    ok(!$dialect->table_has_autoinc('plain_pk'), "no AUTOINCREMENT clause, none detected");
-    ok(!$dialect->table_has_autoinc('with_trig'), "AUTOINCREMENT inside a trigger does not flag the table");
+    ok($dialect->table_has_autoinc('auto_pk'),               "AUTOINCREMENT in the column definition is detected");
+    ok(!$dialect->table_has_autoinc('plain_pk'),             "no AUTOINCREMENT clause, none detected");
+    ok(!$dialect->table_has_autoinc('with_trig'),            "AUTOINCREMENT inside a trigger does not flag the table");
     ok(!$schema->table('with_trig')->column('id')->identity, "trigger mention of AUTOINCREMENT does not mark the TEXT pk as identity");
 };
 

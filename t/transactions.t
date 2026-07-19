@@ -24,7 +24,7 @@ do_for_all_dbs {
     My::ORM->import('qorm');
 
     my $con = qorm('my_orm');
-    my $s = $con->handle('example');
+    my $s   = $con->handle('example');
 
     subtest no_action => sub {
         subtest commit => sub {
@@ -32,7 +32,7 @@ do_for_all_dbs {
             ok($txn, "got txn object");
             $txn->commit;
             ok(lives { $txn = undef }, "Can undef commited txn");
-            ok(!$con->in_txn, "Not in a txn anymore");
+            ok(!$con->in_txn,          "Not in a txn anymore");
         };
 
         subtest rollback => sub {
@@ -40,7 +40,7 @@ do_for_all_dbs {
             ok($txn, "got txn object");
             $txn->rollback;
             ok(lives { $txn = undef }, "Can undef rollbacked txn");
-            ok(!$con->in_txn, "Not in a txn anymore");
+            ok(!$con->in_txn,          "Not in a txn anymore");
         };
 
         subtest scope_end => sub {
@@ -74,7 +74,7 @@ do_for_all_dbs {
         $con->txn(sub {
             ok($row_a = $s->insert({name => 'a'}), "Inserted a row");
         });
-        ok($row_a->is_valid, "Row is valid");
+        ok($row_a->is_valid,  "Row is valid");
         ok($row_a->is_stored, "Row is in storage");
 
         my $row_b;
@@ -83,7 +83,7 @@ do_for_all_dbs {
 
             ok($row_b = $s->insert({name => 'b'}), "Inserted a row");
 
-            ok($row_b->is_valid, "Row is valid");
+            ok($row_b->is_valid,  "Row is valid");
             ok($row_b->is_stored, "Row is in storage");
 
             $txn->rollback;
@@ -103,61 +103,61 @@ do_for_all_dbs {
 
             ok($row_b = $s->insert({name => 'b'}), "Inserted a row");
 
-            ok($row_b->is_valid, "Row is valid");
+            ok($row_b->is_valid,  "Row is valid");
             ok($row_b->is_stored, "Row is in storage");
         });
 
-        ok($row_b->is_valid, "Row is valid");
+        ok($row_b->is_valid,  "Row is valid");
         ok($row_b->is_stored, "Row is in storage");
 
         # Nested transactions are implemented via savepoints; skip on dialects
         # (DuckDB) that do not support them.
-      SKIP: {
-        skip "Dialect does not support savepoints (nested transactions)", 12
-            unless dialect_has_savepoints();
+        SKIP: {
+            skip "Dialect does not support savepoints (nested transactions)", 12
+                unless dialect_has_savepoints();
 
-        my $row_c;
-        $con->txn(sub {
+            my $row_c;
             $con->txn(sub {
                 $con->txn(sub {
                     $con->txn(sub {
-                        ok($row_c = $s->insert({name => 'c'}), "Inserted a row");
+                        $con->txn(sub {
+                            ok($row_c = $s->insert({name => 'c'}), "Inserted a row");
+
+                            ok($row_c->is_valid,  "Row is valid");
+                            ok($row_c->is_stored, "Row is in storage");
+                        });
 
                         ok($row_c->is_valid,  "Row is valid");
                         ok($row_c->is_stored, "Row is in storage");
                     });
 
+                    $con->txn(sub {
+                        ok($row_c->is_valid,                         "Row is valid");
+                        ok($row_c->is_stored,                        "Row is in storage");
+                        ok($row_c->row_data->{transaction} != $_[0], "It did not shift up to the new txn");
+                    });
+
+                    ok($row_c->row_data->{transaction} == $_[0], "It shifted down to this txn");
+
                     ok($row_c->is_valid,  "Row is valid");
                     ok($row_c->is_stored, "Row is in storage");
+
+                    $_[0]->rollback;
                 });
 
-                $con->txn(sub {
-                    ok($row_c->is_valid,  "Row is valid");
-                    ok($row_c->is_stored, "Row is in storage");
-                    ok($row_c->row_data->{transaction} != $_[0], "It did not shift up to the new txn");
-                });
-
-                ok($row_c->row_data->{transaction} == $_[0], "It shifted down to this txn");
-
-                ok($row_c->is_valid,  "Row is valid");
-                ok($row_c->is_stored, "Row is in storage");
-
-                $_[0]->rollback;
+                ok(!$row_c->is_valid,  "Row is not valid anymore");
+                ok(!$row_c->is_stored, "Row is not in storage anymore");
             });
 
             ok(!$row_c->is_valid,  "Row is not valid anymore");
             ok(!$row_c->is_stored, "Row is not in storage anymore");
-        });
 
-        ok(!$row_c->is_valid,  "Row is not valid anymore");
-        ok(!$row_c->is_stored, "Row is not in storage anymore");
-
-        like(
-            dies { $row_c->field('name') },
-            qr/This row is invalid/,
-            "Cannot use an invalid row"
-        );
-      }
+            like(
+                dies { $row_c->field('name') },
+                qr/This row is invalid/,
+                "Cannot use an invalid row"
+            );
+        }
     };
 
     subtest rollback => sub {
@@ -170,8 +170,8 @@ do_for_all_dbs {
                 $txn = shift;
                 $txn->set_verbose('will fail');
                 ok($row_d = $s->insert({name => 'd'}), "Inserted a row");
-                ok($row_d->is_valid,  "Row is valid");
-                ok($row_d->is_stored, "Row is in storage");
+                ok($row_d->is_valid,                   "Row is valid");
+                ok($row_d->is_stored,                  "Row is in storage");
 
                 $line = __LINE__ + 1;
                 $txn->rollback();
@@ -183,11 +183,11 @@ do_for_all_dbs {
         ok(!$row_d->is_valid,  "Row is not valid anymore");
         ok(!$row_d->is_stored, "Row is not in storage anymore");
 
-        ok(defined($txn->result), "Result is defined");
-        ok(!$txn->result, "Result is false");
-        ok($txn->complete, "txn is complete");
-        ok($txn->rolled_back, "rolled_back is true");
-        ok(!$txn->committed, "committed is false");
+        ok(defined($txn->result),     "Result is defined");
+        ok(!$txn->result,             "Result is false");
+        ok($txn->complete,            "txn is complete");
+        ok($txn->rolled_back,         "rolled_back is true");
+        ok(!$txn->committed,          "committed is false");
         ok(!defined($txn->exception), "no exception recorded for an explicit rollback");
 
         $warns = warnings {
@@ -214,8 +214,8 @@ do_for_all_dbs {
                 $txn = shift;
                 $txn->set_verbose('will work');
                 ok($row_d = $s->insert({name => 'd'}), "Inserted a row");
-                ok($row_d->is_valid,  "Row is valid");
-                ok($row_d->is_stored, "Row is in storage");
+                ok($row_d->is_valid,                   "Row is valid");
+                ok($row_d->is_stored,                  "Row is in storage");
 
                 $line = __LINE__ + 1;
                 $txn->commit;
@@ -228,10 +228,10 @@ do_for_all_dbs {
         ok($row_d->is_stored, "Row is in storage");
 
         ok(defined($txn->result), "Result is defined");
-        ok($txn->result, "Result is true");
-        ok($txn->complete, "txn is complete");
-        ok($txn->committed, "committed is true");
-        ok(!$txn->rolled_back, "rolled_back is false");
+        ok($txn->result,          "Result is true");
+        ok($txn->complete,        "txn is complete");
+        ok($txn->committed,       "committed is true");
+        ok(!$txn->rolled_back,    "rolled_back is false");
 
         $warns = warnings {
             $con->txn(sub {
@@ -258,24 +258,24 @@ do_for_all_dbs {
                 $txn = shift;
                 $txn->set_verbose('will fail');
                 ok($row_e = $s->insert({name => 'e'}), "Inserted a row");
-                ok($row_e->is_valid,  "Row is valid");
-                ok($row_e->is_stored, "Row is in storage");
+                ok($row_e->is_valid,                   "Row is valid");
+                ok($row_e->is_stored,                  "Row is in storage");
 
                 $line = __LINE__ + 1;
                 die "oops I did it again";
             });
         };
 
-        like($exception, qr{oops I did it again}, "Propogated exception");
-        like($txn->errors, [qr{oops I did it again}], "Stored error");
-        like($txn->exception, qr{oops I did it again}, "Recorded the exception that forced the rollback");
+        like($exception,      qr{oops I did it again},   "Propogated exception");
+        like($txn->errors,    [qr{oops I did it again}], "Stored error");
+        like($txn->exception, qr{oops I did it again},   "Recorded the exception that forced the rollback");
 
         ok(!$row_e->is_valid,  "Row is not valid anymore");
         ok(!$row_e->is_stored, "Row is not in storage anymore");
 
         ok(defined($txn->result), "Result is defined");
-        ok(!$txn->result, "Result is false");
-        ok($txn->complete, "txn is complete");
+        ok(!$txn->result,         "Result is false");
+        ok($txn->complete,        "txn is complete");
 
         $exception = dies {
             $con->txn(sub {
@@ -287,7 +287,7 @@ do_for_all_dbs {
             });
         };
 
-        like($exception, qr{oops I did it again}, "Propogated exception");
+        like($exception,   qr{oops I did it again},   "Propogated exception");
         like($txn->errors, [qr{oops I did it again}], "Stored error");
     };
 

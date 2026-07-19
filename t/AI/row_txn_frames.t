@@ -53,7 +53,7 @@ subtest committed_savepoint_discarded_by_outer_rollback => sub {
     # frame resolution happens only after the rollback.
     $outer->rollback;
 
-    is($row->field('name'), 'original', "in-memory row reverted to pre-transaction data");
+    is($row->field('name'),   'original', "in-memory row reverted to pre-transaction data");
     is(db_value(name => $pk), 'original', "database reverted to pre-transaction data");
     ok(!$row->has_pending, "no pending data leaked through the rollback");
 };
@@ -76,7 +76,7 @@ subtest committed_savepoint_discarded_after_early_resolution => sub {
 
     $outer->rollback;
 
-    is($row->field('name'), 'original', "in-memory row reverted to pre-transaction data");
+    is($row->field('name'),   'original', "in-memory row reverted to pre-transaction data");
     is(db_value(name => $pk), 'original', "database reverted to pre-transaction data");
 };
 
@@ -130,7 +130,7 @@ subtest fetch_during_savepoint_fill_protects_base => sub {
     $sp->commit;
     $outer->rollback;
 
-    is($row->field('name'), 'fillme', "base data intact after outer rollback");
+    is($row->field('name'),   'fillme', "base data intact after outer rollback");
     is(db_value(name => $pk), 'fillme', "database matches");
 };
 
@@ -151,7 +151,7 @@ subtest lazy_field_fetch_during_transaction_rolls_back => sub {
     $txn->rollback;
 
     is(db_value(size => $pk), 7, "database rolled back to the original value");
-    is($row->field('size'), 7, "row does not retain the rolled-back lazy fetch value");
+    is($row->field('size'),   7, "row does not retain the rolled-back lazy fetch value");
 };
 
 subtest commit_chain_merges_step_by_step => sub {
@@ -165,7 +165,7 @@ subtest commit_chain_merges_step_by_step => sub {
     $sp->commit;
     $outer->commit;
 
-    is($row->field('name'), 'stepwise_2', "data survives when every transaction commits");
+    is($row->field('name'),   'stepwise_2', "data survives when every transaction commits");
     is(db_value(name => $pk), 'stepwise_2', "database matches");
     ok($row->is_valid, "row still valid");
 };
@@ -211,7 +211,7 @@ subtest pending_edit_no_txn_unchanged => sub {
 
     $row->field(name => 'edited');
     ok($row->has_pending, "edit staged with no transaction open");
-    is($row->field('name'), 'edited', "staged value visible");
+    is($row->field('name'),        'edited', "staged value visible");
     is($row->stored_field('name'), 'no_txn', "stored value unchanged");
 
     $row->discard;

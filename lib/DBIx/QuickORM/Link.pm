@@ -214,9 +214,9 @@ sub parse {
         my $item = shift @_;
 
         if (blessed($item)) {
-            if    ($item->isa(__PACKAGE__))                         { return $item }
-            elsif ($item->isa('DBIx::QuickORM::Schema'))            { $schema = $item; next }
-            elsif ($item->isa('DBIx::QuickORM::Connection'))        { $connection = $item; next }
+            if    ($item->isa(__PACKAGE__))                     { return $item }
+            elsif ($item->isa('DBIx::QuickORM::Schema'))        { $schema = $item; next }
+            elsif ($item->isa('DBIx::QuickORM::Connection'))    { $connection = $item; next }
             elsif ($item->DOES('DBIx::QuickORM::Role::Source')) { $source = $item; next }
         }
         else {
@@ -228,22 +228,22 @@ sub parse {
 
     my %params = @_;
 
-    $link        //= delete $params{link};
-    $schema      //= delete $params{schema};
-    $connection  //= delete $params{connection};
-    $source //= delete $params{source};
-    $schema      //= $connection->schema if $connection;
+    $link       //= delete $params{link};
+    $schema     //= delete $params{schema};
+    $connection //= delete $params{connection};
+    $source     //= delete $params{source};
+    $schema     //= $connection->schema if $connection;
 
-    $link = { %{$link // {}}, %params };
+    $link = {%{$link // {}}, %params};
 
     my $local_table = delete $link->{+LOCAL_TABLE};
     my $other_table = delete $link->{+OTHER_TABLE} // delete $link->{table};
 
-    my $fields = delete $link->{fields};
+    my $fields        = delete $link->{fields};
     my $local_columns = delete $link->{+LOCAL_COLUMNS} // delete $link->{local_fields} // delete $link->{local};
     my $other_columns = delete $link->{+OTHER_COLUMNS} // delete $link->{other_fields} // delete $link->{other};
-    my $unique = delete $link->{+UNIQUE};
-    my $aliases = delete $link->{+ALIASES};
+    my $unique        = delete $link->{+UNIQUE};
+    my $aliases       = delete $link->{+ALIASES};
 
     my @keys = keys %$link;
     if (@keys == 1 && !defined $other_table) {
@@ -254,8 +254,8 @@ sub parse {
 
         my $cref = ref($val);
         unless ($cref) {
-            $val = [$val];
-            $cref   = 'ARRAY';
+            $val  = [$val];
+            $cref = 'ARRAY';
         }
 
         if ($cref eq 'ARRAY') {
@@ -263,7 +263,7 @@ sub parse {
             $other_columns //= $val;
         }
         elsif ($cref eq 'HASH') {
-            %$link = (%$link, %$val);
+            %$link         = (%$link, %$val);
             $local_columns = delete $link->{+LOCAL_COLUMNS} // delete $link->{local_fields} // delete $link->{local};
             $other_columns = delete $link->{+OTHER_COLUMNS} // delete $link->{other_fields} // delete $link->{other};
         }

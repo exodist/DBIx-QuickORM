@@ -27,20 +27,20 @@ my $dsn  = "dbi:SQLite:dbname=$file";
 subtest credentials_with_dsn => sub {
     my $con = DBIx::QuickORM->quick(credentials => {dsn => $dsn}, auto_types => ['JSON']);
 
-    isa_ok($con, ['DBIx::QuickORM::Connection'], "quick() returns a live Connection");
-    isa_ok($con->orm, ['DBIx::QuickORM::ORM'], "the ORM is reachable via \$con->orm");
+    isa_ok($con,          ['DBIx::QuickORM::Connection'],      "quick() returns a live Connection");
+    isa_ok($con->orm,     ['DBIx::QuickORM::ORM'],             "the ORM is reachable via \$con->orm");
     isa_ok($con->dialect, ['DBIx::QuickORM::Dialect::SQLite'], "dialect detected from the dsn scheme");
 
     my @rows = $con->handle('users')->all;
     is(scalar(@rows), 1, "introspected the table and fetched the seeded row");
 
     my $row = $rows[0];
-    is($row->field('name'), 'bob', "plain column value");
+    is($row->field('name'),      'bob',       "plain column value");
     is($row->field('meta_json'), {age => 42}, "JSON auto-type inflated the column to a ref");
 
     my $new = $con->handle('users')->insert({name => 'alice', meta_json => {x => 1}});
-    is($new->field('meta_json'), {x => 1}, "JSON round-tripped on insert");
-    is($con->handle('users')->count, 2, "row was written to the database");
+    is($new->field('meta_json'),     {x => 1}, "JSON round-tripped on insert");
+    is($con->handle('users')->count, 2,        "row was written to the database");
 };
 
 subtest connect_callback_probe => sub {
@@ -91,8 +91,8 @@ subtest autorow => sub {
     # autorow => prefix uses that namespace.
     my $pfx = DBIx::QuickORM->quick(credentials => {dsn => $dsn}, autorow => 'My::QS::Row');
     my ($p) = $pfx->handle('users')->all;
-    is(ref($p), 'My::QS::Row::Users', "autorow => prefix uses the given namespace");
-    is($p->name, 'bob', "prefixed row class has a named field accessor");
+    is(ref($p),  'My::QS::Row::Users', "autorow => prefix uses the given namespace");
+    is($p->name, 'bob',                "prefixed row class has a named field accessor");
 
     # Two generated namespaces do not collide.
     my $gen2 = DBIx::QuickORM->quick(credentials => {dsn => $dsn}, autorow => 1);
@@ -107,7 +107,9 @@ subtest validation => sub {
         "must provide credentials or connect",
     );
     like(
-        dies { DBIx::QuickORM->quick(credentials => {dsn => $dsn}, connect => sub { }) },
+        dies {
+            DBIx::QuickORM->quick(credentials => {dsn => $dsn}, connect => sub { })
+        },
         qr/exactly one of 'credentials' or 'connect'/,
         "cannot provide both",
     );

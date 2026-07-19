@@ -230,8 +230,8 @@ sub merge {
     }
 
     $params{+UNIQUE}  //= merge_hash_of_objs($self->_retranslate_unique($self->{+UNIQUE}, $db_to_orm), $other->{+UNIQUE}) if $self->{+UNIQUE} || $other->{+UNIQUE};
-    $params{+LINKS}   //= [@{$self->{+LINKS}}, @{$other->{+LINKS}}]                                                      if $self->{+LINKS} || $other->{+LINKS};
-    $params{+INDEXES} //= [@{$self->_retranslate_indexes($self->{+INDEXES}, $db_to_orm)}, @{$other->{+INDEXES} // []}]   if $self->{+INDEXES} || $other->{+INDEXES};
+    $params{+LINKS}   //= [@{$self->{+LINKS}}, @{$other->{+LINKS}}] if $self->{+LINKS} || $other->{+LINKS};
+    $params{+INDEXES} //= [@{$self->_retranslate_indexes($self->{+INDEXES}, $db_to_orm)}, @{$other->{+INDEXES} // []}] if $self->{+INDEXES} || $other->{+INDEXES};
 
     if (!$params{+PRIMARY_KEY} && ($self->{+PRIMARY_KEY} || $other->{+PRIMARY_KEY})) {
         $params{+PRIMARY_KEY} = $self->_merge_primary_key($other, $db_to_orm);
@@ -404,26 +404,28 @@ sub source_orm_name   { $_[0]->{+NAME} }
 
 sub has_field { $_[0]->_column($_[1]) ? 1 : 0 }
 
-sub source_has_aliases { $_[0]->{+HAS_ALIASES} //= (grep { $_->name ne $_->db_name } values %{$_[0]->{+COLUMNS}}) ? 1 : 0 }
+sub source_has_aliases {
+    $_[0]->{+HAS_ALIASES} //= (grep { $_->name ne $_->db_name } values %{$_[0]->{+COLUMNS}}) ? 1 : 0;
+}
 
 sub field_db_name {
-    my $self = shift;
+    my $self   = shift;
     my ($name) = @_;
-    my $col = $self->_column($name) or return $name;
+    my $col    = $self->_column($name) or return $name;
     return $col->db_name;
 }
 
 sub field_orm_name {
-    my $self = shift;
+    my $self   = shift;
     my ($name) = @_;
-    my $col = $self->_column($name) or return $name;
+    my $col    = $self->_column($name) or return $name;
     return $col->name;
 }
 
 sub field_is_generated {
-    my $self = shift;
+    my $self   = shift;
     my ($name) = @_;
-    my $col = $self->_column($name) or return 0;
+    my $col    = $self->_column($name) or return 0;
     return $col->generated ? 1 : 0;
 }
 
@@ -445,11 +447,21 @@ Arrayref of all column names.
 
 # Sorted by each column's order slot so generated field lists (and thus the
 # SELECT column order) are deterministic run-to-run instead of hash order.
-sub fields_to_fetch { $_[0]->{+FIELDS_TO_FETCH} //= [ map { $_->name } grep { !$_->omit } $_[0]->_columns_in_order ] }
-sub fields_to_omit  { $_[0]->{+FIELDS_TO_OMIT}  //= [ map { $_->name } grep { $_->omit }  $_[0]->_columns_in_order ] }
-sub fields_list_all { $_[0]->{+FIELDS_LIST_ALL} //= [ map { $_->name }                    $_[0]->_columns_in_order ] }
+sub fields_to_fetch {
+    $_[0]->{+FIELDS_TO_FETCH} //= [map { $_->name } grep { !$_->omit } $_[0]->_columns_in_order];
+}
 
-sub _columns_in_order { sort { $a->order <=> $b->order } values %{$_[0]->{+COLUMNS}} }
+sub fields_to_omit {
+    $_[0]->{+FIELDS_TO_OMIT} //= [map { $_->name } grep { $_->omit } $_[0]->_columns_in_order];
+}
+
+sub fields_list_all {
+    $_[0]->{+FIELDS_LIST_ALL} //= [map { $_->name } $_[0]->_columns_in_order];
+}
+
+sub _columns_in_order {
+    sort { $a->order <=> $b->order } values %{$_[0]->{+COLUMNS}};
+}
 
 =pod
 
@@ -461,10 +473,10 @@ no type object.
 =cut
 
 sub field_type {
-    my $self = shift;
+    my $self    = shift;
     my ($field) = @_;
-    my $col = $self->_column($field) or croak "No column '$field' in table '$self->{+NAME}' ($self->{+DB_NAME})";
-    my $type = $col->type or return undef;
+    my $col     = $self->_column($field) or croak "No column '$field' in table '$self->{+NAME}' ($self->{+DB_NAME})";
+    my $type    = $col->type             or return undef;
     return $type if Role::Tiny::does_role($type, 'DBIx::QuickORM::Role::Type');
     return undef;
 }
@@ -557,7 +569,7 @@ sub _merge_primary_key {
 
     my @mine_orm = map { $db_to_orm->{$_} // $_ } @{$mine // []};
 
-    return [@$theirs]  unless $mine && @$mine;
+    return [@$theirs]  unless $mine   && @$mine;
     return [@mine_orm] unless $theirs && @$theirs;
 
     return [@$theirs]  if $other->{+PRIMARY_KEY_OVERRIDE};
@@ -614,11 +626,11 @@ sub _retranslate_indexes {
         map {
             my $ref = ref($_);
             if ($ref eq 'ARRAY') {
-                [ map { $db_to_orm->{$_} // $_ } @$_ ];
+                [map { $db_to_orm->{$_} // $_ } @$_];
             }
             elsif ($ref eq 'HASH') {
                 my %spec = %$_;
-                $spec{columns} = [ map { $db_to_orm->{$_} // $_ } @{$spec{columns}} ] if ref($spec{columns}) eq 'ARRAY';
+                $spec{columns} = [map { $db_to_orm->{$_} // $_ } @{$spec{columns}}] if ref($spec{columns}) eq 'ARRAY';
                 \%spec;
             }
             else {
@@ -651,7 +663,9 @@ sub _assert_index_columns {
     return;
 }
 
-sub _db_to_orm { $_[0]->{+DB_TO_ORM} //= { map { $_->db_name => $_->name } values %{$_[0]->{+COLUMNS}} } }
+sub _db_to_orm {
+    $_[0]->{+DB_TO_ORM} //= {map { $_->db_name => $_->name } values %{$_[0]->{+COLUMNS}}};
+}
 
 sub _column {
     my $self = shift;

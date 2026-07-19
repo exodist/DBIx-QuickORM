@@ -37,7 +37,7 @@ subtest save_updates_row_state => sub {
 
     ok(!$row->has_pending, "no pending data is left on the row after save");
     is($row->stored_data->{name}, 'b', "the row's stored data reflects the update");
-    is($row->field('name'), 'b', "field() sees the new value");
+    is($row->field('name'),       'b', "field() sees the new value");
 
     my $fresh = $con->handle('example')->one({id => $row->field('id')});
     is($fresh->field('name'), 'b', "the database actually has the new value");

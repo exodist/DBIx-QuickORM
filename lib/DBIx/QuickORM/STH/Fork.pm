@@ -148,10 +148,10 @@ Constructor hook that validates required attributes.
 sub init {
     my $self = shift;
 
-    croak "'pid' is a required attribute"         unless $self->{+PID};
-    croak "'pipe' is a required attribute"        unless $self->{+PIPE};
-    croak "'connection' is a required attribute"  unless $self->{+CONNECTION};
-    croak "'source' is a required attribute" unless $self->{+SOURCE};
+    croak "'pid' is a required attribute"        unless $self->{+PID};
+    croak "'pipe' is a required attribute"       unless $self->{+PIPE};
+    croak "'connection' is a required attribute" unless $self->{+CONNECTION};
+    croak "'source' is a required attribute"     unless $self->{+SOURCE};
 
     # The process that owns this handle. If the owner forks again, the child
     # inherits this object; its destructor must not reap the child process,
@@ -259,7 +259,7 @@ set, a second row is an error.
 
 sub next {
     my $self = shift;
-    my $row = $self->_next;
+    my $row  = $self->_next;
 
     if ($self->{+ONLY_ONE}) {
         # Finalize before throwing so the child is reaped and the connection's
@@ -354,7 +354,7 @@ sub _next {
 
     my $frame = decode_json($msg);
 
-    if ($frame->{done}) {            # clean end of stream
+    if ($frame->{done}) {    # clean end of stream
         $self->{+TERMINATED} = 1;
         $self->{+CLEAN}      = 1;
         $self->set_done;
@@ -409,7 +409,7 @@ sub _decode_result {
     # An error frame or EOF arrived where the result frame was expected.
     # Finalize so the child is reaped and the fork slot released, then surface
     # the failure rather than hanging or returning bad data.
-    $self->_fail_stream(error => $data->{error}) if $data && exists $data->{error};
+    $self->_fail_stream(error   => $data->{error}) if $data && exists $data->{error};
     $self->_fail_stream(message => "Forked query produced no result before the child exited");
 }
 
@@ -426,7 +426,7 @@ reporting the child's error message, otherwise with the given C<message>.
 =cut
 
 sub _fail_stream {
-    my $self = shift;
+    my $self   = shift;
     my %params = @_;
 
     $self->{+TERMINATED} = 1;

@@ -33,7 +33,7 @@ subtest primary_key_arrayref => sub {
             DBIx::QuickORM::Schema::Table->new(
                 name        => 't',
                 columns     => {id => col('id', 1)},
-                primary_key => 'id',    # scalar, not an arrayref
+                primary_key => 'id',                   # scalar, not an arrayref
             );
         },
         qr/primary_key.*must be an arrayref/,
@@ -96,13 +96,17 @@ subtest unique_index_link_validation => sub {
 
     ok(
         lives {
-            table(links => [DBIx::QuickORM::Link->new(
-                local_table   => 't',
-                local_columns => ['id'],
-                other_table   => 'other',
-                other_columns => ['id'],
-                unique        => 0,
-            )]);
+            table(
+                links => [
+                    DBIx::QuickORM::Link->new(
+                        local_table   => 't',
+                        local_columns => ['id'],
+                        other_table   => 'other',
+                        other_columns => ['id'],
+                        unique        => 0,
+                    )
+                ]
+            );
         },
         "a proper Link instance is accepted",
     ) or note $@;

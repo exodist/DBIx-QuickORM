@@ -35,7 +35,7 @@ subtest connection_is_memoized_singleton => sub {
     my $con = connect_orm();
     my $orm = $con->orm;
 
-    ref_is($orm->connection, $con, "quick() returns the ORM's memoized connection");
+    ref_is($orm->connection, $con,             "quick() returns the ORM's memoized connection");
     ref_is($orm->connection, $orm->connection, "connection() returns the same object every call");
 
     my $fresh = $orm->connect;
@@ -85,7 +85,7 @@ subtest transaction_state_reflected => sub {
     my $con = connect_orm();
 
     ok(!$con->current_txn, "no current transaction outside a txn");
-    ok(!$con->in_txn, "in_txn is false outside a txn");
+    ok(!$con->in_txn,      "in_txn is false outside a txn");
 
     $con->txn(sub {
         my $txn = shift;
@@ -107,7 +107,7 @@ subtest transaction_state_reflected => sub {
     });
 
     ok(!$con->current_txn, "current_txn cleared after the txn block exits");
-    ok(!$con->in_txn, "in_txn false again after the txn block exits");
+    ok(!$con->in_txn,      "in_txn false again after the txn block exits");
 };
 
 done_testing;

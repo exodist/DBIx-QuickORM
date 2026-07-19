@@ -55,29 +55,29 @@ my $source = $con->source('items');
 
 sub mock_proxy {
     my %params = @_;
-    my $rows = delete $params{rows} // [];
-    my $async = My::Mock::Async->new(connection => $con, source => $source, rows => $rows);
-    my $proxy = DBIx::QuickORM::Row::Async->new(async => $async, %params);
+    my $rows   = delete $params{rows} // [];
+    my $async  = My::Mock::Async->new(connection => $con, source => $source, rows => $rows);
+    my $proxy  = DBIx::QuickORM::Row::Async->new(async => $async, %params);
     return ($proxy, $async);
 }
 
 subtest pending_proxy_without_row_class => sub {
     my ($proxy, $async) = mock_proxy(rows => [{item_id => 1, name => 'one'}]);
 
-    ok(lives { $proxy->isa('Some::Other::Class') }, "isa does not crash without row_class");
-    ok(lives { $proxy->can('nonexistent_method') }, "can does not crash without row_class");
+    ok(lives { $proxy->isa('Some::Other::Class') },         "isa does not crash without row_class");
+    ok(lives { $proxy->can('nonexistent_method') },         "can does not crash without row_class");
     ok(lives { $proxy->DOES('DBIx::QuickORM::Role::Row') }, "DOES does not crash without row_class");
 
     ok($proxy->isa('DBIx::QuickORM::Row'), "proxy claims to be a row");
-    ok($proxy, "pending proxy is true in boolean context");
+    ok($proxy,                             "pending proxy is true in boolean context");
 };
 
 subtest pending_proxy_with_row_class => sub {
     my ($proxy, $async) = mock_proxy(rows => [{item_id => 1, name => 'one'}], row_class => 'DBIx::QuickORM::Row');
 
     ok($proxy->DOES('DBIx::QuickORM::Role::Row'), "DOES forwards to the row class while pending");
-    ok($proxy->can('field'), "can forwards to the row class while pending");
-    ok($proxy->isa('DBIx::QuickORM::Row'), "isa true for the row class");
+    ok($proxy->can('field'),                      "can forwards to the row class while pending");
+    ok($proxy->isa('DBIx::QuickORM::Row'),        "isa true for the row class");
 };
 
 subtest materialized_proxy_forwards => sub {
@@ -88,7 +88,7 @@ subtest materialized_proxy_forwards => sub {
     ref_ok($proxy, 'HASH');
     isa_ok($proxy, ['DBIx::QuickORM::Row'], "swapped out to a real row");
 
-    ok($proxy->is_valid, "is_valid delegates to the materialized row");
+    ok($proxy->is_valid,    "is_valid delegates to the materialized row");
     ok(!$proxy->is_invalid, "is_invalid delegates to the materialized row");
     is($proxy->field('name'), 'two', "field access works on the materialized row");
 };
@@ -103,7 +103,7 @@ subtest ready_empty_resolves_opportunistically => sub {
     my ($proxy2, $async2) = mock_proxy(rows => []);
     $async2->{ready} = 1;
     ok(defined($proxy2->ready), "ready() reports a defined (ready) result for a ready-but-empty query");
-    ok($proxy2->ready, "ready() is true once the empty result has arrived");
+    ok($proxy2->ready,          "ready() is true once the empty result has arrived");
 
     # A still-pending proxy stays truthy.
     my ($pending) = mock_proxy(rows => [{item_id => 1, name => 'one'}]);
@@ -115,8 +115,8 @@ subtest empty_result_invalidates => sub {
     $async->{ready} = 1;
 
     ok($proxy->is_invalid, "proxy is invalid when the query returned no data");
-    ok(!$proxy->is_valid, "is_valid is false");
-    ok(!$proxy, "invalid proxy is false in boolean context");
+    ok(!$proxy->is_valid,  "is_valid is false");
+    ok(!$proxy,            "invalid proxy is false in boolean context");
     like(dies { $proxy->field('name') }, qr/This async row is not valid/, "method calls croak on an invalid proxy");
 };
 
@@ -126,7 +126,7 @@ subtest cancel => sub {
     $proxy->cancel;
     is($async->{cancelled}, 1, "cancel was forwarded to the async handle");
     ok($proxy->is_invalid, "cancelled proxy is invalid");
-    ok(!$proxy->is_valid, "cancelled proxy is not valid");
+    ok(!$proxy->is_valid,  "cancelled proxy is not valid");
 };
 
 done_testing;

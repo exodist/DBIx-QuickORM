@@ -55,7 +55,7 @@ subtest same_process_reconnect_disconnects => sub {
 
     $con->reconnect;
 
-    ok(!$old->{Active}, "same-process reconnect disconnects the old handle cleanly");
+    ok(!$old->{Active},     "same-process reconnect disconnects the old handle cleanly");
     ok($con->dbh->{Active}, "and the connection has a fresh live handle");
 };
 

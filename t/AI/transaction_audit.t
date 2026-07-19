@@ -30,7 +30,7 @@ subtest auto_retry_txn_forms => sub {
     my $con = connect_orm();
 
     my $calls = 0;
-    my $txn = $con->auto_retry_txn(sub { $calls++ });
+    my $txn   = $con->auto_retry_txn(sub { $calls++ });
     is($calls, 1, "single coderef form ran the action once");
     ok($txn->committed, "single coderef form committed");
 
@@ -38,29 +38,29 @@ subtest auto_retry_txn_forms => sub {
     my $done = 0;
     $txn = $con->auto_retry_txn({count => 2, on_completion => sub { $done++ }}, sub { $calls++ });
     is($calls, 1, "(\\\%params, sub) form ran the action once on success");
-    is($done, 1, "(\\\%params, sub) form passed params through to txn()");
+    is($done,  1, "(\\\%params, sub) form passed params through to txn()");
     ok($txn->committed, "(\\\%params, sub) form committed");
 
     $calls = 0;
     my $warnings = warns {
         $txn = $con->auto_retry_txn({count => 2}, sub { die "boom\n" unless ++$calls > 2 });
     };
-    is($calls, 3, "(\\\%params, sub) form respected count from the params hashref");
+    is($calls,    3, "(\\\%params, sub) form respected count from the params hashref");
     is($warnings, 2, "warned once per retry");
     ok($txn->committed, "retried transaction eventually committed");
 
     $calls = 0;
     $done  = 0;
-    $txn = $con->auto_retry_txn(count => 2, on_completion => sub { $done++ }, action => sub { $calls++ });
+    $txn   = $con->auto_retry_txn(count => 2, on_completion => sub { $done++ }, action => sub { $calls++ });
     is($calls, 1, "(\%params with action) form ran the action once");
-    is($done, 1, "(\%params with action) form passed params through to txn()");
+    is($done,  1, "(\%params with action) form passed params through to txn()");
 
     $calls = 0;
-    $txn = $con->auto_retry_txn(2, sub { $calls++ });
+    $txn   = $con->auto_retry_txn(2, sub { $calls++ });
     is($calls, 1, "(\$count, sub) form ran the action once");
 
     $calls = 0;
-    $txn = $con->auto_retry_txn(2, {action => sub { $calls++ }});
+    $txn   = $con->auto_retry_txn(2, {action => sub { $calls++ }});
     is($calls, 1, "(\$count, \\\%params) form ran the action once");
 
     my $err = dies { $con->auto_retry_txn(2, \"nope") };
@@ -73,15 +73,16 @@ subtest auto_retry_txn_forms => sub {
     my $flat_warns = warns {
         $txn = $con->auto_retry_txn(action => sub { die "boom\n" unless ++$calls > 1 });
     };
-    is($calls, 2, "(action => sub) flat form retried instead of running once");
+    is($calls,      2, "(action => sub) flat form retried instead of running once");
     is($flat_warns, 1, "(action => sub) flat form warned once on the retry");
     ok($txn->committed, "(action => sub) flat form eventually committed");
 };
 
 {
+
     package My::Test::FakeAsync;
-    sub new { my ($class, %p) = @_; return bless {%p}, $class }
-    sub done { $_[0]->{done} }
+    sub new      { my ($class, %p) = @_; return bless {%p}, $class }
+    sub done     { $_[0]->{done} }
     sub set_done { $_[0]->{done} = $_[1] }
 }
 
@@ -103,8 +104,8 @@ subtest failed_commit_is_recoverable => sub {
     $fake->set_done(1);
 
     ok(lives { $txn->rollback }, "rollback still works after the async query completes") or diag $@;
-    ok($txn->complete, "transaction is complete after rollback");
-    ok($txn->rolled_back, "transaction rolled back");
+    ok($txn->complete,           "transaction is complete after rollback");
+    ok($txn->rolled_back,        "transaction rolled back");
     is(scalar(@{$con->transactions}), 0, "transaction stack is clean");
     ok(!$con->dialect->in_txn, "no transaction left open on the database");
 
@@ -137,7 +138,7 @@ subtest failed_rollback_does_not_leak_a_silent_commit => sub {
     ok(!$txn->complete, "transaction is still recoverable after the refused commit");
 
     ok(lives { $txn->rollback }, "an explicit rollback still resolves the transaction") or diag $@;
-    ok($txn->rolled_back, "transaction rolled back");
+    ok($txn->rolled_back,        "transaction rolled back");
     is(scalar(@{$con->transactions}), 0, "transaction stack is clean");
 };
 
@@ -224,17 +225,20 @@ subtest cannot_resolve_outer_txn_from_nested_action => sub {
 
     ok(!$con->in_txn, "no lingering transaction after the refusals");
 
-    ok(lives {
-        $con->txn(sub {
-            $con->txn(sub { $con->handle('things')->insert({name => 'nested_ok'}) });
-        });
-    }, "ordinary nested transactions still work");
+    ok(
+        lives {
+            $con->txn(sub {
+                $con->txn(sub { $con->handle('things')->insert({name => 'nested_ok'}) });
+            });
+        },
+        "ordinary nested transactions still work"
+    );
 
-    my $dbh = DBI->connect($dsn, '', '', {RaiseError => 1, PrintError => 0});
+    my $dbh    = DBI->connect($dsn, '', '', {RaiseError => 1, PrintError => 0});
     my ($bad)  = $dbh->selectrow_array("SELECT COUNT(*) FROM things WHERE name = 'should_not_persist'");
     my ($good) = $dbh->selectrow_array("SELECT COUNT(*) FROM things WHERE name = 'nested_ok'");
     $dbh->disconnect;
-    is($bad, 0, "the refused transaction did not persist anything");
+    is($bad,  0, "the refused transaction did not persist anything");
     is($good, 1, "the ordinary nested transaction persisted");
 };
 

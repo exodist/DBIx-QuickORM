@@ -5,16 +5,19 @@ use Test2::V0 '!meta', '!pass';
 # ("server.db") when the leading segment is an actually-defined server.
 
 {
+
     package My::Dotted;
     use DBIx::QuickORM;
 }
 
 my $b = My::Dotted->builder;
 
-$b->db('my.db' => sub {
-    $b->dialect('SQLite');
-    $b->db_name('somefile');
-});
+$b->db(
+    'my.db' => sub {
+        $b->dialect('SQLite');
+        $b->db_name('somefile');
+    }
+);
 
 my $fetched;
 ok(
@@ -26,12 +29,16 @@ ok($fetched, "the dotted-name db is returned");
 is($fetched->db_name, 'somefile', "the returned db is the one that was registered");
 
 # Genuine server-qualified lookup still resolves.
-$b->server(myserver => sub {
-    $b->db(realdb => sub {
-        $b->dialect('SQLite');
-        $b->db_name('serverfile');
-    });
-});
+$b->server(
+    myserver => sub {
+        $b->db(
+            realdb => sub {
+                $b->dialect('SQLite');
+                $b->db_name('serverfile');
+            }
+        );
+    }
+);
 
 my $sq;
 ok(lives { $sq = $b->db('myserver.realdb') }, "server-qualified lookup still works") or note $@;

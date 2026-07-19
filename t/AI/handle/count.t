@@ -35,8 +35,8 @@ $con->handle('bar')->insert({foo_id => $foo_a->field('foo_id'), name => 'a3'});
 $con->handle('bar')->insert({foo_id => $foo_b->field('foo_id'), name => 'b1'});
 
 subtest plain_count => sub {
-    is($con->handle('foo')->count, 3, "plain count");
-    is($con->handle('bar')->count, 4, "plain count on the many side");
+    is($con->handle('foo')->count,                 3, "plain count");
+    is($con->handle('bar')->count,                 4, "plain count on the many side");
     is($con->handle('bar')->count({name => 'a1'}), 1, "count with a where");
 };
 

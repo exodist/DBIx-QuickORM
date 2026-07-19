@@ -54,6 +54,7 @@ subtest non_returning_insert_preserves_supplied_pk => sub {
     my $con2 = DBIx::QuickORM->quick(credentials => {dsn => $dsn});
 
     {
+
         package DBIx::QuickORM::Dialect::SQLite::NoReturningInsert;
         use parent -norequire, 'DBIx::QuickORM::Dialect::SQLite';
         sub supports_returning_insert { 0 }

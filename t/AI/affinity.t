@@ -91,15 +91,15 @@ subtest affinity_from_type => sub {
     is(affinity_from_type('boolean'), 'boolean', "boolean -> boolean");
 
     subtest case_and_size_normalization => sub {
-        is(affinity_from_type('VARCHAR(255)'), 'string',  "upper-case + parenthesized size stripped");
-        is(affinity_from_type('INT(11)'),      'numeric', "INT(11) -> numeric");
-        is(affinity_from_type('DECIMAL(10,2)'),'numeric', "DECIMAL(10,2) -> numeric");
-        is(affinity_from_type('Text'),         'string',  "mixed case -> string");
-        is(affinity_from_type('char (5)'),     'string',  "whitespace adjacent to size group stripped");
+        is(affinity_from_type('VARCHAR(255)'),  'string',  "upper-case + parenthesized size stripped");
+        is(affinity_from_type('INT(11)'),       'numeric', "INT(11) -> numeric");
+        is(affinity_from_type('DECIMAL(10,2)'), 'numeric', "DECIMAL(10,2) -> numeric");
+        is(affinity_from_type('Text'),          'string',  "mixed case -> string");
+        is(affinity_from_type('char (5)'),      'string',  "whitespace adjacent to size group stripped");
 
         # Surrounding whitespace on the type name is trimmed.
-        is(affinity_from_type('char '),  'string', "trailing whitespace trimmed -> string");
-        is(affinity_from_type(' char'),  'string', "leading whitespace trimmed -> string");
+        is(affinity_from_type('char '),    'string', "trailing whitespace trimmed -> string");
+        is(affinity_from_type(' char'),    'string', "leading whitespace trimmed -> string");
         is(affinity_from_type('  char  '), 'string', "surrounding whitespace trimmed -> string");
     };
 
@@ -130,41 +130,41 @@ subtest compare_affinity_values => sub {
     # POD: returns true when the two values are considered equal.
 
     subtest string => sub {
-        ok(compare_affinity_values('string', 'a', 'a'),  "equal strings -> true");
-        ok(!compare_affinity_values('string', 'a', 'b'), "different strings -> false");
-        ok(compare_affinity_values('string', undef, undef), "both undef -> equal (true)");
-        ok(!compare_affinity_values('string', 'a', undef),  "defined vs undef -> false");
-        ok(!compare_affinity_values('string', undef, 'b'),  "undef vs defined -> false");
+        ok(compare_affinity_values('string',  'a',   'a'),   "equal strings -> true");
+        ok(!compare_affinity_values('string', 'a',   'b'),   "different strings -> false");
+        ok(compare_affinity_values('string',  undef, undef), "both undef -> equal (true)");
+        ok(!compare_affinity_values('string', 'a',   undef), "defined vs undef -> false");
+        ok(!compare_affinity_values('string', undef, 'b'),   "undef vs defined -> false");
     };
 
     subtest numeric => sub {
-        ok(compare_affinity_values('numeric', 1, 1.0),  "1 == 1.0 numerically -> true");
-        ok(compare_affinity_values('numeric', '1', 1),  "string '1' == 1 numerically -> true");
-        ok(!compare_affinity_values('numeric', 1, 2),   "1 != 2 -> false");
-        ok(compare_affinity_values('numeric', undef, undef), "both undef -> equal (true)");
-        ok(!compare_affinity_values('numeric', 1, undef),    "defined vs undef -> false");
+        ok(compare_affinity_values('numeric',  1,     1.0),   "1 == 1.0 numerically -> true");
+        ok(compare_affinity_values('numeric',  '1',   1),     "string '1' == 1 numerically -> true");
+        ok(!compare_affinity_values('numeric', 1,     2),     "1 != 2 -> false");
+        ok(compare_affinity_values('numeric',  undef, undef), "both undef -> equal (true)");
+        ok(!compare_affinity_values('numeric', 1,     undef), "defined vs undef -> false");
     };
 
     subtest binary => sub {
-        ok(compare_affinity_values('binary', "\x00\x01", "\x00\x01"),  "equal bytes -> true");
-        ok(!compare_affinity_values('binary', "\x00", "\x01"),         "different bytes -> false");
-        ok(compare_affinity_values('binary', undef, undef),            "both undef -> equal (true)");
-        ok(!compare_affinity_values('binary', "\x00", undef),          "defined vs undef -> false");
+        ok(compare_affinity_values('binary',  "\x00\x01", "\x00\x01"), "equal bytes -> true");
+        ok(!compare_affinity_values('binary', "\x00",     "\x01"),     "different bytes -> false");
+        ok(compare_affinity_values('binary',  undef,      undef),      "both undef -> equal (true)");
+        ok(!compare_affinity_values('binary', "\x00",     undef),      "defined vs undef -> false");
     };
 
     subtest boolean => sub {
         # POD: for boolean, undef is treated as false. Per the comparison
         # contract (true == equal), agreeing truthiness compares equal.
-        ok(compare_affinity_values('boolean', 1, 1),  "true,true -> equal (true)");
-        ok(compare_affinity_values('boolean', 0, 0),  "false,false -> equal (true)");
+        ok(compare_affinity_values('boolean',  1, 1), "true,true -> equal (true)");
+        ok(compare_affinity_values('boolean',  0, 0), "false,false -> equal (true)");
         ok(!compare_affinity_values('boolean', 1, 0), "true,false -> not equal (false)");
         ok(!compare_affinity_values('boolean', 0, 1), "false,true -> not equal (false)");
 
         # undef counts as false for boolean.
-        ok(compare_affinity_values('boolean', undef, 0),     "undef == false -> equal (true)");
-        ok(compare_affinity_values('boolean', undef, undef), "undef == undef -> equal (true)");
-        ok(!compare_affinity_values('boolean', undef, 1),    "undef vs true -> not equal (false)");
-        ok(!compare_affinity_values('boolean', 1, undef),    "true vs undef -> not equal (false)");
+        ok(compare_affinity_values('boolean',  undef, 0),     "undef == false -> equal (true)");
+        ok(compare_affinity_values('boolean',  undef, undef), "undef == undef -> equal (true)");
+        ok(!compare_affinity_values('boolean', undef, 1),     "undef vs true -> not equal (false)");
+        ok(!compare_affinity_values('boolean', 1,     undef), "true vs undef -> not equal (false)");
     };
 
     subtest errors => sub {

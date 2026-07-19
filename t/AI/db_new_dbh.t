@@ -23,7 +23,7 @@ subtest happy_paths => sub {
     );
 
     my $dbh = $db->new_dbh;
-    ok($dbh && $dbh->ping, "new_dbh connects via DSN");
+    ok($dbh && $dbh->ping,          "new_dbh connects via DSN");
     ok($dbh->{AutoInactiveDestroy}, "AutoInactiveDestroy applied");
 
     require DBI;

@@ -31,7 +31,7 @@ my $pets = DBIx::QuickORM::Schema::Table->new(
 my $schema = DBIx::QuickORM::Schema->new(name => 's', tables => {people => $people, pets => $pets});
 
 my $l1 = DBIx::QuickORM::Link->new(local_table => 'people', other_table => 'pets', local_columns => ['id'], other_columns => ['owner_id'], unique => 0);
-my $l2 = DBIx::QuickORM::Link->new(local_table => 'people', other_table => 'pets', local_columns => ['id'], other_columns => ['owner2'], unique => 0);
+my $l2 = DBIx::QuickORM::Link->new(local_table => 'people', other_table => 'pets', local_columns => ['id'], other_columns => ['owner2'],   unique => 0);
 
 subtest clone_does_not_corrupt_original => sub {
     my $j1 = DBIx::QuickORM::Join->new(schema => $schema, primary_source => $people)->left_join($l1);

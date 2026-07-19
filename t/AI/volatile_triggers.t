@@ -61,9 +61,10 @@ subtest detect_no_warn_when_resolved => sub {
     my $t = $con->schema->table('audited');
     ok($t->column('rev')->volatile,   "the trigger-set column 'rev' is flagged volatile");
     ok(!$t->column('name')->volatile, "a column the trigger does not touch is not volatile");
-    ok(!(grep { /insert\/update trigger/i } @$warns),
-        "no trigger warning when the parse resolved the affected columns")
-        or diag join("\n", @$warns);
+    ok(
+        !(grep { /insert\/update trigger/i } @$warns),
+        "no trigger warning when the parse resolved the affected columns"
+    ) or diag join("\n", @$warns);
 };
 
 subtest warn_when_unresolved => sub {
@@ -72,11 +73,14 @@ subtest warn_when_unresolved => sub {
     my $warns = warnings { $con = DBIx::QuickORM->quick(credentials => {dsn => $dsn}) };
 
     my $t = $con->schema->table('evented');
-    ok(!$t->column('name')->volatile,
-        "no column is flagged when the trigger's effects cannot be resolved");
-    ok((grep { /insert\/update trigger/i } @$warns),
-        "a table whose trigger effects cannot be resolved emits a per-table warning")
-        or diag join("\n", @$warns);
+    ok(
+        !$t->column('name')->volatile,
+        "no column is flagged when the trigger's effects cannot be resolved"
+    );
+    ok(
+        (grep { /insert\/update trigger/i } @$warns),
+        "a table whose trigger effects cannot be resolved emits a per-table warning"
+    ) or diag join("\n", @$warns);
 };
 
 subtest no_volatile_skips_flagging => sub {
@@ -85,21 +89,22 @@ subtest no_volatile_skips_flagging => sub {
     my $warns = warnings { $con = DBIx::QuickORM->quick(credentials => {dsn => $dsn}, no_volatile => ["audited"]) };
 
     my $t = $con->schema->table('audited');
-    ok(!$t->column('rev')->volatile, "asserting the table volatile-free skips trigger flagging");
+    ok(!$t->column('rev')->volatile,                  "asserting the table volatile-free skips trigger flagging");
     ok(!(grep { /insert\/update trigger/i } @$warns), "no trigger warning when the table is asserted volatile-free")
         or diag join("\n", @$warns);
 };
 
 subtest no_volatile_skips_warning => sub {
-    my $dsn = setup_opaque();
+    my $dsn   = setup_opaque();
     my $warns = warnings { DBIx::QuickORM->quick(credentials => {dsn => $dsn}, no_volatile => ["evented"]) };
-    ok(!(grep { /insert\/update trigger/i } @$warns),
-        "the unresolved-trigger warning is silenced when the table is asserted volatile-free")
-        or diag join("\n", @$warns);
+    ok(
+        !(grep { /insert\/update trigger/i } @$warns),
+        "the unresolved-trigger warning is silenced when the table is asserted volatile-free"
+    ) or diag join("\n", @$warns);
 };
 
 subtest suppress_all => sub {
-    my $dsn = setup_opaque();
+    my $dsn   = setup_opaque();
     my $warns = warnings { DBIx::QuickORM->quick(credentials => {dsn => $dsn}, no_volatile => 1) };
     ok(!(grep { /insert\/update trigger/i } @$warns), "no_volatile => 1 silences the warning for every table")
         or diag join("\n", @$warns);

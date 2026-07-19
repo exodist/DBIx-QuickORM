@@ -18,7 +18,7 @@ use DBIx::QuickORM::Join;
 
 my $C = 'DBIx::QuickORM::Schema::Table::Column';
 sub col { $C->new(name => $_[0], order => $_[1], affinity => 'string') }
-sub L { DBIx::QuickORM::Link->new(@_) }
+sub L   { DBIx::QuickORM::Link->new(@_) }
 
 subtest bare_field_ambiguity_and_proto_split => sub {
     my $authors = DBIx::QuickORM::Schema::Table->new(name => 'authors', columns => {id => col('id', 1), name => col('name', 2)}, primary_key => ['id']);
@@ -50,7 +50,7 @@ subtest as_must_be_identifier => sub {
         qr/may not contain a '\.'/,
         "a caller-supplied alias containing a dot is rejected",
     );
-    ok(lives { my $x = $join->left_join(link => $abooks, as => 'good') }, "a dot-free alias is accepted");
+    ok(lives { my $x = $join->left_join(link => $abooks, as => 'good') },      "a dot-free alias is accepted");
     ok(lives { my $x = $join->left_join(link => $abooks, as => 'odd alias') }, "a non-dot alias (quoted as an identifier) is accepted");
 };
 

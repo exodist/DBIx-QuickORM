@@ -159,10 +159,10 @@ sub init {
     my $self = shift;
 
     my $orm = $self->{+ORM} or croak "An orm is required";
-    my $db = $orm->db;
+    my $db  = $orm->db;
 
     $self->{+_SAVEPOINT_COUNTER} //= 1;
-    $self->{+_TXN_COUNTER} //= 1;
+    $self->{+_TXN_COUNTER}       //= 1;
 
     $self->{+PID} = $$;
 
@@ -193,7 +193,7 @@ sub init {
         DBIx::QuickORM::SQLBuilder::SQLAbstract->new(quote_char => $qc, name_sep => '.');
     };
 
-    my $txns = $self->{+TRANSACTIONS} = [];
+    my $txns    = $self->{+TRANSACTIONS} = [];
     my $manager = $self->{+MANAGER} // 'DBIx::QuickORM::RowManager::Cached';
     if (blessed($manager)) {
         croak "Manager '$manager' does not subclass 'DBIx::QuickORM::RowManager'"
@@ -448,9 +448,9 @@ written values can be trusted without a re-read. Delegates to the schema.
 
 =cut
 
-sub db { $_[0]->{+ORM}->db }
+sub db                 { $_[0]->{+ORM}->db }
 sub cas_count_reliable { $_[0]->db->cas_count_reliable }
-sub aside_dbh { $_[0]->{+ORM}->db->new_dbh }
+sub aside_dbh          { $_[0]->{+ORM}->db->new_dbh }
 
 # The sorted names of tables that have no volatile columns (see the volatile
 # column marker) -- the tables whose written values can be trusted as-is.
@@ -638,13 +638,14 @@ or roll it back.
     no warnings 'once';
     *transaction = \&txn;
 }
+
 sub txn {
     my $self = shift;
     $self->pid_check;
 
     my @caller = caller;
 
-    my $cb = (@_ && ref($_[0]) eq 'CODE') ? shift : undef;
+    my $cb     = (@_ && ref($_[0]) eq 'CODE') ? shift : undef;
     my %params = @_;
     $cb //= $params{action};
 
@@ -671,7 +672,7 @@ sub txn {
 
     my $finalize = $self->_txn_finalizer($sp);
 
-    unless($cb) {
+    unless ($cb) {
         $txn->set_no_last(1);
         $txn->set_finalize($finalize);
         return $txn;
@@ -679,7 +680,7 @@ sub txn {
 
     local $@;
     my $ok = eval {
-        QORM_TRANSACTION: { $cb->($txn) };
+        QORM_TRANSACTION: { $cb->($txn) }
         1;
     };
     my $err = $@;
@@ -708,6 +709,7 @@ will be returned.
     no warnings 'once';
     *in_transaction = \&in_txn;
 }
+
 sub in_txn {
     my $self = shift;
     return $self->current_txn // $self->dialect->in_txn;
@@ -730,6 +732,7 @@ there is a transaction that is not managed by L<DBIx::QuickORM>.
     no warnings 'once';
     *current_transaction = \&current_txn;
 }
+
 sub current_txn {
     my $self = shift;
     $self->pid_check;
@@ -782,9 +785,9 @@ sub auto_retry_txn {
         $params{action} = $_[0];
     }
     elsif (@_ == 2 && ref($_[0]) eq 'HASH' && ref($_[1]) eq 'CODE') {
-        %params = %{$_[0]};
+        %params         = %{$_[0]};
         $params{action} = $_[1];
-        $count = delete $params{count};
+        $count          = delete $params{count};
     }
     elsif (@_ == 2 && !ref($_[0]) && defined($_[0]) && $_[0] eq 'action' && ref($_[1]) eq 'CODE') {
         # The one documented flat two-element form: (action => sub { ... }).
@@ -796,8 +799,8 @@ sub auto_retry_txn {
         # ('banana', -1, 1.5, a reference) reaches the normalizer and croaks
         # there instead of being silently reinterpreted as flat parameters.
         $count = $_[0];
-        if (ref($_[1]) eq 'CODE') { $params{action} = $_[1] }
-        else                      { %params = %{$_[1]} }
+        if   (ref($_[1]) eq 'CODE') { $params{action} = $_[1] }
+        else                        { %params         = %{$_[1]} }
     }
     else {
         # Flat key => value parameters; txn() owns this vocabulary.
@@ -892,7 +895,7 @@ sub source {
     my ($in, %params) = @_;
 
     if (blessed($in)) {
-        return $in if $in->DOES('DBIx::QuickORM::Role::Source');
+        return $in   if $in->DOES('DBIx::QuickORM::Role::Source');
         return undef if $params{no_fatal};
         croak "'$in' does not implement the 'DBIx::QuickORM::Role::Source' role";
     }
@@ -1037,7 +1040,7 @@ sub vivify  { my $self = shift; my $arg = pop; $self->handle(@_)->vivify($arg) }
 sub update  { my $self = shift; my $arg = pop; $self->handle(@_)->update($arg) }
 
 sub update_or_insert { my $self = shift; my $arg = pop; $self->handle(@_)->upsert($arg) }
-sub find_or_insert   { my $self = shift; my $arg = pop; my $h = $self->handle(@_); $h->one($arg) // $h->insert($arg) }
+sub find_or_insert { my $self = shift; my $arg = pop; my $h = $self->handle(@_); $h->one($arg) // $h->insert($arg) }
 
 =pod
 
@@ -1126,13 +1129,14 @@ These are shortcuts for:
 
 =cut
 
-sub state_does_cache   { $_[0]->{+MANAGER}->does_cache }
-sub state_delete_row   { my $self = shift; $self->{+MANAGER}->delete(connection => $self, @_) }
-sub state_insert_row   { my $self = shift; $self->{+MANAGER}->insert(connection => $self, @_) }
-sub state_select_row   { my $self = shift; $self->{+MANAGER}->select(connection => $self, @_) }
-sub state_update_row   { my $self = shift; $self->{+MANAGER}->update(connection => $self, @_) }
-sub state_vivify_row   { my $self = shift; $self->{+MANAGER}->vivify(connection => $self, @_) }
-sub state_invalidate   { my $self = shift; $self->{+MANAGER}->invalidate(connection => $self, @_) }
+sub state_does_cache { $_[0]->{+MANAGER}->does_cache }
+sub state_delete_row { my $self = shift; $self->{+MANAGER}->delete(connection => $self, @_) }
+sub state_insert_row { my $self = shift; $self->{+MANAGER}->insert(connection => $self, @_) }
+sub state_select_row { my $self = shift; $self->{+MANAGER}->select(connection => $self, @_) }
+sub state_update_row { my $self = shift; $self->{+MANAGER}->update(connection => $self, @_) }
+sub state_vivify_row { my $self = shift; $self->{+MANAGER}->vivify(connection => $self, @_) }
+sub state_invalidate { my $self = shift; $self->{+MANAGER}->invalidate(connection => $self, @_) }
+
 sub state_cache_lookup {
     my $self = shift;
     my ($in, $pk) = @_;
@@ -1351,8 +1355,8 @@ sub _txn_finalizer {
             splice(@$txns, $idx);
 
             if ($sp) {
-                if   ($res) { $dialect->commit_savepoint(savepoint => $sp) }
-                else        { $dialect->rollback_savepoint(savepoint => $sp) }
+                if ($res) { $dialect->commit_savepoint(savepoint => $sp) }
+                else      { $dialect->rollback_savepoint(savepoint => $sp) }
             }
             else {
                 if   ($res) { $dialect->commit_txn }

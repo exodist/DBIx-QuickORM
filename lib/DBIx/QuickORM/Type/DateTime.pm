@@ -42,7 +42,7 @@ sub qorm_sql_type { 'DATETIME' }
 
 sub qorm_inflate {
     my $params = parse_conflate_args(@_);
-    my $val = $params->{value};
+    my $val    = $params->{value};
     return undef unless defined $val;
 
     my $class = $params->{class} // __PACKAGE__;
@@ -51,7 +51,7 @@ sub qorm_inflate {
     return $val if blessed($val) && $val->isa('DBIx::QuickORM::Util::Mask');
 
     my $dialect = $params->{dialect} or croak "The DateTime type requires a dialect to inflate";
-    my $fmt = $class->_formatter($dialect);
+    my $fmt     = $class->_formatter($dialect);
 
     my ($string, $generator);
     if (blessed($val) && $val->isa('DateTime')) {
@@ -74,8 +74,8 @@ sub qorm_inflate {
 
 sub qorm_deflate {
     my $params = parse_conflate_args(@_);
-    my $val   = $params->{value};
-    my $class = $params->{class} // __PACKAGE__;
+    my $val    = $params->{value};
+    my $class  = $params->{class} // __PACKAGE__;
     return undef unless defined $val;
 
     # A mask we never built -> its stored db string, no parse needed.
@@ -110,9 +110,9 @@ sub _compare_key {
 }
 
 sub _formatter {
-    my $class = shift;
+    my $class     = shift;
     my ($dialect) = @_;
-    my $fmt = $dialect->datetime_formatter;
+    my $fmt       = $dialect->datetime_formatter;
     load_class($fmt) or croak "Could not load datetime formatter '$fmt': $@";
     return $fmt;
 }
@@ -129,7 +129,7 @@ sub qorm_register_type {
     # "timestamp without time zone" or "timestamp(6)" are picked up too.
     push @{$affinities->{string}} => sub {
         my %params = @_;
-        my $type = $params{type};
+        my $type   = $params{type};
         $type = $$type if ref($type) eq 'SCALAR';
         return undef unless defined $type;
         return $class if $type =~ m/\b(?:datetime|timestamptz|timestamp|date|time|year)\b/i;

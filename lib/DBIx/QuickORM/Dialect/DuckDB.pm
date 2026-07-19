@@ -120,6 +120,7 @@ my %NATIVE_TYPE = (
     text      => 'TEXT',
     varchar   => 'VARCHAR',
 );
+
 sub supports_type {
     my $self = shift;
     my ($type) = @_;
@@ -201,7 +202,7 @@ sub rollback_txn {
 # AutoCommit, so consult our flag first; then fall back to DBI's view to detect
 # a transaction started externally (e.g. a raw $dbh->begin_work).
 sub in_txn {
-    my $self = shift;
+    my $self   = shift;
     my %params = @_;
     return 1 if $self->{+IN_TXN};
     my $dbh = $params{dbh} // $self->dbh;
@@ -252,7 +253,7 @@ of name to schema-table object.
 =cut
 
 sub build_tables_from_db {
-    my $self = shift;
+    my $self   = shift;
     my %params = @_;
 
     my $dbh = $self->{+DBH};
@@ -369,8 +370,8 @@ sub build_columns_from_db {
 
     croak "A table name is required" unless $table;
 
-    my $rows = $params{column_rows} // $self->_query_columns($table);
-    my $generated = $params{generated} // {$self->_generated_columns($table)};
+    my $rows      = $params{column_rows} // $self->_query_columns($table);
+    my $generated = $params{generated}   // {$self->_generated_columns($table)};
 
     my %columns;
     for my $res (@$rows) {
@@ -388,8 +389,8 @@ sub build_columns_from_db {
         $col->{identity} = 1
             if $res->{pk} && defined($res->{dflt_value}) && $res->{dflt_value} =~ /nextval/i;
 
-        $col->{generated} = 1 if $generated->{lc $res->{name}};
-        $col->{volatile}  //= 1 if $self->column_is_volatile_by_metadata($col, default => $res->{dflt_value});
+        $col->{generated} = 1  if $generated->{lc $res->{name}};
+        $col->{volatile} //= 1 if $self->column_is_volatile_by_metadata($col, default => $res->{dflt_value});
 
         my $type = $res->{type};
         $type =~ s/\(.*$//;
@@ -645,9 +646,9 @@ sub build_indexes_from_db {
     # Primary key and unique constraints.
     for my $row (@$constraints) {
         next unless $row->{constraint_type} eq 'PRIMARY KEY' || $row->{constraint_type} eq 'UNIQUE';
-        my $cols = $row->{constraint_column_names} // [];
+        my $cols  = $row->{constraint_column_names} // [];
         my $is_pk = $row->{constraint_type} eq 'PRIMARY KEY';
-        my $name = $is_pk ? "${table}:pk" : "${table}:uniq:" . column_key(@$cols);
+        my $name  = $is_pk ? "${table}:pk" : "${table}:uniq:" . column_key(@$cols);
         $out{$name} = {name => $name, columns => [@$cols], unique => 1};
     }
 
@@ -665,8 +666,8 @@ sub build_indexes_from_db {
             @cols = @$expr;
         }
         elsif (defined $expr) {
-            @cols = $expr =~ /"([^"]+)"/g;             # quoted identifiers
-            @cols = $expr =~ /([A-Za-z_]\w*)/g unless @cols;  # bare identifiers
+            @cols = $expr =~ /"([^"]+)"/g;                      # quoted identifiers
+            @cols = $expr =~ /([A-Za-z_]\w*)/g unless @cols;    # bare identifiers
         }
 
         $out{$name} = {name => $name, columns => \@cols, unique => $row->{is_unique} ? 1 : 0};

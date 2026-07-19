@@ -158,7 +158,7 @@ sub init {
     $self->{+COMPONENTS} //= {};
 
     my $first = $self->{+JOIN_AS}++;
-    push @{$self->{+ORDER}}                                                => $first;
+    push @{$self->{+ORDER}}                                               => $first;
     push @{$self->{+LOOKUP}->{$self->{+PRIMARY_SOURCE}->source_orm_name}} => $first;
     $self->{+COMPONENTS}->{$first} = {table => $self->{+PRIMARY_SOURCE}, as => $first};
 
@@ -218,7 +218,7 @@ sub clone {
     return bless(
         {
             %$self,
-            ORDER()  => [@{$self->{+ORDER}}],
+            ORDER() => [@{$self->{+ORDER}}],
             # The LOOKUP values are arrayrefs of aliases that _join push()es
             # onto; a shallow copy would share them, so extending the clone
             # (a self-join / re-join of a table already present) would corrupt
@@ -271,9 +271,7 @@ sub source_db_moniker {
             my $qfrom = $self->_quote_identifier($from);
             my @cols;
             for (my $i = 0; $i < @$lc; $i++) {
-                push @cols => $qas . '.' . $self->_quote_identifier($oc->[$i])
-                            . ' = '
-                            . $qfrom . '.' . $self->_quote_identifier($lc->[$i]);
+                push @cols => $qas . '.' . $self->_quote_identifier($oc->[$i]) . ' = ' . $qfrom . '.' . $self->_quote_identifier($lc->[$i]);
             }
 
             $out .= $type =~ m/join/i ? " $type " : " $type JOIN ";
@@ -545,7 +543,7 @@ and pass C<< table => $name >> instead; it joins without an C<ON> clause.
 =cut
 
 sub _join {
-    my $self = shift;
+    my $self   = shift;
     my %params = @_;
 
     $self = $self->clone;
@@ -651,21 +649,21 @@ C<from>, etc. as key/value pairs.
 =cut
 
 sub left_join {
-    my $self = shift;
+    my $self   = shift;
     my %params = $self->_join_params(@_);
     $params{type} = 'LEFT';
     return $self->_join(meth => 'left_join', %params);
 }
 
 sub right_join {
-    my $self = shift;
+    my $self   = shift;
     my %params = $self->_join_params(@_);
     $params{type} = 'RIGHT';
     return $self->_join(meth => 'right_join', %params);
 }
 
 sub inner_join {
-    my $self = shift;
+    my $self   = shift;
     my %params = $self->_join_params(@_);
     $params{type} = 'INNER';
     return $self->_join(meth => 'inner_join', %params);

@@ -18,10 +18,11 @@ use DBIx::QuickORM::Util qw{
 # A minimal object that records merge()/clone() calls, used to prove the
 # blessed-value branches of merge_hash_of_objs / clone_hash_of_objs.
 {
+
     package t::Obj;
-    sub new   { my ($c, %a) = @_; bless {%a}, $c }
+    sub new   { my ($c, %a)            = @_; bless {%a}, $c }
     sub merge { my ($self, $other, %p) = @_; t::Obj->new(%$self, merged => 1, merge_params => {%p}) }
-    sub clone { my ($self, %p) = @_; t::Obj->new(%$self, cloned => 1, clone_params => {%p}) }
+    sub clone { my ($self, %p)         = @_; t::Obj->new(%$self, cloned => 1, clone_params => {%p}) }
 }
 
 subtest exports => sub {
@@ -34,10 +35,10 @@ subtest exports => sub {
 
 subtest column_key => sub {
     # POD: sorts the names and joins with ', '; order-independent.
-    is(column_key('c', 'a', 'b'), 'a, b, c', "sorts and joins with ', '");
+    is(column_key('c', 'a', 'b'), 'a, b, c',                 "sorts and joins with ', '");
     is(column_key('b', 'c', 'a'), column_key('a', 'b', 'c'), "same set, any order -> same key");
-    is(column_key('x'), 'x', "single name");
-    is(column_key(), '', "no names -> empty string");
+    is(column_key('x'),           'x',                       "single name");
+    is(column_key(),              '',                        "no names -> empty string");
 
     # Sorting is plain string sort.
     is(column_key('Z', 'a', 'B'), 'B, Z, a', "ASCII-betical sort");
@@ -49,11 +50,11 @@ subtest literal_write_value => sub {
     ok(literal_write_value(\'NOW()'),        "scalar ref of SQL is a literal");
     ok(literal_write_value([\'col + ?', 1]), "arrayref led by a scalar ref is a literal");
 
-    ok(!literal_write_value('NOW()'),          "plain string is data");
-    ok(!literal_write_value(42),               "number is data");
-    ok(!literal_write_value(undef),            "undef is data");
-    ok(!literal_write_value({a => 1}),         "hashref is data");
-    ok(!literal_write_value([1, 2]),           "plain arrayref is data");
+    ok(!literal_write_value('NOW()'),            "plain string is data");
+    ok(!literal_write_value(42),                 "number is data");
+    ok(!literal_write_value(undef),              "undef is data");
+    ok(!literal_write_value({a => 1}),           "hashref is data");
+    ok(!literal_write_value([1, 2]),             "plain arrayref is data");
     ok(!literal_write_value(bless {}, 't::Obj'), "blessed object is data");
 };
 
@@ -86,17 +87,17 @@ subtest load_class => sub {
 
 subtest find_modules => sub {
     my @mods = find_modules('DBIx::QuickORM::Dialect');
-    ok(scalar(@mods) > 0, "finds modules under a prefix");
+    ok(scalar(@mods) > 0,                                        "finds modules under a prefix");
     ok((grep { $_ eq 'DBIx::QuickORM::Dialect::SQLite' } @mods), "includes the SQLite dialect");
-    ok((!grep { $_ !~ /^DBIx::QuickORM::Dialect\b/ } @mods), "all results are under the requested prefix");
+    ok((!grep { $_ !~ /^DBIx::QuickORM::Dialect\b/ } @mods),     "all results are under the requested prefix");
 
     is([find_modules()], [], "no prefixes -> empty list");
 };
 
 subtest merge_hash_of_objs => sub {
     subtest empty_and_undef => sub {
-        is(merge_hash_of_objs(),               {}, "no args -> empty hashref");
-        is(merge_hash_of_objs(undef, undef),   {}, "undef inputs -> empty hashref");
+        is(merge_hash_of_objs(), {}, "no args -> empty hashref");
+        is(merge_hash_of_objs(undef,    undef), {},       "undef inputs -> empty hashref");
         is(merge_hash_of_objs({a => 1}, undef), {a => 1}, "undef second hash -> first preserved");
     };
 
@@ -114,7 +115,7 @@ subtest merge_hash_of_objs => sub {
     subtest arrayrefs_both => sub {
         # Documented: second array wins (copied, not aliased).
         my $second = [9, 8];
-        my $out = merge_hash_of_objs({a => [1, 2]}, {a => $second});
+        my $out    = merge_hash_of_objs({a => [1, 2]}, {a => $second});
         is($out->{a}, [9, 8], "second array wins");
         ref_is_not($out->{a}, $second, "result array is a copy, not the same ref");
     };
@@ -122,26 +123,26 @@ subtest merge_hash_of_objs => sub {
     subtest mixed_types_second_wins => sub {
         # Dispatch on the winner ($b). A mixed-type merge used to crash because
         # the branch was chosen by ref($a) while the value was built from $b.
-        is(merge_hash_of_objs({k => [1, 2]},        {k => 'scalar'})->{k}, 'scalar',      "array then scalar: scalar wins");
-        is(merge_hash_of_objs({k => 's'},           {k => [3, 4]})->{k},   [3, 4],         "scalar then array: array wins");
-        is(merge_hash_of_objs({k => {x => 1}},      {k => 'plain'})->{k},  'plain',        "hash then scalar: scalar wins");
-        is(merge_hash_of_objs({k => 'plain'},       {k => {y => 2}})->{k}, {y => 2},       "scalar then hash: hash wins");
+        is(merge_hash_of_objs({k => [1, 2]},   {k => 'scalar'})->{k}, 'scalar', "array then scalar: scalar wins");
+        is(merge_hash_of_objs({k => 's'},      {k => [3, 4]})->{k},   [3, 4],   "scalar then array: array wins");
+        is(merge_hash_of_objs({k => {x => 1}}, {k => 'plain'})->{k},  'plain',  "hash then scalar: scalar wins");
+        is(merge_hash_of_objs({k => 'plain'},  {k => {y => 2}})->{k}, {y => 2}, "scalar then hash: hash wins");
     };
 
     subtest blessed_both => sub {
         # Both sides blessed -> a->merge(b, %params) is invoked.
-        my $a = t::Obj->new(n => 1);
-        my $b = t::Obj->new(n => 2);
+        my $a   = t::Obj->new(n => 1);
+        my $b   = t::Obj->new(n => 2);
         my $out = merge_hash_of_objs({o => $a}, {o => $b}, {flag => 5});
-        is($out->{o}{merged}, 1, "merge() was called on the first object");
+        is($out->{o}{merged},       1,           "merge() was called on the first object");
         is($out->{o}{merge_params}, {flag => 5}, "merge params passed through");
     };
 
     subtest blessed_one_side => sub {
         # Only one side present and it is blessed -> clone(%params).
-        my $a = t::Obj->new(n => 1);
+        my $a   = t::Obj->new(n => 1);
         my $out = merge_hash_of_objs({o => $a}, {}, {flag => 7});
-        is($out->{o}{cloned}, 1, "single-side blessed value is cloned");
+        is($out->{o}{cloned},       1,           "single-side blessed value is cloned");
         is($out->{o}{clone_params}, {flag => 7}, "clone params passed through");
         ref_is_not($out->{o}, $a, "result is a fresh object, not the original");
     };
@@ -156,10 +157,10 @@ subtest merge_hash_of_objs => sub {
     subtest hashref_one_side => sub {
         # Single-side hashref is deep-cloned via clone_hash_of_objs, preserving
         # plain scalar values as well as blessed/ARRAY/HASH values.
-        my $a = t::Obj->new(n => 1);
+        my $a   = t::Obj->new(n => 1);
         my $out = merge_hash_of_objs({h => {o => $a, s => 'scalar'}}, {});
-        is($out->{h}{o}{cloned}, 1, "nested blessed value cloned");
-        is($out->{h}{s}, 'scalar', "plain scalar inside a nested hash is preserved by deep clone");
+        is($out->{h}{o}{cloned}, 1,        "nested blessed value cloned");
+        is($out->{h}{s},         'scalar', "plain scalar inside a nested hash is preserved by deep clone");
     };
 
     subtest falsey_values => sub {
@@ -174,7 +175,7 @@ subtest clone_hash_of_objs => sub {
         my $arr = [1, 2];
         my $out = clone_hash_of_objs({o => $obj, a => $arr, h => {n => [5]}, s => 'plain'}, {p => 1});
 
-        is($out->{o}{cloned}, 1, "blessed value cloned via clone()");
+        is($out->{o}{cloned},       1,        "blessed value cloned via clone()");
         is($out->{o}{clone_params}, {p => 1}, "clone params passed through");
 
         is($out->{a}, [1, 2], "arrayref copied");
@@ -211,7 +212,7 @@ subtest clone_hash_of_objs => sub {
 subtest parse_conflate_args => sub {
     subtest plain_kv => sub {
         my $p = parse_conflate_args(value => 42);
-        is($p->{value}, 42, "value taken from kv");
+        is($p->{value}, 42,          "value taken from kv");
         is($p->{class}, __PACKAGE__, "class defaults to caller when value is unblessed");
     };
 
@@ -225,12 +226,12 @@ subtest parse_conflate_args => sub {
         # A scalar proto that IS a loaded class name is treated as class.
         my $p = parse_conflate_args('DBIx::QuickORM::Util', value => 9);
         is($p->{class}, 'DBIx::QuickORM::Util', "loaded-class proto -> class");
-        is($p->{value}, 9, "value still taken from kv");
+        is($p->{value}, 9,                      "value still taken from kv");
     };
 
     subtest proto_blessed_is_value => sub {
         my $obj = bless {}, 'DBIx::QuickORM::Util';
-        my $p = parse_conflate_args($obj);
+        my $p   = parse_conflate_args($obj);
         ok(blessed($p->{value}), "blessed proto -> value");
         is($p->{class}, 'DBIx::QuickORM::Util', "class derived from blessed value");
     };
@@ -259,7 +260,7 @@ subtest parse_conflate_args => sub {
         is($by_class->{class}, 'DBIx::QuickORM::Type::JSON', "class-name invocant kept as class");
         is($by_class->{value}, '{"x":1}',                    "the following argument is the value");
 
-        my $inst = bless {}, 'DBIx::QuickORM::Type::JSON';
+        my $inst    = bless {}, 'DBIx::QuickORM::Type::JSON';
         my $by_inst = parse_conflate_args($inst, '{"y":2}');
         ref_is($by_inst->{class}, $inst, "blessed type instance kept as the class/invocant");
         is($by_inst->{value}, '{"y":2}', "and its following argument is the value");

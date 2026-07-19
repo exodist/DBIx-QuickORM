@@ -30,7 +30,7 @@ do_for_all_dbs {
 
     my $con = orm('my_orm')->connect;
 
-    my $foo = $con->insert('foo'     => {name => 'a'});
+    my $foo = $con->insert('foo'     => {name   => 'a'});
     my $hf  = $con->insert('has_foo' => {foo_id => $foo->field('foo_id')});
 
     # has_foo -> foo is a unique FK: the default accessor is the linked table
@@ -44,6 +44,7 @@ do_for_all_dbs {
     my @got_hf;
     ok(lives { @got_hf = $foo->has_foos->all }, "default non-unique-link accessor 'has_foos' still installed") or note $@;
     is(\@got_hf, [$hf], "\$foo->has_foos returned the related has_foo row");
-} 'sqlite';
+}
+'sqlite';
 
 done_testing;

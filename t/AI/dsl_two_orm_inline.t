@@ -9,6 +9,7 @@ use Test2::V0 '!meta', '!pass';
 
 ok(
     lives {
+
         package My::Test::TwoOrm;
         use DBIx::QuickORM;
 
@@ -42,11 +43,16 @@ ok(
 # A genuine top-level double definition of the same name still croaks.
 like(
     dies {
+
         package My::Test::DoubleTable;
         use DBIx::QuickORM;
         schema dup => sub {
-            table t => sub { column id => sub { primary_key; affinity 'numeric' } };
-            table t => sub { column id => sub { primary_key; affinity 'numeric' } };
+            table t => sub {
+                column id => sub { primary_key; affinity 'numeric' }
+            };
+            table t => sub {
+                column id => sub { primary_key; affinity 'numeric' }
+            };
         };
     },
     qr/already (defined|been defined)/i,

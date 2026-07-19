@@ -23,10 +23,7 @@ my $dsn = "dbi:SQLite:dbname=$dir/handle_builder.sqlite";
 {
     my $dbh = DBI->connect($dsn, '', '', {RaiseError => 1, PrintError => 0});
     $dbh->do('CREATE TABLE people (id INTEGER PRIMARY KEY, surname TEXT, first_name TEXT, bio TEXT)');
-    $dbh->do(
-        "INSERT INTO people (surname, first_name, bio) VALUES "
-        . "('smith', 'al', 'x'), ('jones', 'bob', 'y'), ('smith', 'cy', 'z')"
-    );
+    $dbh->do("INSERT INTO people (surname, first_name, bio) VALUES " . "('smith', 'al', 'x'), ('jones', 'bob', 'y'), ('smith', 'cy', 'z')");
     $dbh->disconnect;
 }
 
@@ -39,20 +36,20 @@ subtest immutability => sub {
     my $smiths = $base->where({surname => 'smith'});
     my $jones  = $base->where({surname => 'jones'});
 
-    isnt(refaddr($smiths), refaddr($base), "where() returns a new handle, not the original");
-    isnt(refaddr($jones),  refaddr($base), "a second where() returns yet another new handle");
+    isnt(refaddr($smiths), refaddr($base),  "where() returns a new handle, not the original");
+    isnt(refaddr($jones),  refaddr($base),  "a second where() returns yet another new handle");
     isnt(refaddr($smiths), refaddr($jones), "the two derived handles are distinct objects");
 
-    is($base->where,   undef,                "base handle WHERE is untouched");
-    is($smiths->where, {surname => 'smith'},  "first derived handle has its own WHERE");
-    is($jones->where,  {surname => 'jones'},  "second derived handle has its own WHERE");
+    is($base->where,   undef, "base handle WHERE is untouched");
+    is($smiths->where, {surname => 'smith'}, "first derived handle has its own WHERE");
+    is($jones->where,  {surname => 'jones'}, "second derived handle has its own WHERE");
 
     # Refiners that need a WHERE/row to be present first operate on a
     # handle that already has one.
     my $w = $base->where({});
 
-    isnt(refaddr($w->order_by(['surname'])), refaddr($w), "order_by() returns a new handle");
-    isnt(refaddr($w->limit(5)),              refaddr($w), "limit() returns a new handle");
+    isnt(refaddr($w->order_by(['surname'])), refaddr($w),    "order_by() returns a new handle");
+    isnt(refaddr($w->limit(5)),              refaddr($w),    "limit() returns a new handle");
     isnt(refaddr($base->fields(['id'])),     refaddr($base), "fields() returns a new handle");
     isnt(refaddr($base->omit(['bio'])),      refaddr($base), "omit() returns a new handle");
     isnt(refaddr($base->all_fields),         refaddr($base), "all_fields() returns a new handle");
@@ -72,24 +69,40 @@ subtest immutability => sub {
 
 subtest void_context_croak => sub {
     # Refiners whose entire point is the returned value croak in void context.
-    like(dies { $base->where({surname => 'smith'}); 1 },
-        qr/Must not be called in void context/, "where() croaks in void context");
+    like(
+        dies { $base->where({surname => 'smith'}); 1 },
+        qr/Must not be called in void context/, "where() croaks in void context"
+    );
 
     my $w = $base->where({});
-    like(dies { $w->order_by(['surname']); 1 },
-        qr/Must not be called in void context/, "order_by() croaks in void context");
-    like(dies { $w->limit(5); 1 },
-        qr/Must not be called in void context/, "limit() croaks in void context");
-    like(dies { $base->fields(['id']); 1 },
-        qr/Must not be called in void context/, "fields() croaks in void context");
-    like(dies { $base->omit(['bio']); 1 },
-        qr/Must not be called in void context/, "omit() croaks in void context");
-    like(dies { $base->data_only; 1 },
-        qr/Must not be called in void context/, "data_only() croaks in void context");
-    like(dies { $base->all_fields; 1 },
-        qr/Must not be called in void context/, "all_fields() croaks in void context");
-    like(dies { $base->sync; 1 },
-        qr/Must not be called in void context/, "sync() croaks in void context");
+    like(
+        dies { $w->order_by(['surname']); 1 },
+        qr/Must not be called in void context/, "order_by() croaks in void context"
+    );
+    like(
+        dies { $w->limit(5); 1 },
+        qr/Must not be called in void context/, "limit() croaks in void context"
+    );
+    like(
+        dies { $base->fields(['id']); 1 },
+        qr/Must not be called in void context/, "fields() croaks in void context"
+    );
+    like(
+        dies { $base->omit(['bio']); 1 },
+        qr/Must not be called in void context/, "omit() croaks in void context"
+    );
+    like(
+        dies { $base->data_only; 1 },
+        qr/Must not be called in void context/, "data_only() croaks in void context"
+    );
+    like(
+        dies { $base->all_fields; 1 },
+        qr/Must not be called in void context/, "all_fields() croaks in void context"
+    );
+    like(
+        dies { $base->sync; 1 },
+        qr/Must not be called in void context/, "sync() croaks in void context"
+    );
 };
 
 subtest argument_shape_parsing => sub {
@@ -121,7 +134,7 @@ subtest argument_shape_parsing => sub {
 
     # A falsy-but-defined argument ('0') does not end argument parsing.
     my $zero = $con->handle('people', 0, {surname => 'smith'});
-    is($zero->limit, 0, "a falsy integer argument is still parsed (limit 0)");
+    is($zero->limit, 0,                    "a falsy integer argument is still parsed (limit 0)");
     is($zero->where, {surname => 'smith'}, "arguments after a falsy argument are still parsed");
 
     # Arrayref => order_by.
@@ -144,10 +157,8 @@ subtest argument_shape_parsing => sub {
     is($positional->limit,    $chained->limit,    "positional LIMIT matches chained LIMIT");
 
     # The scalar and arrayref order_by forms produce the same ordered result.
-    my @scalar_order = map { $_->{first_name} }
-        $con->handle('people', {})->order_by('first_name')->data_only->all;
-    my @array_order = map { $_->{first_name} }
-        $con->handle('people', {})->order_by(['first_name'])->data_only->all;
+    my @scalar_order = map { $_->{first_name} } $con->handle('people', {})->order_by('first_name')->data_only->all;
+    my @array_order  = map { $_->{first_name} } $con->handle('people', {})->order_by(['first_name'])->data_only->all;
     is(\@scalar_order, \@array_order, "scalar and arrayref order_by yield the same ordering");
 };
 
@@ -178,10 +189,14 @@ subtest order_by_shapes => sub {
     my $w = $base->where({});
 
     is($w->order_by('surname')->order_by, 'surname', "order_by accepts a single scalar");
-    is($w->order_by('surname', 'first_name')->order_by, ['surname', 'first_name'],
-        "order_by accepts a list and wraps it in an arrayref");
-    is($w->order_by(['surname', 'first_name'])->order_by, ['surname', 'first_name'],
-        "order_by accepts an arrayref verbatim");
+    is(
+        $w->order_by('surname', 'first_name')->order_by, ['surname', 'first_name'],
+        "order_by accepts a list and wraps it in an arrayref"
+    );
+    is(
+        $w->order_by(['surname', 'first_name'])->order_by, ['surname', 'first_name'],
+        "order_by accepts an arrayref verbatim"
+    );
 
     # Plain SELECT ... ORDER BY (no WHERE) is legal.
     is(
@@ -193,14 +208,14 @@ subtest order_by_shapes => sub {
 
 subtest limit => sub {
     my $w = $base->where({});
-    is($w->limit(2)->limit, 2, "limit stores the integer");
+    is($w->limit(2)->limit,                  2, "limit stores the integer");
     is(scalar($w->limit(2)->data_only->all), 2, "limit actually caps the row count");
 
     # Plain SELECT ... LIMIT (no WHERE) is legal, alone and with ORDER BY.
     is(scalar($base->limit(2)->data_only->all), 2, "limit without a WHERE caps the row count");
 
     # LIMIT 0 is a real limit, not "no limit".
-    is($base->limit(0)->limit, 0, "limit(0) is stored");
+    is($base->limit(0)->limit,            0,  "limit(0) is stored");
     is([$base->limit(0)->data_only->all], [], "limit(0) returns zero rows");
     is(
         [map { $_->{first_name} } $base->order_by('first_name')->limit(2)->data_only->all],
@@ -211,8 +226,10 @@ subtest limit => sub {
 
 subtest fields => sub {
     # fields(\@) replaces the field set wholesale.
-    is($base->fields(['id', 'surname'])->fields, ['id', 'surname'],
-        "fields(\\\@) replaces the field list");
+    is(
+        $base->fields(['id', 'surname'])->fields, ['id', 'surname'],
+        "fields(\\\@) replaces the field list"
+    );
 
     # The bare-list form is additive: it appends to the current set.
     my $default = $base->fields;
@@ -226,16 +243,18 @@ subtest omit => sub {
 
     is($omitted->omit, {bio => 1}, "omit normalizes an arrayref to a seen-hash");
     ok(!(grep { $_ eq 'bio' } @{$omitted->fields}), "the omitted field is dropped from fields");
-    ok((grep { $_ eq 'id' } @{$omitted->fields}), "the primary key is still fetched");
+    ok((grep { $_ eq 'id' } @{$omitted->fields}),   "the primary key is still fetched");
 
     my $appended = $omitted->omit('first_name');
     is($appended->omit, {bio => 1, first_name => 1}, "additive omit() appends to an already-normalized omit set");
     ok(!(grep { $_ eq 'first_name' } @{$appended->fields}), "the appended omit field is dropped from fields");
 
     # Primary key fields cannot be omitted.
-    like(dies { my $h = $base->omit(['id']) },
+    like(
+        dies { my $h = $base->omit(['id']) },
         qr/Cannot omit primary key field 'id'/,
-        "omitting a primary key field croaks");
+        "omitting a primary key field croaks"
+    );
 };
 
 subtest all_fields => sub {
@@ -289,22 +308,26 @@ subtest internal_transactions => sub {
 
     my $on = $off->internal_txns;
     isnt(refaddr($on), refaddr($off), "internal_txns() returns a new handle");
-    ok($on->using_internal_transactions, "internal transactions are on again on the new handle");
+    ok($on->using_internal_transactions,   "internal transactions are on again on the new handle");
     ok(!$off->using_internal_transactions, "the intermediate handle is unchanged");
 
-    ok(!$base->internal_transactions(0)->using_internal_transactions, "internal_transactions(0) turns them off");
+    ok(!$base->internal_transactions(0)->using_internal_transactions,  "internal_transactions(0) turns them off");
     ok($off->no_internal_transactions(0)->using_internal_transactions, "no_internal_transactions(0) turns them on");
 
-    like(dies { $base->internal_txns; 1 },
-        qr/Must not be called in void context/, "internal_txns() croaks in void context");
-    like(dies { $base->no_internal_txns; 1 },
-        qr/Must not be called in void context/, "no_internal_txns() croaks in void context");
+    like(
+        dies { $base->internal_txns; 1 },
+        qr/Must not be called in void context/, "internal_txns() croaks in void context"
+    );
+    like(
+        dies { $base->no_internal_txns; 1 },
+        qr/Must not be called in void context/, "no_internal_txns() croaks in void context"
+    );
 };
 
 subtest connection_shortcuts => sub {
     # Each shortcut is just $con->handle(@args)->METHOD(...).
-    is(scalar($con->all('people')), 3, "all() proxies through a handle");
-    is($con->count('people'), 3, "count() proxies through a handle");
+    is(scalar($con->all('people')),                   3, "all() proxies through a handle");
+    is($con->count('people'),                         3, "count() proxies through a handle");
     is($con->count('people' => {surname => 'smith'}), 2, "count() honors an inline WHERE");
 
     my $one = $con->one('people' => {first_name => 'al'});
@@ -318,8 +341,10 @@ subtest connection_shortcuts => sub {
     is($con->count('people'), 4, "insert() actually wrote a row");
 
     $con->update('people' => {first_name => 'di'} => {bio => 'updated'});
-    is($con->one('people' => {first_name => 'di'})->field('bio'), 'updated',
-        "update() proxies and applies the changes");
+    is(
+        $con->one('people' => {first_name => 'di'})->field('bio'), 'updated',
+        "update() proxies and applies the changes"
+    );
 
     $con->delete('people' => {first_name => 'di'});
     is($con->count('people'), 3, "delete() proxies and removes the row");

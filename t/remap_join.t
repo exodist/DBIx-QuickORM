@@ -76,17 +76,17 @@ subtest has_field => sub {
 };
 
 subtest builder_select => sub {
-    my $b = DBIx::QuickORM::SQLBuilder::SQLAbstract->new;
+    my $b   = DBIx::QuickORM::SQLBuilder::SQLAbstract->new;
     my $sql = $b->qorm_select(
         source   => $join,
         fields   => ['a.foo_pid', 'a.foo_name', 'b.bar_pid'],
-        where    => {-or => [{'a.foo_name' => 'x'}, {'b.bar_foo' => 5}]},
+        where    => {-or   => [{'a.foo_name' => 'x'}, {'b.bar_foo' => 5}]},
         order_by => {-desc => 'a.foo_name'},
     );
 
     my $stmt = $sql->{statement};
-    like($stmt, qr/a\.name/,    "field list / where reference foo's database name");
-    like($stmt, qr/b\.foo_id/,  "where on the joined table uses its database name");
+    like($stmt, qr/a\.name/,       "field list / where reference foo's database name");
+    like($stmt, qr/b\.foo_id/,     "where on the joined table uses its database name");
     like($stmt, qr/a\.name DESC/i, "order_by uses the database name");
     unlike($stmt, qr/foo_pid|foo_name|bar_pid|bar_foo/, "no ORM names leak into the join SQL");
 };

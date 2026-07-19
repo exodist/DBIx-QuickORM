@@ -72,8 +72,8 @@ subtest deflate => sub {
 };
 
 subtest blessed_ref_deflation => sub {
-    my $hash_obj  = bless {z => 9},   'Some::Blessed::Hash';
-    my $array_obj = bless [4, 5, 6],  'Some::Blessed::Array';
+    my $hash_obj  = bless {z => 9}, 'Some::Blessed::Hash';
+    my $array_obj = bless [4, 5, 6], 'Some::Blessed::Array';
 
     is(
         $C->qorm_deflate(class => $C, value => $hash_obj, affinity => 'string'),
@@ -88,6 +88,7 @@ subtest blessed_ref_deflation => sub {
     );
 
     {
+
         package Some::JSON::Object;
         sub TO_JSON { return {from_to_json => $_[0]->{value}} }
     }
@@ -120,7 +121,7 @@ subtest canonical_compare => sub {
     );
 
     my $nested_a = {list => [{k => 1}, {k => 2}], n => 3};
-    my $nested_b = {n => 3, list => [{k => 1}, {k => 2}]};
+    my $nested_b = {n    => 3, list => [{k => 1}, {k => 2}]};
     ok($C->qorm_compare($nested_a, $nested_b), "nested structures compare canonically");
 };
 
@@ -153,7 +154,7 @@ subtest round_trip_through_sqlite => sub {
     );
 
     my $struct = {nums => [3, 2, 1], nested => {a => 1}};
-    my $new = $con->handle('docs')->insert({label => 'fresh', payload_json => $struct});
+    my $new    = $con->handle('docs')->insert({label => 'fresh', payload_json => $struct});
     is($new->field('payload_json'), $struct, "JSON round-tripped on insert");
 
     # Re-fetch from a fresh connection so we read what was actually stored.

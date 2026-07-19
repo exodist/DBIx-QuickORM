@@ -26,9 +26,9 @@ do_for_all_dbs {
     my $err = dies { orm('collide_col')->connect };
     ok($err, "a relationship accessor colliding with a column accessor dies");
     like($err, qr/Cannot generate the 'users' accessor on row class \S*Account/, "names the accessor and row class");
-    like($err, qr/the 'users' column accessor/, "blames the column accessor");
-    like($err, qr/relationship to 'users'/,     "blames the relationship");
-    like($err, qr/distinct alias|autoname/,     "suggests how to resolve it");
+    like($err, qr/the 'users' column accessor/,                                  "blames the column accessor");
+    like($err, qr/relationship to 'users'/,                                      "blames the relationship");
+    like($err, qr/distinct alias|autoname/,                                      "suggests how to resolve it");
 };
 
 done_testing;

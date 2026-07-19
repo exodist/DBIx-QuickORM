@@ -132,8 +132,8 @@ when you need a boolean.
 
 =cut
 
-sub valid      { $_[0]->active(no_fatal => 1) ? 1 : 0 }
-sub invalid    { $_[0]->active(no_fatal => 1) ? 0 : ($_[0]->{+INVALID} //= 'Unknown') }
+sub valid   { $_[0]->active(no_fatal => 1) ? 1 : 0 }
+sub invalid { $_[0]->active(no_fatal => 1) ? 0 : ($_[0]->{+INVALID} //= 'Unknown') }
 
 =pod
 
@@ -145,7 +145,7 @@ clears the state stack, and warns if pending data was discarded.
 =cut
 
 sub invalidate {
-    my $self = shift;
+    my $self   = shift;
     my %params = @_;
 
     # Definedness, not truthiness: an explicit falsy reason ('' or 0) is a real
@@ -201,8 +201,8 @@ sub transaction  { $_[0]->active->{+TRANSACTION} }
 sub init {
     my $self = shift;
 
-    my $src = $self->{+SOURCE} or confess "'source' is required";
-    my $con = $self->{+CONNECTION}  or confess "'connection' is required";
+    my $src = $self->{+SOURCE}     or confess "'source' is required";
+    my $con = $self->{+CONNECTION} or confess "'connection' is required";
 
     my ($src_sub, $src_obj);
     if ((reftype($src) // '') eq 'CODE') {
@@ -230,8 +230,8 @@ sub init {
     croak "'connection' must be either a blessed instance of 'DBIx::QuickORM::Connection', or a coderef that returns such an object"
         unless $con_obj && blessed($con_obj) && $con_obj->isa('DBIx::QuickORM::Connection');
 
-    $self->{+CONNECTION}  = $con_sub;
-    $self->{+SOURCE} = $src_sub;
+    $self->{+CONNECTION} = $con_sub;
+    $self->{+SOURCE}     = $src_sub;
 
     # Rebuild any provided stack through _up_state so carrier frames are
     # inserted for open transactions; the stack must mirror txn nesting.
@@ -256,13 +256,13 @@ row is invalid unless C<no_fatal> is set, in which case it returns nothing.
 =cut
 
 sub active {
-    my $self = shift;
+    my $self   = shift;
     my %params = @_;
 
     my $stack = $self->{+STACK};
     while (@$stack) {
         my $frame = $stack->[0];
-        my $txn = $frame->{+TRANSACTION} or last;    # No txn, base state
+        my $txn   = $frame->{+TRANSACTION} or last;    # No txn, base state
 
         # A dataless frame on top means every frame that held this row's data
         # was discarded with a rolled-back transaction; it cannot represent
@@ -272,10 +272,10 @@ sub active {
             next;
         }
 
-        my $res = $txn->result // last;    # Undef means still open
+        my $res  = $txn->result // last;    # Undef means still open
         my $done = shift @$stack;
 
-        next unless $res;    # Rolled back, discard the frame
+        next unless $res;                   # Rolled back, discard the frame
 
         if (@$stack) {
             # Committed: fold into the immediate next frame only. If that
@@ -369,8 +369,8 @@ sub compare_field {
     my $self = shift;
     my ($field, $ah, $bh, $source, $connection) = @_;
 
-    $source //= $self->source;
-    $connection  //= $self->connection;
+    $source     //= $self->source;
+    $connection //= $self->connection;
 
     my $affinity = $source->field_affinity($field, $connection->dialect);
     my $type     = $source->field_type($field);
@@ -455,9 +455,9 @@ sub _fill_frames {
     my $self = shift;
     my ($txn) = @_;
 
-    my $stack = $self->{+STACK};
-    my $below_txn = @$stack ? $stack->[0]->{+TRANSACTION} : undef;
-    my $below_id  = $below_txn ? $below_txn->id : undef;
+    my $stack     = $self->{+STACK};
+    my $below_txn = @$stack    ? $stack->[0]->{+TRANSACTION} : undef;
+    my $below_id  = $below_txn ? $below_txn->id              : undef;
 
     for my $open (@{$self->connection->transactions}) {
         next unless $open && !defined($open->result);

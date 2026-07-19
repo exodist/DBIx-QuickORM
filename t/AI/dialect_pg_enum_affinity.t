@@ -68,8 +68,9 @@ my @scalar_warned = grep { /'(?:color|inet|point|int4range)'/ } @type_warnings;
 is(\@scalar_warned, [], "enum/domain/range/network/geometric types resolve without a warning")
     or diag("unexpected warnings: @scalar_warned");
 
-ok((grep { /'_int4'/ } @type_warnings),
-    "an array column still warns (DBD::Pg returns an arrayref; it needs a Type)")
-    or diag("array warning missing; got: @type_warnings");
+ok(
+    (grep { /'_int4'/ } @type_warnings),
+    "an array column still warns (DBD::Pg returns an arrayref; it needs a Type)"
+) or diag("array warning missing; got: @type_warnings");
 
 done_testing;

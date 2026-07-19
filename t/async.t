@@ -26,8 +26,8 @@ do_for_all_dbs {
         autofill;
     };
 
-    ok(my $orm = orm('my_orm')->connect, "Got a connection");
-    ok(my $row = $orm->handle('example')->insert({name => 'a'}), "Inserted a row");
+    ok(my $orm  = orm('my_orm')->connect, "Got a connection");
+    ok(my $row  = $orm->handle('example')->insert({name => 'a'}), "Inserted a row");
     ok(my $row2 = $orm->handle('example')->insert({name => 'b'}), "Inserted a row");
     ok(my $row3 = $orm->handle('example')->insert({name => 'c'}), "Inserted a row");
 
@@ -43,12 +43,12 @@ do_for_all_dbs {
 
     my $counter = 0;
     my $ready;
-    until($ready = $async->ready) {
+    until ($ready = $async->ready) {
         $counter++;
         sleep 0.1 if $counter > 1;
     }
 
-    ok($nasync, "We were in a sync query back when we stashed the value");
+    ok($nasync,         "We were in a sync query back when we stashed the value");
     ok(!$orm->in_async, "Async query is over");
 
     ok($counter > 1, "We waited at least once ($counter)");
@@ -58,10 +58,10 @@ do_for_all_dbs {
 
     is(blessed($async), 'DBIx::QuickORM::Row::Async', "Still async");
     my $copy = $async->row;
-    is($async->field('name'), 'a', "Can get value");
-    is(blessed($async), 'DBIx::QuickORM::Row', "Not async anymore!");
+    is($async->field('name'), 'a',                   "Can get value");
+    is(blessed($async),       'DBIx::QuickORM::Row', "Not async anymore!");
     ref_is($async, $row, "Same ref");
-    ref_is($copy, $row, "Same ref");
+    ref_is($copy,  $row, "Same ref");
 
     is(blessed($other_ref), 'DBIx::QuickORM::Row::Async', "Other ref is unchanged");
 
@@ -77,11 +77,11 @@ do_for_all_dbs {
     );
 
     my $async4 = $orm->async(example => (where => {}, order_by => ['name']))->iterator;
-    is($async4->next->field('name'), 'a', "Got a");
-    is($async4->next->field('name'), 'b', "Got b");
-    is($async4->next->field('name'), 'c', "Got c");
-    is($async4->next, undef, "Out of rows");
-    is($async4->next, undef, "Out of rows");
+    is($async4->next->field('name'), 'a',   "Got a");
+    is($async4->next->field('name'), 'b',   "Got b");
+    is($async4->next->field('name'), 'c',   "Got c");
+    is($async4->next,                undef, "Out of rows");
+    is($async4->next,                undef, "Out of rows");
 };
 
 done_testing;

@@ -18,12 +18,13 @@ sub introspect_queries {
     my ($open) = @_;
 
     my $count = 0;
-    my $con = DBIx::QuickORM->quick(
+    my $con   = DBIx::QuickORM->quick(
         connect => sub {
             my $dbh = $open->();
             $dbh->{Callbacks} = {
-                map { $_ => sub { $count++; return } }
-                    qw/prepare do selectrow_array selectrow_arrayref selectall_arrayref selectcol_arrayref/
+                map {
+                    $_ => sub { $count++; return }
+                } qw/prepare do selectrow_array selectrow_arrayref selectall_arrayref selectcol_arrayref/
             };
             return $dbh;
         },
@@ -51,15 +52,15 @@ sub check_flavor {
     my %a = @_;
 
     subtest $a{name} => sub {
-        { my $dbh = $a{open}->(); make_range($dbh, 1, 2,  %{$a{cols} // {}}); $dbh->disconnect; }
+        { my $dbh = $a{open}->(); make_range($dbh, 1, 2, %{$a{cols} // {}}); $dbh->disconnect; }
         my ($q2, $t2) = introspect_queries($a{open});
 
         { my $dbh = $a{open}->(); make_range($dbh, 3, 25, %{$a{cols} // {}}); $dbh->disconnect; }
         my ($q25, $t25) = introspect_queries($a{open});
 
-        is($t2,  2,  "2 tables introspected");
-        is($t25, 25, "25 tables introspected");
-        is($q2, $q25, "round-trip count is constant: $q2 (2 tables) == $q25 (25 tables)");
+        is($t2,  2,    "2 tables introspected");
+        is($t25, 25,   "25 tables introspected");
+        is($q2,  $q25, "round-trip count is constant: $q2 (2 tables) == $q25 (25 tables)");
         cmp_ok($q25, '<', $t25, "sub-linear: $q25 round trips for $t25 tables (was O(N) per-table)");
     };
 }
@@ -81,7 +82,7 @@ SKIP: {
     skip "DBD::DuckDB required" unless eval { require DBD::DuckDB; 1 };
     my $dir = tempdir(CLEANUP => 1);
     my $dsn = "dbi:DuckDB:dbname=$dir/rt.duckdb";
-    my $ok = eval {
+    my $ok  = eval {
         check_flavor(
             name => 'duckdb',
             open => sub { DBI->connect($dsn, '', '', {RaiseError => 1, PrintError => 0, AutoCommit => 1}) },

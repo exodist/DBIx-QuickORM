@@ -33,6 +33,7 @@ do_for_all_dbs {
         qr/Cannot generate the 'dup' accessor.*both map to it/s,
         "two columns mapping to the same accessor name croak instead of silently dropping one",
     );
-} 'sqlite';
+}
+'sqlite';
 
 done_testing;

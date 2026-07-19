@@ -783,7 +783,7 @@ sub handle {
         $class = $in;
     }
 
-    my $clone = { $self ? %$self : () };
+    my $clone = {$self ? %$self : ()};
 
     delete $clone->{+WHERE} if $clone->{+ROW};
 
@@ -793,7 +793,10 @@ sub handle {
     $flags{unknown_arg}    = sub { croak "$_[1] is not a recognized handle-attribute or table name" };
     $flags{row_and_where}  = sub { croak "Cannot provide both a 'where' and a 'row'" };
     $flags{row_and_source} = sub { croak "Cannot provide both a 'source' and a 'row'" };
-    $flags{bad_override}   = sub { my ($self, $key, @args) = @_; croak "Handle already has a '$key' set (" . join(', ' => map { defined($_) ? ( (blessed($_) && $_->can('display')) ? $_->display : "'$_'" ) : 'undef'} @args) . ")" };
+    $flags{bad_override}   = sub {
+        my ($self, $key, @args) = @_;
+        croak "Handle already has a '$key' set (" . join(', ' => map { defined($_) ? ((blessed($_) && $_->can('display')) ? $_->display : "'$_'") : 'undef' } @args) . ")";
+    };
     $flags{allow_override} = 1;
 
     my %set;
@@ -838,7 +841,7 @@ sub handle {
 
                 if ($arg->DOES('DBIx::QuickORM::Role::Row')) {
                     $flags{bad_override}->($clone, ROW() => $clone->{+ROW}, $arg) if $clone->{+ROW} && !$flags{allow_override};
-                    $flags{row_and_where}->($clone) if $set{+WHERE};
+                    $flags{row_and_where}->($clone)                               if $set{+WHERE};
 
                     if ($set{+SOURCE}) {
                         my $s1 = $clone->{+SOURCE};
@@ -874,7 +877,7 @@ sub handle {
                 }
 
                 $flags{bad_override}->($clone, WHERE() => $clone->{+WHERE}, $arg) if $clone->{+WHERE} && !$flags{allow_override};
-                $flags{row_and_where}->($clone) if $set{+ROW};
+                $flags{row_and_where}->($clone)                                   if $set{+ROW};
                 $set{+WHERE}++;
                 $clone->{+WHERE} = $arg;
                 delete $clone->{+ROW};
@@ -1074,14 +1077,14 @@ sub auto_refresh {
 sub no_auto_refresh {
     my $self = shift;
     croak "Must not be called in void context" unless defined wantarray;
-    return $self unless $self->{+AUTO_REFRESH};
+    return $self                               unless $self->{+AUTO_REFRESH};
     return $self->clone(AUTO_REFRESH() => 0);
 }
 
 sub sync {
     my $self = shift;
     croak "Must not be called in void context" unless defined wantarray;
-    return $self unless $self->{+FORKED} || $self->{+ASYNC} || $self->{+ASIDE};
+    return $self                               unless $self->{+FORKED} || $self->{+ASYNC} || $self->{+ASIDE};
     return $self->clone(FORKED() => 0, ASYNC() => 0, ASIDE() => 0);
 }
 
@@ -1297,35 +1300,35 @@ sub sql_builder {
 
     return $self->clone(SQL_BUILDER() => $_[0]) if @_;
 
-    return $self->{+SQL_BUILDER} if $self->{+SQL_BUILDER}; # Directly set
+    return $self->{+SQL_BUILDER} if $self->{+SQL_BUILDER};    # Directly set
     return $self->{+SQL_BUILDER_CACHE} //= $self->_sql_builder;
 }
 
 sub connection {
     my $self = shift;
     croak "Must not be called in void context" unless defined wantarray;
-    return $self->{+CONNECTION} unless @_;
+    return $self->{+CONNECTION}                unless @_;
     return $self->clone(CONNECTION() => $_[0]);
 }
 
 sub source {
     my $self = shift;
     croak "Must not be called in void context" unless defined wantarray;
-    return $self->{+SOURCE} unless @_;
+    return $self->{+SOURCE}                    unless @_;
     return $self->clone(SOURCE() => $_[0]);
 }
 
 sub row {
     my $self = shift;
     croak "Must not be called in void context" unless defined wantarray;
-    return $self->{+ROW} unless @_;
+    return $self->{+ROW}                       unless @_;
     return $self->clone(ROW() => $_[0], WHERE() => undef);
 }
 
 sub fields {
     my $self = shift;
     croak "Must not be called in void context" unless defined wantarray;
-    return $self->{+FIELDS} unless @_;
+    return $self->{+FIELDS}                    unless @_;
 
     return $self->clone(FIELDS() => $_[0]) if @_ == 1 && ref($_[0]) eq 'ARRAY';
 
@@ -1338,48 +1341,48 @@ sub fields {
 sub omit {
     my $self = shift;
     croak "Must not be called in void context" unless defined wantarray;
-    return $self->{+OMIT} unless @_;
+    return $self->{+OMIT}                      unless @_;
 
     return $self->clone(OMIT() => $_[0]) if @_ == 1 && ref($_[0]) eq 'ARRAY';
 
-    my $cur = $self->{+OMIT};
+    my $cur  = $self->{+OMIT};
     my @omit = ref($cur) eq 'HASH' ? keys %$cur : @{$cur // []};
     push @omit => @_;
-    return $self->clone(OMIT() => \@omit)
+    return $self->clone(OMIT() => \@omit);
 }
 
 sub limit {
     my $self = shift;
     croak "Must not be called in void context" unless defined wantarray;
-    return $self->{+LIMIT} unless @_;
+    return $self->{+LIMIT}                     unless @_;
     return $self->clone(LIMIT() => $_[0]);
 }
 
 sub offset {
     my $self = shift;
     croak "Must not be called in void context" unless defined wantarray;
-    return $self->{+OFFSET} unless @_;
+    return $self->{+OFFSET}                    unless @_;
     return $self->clone(OFFSET() => $_[0]);
 }
 
 sub where {
     my $self = shift;
     croak "Must not be called in void context" unless defined wantarray;
-    return $self->{+WHERE} unless @_;
+    return $self->{+WHERE}                     unless @_;
     return $self->clone(WHERE() => $_[0], ROW() => undef);
 }
 
 sub target {
     my $self = shift;
     croak "Must not be called in void context" unless defined wantarray;
-    return $self->{+TARGET} unless @_;
+    return $self->{+TARGET}                    unless @_;
     return $self->clone(TARGET() => $_[0]);
 }
 
 sub order_by {
     my $self = shift;
     croak "Must not be called in void context" unless defined wantarray;
-    return $self->{+ORDER_BY} unless @_;
+    return $self->{+ORDER_BY}                  unless @_;
     return $self->clone(ORDER_BY() => @_ > 1 ? [@_] : $_[0]);
 }
 
@@ -1450,7 +1453,7 @@ a source with or without it:
 sub subquery_alias {
     my $self = shift;
     croak "Must not be called in void context" unless defined wantarray;
-    return $self->{+SUBQUERY_ALIAS} unless @_;
+    return $self->{+SUBQUERY_ALIAS}            unless @_;
     return $self->clone(SUBQUERY_ALIAS() => $_[0]);
 }
 
@@ -1502,9 +1505,9 @@ sub has_field {
 }
 
 sub field_type {
-    my $self = shift;
+    my $self    = shift;
     my ($field) = @_;
-    my $source = $self->{+SOURCE};
+    my $source  = $self->{+SOURCE};
     return undef unless $source && $source->has_field($field);
     return $source->field_type($field);
 }
@@ -1559,10 +1562,10 @@ True if the handle is allowed to use internal transactions.
 
 =cut
 
-sub is_sync   { !($_[0]->{+FORKED} || $_[0]->{+ASYNC} || $_[0]->{+ASIDE}) }
-sub is_async  { $_[0]->{+ASYNC} }
-sub is_aside  { $_[0]->{+ASIDE} }
-sub is_forked { $_[0]->{+FORKED} }
+sub is_sync                     { !($_[0]->{+FORKED} || $_[0]->{+ASYNC} || $_[0]->{+ASIDE}) }
+sub is_async                    { $_[0]->{+ASYNC} }
+sub is_aside                    { $_[0]->{+ASIDE} }
+sub is_forked                   { $_[0]->{+FORKED} }
 sub using_internal_transactions { $_[0]->{+INTERNAL_TRANSACTIONS} ? 1 : 0 }
 
 #######################
@@ -1610,9 +1613,9 @@ Build a statement handle for the corresponding execution mode.
 =cut
 
 sub _has_pk {
-    my $self = shift;
+    my $self      = shift;
     my $pk_fields = $self->{+SOURCE}->primary_key;
-    my $has_pk = $pk_fields && @$pk_fields;
+    my $has_pk    = $pk_fields && @$pk_fields;
     return $has_pk ? $pk_fields : 0;
 }
 
@@ -1647,12 +1650,12 @@ sub _do_binds {
     my $dialect   = $self->dialect;
     my $quote_bin = $dialect->quote_binary_data;
 
-    for my $item  (@$bind) {
+    for my $item (@$bind) {
         my ($field, $val, $param, $type) = @{$item}{qw/field value param type/};
 
         my @args;
         if ($type eq 'field') {
-            my $affinity = $source->field_affinity($field, $dialect);
+            my $affinity      = $source->field_affinity($field, $dialect);
             my %conflate_args = (
                 affinity => $affinity,
                 field    => $field,
@@ -1709,12 +1712,12 @@ sub _make_async_sth {
 
     my ($dbh, $class, $meth);
     if ($self->{+ASIDE}) {
-        $meth = 'add_aside';
+        $meth  = 'add_aside';
         $dbh   = $con->aside_dbh;
         $class = 'DBIx::QuickORM::STH::Aside';
     }
     else {
-        $meth = 'set_async';
+        $meth  = 'set_async';
         $dbh   = $con->dbh;
         $class = 'DBIx::QuickORM::STH::Async';
     }
@@ -1906,33 +1909,33 @@ exists in the database, use C<find_or_insert> or C<update_or_insert>.
 =cut
 
 sub by_id {
-    my $id = pop;
+    my $id   = pop;
     my $self = shift->handle(@_);
 
     croak "Cannot call by_id() on a handle with a where clause"    if $self->{+WHERE};
     croak "Cannot call by_id() on a handle with an associated row" if $self->{+ROW};
 
-    my $source = $self->{+SOURCE};
+    my $source    = $self->{+SOURCE};
     my $pk_fields = $self->_has_pk or croak "Cannot call by_id() on a source that has no primary key";
 
     my $where;
     my $cacheable = 1;
-    my $ref = ref($id);
+    my $ref       = ref($id);
     if ($ref eq 'HASH') {
         $where = $id;
         croak "Missing primary key field '$_' in by_id() hash" for grep { !exists $where->{$_} } @$pk_fields;
-        $id = [ map { $where->{$_} } @$pk_fields ];
+        $id        = [map { $where->{$_} } @$pk_fields];
         $cacheable = 0 if keys(%$where) != @$pk_fields;
     }
     elsif ($ref eq 'ARRAY') {
         croak "Incorrect primary key field count in by_id(): expected " . scalar(@$pk_fields) . ", got " . scalar(@$id)
             unless @$id == @$pk_fields;
-        $where = +{ mesh($pk_fields, $id) };
+        $where = +{mesh($pk_fields, $id)};
     }
     elsif (!$ref) {
         croak "Scalar by_id() can only be used with a single-column primary key" unless @$pk_fields == 1;
-        $id = [ $id ];
-        $where = +{ mesh($pk_fields, $id) };
+        $id    = [$id];
+        $where = +{mesh($pk_fields, $id)};
     }
 
     croak "Unrecognized primary key format: $id" unless ref($id) eq 'ARRAY';
@@ -2012,14 +2015,14 @@ sub _row_or_hashref {
         my $item = shift @_;
 
         if (my $r = ref($item)) {
-            return $self->row($item) if blessed($item) && $item->DOES('DBIx::QuickORM::Role::Row');
+            return $self->row($item)   if blessed($item) && $item->DOES('DBIx::QuickORM::Role::Row');
             return $self->$meth($item) if $r eq 'HASH';
         }
 
         croak "'$item' is not a row or hashref";
     }
 
-    return $self->$meth({ @_ });
+    return $self->$meth({@_});
 }
 
 =pod
@@ -2142,7 +2145,7 @@ sub _write_has_literal {
 }
 
 sub _insert_and_refresh {
-    my $self = shift;
+    my $self   = shift;
     my %params = @_;
 
     croak "Cannot refresh a row without a primary key" unless $self->_has_pk;
@@ -2162,7 +2165,7 @@ sub _insert_and_refresh {
 }
 
 sub _source_volatile_columns {
-    my $self = shift;
+    my $self   = shift;
     my $source = $self->{+SOURCE};
     return () unless $source->can('columns');
     return grep { $_->can('volatile') && $_->volatile } $source->columns;
@@ -2185,7 +2188,7 @@ sub _volatile_field_names {
 }
 
 sub _insert {
-    my $self = shift;
+    my $self   = shift;
     my %params = @_;
 
     my $upsert = $params{upsert};
@@ -2205,23 +2208,23 @@ sub _insert {
     }
 
     if (my $row = $self->{+ROW}) {
-        croak "Cannot provide both a row and data to insert()" if $data;
+        croak "Cannot provide both a row and data to insert()"                              if $data;
         croak "Cannot " . ($upsert ? 'upsert' : 'insert') . " a row that is already stored" if $row->in_storage;
         $data = $row->row_data_obj->pending_data or croak "Row has no pending data to insert";
     }
 
-    croak "No data provided to insert" unless $data;
+    croak "No data provided to insert"      unless $data;
     croak "Refusing to insert an empty row" unless keys %$data;
 
     # Defaults are added and generated columns removed below; work on a copy
     # so the caller's hashref (or the row's pending data) is never mutated.
-    $data = { %$data };
+    $data = {%$data};
 
     my $source  = $self->{+SOURCE};
     my $dialect = $self->dialect;
 
     my $builder_args = $self->_builder_args;
-    my $fields  = $builder_args->{fields};
+    my $fields       = $builder_args->{fields};
 
     for my $col ($source->columns) {
         my $def  = $col->perl_default or next;
@@ -2236,7 +2239,7 @@ sub _insert {
     delete $data->{$_} for grep { $source->field_is_generated($_) } keys %$data;
     croak "Refusing to insert an empty row" unless keys %$data;
 
-    my $has_pk = $self->_has_pk;
+    my $has_pk  = $self->_has_pk;
     my $has_ret = $dialect->supports_returning_insert;
 
     if ($has_pk && @$has_pk > 1 && !$has_ret) {
@@ -2261,15 +2264,14 @@ sub _insert {
         my %seen;
         # @fields might omit some fields specified in $data, so we want to include any that were in data
         $builder_args->{returning} = [
-            grep { !$seen{$_}++ }
-                @$has_pk,
-                ($ret_trusted && $self->{+AUTO_REFRESH} ? (@$fields, keys %$data) : ()),
+            grep { !$seen{$_}++ } @$has_pk,
+            ($ret_trusted && $self->{+AUTO_REFRESH} ? (@$fields, keys %$data) : ()),
         ];
     }
 
     my $meth = $upsert ? 'qorm_upsert' : 'qorm_insert';
-    my $sql = $self->sql_builder->$meth(%$builder_args);
-    my $sth = $self->_make_sth(
+    my $sql  = $self->sql_builder->$meth(%$builder_args);
+    my $sth  = $self->_make_sth(
         $sql,
         only_one => 1,
         on_ready => sub {
@@ -2281,30 +2283,30 @@ sub _insert {
             # Add generated PKs, mixed with insert values
             if ($builder_args->{returning}) {
                 $fetched  = $self->sql_builder->qorm_row_to_orm($self->{+SOURCE}, $sth->fetchrow_hashref);
-                $row_data = { %$data, %$fetched };
+                $row_data = {%$data, %$fetched};
             }
-            elsif($has_pk) {
-                $row_data = { %$data };
+            elsif ($has_pk) {
+                $row_data = {%$data};
                 unless (defined $row_data->{$has_pk->[0]}) {
                     my $kv = $dbh->last_insert_id(undef, undef, $self->{+SOURCE}->source_db_moniker);
                     $row_data->{$has_pk->[0]} = $kv;
                 }
             }
             else {
-                $row_data = { %$data };
+                $row_data = {%$data};
             }
 
             # RETURNING (above) fills literal write values with the
             # database-computed result. Drop any literal not returned so a later
             # read fetches it on demand.
-            delete @{$row_data}{ grep { literal_write_value($row_data->{$_}) } keys %$row_data };
+            delete @{$row_data}{grep { literal_write_value($row_data->{$_}) } keys %$row_data};
 
             # An omit+volatile column: its sent value is neither trusted nor
             # eagerly fetched. Drop it so the next access lazily fetches the real
             # stored value. A non-omitted volatile value the caller sent is
             # trusted (kept), and a non-omitted volatile column that was not sent
             # is simply absent here and lazily fetches on access.
-            delete @{$row_data}{ @omit_volatile };
+            delete @{$row_data}{@omit_volatile};
 
             my $sent = 0;
             return sub { $sent++ ? () : $row_data };
@@ -2524,7 +2526,7 @@ sub delete {
                 my $row_sql = $self->sql_builder->qorm_select(%$builder_args, fields => $has_pk);
                 my ($row_sth, $row_res) = $self->_execute($self->{+CONNECTION}->dbh, $row_sql);
                 $rows = $row_sth->fetchall_arrayref({});
-                $sth = $self->_make_sth($sql, on_ready => $finish, no_rows => 1);
+                $sth  = $self->_make_sth($sql, on_ready => $finish, no_rows => 1);
             },
             die => "Cannot delete without a specific row on a database that does not support 'returning on delete' when internal transactions are disabled",
         );
@@ -2539,7 +2541,7 @@ sub delete {
 
 sub update {
     my $changes;
-    my $self = shift->_row_or_hashref(sub {$changes = pop; $_[0]}, @_);
+    my $self = shift->_row_or_hashref(sub { $changes = pop; $_[0] }, @_);
 
     my $con = $self->{+CONNECTION};
     $con->pid_and_async_check;
@@ -2572,17 +2574,17 @@ sub update {
     croak "No changes for update"                    unless $changes;
     croak "Changes must be a hashref (got $changes)" unless ref($changes) eq 'HASH';
 
-    my $sync              = $self->is_sync;
-    my $dialect           = $self->dialect;
-    my $pk_fields         = $self->_has_pk;
-    my $builder_args      = $self->_builder_args;
-    my $source            = $self->{+SOURCE};
+    my $sync         = $self->is_sync;
+    my $dialect      = $self->dialect;
+    my $pk_fields    = $self->_has_pk;
+    my $builder_args = $self->_builder_args;
+    my $source       = $self->{+SOURCE};
 
     # Drop database-generated columns from the update set; the database will
     # reject any explicit write, and they cannot end up as legitimate pending
     # data (the row layer croaks if a setter targets one), so silently
     # filtering keeps the contract symmetric with insert/upsert.
-    $changes = { map { $_ => $changes->{$_} } grep { !$source->field_is_generated($_) } keys %$changes };
+    $changes = {map { $_ => $changes->{$_} } grep { !$source->field_is_generated($_) } keys %$changes};
 
     croak "Changes may not be empty" unless keys %$changes;
     my $do_cache          = $pk_fields && @$pk_fields && $con->state_does_cache;
@@ -2610,7 +2612,7 @@ sub update {
     my $db_returning = @readback_fields && $row && $sync && $pk_fields && @$pk_fields && $dialect->supports_returning_update && $dialect->returning_reflects_write($source);
     if ($db_returning) {
         my %seen;
-        $builder_args->{returning} = [ grep { !$seen{$_}++ } @$pk_fields, @readback_fields ];
+        $builder_args->{returning} = [grep { !$seen{$_}++ } @$pk_fields, @readback_fields];
     }
 
     my $sql = $self->sql_builder->qorm_update(%$builder_args, update => $changes);
@@ -2620,12 +2622,12 @@ sub update {
 
         my ($old_pk, $new_pk, $fetched);
         if (blessed($row)) {
-            $old_pk = $changes_pk_fields ? [ $row->primary_key_value_list ] : undef;
-            $fetched = { %{$row->stored_data}, %$changes};
+            $old_pk  = $changes_pk_fields ? [$row->primary_key_value_list] : undef;
+            $fetched = {%{$row->stored_data}, %$changes};
         }
         else {
-            $old_pk = $changes_pk_fields ? [ map { $row->{$_} } @$pk_fields ] : undef;
-            $fetched = { %$row, %$changes };
+            $old_pk  = $changes_pk_fields ? [map { $row->{$_} } @$pk_fields] : undef;
+            $fetched = {%$row, %$changes};
         }
 
         my $got = $db_row ? $self->sql_builder->qorm_row_to_orm($source, $db_row) : {};
@@ -2646,12 +2648,12 @@ sub update {
             my %is_pk = map { $_ => 1 } @{$pk_fields || []};
             for my $v (@volatile_names) {
                 next if $is_pk{$v};
-                if   (exists $got->{$v}) { $fetched->{$v} = $got->{$v} }
-                else                     { delete $fetched->{$v} }
+                if (exists $got->{$v}) { $fetched->{$v} = $got->{$v} }
+                else                   { delete $fetched->{$v} }
             }
         }
 
-        $new_pk = $changes_pk_fields ? [ map { $fetched->{$_} } @$pk_fields ] : undef;
+        $new_pk = $changes_pk_fields ? [map { $fetched->{$_} } @$pk_fields] : undef;
 
         # Pass the row through so its own state is updated; without it only
         # the cache layer (when present) would see the change and the
@@ -2718,8 +2720,8 @@ sub update {
             sub {
                 my $row_sql = $self->sql_builder->qorm_select(%$builder_args, fields => $pk_fields);
                 my ($row_sth, $row_res) = $self->_execute($self->{+CONNECTION}->dbh, $row_sql);
-                $rows = [ map { $self->sql_builder->qorm_row_to_orm($source, $_) } @{$row_sth->fetchall_arrayref({})} ];
-                $sth = $self->_make_sth($sql, on_ready => $finish, no_rows => 1);
+                $rows = [map { $self->sql_builder->qorm_row_to_orm($source, $_) } @{$row_sth->fetchall_arrayref({})}];
+                $sth  = $self->_make_sth($sql, on_ready => $finish, no_rows => 1);
             },
             die => "Cannot update without a specific row when internal transactions are disabled",
         );
@@ -2745,9 +2747,9 @@ sub cas {
 
     croak "Cannot use cas() through a derived-table (subquery) source" unless $self->{+SOURCE}->is_writable;
 
-    croak "cas() requires a changes hashref"           unless ref($changes) eq 'HASH';
-    croak "cas() is not supported with data_only set"  if $self->{+DATA_ONLY};
-    croak "cas() is not supported with forked handles" if $self->is_forked;
+    croak "cas() requires a changes hashref" unless ref($changes) eq 'HASH';
+    croak "cas() is not supported with data_only set"                  if $self->{+DATA_ONLY};
+    croak "cas() is not supported with forked handles"                 if $self->is_forked;
     croak "cas() with a 'limit' clause is not currently supported"     if defined $self->{+LIMIT};
     croak "cas() with an 'offset' clause is not currently supported"   if defined $self->{+OFFSET};
     croak "cas() with an 'order_by' clause is not currently supported" if $self->{+ORDER_BY};
@@ -2872,9 +2874,9 @@ sub _cas_inputs {
 
     if (my $row = $self->{+ROW}) {
         my $ref = ref $input;
-        return ($row, $input, undef)   if $ref eq 'HASH';
-        return ($row, undef, $input)   if $ref eq 'ARRAY';
-        return ($row, undef, [$input]) if !$ref && defined $input;
+        return ($row, $input, undef)    if $ref eq 'HASH';
+        return ($row, undef,  $input)   if $ref eq 'ARRAY';
+        return ($row, undef,  [$input]) if !$ref && defined $input;
         croak "cas() on a row handle needs a where hashref, a field-name arrayref, or a field name";
     }
 
@@ -3076,11 +3078,11 @@ sub _cas_sync_row {
     my @literal = grep { literal_write_value($changes->{$_}) } keys %$changes;
 
     my $changes_pk = grep { exists $changes->{$_} } @$pk_fields;
-    my $fetched    = { %{$row->stored_data}, %$changes };
+    my $fetched    = {%{$row->stored_data}, %$changes};
     delete @{$fetched}{@literal} if @literal;
 
-    my $old_pk = $changes_pk ? [ $row->primary_key_value_list ]      : undef;
-    my $new_pk = $changes_pk ? [ map { $fetched->{$_} } @$pk_fields ] : undef;
+    my $old_pk = $changes_pk ? [$row->primary_key_value_list]       : undef;
+    my $new_pk = $changes_pk ? [map { $fetched->{$_} } @$pk_fields] : undef;
 
     $self->{+CONNECTION}->state_update_row(
         old_primary_key => $old_pk,
@@ -3138,7 +3140,7 @@ sub _do_select {
     my $row          = $self->{+ROW};
     my $builder_args = $self->_builder_args;
 
-    my $sql = $self->sql_builder->qorm_select(%$builder_args);
+    my $sql     = $self->sql_builder->qorm_select(%$builder_args);
     my $builder = $self->sql_builder;
     return $self->_make_sth(
         $sql,
@@ -3363,7 +3365,7 @@ sub _count_expression {
         my $as = $source->order->[0];
         $pk_source = $source->components->{$as}->{table};
         # Quote the alias so it matches the alias the join's FROM clause emits.
-        $prefix    = $dbh->quote_identifier($as) . ".";
+        $prefix = $dbh->quote_identifier($as) . ".";
     }
     elsif ($self->{+DISTINCT}) {
         $pk_source = $source;
@@ -3374,8 +3376,8 @@ sub _count_expression {
     }
 
     my $pk = $pk_source->primary_key;
-    croak "Cannot count distinct rows on a source without a primary key"        unless $pk && @$pk;
-    croak "Cannot count distinct rows on a source with a compound primary key"  if @$pk > 1;
+    croak "Cannot count distinct rows on a source without a primary key" unless $pk && @$pk;
+    croak "Cannot count distinct rows on a source with a compound primary key" if @$pk > 1;
 
     # Quote the column so a reserved-word or mixed-case primary key still
     # produces valid SQL.

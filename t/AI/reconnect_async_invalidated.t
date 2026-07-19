@@ -10,8 +10,9 @@ use DBIx::QuickORM::STH::Async;
 # async_* methods die if reached, so they need no real async-capable driver.
 
 {
+
     package Fake::Dialect;
-    sub new { bless {}, shift }
+    sub new                    { bless {}, shift }
     sub async_ready            { die "async_ready called on an invalidated handle\n" }
     sub async_result           { die "async_result called on an invalidated handle\n" }
     sub async_cancel           { die "async_cancel called on an invalidated handle\n" }
@@ -19,6 +20,7 @@ use DBIx::QuickORM::STH::Async;
 }
 
 {
+
     package Fake::Con;
     sub new         { bless {cleared => 0}, shift }
     sub clear_async { $_[0]->{cleared}++ }
@@ -67,9 +69,9 @@ subtest finalize_is_clean => sub {
     local $SIG{__WARN__} = sub { push @warns, @_ };
 
     ok(lives { $sth->finalize_invalidated }, "finalize_invalidated does not touch the dead driver");
-    ok($sth->done, "handle is marked done");
-    is($con->{cleared}, 1, "the async slot was released on the connection");
-    is(\@warns, [], "no warnings emitted");
+    ok($sth->done,                           "handle is marked done");
+    is($con->{cleared}, 1,  "the async slot was released on the connection");
+    is(\@warns,         [], "no warnings emitted");
 };
 
 subtest destroy_is_clean => sub {
@@ -85,8 +87,8 @@ subtest destroy_is_clean => sub {
         # cancelling the dead driver, and without warning.
     }
 
-    is($con->{cleared}, 1, "DESTROY of an invalidated handle released the async slot");
-    is(\@warns, [], "DESTROY of an invalidated handle is silent");
+    is($con->{cleared}, 1,  "DESTROY of an invalidated handle released the async slot");
+    is(\@warns,         [], "DESTROY of an invalidated handle is silent");
 };
 
 done_testing;

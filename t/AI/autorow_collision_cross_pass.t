@@ -47,13 +47,13 @@ subtest collision_across_passes => sub {
     );
 
     ok(lives { $autofill->define_autorow($row_class, $pass1) }, "first pass installs the column accessor") or note $@;
-    ok($row_class->can('foo'), "the 'foo' column accessor exists after pass 1");
+    ok($row_class->can('foo'),                                  "the 'foo' column accessor exists after pass 1");
 
     my $err = dies { $autofill->define_autorow($row_class, $pass2) };
     ok($err, "the second pass croaks on the relationship colliding with the column accessor");
     like($err, qr/Cannot generate the 'foo' accessor/, "diagnostic names the colliding accessor");
-    like($err, qr/column accessor/, "diagnostic mentions the column side of the collision");
-    like($err, qr/relationship to 'others'/, "diagnostic mentions the relationship side of the collision");
+    like($err, qr/column accessor/,                    "diagnostic mentions the column side of the collision");
+    like($err, qr/relationship to 'others'/,           "diagnostic mentions the relationship side of the collision");
 };
 
 subtest no_false_collision => sub {
@@ -70,7 +70,7 @@ subtest no_false_collision => sub {
         links   => [link_to('others', 'others_rel')],
     );
 
-    ok(lives { $autofill->define_autorow($row_class, $pass1) }, "pass 1 is clean") or note $@;
+    ok(lives { $autofill->define_autorow($row_class, $pass1) }, "pass 1 is clean")                                       or note $@;
     ok(lives { $autofill->define_autorow($row_class, $pass2) }, "a non-colliding relationship on pass 2 does not croak") or note $@;
     ok($row_class->can('others_rel'), "the relationship accessor is installed");
 };
@@ -83,18 +83,18 @@ subtest no_leak_across_independent_builds => sub {
     # existed in build 1's schema.
     my $row_class = 'My::AutorowB6::CrossBuild';
 
-    my $build1 = DBIx::QuickORM::Schema::Autofill->new(types => {}, affinities => {}, hooks => {}, skip => {});
+    my $build1   = DBIx::QuickORM::Schema::Autofill->new(types => {}, affinities => {}, hooks => {}, skip => {});
     my $b1_table = DBIx::QuickORM::Schema::Table->new(
         name    => 'source',
         columns => {owner => col('owner'), id => col('id')},
     );
     ok(lives { $build1->define_autorow($row_class, $b1_table) }, "build 1 installs the 'owner' column accessor") or note $@;
 
-    my $build2 = DBIx::QuickORM::Schema::Autofill->new(types => {}, affinities => {}, hooks => {}, skip => {});
+    my $build2   = DBIx::QuickORM::Schema::Autofill->new(types => {}, affinities => {}, hooks => {}, skip => {});
     my $b2_table = DBIx::QuickORM::Schema::Table->new(
         name    => 'source',
-        columns => {id => col('id')},                     # no 'owner' column here
-        links   => [link_to('others', 'owner')],          # but a relationship aliased 'owner'
+        columns => {id => col('id')},               # no 'owner' column here
+        links   => [link_to('others', 'owner')],    # but a relationship aliased 'owner'
     );
     ok(
         lives { $build2->define_autorow($row_class, $b2_table) },

@@ -52,14 +52,17 @@ my %VALID_AFFINITY = (
     boolean => 'boolean',
 );
 
-sub valid_affinities  { my %seen; sort grep { !$seen{$_}++ } values %VALID_AFFINITY }
+sub valid_affinities {
+    my %seen;
+    sort grep { !$seen{$_}++ } values %VALID_AFFINITY;
+}
 
 sub validate_affinity { my $affinity = pop or return; return $VALID_AFFINITY{$affinity} }
 
 sub compare_affinity_values {
     my ($valb, $vala, $affinity, $class_or_self) = reverse @_;
 
-    croak "'affinity' is required" unless $affinity;
+    croak "'affinity' is required"              unless $affinity;
     croak "'$affinity' is not a valid affinity" unless $VALID_AFFINITY{$affinity};
 
     # For boolean undef is false, so we do not do the undef check until after
@@ -111,30 +114,30 @@ my %AFFINITY_BY_TYPE = (
     # Numeric
     'double precision' => 'numeric',
 
-    bit     => 'numeric',
-    dec     => 'numeric',
-    decimal => 'numeric',
-    double  => 'numeric',
-    float   => 'numeric',
-    float4  => 'numeric',
-    float8  => 'numeric',
-    hugeint => 'numeric',
-    int     => 'numeric',
-    int2    => 'numeric',
-    int4    => 'numeric',
-    int8    => 'numeric',
-    integer => 'numeric',
-    number  => 'numeric',
-    numeric => 'numeric',
-    real    => 'numeric',
-    serial  => 'numeric',
+    bit         => 'numeric',
+    dec         => 'numeric',
+    decimal     => 'numeric',
+    double      => 'numeric',
+    float       => 'numeric',
+    float4      => 'numeric',
+    float8      => 'numeric',
+    hugeint     => 'numeric',
+    int         => 'numeric',
+    int2        => 'numeric',
+    int4        => 'numeric',
+    int8        => 'numeric',
+    integer     => 'numeric',
+    number      => 'numeric',
+    numeric     => 'numeric',
+    real        => 'numeric',
+    serial      => 'numeric',
     smallserial => 'numeric',
-    smallint => 'numeric',
-    ubigint  => 'numeric',
-    uhugeint => 'numeric',
-    uinteger => 'numeric',
-    usmallint => 'numeric',
-    utinyint  => 'numeric',
+    smallint    => 'numeric',
+    ubigint     => 'numeric',
+    uhugeint    => 'numeric',
+    uinteger    => 'numeric',
+    usmallint   => 'numeric',
+    utinyint    => 'numeric',
 
     # Date/Time
     date        => 'string',
@@ -177,10 +180,10 @@ sub affinity_from_type {
 # type name is not in the name map but the database can tell us its code.
 my %AFFINITY_BY_SQL_TYPE_CODE = (
     (map { $_ => 'numeric' } SQL_TINYINT, SQL_SMALLINT, SQL_INTEGER, SQL_BIGINT, SQL_DECIMAL, SQL_NUMERIC, SQL_FLOAT, SQL_REAL, SQL_DOUBLE),
-    (map { $_ => 'string'  } SQL_CHAR, SQL_VARCHAR, SQL_LONGVARCHAR, SQL_WCHAR, SQL_WVARCHAR, SQL_WLONGVARCHAR, SQL_GUID),
-    (map { $_ => 'binary'  } SQL_BINARY, SQL_VARBINARY, SQL_LONGVARBINARY),
-    (map { $_ => 'boolean' } SQL_BIT, SQL_BOOLEAN),
-    (map { $_ => 'string'  } SQL_TYPE_DATE, SQL_TYPE_TIME, SQL_TYPE_TIMESTAMP, SQL_DATE, SQL_TIME, SQL_TIMESTAMP),
+    (map { $_ => 'string' } SQL_CHAR,      SQL_VARCHAR,   SQL_LONGVARCHAR, SQL_WCHAR, SQL_WVARCHAR, SQL_WLONGVARCHAR, SQL_GUID),
+    (map { $_ => 'binary' } SQL_BINARY,    SQL_VARBINARY, SQL_LONGVARBINARY),
+    (map { $_ => 'boolean' } SQL_BIT,      SQL_BOOLEAN),
+    (map { $_ => 'string' } SQL_TYPE_DATE, SQL_TYPE_TIME, SQL_TYPE_TIMESTAMP, SQL_DATE, SQL_TIME, SQL_TIMESTAMP),
 );
 
 sub affinity_from_sql_type_code {

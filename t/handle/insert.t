@@ -33,23 +33,23 @@ do_for_all_dbs {
     $h = $h->auto_refresh;
 
     my $row3 = $h->insert(name => 'c');
-    is($row3->field('id'), 3, "Got generated primary key");
+    is($row3->field('id'),        3,        "Got generated primary key");
     is($row3->stored_data->{xxx}, 'booger', "Fetched 'xxx' database set value");
 
     # sqlite does not support async
     unless (curdialect() =~ m/sqlite|duckdb/i) {
         subtest async => sub {
-            my $h = $orm->handle('example')->async->auto_refresh;
+            my $h    = $orm->handle('example')->async->auto_refresh;
             my $row4 = $h->insert({name => 'd'});
-            isa_ok($row4->async, ['DBIx::QuickORM::STH', 'DBIx::QuickORM::STH::Async'], "Stored async STH");
-            isa_ok($row4, ['DBIx::QuickORM::Row::Async', 'DBIx::QuickORM::Row'], "got async row");
+            isa_ok($row4->async, ['DBIx::QuickORM::STH',        'DBIx::QuickORM::STH::Async'], "Stored async STH");
+            isa_ok($row4,        ['DBIx::QuickORM::Row::Async', 'DBIx::QuickORM::Row'],        "got async row");
             is($row4->stored_data->{xxx}, 'booger', "Fetched auto-populated value");
             isa_ok($row4, ['DBIx::QuickORM::Row'], "Still a row");
             ok(!$row4->isa('DBIx::QuickORM::Row::Async'), "Not an async row ref anymore");
         };
 
         subtest aside => sub {
-            my $h = $orm->handle('example')->aside->auto_refresh;
+            my $h    = $orm->handle('example')->aside->auto_refresh;
             my $row5 = $h->insert({name => 'e'});
             isa_ok($row5->async, ['DBIx::QuickORM::STH', 'DBIx::QuickORM::STH::Async', 'DBIx::QuickORM::STH::Aside'], "Stored aside STH");
             isa_ok($row5, ['DBIx::QuickORM::Row::Async', 'DBIx::QuickORM::Row'], "got async row");
@@ -59,10 +59,10 @@ do_for_all_dbs {
         };
 
         subtest forked => sub {
-            my $h = $orm->handle('example')->forked->auto_refresh;
+            my $h    = $orm->handle('example')->forked->auto_refresh;
             my $row6 = $h->insert({name => 'f'});
-            isa_ok($row6->async, ['DBIx::QuickORM::STH::Fork'], "Stored forked STH");
-            isa_ok($row6, ['DBIx::QuickORM::Row::Async', 'DBIx::QuickORM::Row'], "got async row");
+            isa_ok($row6->async, ['DBIx::QuickORM::STH::Fork'],                         "Stored forked STH");
+            isa_ok($row6,        ['DBIx::QuickORM::Row::Async', 'DBIx::QuickORM::Row'], "got async row");
             is($row6->stored_data->{xxx}, 'booger', "Fetched auto-populated value");
             isa_ok($row6, ['DBIx::QuickORM::Row'], "Still a row");
             ok(!$row6->isa('DBIx::QuickORM::Row::Async'), "Not an async row ref anymore");

@@ -165,7 +165,7 @@ sub affinity {
     return $self->{+AFFINITY} if $self->{+AFFINITY};
 
     my $debug = $self->{+CREATED} ? " (defined in $self->{+CREATED})" : "";
-    my $type = $self->{+TYPE} or croak "No affinity specified, and no type provided${debug}";
+    my $type  = $self->{+TYPE} or croak "No affinity specified, and no type provided${debug}";
 
     if (ref($type) eq 'SCALAR') {
         $self->{+AFFINITY} //= affinity_from_type($$type);

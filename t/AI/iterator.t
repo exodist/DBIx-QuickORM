@@ -36,28 +36,28 @@ subtest new_validation => sub {
 # ---- next: lazy generation + caching ----
 subtest next_lazy_and_cached => sub {
     my $pulls = 0;
-    my $it = DBIx::QuickORM::Iterator->new(counting_gen([qw/a b c/], \$pulls));
+    my $it    = DBIx::QuickORM::Iterator->new(counting_gen([qw/a b c/], \$pulls));
 
     is($pulls, 0, "generator not pulled at construction");
 
     is($it->next, 'a', "first next() returns first item");
-    is($pulls, 1, "exactly one pull for the first item");
+    is($pulls,    1,   "exactly one pull for the first item");
 
     is($it->next, 'b', "second next() returns second item");
     is($it->next, 'c', "third next() returns third item");
-    is($pulls, 3, "one pull per item");
+    is($pulls,    3,   "one pull per item");
 
     is($it->next, undef, "next() returns undef once exhausted");
-    is($pulls, 4, "one extra pull detected exhaustion");
+    is($pulls,    4,     "one extra pull detected exhaustion");
 
     is($it->next, undef, "next() stays undef after exhaustion");
-    is($pulls, 4, "no further pulls once generator is marked done");
+    is($pulls,    4,     "no further pulls once generator is marked done");
 };
 
 # ---- first: reset and re-walk from cache ----
 subtest first_resets_and_caches => sub {
     my $pulls = 0;
-    my $it = DBIx::QuickORM::Iterator->new(counting_gen([qw/a b c/], \$pulls));
+    my $it    = DBIx::QuickORM::Iterator->new(counting_gen([qw/a b c/], \$pulls));
 
     is($it->next, 'a', "walk: a");
     is($it->next, 'b', "walk: b");
@@ -65,15 +65,15 @@ subtest first_resets_and_caches => sub {
     is($it->first, 'a', "first() resets to the start and returns the first item");
     my $pulls_after_first = $pulls;
 
-    is($it->next, 'b', "re-walk after first(): b");
-    is($it->next, 'c', "re-walk after first(): c");
-    is($pulls, $pulls_after_first + 1, "re-walk only pulled the not-yet-cached item");
+    is($it->next, 'b',                    "re-walk after first(): b");
+    is($it->next, 'c',                    "re-walk after first(): c");
+    is($pulls,    $pulls_after_first + 1, "re-walk only pulled the not-yet-cached item");
 };
 
 # ---- last: exhaust and return final item ----
 subtest last_item => sub {
     my $pulls = 0;
-    my $it = DBIx::QuickORM::Iterator->new(counting_gen([qw/a b c/], \$pulls));
+    my $it    = DBIx::QuickORM::Iterator->new(counting_gen([qw/a b c/], \$pulls));
 
     is($it->last, 'c', "last() returns the final item");
 
@@ -82,13 +82,13 @@ subtest last_item => sub {
 
     # first() can still rewind and walk the cached set.
     is($it->first, 'a', "first() rewinds after last()");
-    is($it->next, 'b', "and continues walking the cache");
+    is($it->next,  'b', "and continues walking the cache");
 };
 
 # ---- list: exhaust and return everything, leaving position intact ----
 subtest list_all => sub {
     my $pulls = 0;
-    my $it = DBIx::QuickORM::Iterator->new(counting_gen([qw/a b c/], \$pulls));
+    my $it    = DBIx::QuickORM::Iterator->new(counting_gen([qw/a b c/], \$pulls));
 
     is($it->next, 'a', "advance to position 1 before list()");
 
@@ -103,10 +103,10 @@ subtest list_all => sub {
 subtest empty_generator => sub {
     my $it = DBIx::QuickORM::Iterator->new(sub { undef });
 
-    is($it->next, undef, "next() on empty generator is undef");
-    is($it->first, undef, "first() on empty generator is undef");
-    is($it->last, undef, "last() on empty generator is undef");
-    is([$it->list], [], "list() on empty generator is empty");
+    is($it->next,   undef, "next() on empty generator is undef");
+    is($it->first,  undef, "first() on empty generator is undef");
+    is($it->last,   undef, "last() on empty generator is undef");
+    is([$it->list], [],    "list() on empty generator is empty");
 };
 
 # ---- ready: no coderef means always ready ----
@@ -117,9 +117,9 @@ subtest ready_default => sub {
 
 # ---- ready: optional coderef, re-checked until true then memoized ----
 subtest ready_coderef => sub {
-    my $checks = 0;
+    my $checks   = 0;
     my $is_ready = 0;
-    my $it = DBIx::QuickORM::Iterator->new(
+    my $it       = DBIx::QuickORM::Iterator->new(
         sub { undef },
         sub { $checks++; $is_ready },
     );
@@ -144,7 +144,7 @@ subtest ready_coderef => sub {
 # available (always true for synchronous queries).
 subtest documented_contract => sub {
     my $pulls = 0;
-    my $it = DBIx::QuickORM::Iterator->new(counting_gen([qw/r1 r2 r3/], \$pulls));
+    my $it    = DBIx::QuickORM::Iterator->new(counting_gen([qw/r1 r2 r3/], \$pulls));
 
     is($pulls, 0, "manual: rows pulled lazily, nothing pulled up front");
 
@@ -152,8 +152,8 @@ subtest documented_contract => sub {
     is($it->next, 'r2', "manual: walk with next()");
     my $mid_pulls = $pulls;
 
-    is($it->first, 'r1', "manual: reset and return first item with first()");
-    is($pulls, $mid_pulls, "manual: reset re-walks from cache, no new pulls");
+    is($it->first, 'r1',       "manual: reset and return first item with first()");
+    is($pulls,     $mid_pulls, "manual: reset re-walks from cache, no new pulls");
 
     is([$it->list], [qw/r1 r2 r3/], "manual: list() exhausts and returns everything");
 

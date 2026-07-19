@@ -39,9 +39,9 @@ my $con    = orm('myorm')->connect;
 my $schema = $con->schema;
 
 my $table = $schema->maybe_table('renamed_widgets');
-ok($table, "renamed table is keyed under its new name");
+ok($table,                           "renamed table is keyed under its new name");
 ok(!$schema->maybe_table('widgets'), "no entry remains under the original database name");
-is($table->name, 'renamed_widgets', "table object carries the new ORM name");
-is($table->db_name, 'widgets', "table object keeps the database name");
+is($table->name,    'renamed_widgets', "table object carries the new ORM name");
+is($table->db_name, 'widgets',         "table object keeps the database name");
 
 done_testing;

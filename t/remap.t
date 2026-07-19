@@ -27,19 +27,20 @@ do_for_all_dbs {
         };
     };
 
-    my $uuid = DBIx::QuickORM::Type::UUID->new;
+    my $uuid     = DBIx::QuickORM::Type::UUID->new;
     my $uuid_bin = DBIx::QuickORM::Type::UUID->qorm_deflate(value => $uuid, affinity => 'binary');
 
     ok(my $orm = orm('my_orm')->connect, "Got a connection");
     my $s = $orm->handle('example');
     ok(my $row = $s->insert({my_name => 'a', my_uuid => $uuid, my_json => {name => 'a'}}), "Inserted a row");
-    $row = undef; $row = $s->one(my_name => 'a');
+    $row = undef;
+    $row = $s->one(my_name => 'a');
 
     subtest uuid => sub {
         is($row->row_data->{stored}->{my_uuid}, $uuid_bin, "Stored as binary");
         isnt($row->row_data->{stored}->{my_uuid}, $uuid, "Sanity check that original uuid and binary do not match");
         is($row->field('my_uuid'), $uuid, "Round trip returned the original UUID, no loss");
-        ref_is($s->one({my_uuid => $uuid}),   $row, "Found a by UUID string");
+        ref_is($s->one({my_uuid => $uuid}),     $row, "Found a by UUID string");
         ref_is($s->one({my_uuid => $uuid_bin}), $row, "Found a by UUID binary");
     };
 
@@ -58,12 +59,12 @@ do_for_all_dbs {
         }
     };
 
-    my $uuid2 = DBIx::QuickORM::Type::UUID->new;
+    my $uuid2     = DBIx::QuickORM::Type::UUID->new;
     my $uuid2_bin = DBIx::QuickORM::Type::UUID->qorm_deflate(value => $uuid2, affinity => 'binary');
 
     $row->update({my_uuid => $uuid2, my_json => {name => 'a2'}});
     $row->refresh;
-    is($row->field('my_uuid'), $uuid2, "updated uuid");
+    is($row->field('my_uuid'), $uuid2,         "updated uuid");
     is($row->field('my_json'), {name => 'a2'}, "updated json");
 
     subtest rowless_pk_update_cache => sub {

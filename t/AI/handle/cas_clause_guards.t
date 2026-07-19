@@ -61,8 +61,8 @@ subtest structured_guard_warnings => sub {
         $h->row($row)->cas({-and => [{revision => 1}]}, {revision => 2});
     };
 
-    is($clean, [], "no warning when a structured guard advances");
-    is($row->field('revision'), 2, "structured guard update advanced the guard field");
+    is($clean,                  [], "no warning when a structured guard advances");
+    is($row->field('revision'), 2,  "structured guard update advanced the guard field");
 };
 
 done_testing;

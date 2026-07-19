@@ -33,6 +33,7 @@ subtest quick_rejects_unknown_credentials => sub {
 
 subtest columns_with_trailing_builder => sub {
     {
+
         package My::Test::DSL::B13;
         use DBIx::QuickORM;
 
@@ -52,11 +53,16 @@ subtest columns_with_trailing_builder => sub {
 subtest schema_link_requires_two_nodes => sub {
     like(
         dies {
+
             package My::Test::DSL::B10;
             use DBIx::QuickORM;
             schema b10 => sub {
-                table a => sub { column id  => sub { primary_key; affinity 'numeric' } };
-                table b => sub { column bid => sub { primary_key; affinity 'numeric' } };
+                table a => sub {
+                    column id => sub { primary_key; affinity 'numeric' }
+                };
+                table b => sub {
+                    column bid => sub { primary_key; affinity 'numeric' }
+                };
                 link {table => 'a', columns => ['id']};    # only one node
             };
         },
@@ -68,6 +74,7 @@ subtest schema_link_requires_two_nodes => sub {
 subtest primary_key_redefine_croaks => sub {
     like(
         dies {
+
             package My::Test::DSL::I1;
             use DBIx::QuickORM;
             schema i1 => sub {
@@ -83,6 +90,7 @@ subtest primary_key_redefine_croaks => sub {
 
     ok(
         lives {
+
             package My::Test::DSL::I1b;
             use DBIx::QuickORM;
             schema i1b => sub {
@@ -98,6 +106,7 @@ subtest primary_key_redefine_croaks => sub {
 
 subtest view_vs_table_class_kind_mismatch => sub {
     {
+
         package My::Test::DSL::I5::Tbl;
         $INC{'My/Test/DSL/I5/Tbl.pm'} = __FILE__;
         use DBIx::QuickORM type => 'table';
@@ -108,6 +117,7 @@ subtest view_vs_table_class_kind_mismatch => sub {
 
     like(
         dies {
+
             package My::Test::DSL::I5::S;
             use DBIx::QuickORM;
             schema i5s => sub {
@@ -120,6 +130,7 @@ subtest view_vs_table_class_kind_mismatch => sub {
 
     ok(
         lives {
+
             package My::Test::DSL::I5::S2;
             use DBIx::QuickORM;
             schema i5s2 => sub {

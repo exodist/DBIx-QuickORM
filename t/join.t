@@ -38,25 +38,25 @@ do_for_all_dbs {
 
     my $baz = $con->insert(baz => {name => 'a', foo_id => $foo_a->foo_id, bar_id => $bar_a->bar_id});
 
-    my $sel = $con->handle('foo')->join('bar', type => 'left')->join('get_baz', from => 'foo', type => 'left')->order_by(qw/a.foo_id b.bar_id c.baz_id/);
+    my $sel  = $con->handle('foo')->join('bar', type => 'left')->join('get_baz', from => 'foo', type => 'left')->order_by(qw/a.foo_id b.bar_id c.baz_id/);
     my $iter = $sel->iterator;
-    my $one = $iter->next;
+    my $one  = $iter->next;
     isa_ok($one, ['DBIx::QuickORM::Join::Row'], "Correct row type");
     ref_is($one->by_alias('a'), $foo_a, "Got the foo_a reference");
     ref_is($one->by_alias('b'), $bar_a, "Got the bar_a reference");
-    ref_is($one->by_alias('c'), $baz, "Got the baz reference");
+    ref_is($one->by_alias('c'), $baz,   "Got the baz reference");
 
     my $two = $iter->next;
     isa_ok($two, ['DBIx::QuickORM::Join::Row'], "Correct row type");
-    ref_is($two->by_alias('a'), $foo_a, "Got the foo_a reference");
+    ref_is($two->by_alias('a'), $foo_a,  "Got the foo_a reference");
     ref_is($two->by_alias('b'), $bar_a2, "Got the bar_a2 reference");
-    ref_is($two->by_alias('c'), $baz, "Got the baz reference");
+    ref_is($two->by_alias('c'), $baz,    "Got the baz reference");
 
     my $three = $iter->next;
     isa_ok($three, ['DBIx::QuickORM::Join::Row'], "Correct row type");
-    ref_is($three->by_alias('a'), $foo_a, "Got the foo_a reference");
+    ref_is($three->by_alias('a'), $foo_a,  "Got the foo_a reference");
     ref_is($three->by_alias('b'), $bar_a3, "Got the bar_a3 reference");
-    ref_is($three->by_alias('c'), $baz, "Got the baz reference");
+    ref_is($three->by_alias('c'), $baz,    "Got the baz reference");
 
     my $four = $iter->next;
     isa_ok($four, ['DBIx::QuickORM::Join::Row'], "Correct row type");

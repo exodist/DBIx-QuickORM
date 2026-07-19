@@ -38,20 +38,20 @@ do_for_all_dbs {
         # Proper CAS advances the guard column (revision) on every write.
         my $res = $h->row($row)->cas([qw/revision/], {revision => 2, data => {n => 2}});
         isa_ok($res, 'DBIx::QuickORM::CAS::Result');
-        ok($res,           "won: boolean overload is true");
-        is($res->count, 1, "won: count is 1");
+        ok($res, "won: boolean overload is true");
+        is($res->count, 1,     "won: count is 1");
         is($res->state, 'won', "won: state");
         ok($res->won && !$res->lost && !$res->unknown, "won: predicates");
         is($res->changes, {revision => 2, data => {n => 2}}, "result carries the changes");
         ref_is($res->row, $row, "result carries the row");
-        is($row->field('data'), {n => 2}, "row object updated on win");
-        is($row->field('revision'), 2, "guard column advanced on win");
+        is($row->field('data'),     {n => 2}, "row object updated on win");
+        is($row->field('revision'), 2,        "guard column advanced on win");
 
         # A where guard that cannot match -> deterministic loss, no exception.
         my $lose;
         ok(lives { $lose = $h->row($row)->cas({revision => 999}, {revision => 3, data => {n => 3}}) }, "loss does not throw");
-        ok(!$lose,           "lost: boolean overload is false");
-        is($lose->count, 0,  "lost: count is 0 (not 0E0-true)");
+        ok(!$lose,                                                                                     "lost: boolean overload is false");
+        is($lose->count, 0,      "lost: count is 0 (not 0E0-true)");
         is($lose->state, 'lost', "lost: state");
         ok($lose->lost && !$lose->won, "lost: predicates");
         is($row->field('data'), {n => 2}, "row object unchanged on loss");
@@ -79,7 +79,7 @@ do_for_all_dbs {
         ok($res, "row->cas with field list wins");
         is($row->field('name'), 'wrapped', "row updated");
 
-        ok($row->cas('revision', {revision => 5, name => 'wrap2'}), "row->cas with single field wins");
+        ok($row->cas('revision',      {revision => 5, name => 'wrap2'}), "row->cas with single field wins");
         ok($row->cas({revision => 5}, {revision => 6, name => 'wrap3'}), "row->cas with where hashref wins");
 
         ok(!$row->cas({revision => 999}, {revision => 7, name => 'never'}), "row->cas loses on bad guard");
@@ -163,27 +163,28 @@ do_for_all_dbs {
         # Same result class as sync; using it blocks until the database answers.
         my $res = $h->row($row)->async->cas([qw/revision/], {revision => 2, name => 'async2'});
         isa_ok($res, 'DBIx::QuickORM::CAS::Result');
-        ok($res, "async cas won (boolean blocks until ready)");
+        ok($res,        "async cas won (boolean blocks until ready)");
         ok($res->ready, "ready true once resolved");
-        is($res->count, 1, "async win count 1");
+        is($res->count,         1,        "async win count 1");
         is($row->field('name'), 'async2', "row updated after async win");
 
         # Poll without blocking, then read the outcome.
         my $lose = $h->row($row)->async->cas({revision => 999}, {revision => 3, name => 'never'});
         wait_ready($lose);
         ok(!$lose, "async cas lost");
-        is($lose->count, 0, "async loss count 0");
+        is($lose->count,        0,        "async loss count 0");
         is($row->field('name'), 'async2', "row unchanged after async loss");
-    } if $h->dialect->async_supported;
+        }
+        if $h->dialect->async_supported;
 
     subtest croaks => sub {
         my $row = $h->insert({name => 'croaker', revision => 1});
 
-        like(dies { $h->row($row)->cas([qw/revision/], {}) }, qr/changes may not be empty/, "empty changes croaks");
-        like(dies { $h->row($row)->cas($row, {revision => 2}) }, qr/where hashref|field-name|field name/, "row handle with a row input croaks");
-        like(dies { $h->where({revision => 1})->cas({revision => 1}, {revision => 2}) }, qr/needs a row object/, "where handle without a row input croaks");
-        like(dies { $h->cas([qw/revision/], {revision => 2}) }, qr/needs a handle with a row or a where/, "bare handle croaks");
-        like(dies { $h->row($row)->cas([qw/nope/], {nope => 2}) }, qr/not a field/, "unknown guard field croaks");
+        like(dies { $h->row($row)->cas([qw/revision/], {}) },                            qr/changes may not be empty/,             "empty changes croaks");
+        like(dies { $h->row($row)->cas($row, {revision => 2}) },                         qr/where hashref|field-name|field name/,  "row handle with a row input croaks");
+        like(dies { $h->where({revision => 1})->cas({revision => 1}, {revision => 2}) }, qr/needs a row object/,                   "where handle without a row input croaks");
+        like(dies { $h->cas([qw/revision/], {revision => 2}) },                          qr/needs a handle with a row or a where/, "bare handle croaks");
+        like(dies { $h->row($row)->cas([qw/nope/], {nope => 2}) },                       qr/not a field/,                          "unknown guard field croaks");
     };
 };
 
@@ -197,11 +198,11 @@ subtest cas_count_reliable_unit => sub {
     }
 
     my $d = 'DBIx::QuickORM::Dialect::MySQL';
-    ok($d->cas_count_reliable({mysql_client_found_rows => 1}), "reliable when on");
-    ok($d->cas_count_reliable({}), "reliable when unset (driver defaults on)");
-    ok(!$d->cas_count_reliable({mysql_client_found_rows => 0}), "unreliable when explicitly off");
+    ok($d->cas_count_reliable({mysql_client_found_rows => 1}),    "reliable when on");
+    ok($d->cas_count_reliable({}),                                "reliable when unset (driver defaults on)");
+    ok(!$d->cas_count_reliable({mysql_client_found_rows => 0}),   "unreliable when explicitly off");
     ok(!$d->cas_count_reliable({mariadb_client_found_rows => 0}), "unreliable when mariadb flag off");
-    ok($d->cas_count_reliable({mariadb_found_rows => 0}), "unknown mariadb flag spelling is ignored");
+    ok($d->cas_count_reliable({mariadb_found_rows => 0}),         "unknown mariadb flag spelling is ignored");
 };
 
 done_testing;

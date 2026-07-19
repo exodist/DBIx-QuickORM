@@ -20,7 +20,7 @@ do_for_all_dbs {
 
             autoname link_accessor => sub {
                 my %params = @_;
-                my $link = $params{link};
+                my $link   = $params{link};
 
                 return "obtain_" . $link->other_table if $params{link}->unique;
                 return "select_" . $link->other_table . "s";
@@ -38,9 +38,9 @@ do_for_all_dbs {
 
     ok(my $one = $con->insert('foo' => {name => 'one'}), "Got one");
     isa_ok($one, ['DBIx::QuickORM::Row', 'MyAutoRow::Foo'], "Isa row, and the correct row class");
-    is($one->field('name'), 'one', "Can access field");
-    is($one->get_name, 'one', "get_name() generated");
-    is([$one->select_bazs->all], [], "Empty set, but accessor created");
+    is($one->field('name'),      'one', "Can access field");
+    is($one->get_name,           'one', "get_name() generated");
+    is([$one->select_bazs->all], [],    "Empty set, but accessor created");
 
     ok(my $baz_a = $con->insert('baz' => {name => 'a', foo_id => $one->get_foo_id}), "Got a baz");
     ok(my $baz_b = $con->insert('baz' => {name => 'b', foo_id => $one->get_foo_id}), "Got a baz");

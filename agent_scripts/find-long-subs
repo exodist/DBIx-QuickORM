@@ -41,24 +41,24 @@ for my $file (sort @files) {
     # Strip POD blocks (=foo ... =cut).
     my $in_pod = 0;
     for my $i (0 .. $#lines) {
-        if ($lines[$i] =~ /^=cut\b/) { $in_pod = 0; $lines[$i] = ""; next }
+        if ($lines[$i]             =~ /^=cut\b/)       { $in_pod = 0; $lines[$i] = ""; next }
         if (!$in_pod && $lines[$i] =~ /^=[A-Za-z]\w*/) { $in_pod = 1 }
         $lines[$i] = "" if $in_pod;
     }
     # Strip __END__ / __DATA__ trailers.
     my $eof = 0;
     for my $i (0 .. $#lines) {
-        $eof = 1 if $lines[$i] =~ /^__(?:END|DATA)__\s*$/;
+        $eof       = 1  if $lines[$i] =~ /^__(?:END|DATA)__\s*$/;
         $lines[$i] = "" if $eof;
     }
 
     my $i = 0;
     while ($i < @lines) {
         if ($lines[$i] =~ /^\s*sub\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:\(.*?\))?\s*\{/) {
-            my $name  = $1;
-            my $start = $i;
-            my $depth = 0;
-            my $j     = $i;
+            my $name   = $1;
+            my $start  = $i;
+            my $depth  = 0;
+            my $j      = $i;
             my $opened = 0;
             while ($j < @lines) {
                 my $stripped = $lines[$j];
@@ -69,6 +69,7 @@ for my $file (sort @files) {
                 my $c = () = $stripped =~ /\}/g;
                 $depth += $o - $c;
                 $opened ||= $o > 0;
+
                 if ($opened && $depth <= 0) {
                     my $len = $j - $start + 1;
                     if ($len > $threshold) {

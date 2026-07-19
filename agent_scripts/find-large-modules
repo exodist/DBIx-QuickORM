@@ -36,8 +36,8 @@ for my $file (sort @files) {
     close $fh;
 
     my $code_count = 0;
-    my $in_pod = 0;
-    my $eof = 0;
+    my $in_pod     = 0;
+    my $eof        = 0;
 
     for my $line (@lines) {
         if ($line =~ /^__END__\s*$/ || $line =~ /^__DATA__\s*$/) {

@@ -39,7 +39,7 @@ subtest xinfo_per_catalog => sub {
     my @temp = map { $_->{name} } @{$x->{1}{foo} // []};
 
     is([sort @perm], ['perm_id', 'perm_val'], "permanent foo keeps its own columns");
-    is([sort @temp], ['temp_b', 'temp_y'],   "temp foo keeps its own columns");
+    is([sort @temp], ['temp_b',  'temp_y'],   "temp foo keeps its own columns");
 };
 
 subtest ddl_per_catalog => sub {
@@ -66,6 +66,7 @@ done_testing;
 # Minimal autofill stub: build_columns_from_db calls skip(), hook(), and
 # process_column() on it; none need to do anything for this test.
 BEGIN {
+
     package TestAutofill;
     sub new            { bless {}, shift }
     sub skip           { 0 }

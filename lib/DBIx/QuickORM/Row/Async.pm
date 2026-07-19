@@ -10,10 +10,10 @@ use Scalar::Util();
 use overload (
     'bool' => sub {
         my $s = $_[0];
-        return $s->{row} ? 1 : 0 if exists $s->{row};      # already materialized
-        return 0 if $s->{invalid};                          # known empty / cancelled
-        return 1 unless $s->{async} && $s->{async}->ready;  # still pending: treat as truthy
-        return $s->row ? 1 : 0;                             # ready: resolve now
+        return $s->{row} ? 1 : 0 if exists $s->{row};         # already materialized
+        return 0                 if $s->{invalid};            # known empty / cancelled
+        return 1 unless $s->{async} && $s->{async}->ready;    # still pending: treat as truthy
+        return $s->row ? 1 : 0;                               # ready: resolve now
     },
 );
 
@@ -143,7 +143,7 @@ C<auto_refresh>, C<state_method>, and C<state_args>.
 
 sub new {
     my $class = shift;
-    my $self = bless({@_}, $class);
+    my $self  = bless({@_}, $class);
 
     Carp::croak("You must specify an 'async'") unless $self->{async};
 
@@ -151,7 +151,7 @@ sub new {
         unless $self->{async}->DOES('DBIx::QuickORM::Role::Async');
 
     $self->{state_method} //= 'state_select_row';
-    $self->{state_args} //= [];
+    $self->{state_args}   //= [];
 
     return $self;
 }
@@ -177,7 +177,7 @@ materialized row when one exists.
 
 # {{{ accessors
 
-sub async { $_[0]->{async} }
+sub async        { $_[0]->{async} }
 sub auto_refresh { $_[0]->{auto_refresh} }
 
 sub is_valid { $_[0]->is_invalid ? 0 : 1 }
@@ -233,11 +233,11 @@ Pull the single row from the async handle and build the real row object
 sub row {
     my $self = shift;
 
-    return $self->{row} if exists $self->{row};
+    return $self->{row}         if exists $self->{row};
     return $self->{row} = undef if $self->{invalid};
 
     my $async = $self->{async};
-    my $data = $async->next();
+    my $data  = $async->next();
 
     if ($data) {
         $async->set_done();
@@ -250,7 +250,7 @@ sub row {
     my $auto_refresh = $self->{auto_refresh};
 
     my $meth = $self->{state_method};
-    my $row = $self->{row} = $async->connection->$meth(@{$self->{state_args}}, source => $async->source, fetched => $data);
+    my $row  = $self->{row} = $async->connection->$meth(@{$self->{state_args}}, source => $async->source, fetched => $data);
 
     $row->refresh if $auto_refresh;
 

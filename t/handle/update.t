@@ -53,7 +53,7 @@ do_for_all_dbs {
     $h->handle(where => {id => 1})->update(id => 2);
     my $rowx = $h->one({id => 2});
     for ($row, $rowx) {
-        is($_->field('id'), 2, "New id");
+        is($_->field('id'),   2,   "New id");
         is($_->field('name'), 'c', "Name is c");
     }
     ref_is($rowx, $row, "Same ref (Cache was updated)");
@@ -62,7 +62,7 @@ do_for_all_dbs {
     is($row->field('name'), 'xyz', "Updated via row method");
 
     $row->field(name => 'foo');
-    is($row->field('name'), 'foo', "Asking row for field gives the pending value");
+    is($row->field('name'),        'foo', "Asking row for field gives the pending value");
     is($row->pending_data->{name}, 'foo', "Value is pending");
     $row->save;
     is($row->field('name'), 'foo', "Got new value");

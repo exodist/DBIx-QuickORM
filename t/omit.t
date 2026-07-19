@@ -31,10 +31,11 @@ do_for_all_dbs {
         }
     };
 
-    ok(my $orm = orm('my_orm')->connect, "Got a connection");
+    ok(my $orm = orm('my_orm')->connect,                                                 "Got a connection");
     ok(my $row = $orm->handle('example')->insert({name => 'a', data => {foo => 'bar'}}), "Inserted a row");
     ok($orm->schema->{tables}->{example}->{columns}->{data}->{omit}, "omit was merged into the autofill schema");
-    $row = undef; $row = $orm->handle('example')->one(name => 'a');
+    $row = undef;
+    $row = $orm->handle('example')->one(name => 'a');
     ok(!exists($row->row_data->{stored}->{data}), "did not fetch data");
 
     is($row->field('data'), {foo => 'bar'}, "Can fetch data");
@@ -44,7 +45,7 @@ do_for_all_dbs {
     ok(!defined($weak), "Previous row expired once all references were cleared");
     $row = $orm->handle('example')->one({name => 'a'});
 
-    ok($row, "got row");
+    ok($row,                                      "got row");
     ok(!exists($row->row_data->{stored}->{data}), "did not fetch data");
 
     $row = undef;

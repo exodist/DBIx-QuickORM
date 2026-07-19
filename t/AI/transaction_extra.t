@@ -59,7 +59,7 @@ subtest commit_persists => sub {
     # state() is derived from result: success records 1, so it reports
     # 'committed' once the action returns normally.
     is($txn->state, 'committed', "state transitioned out of active to committed on implicit commit");
-    ok($txn->committed, "committed is true");
+    ok($txn->committed,    "committed is true");
     ok(!$txn->rolled_back, "rolled_back is false");
     is($txn->result, 1, "result is 1 after commit");
 
@@ -144,8 +144,8 @@ subtest callbacks_added_to_object_fail => sub {
     my %seen;
     $con->txn(sub {
         my $t = shift;
-        $t->add_success_callback(sub    { $seen{success}++ });
-        $t->add_fail_callback(sub       { $seen{fail}++ });
+        $t->add_success_callback(sub { $seen{success}++ });
+        $t->add_fail_callback(sub { $seen{fail}++ });
         $t->add_completion_callback(sub { $seen{completion}++ });
         $t->rollback;
     });
@@ -154,8 +154,8 @@ subtest callbacks_added_to_object_fail => sub {
 
 subtest state_rolled_back => sub {
     my $txn = $con->txn(sub { $_[0]->rollback("nope") });
-    is($txn->state, 'rolled_back', "state transitioned to rolled_back");
-    is($txn->result, 0, "result is 0 after rollback");
+    is($txn->state,  'rolled_back', "state transitioned to rolled_back");
+    is($txn->result, 0,             "result is 0 after rollback");
     ok($txn->complete, "complete is true after rollback");
 };
 
@@ -185,8 +185,8 @@ subtest destroy_rolls_back => sub {
 subtest auto_retry_returns_value => sub {
     my $calls = 0;
     my $out   = $con->auto_retry(sub { $calls++; return 'the-result' });
-    is($out, 'the-result', "auto_retry returns the callback result on success");
-    is($calls, 1, "auto_retry ran the callback once on immediate success");
+    is($out,   'the-result', "auto_retry returns the callback result on success");
+    is($calls, 1,            "auto_retry ran the callback once on immediate success");
 };
 
 subtest auto_retry_in_txn_croaks => sub {
@@ -204,7 +204,7 @@ subtest auto_retry_txn_persists => sub {
         $con->handle('items')->insert({name => 'via_retry'});
     });
     isa_ok($txn, ['DBIx::QuickORM::Connection::Transaction'], "auto_retry_txn returns a txn object");
-    is($txn->result, 1, "auto_retry_txn committed on success");
+    is($txn->result, 1,                             "auto_retry_txn committed on success");
     is(disk_names(), [sort(@$before, 'via_retry')], "auto_retry_txn persisted the row");
 };
 
@@ -214,7 +214,7 @@ subtest destroy_parent_before_child_savepoint_does_not_wedge => sub {
     # must not leave the root BEGIN open and permanently wedge the connection.
     my $h = $con->handle('items');
     {
-        local $SIG{__WARN__} = sub {};    # abandoned txns warn on rollback; expected here
+        local $SIG{__WARN__} = sub { };    # abandoned txns warn on rollback; expected here
         my $inner;
         { my $outer = $con->txn; $inner = $con->txn; }    # parent (root) destroyed first
         undef $inner;                                     # then the orphaned child
@@ -223,9 +223,14 @@ subtest destroy_parent_before_child_savepoint_does_not_wedge => sub {
     ok(!$con->in_txn, "no transaction is left open after out-of-order destruction");
     is(scalar(grep { defined } @{$con->transactions}), 0, "the transaction stack is empty");
 
-    ok(lives { $con->txn(sub { $h->insert({name => 'after_wedge'}) }) }, "a later transaction still runs");
+    ok(
+        lives {
+            $con->txn(sub { $h->insert({name => 'after_wedge'}) })
+        },
+        "a later transaction still runs"
+    );
     ok(scalar(grep { $_ eq 'after_wedge' } @{disk_names()}), "and its work actually persists to disk");
-    ok(lives { $con->reconnect }, "reconnect is not blocked by a phantom active transaction");
+    ok(lives { $con->reconnect },                            "reconnect is not blocked by a phantom active transaction");
 };
 
 $probe->disconnect;

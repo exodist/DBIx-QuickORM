@@ -10,8 +10,8 @@ use Test2::V0;
 use DBIx::QuickORM::RowManager::Cached;
 
 package My::Mock::Source {
-    sub new         { bless {}, shift }
-    sub primary_key { ['id'] }
+    sub new             { bless {}, shift }
+    sub primary_key     { ['id'] }
     sub source_orm_name { 'things' }
 }
 

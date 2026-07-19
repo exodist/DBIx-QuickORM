@@ -52,7 +52,7 @@ subtest expression_unique_index => sub {
     }
 
     my ($expr) = grep { $_->{name} eq 'u_expr' } @{$t->indexes};
-    ok($expr, "expression index still appears under indexes");
+    ok($expr,                                    "expression index still appears under indexes");
     ok(!(grep { !defined } @{$expr->{columns}}), "expression index has no undef in its column list");
 };
 

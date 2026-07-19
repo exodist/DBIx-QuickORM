@@ -197,7 +197,7 @@ sub process_column {
 
     return unless $new_type;
 
-    $col->{type} = $new_type;
+    $col->{type}     = $new_type;
     $col->{affinity} = $new_type->qorm_affinity(sql_type => $$type);
 }
 
@@ -223,7 +223,7 @@ sub define_autorow {
     my $self = shift;
     my ($row_class, $table) = @_;
 
-    unless(load_class($row_class)) {
+    unless (load_class($row_class)) {
         my $err = $@;
         die $err unless $err =~ m/Can't locate.*in \@INC/;
         my $row_file = $row_class;
@@ -244,7 +244,7 @@ sub define_autorow {
     my %links;
 
     for my $column ($table->columns) {
-        my $field = $column->name;
+        my $field    = $column->name;
         my $accessor = $self->hook(field_accessor => {table => $table, name => $field, field => $field, column => $column}, $field);
         next unless $accessor;
 
@@ -269,7 +269,7 @@ sub define_autorow {
     }
 
     for my $link (@{$table->links}) {
-        my $to = $link->other_table;
+        my $to      = $link->other_table;
         my $aliases = $link->aliases;
 
         $aliases = [$link->unique ? $to : "${to}s"] unless $aliases && @$aliases;

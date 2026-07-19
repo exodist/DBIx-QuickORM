@@ -52,7 +52,7 @@ Return the SQL column type to use for the given dialect.
 =cut
 
 sub qorm_register_type {
-    my $this = shift;
+    my $this  = shift;
     my $class = ref($this) || $this;
     croak "'$class' does not implement qorm_register_type() and cannot be used with autotype()";
 }

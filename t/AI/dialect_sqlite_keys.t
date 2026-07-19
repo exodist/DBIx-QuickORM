@@ -14,8 +14,8 @@ BEGIN {
 
 require DBIx::QuickORM;
 
-my $dir  = tempdir(CLEANUP => 1);
-my $dsn  = "dbi:SQLite:dbname=$dir/keys.sqlite";
+my $dir = tempdir(CLEANUP => 1);
+my $dsn = "dbi:SQLite:dbname=$dir/keys.sqlite";
 
 {
     my $dbh = DBI->connect($dsn, '', '', {RaiseError => 1, PrintError => 0});
@@ -38,19 +38,19 @@ my $bar    = $schema->table('bar');
 
 subtest unique_constraints => sub {
     ok(!$bar->unique->{'foo_id'}, "plain index on foo_id is NOT recorded as a unique constraint");
-    ok($bar->unique->{'tag'}, "unique index on tag IS recorded as a unique constraint");
-    ok($bar->unique->{'id'}, "primary key is recorded as a unique constraint");
+    ok($bar->unique->{'tag'},     "unique index on tag IS recorded as a unique constraint");
+    ok($bar->unique->{'id'},      "primary key is recorded as a unique constraint");
 };
 
 subtest link_cardinality => sub {
     my $foo = $schema->table('foo');
 
     my ($to_bar) = grep { $_->other_table eq 'bar' } @{$foo->links};
-    ok($to_bar, "foo has a link to bar");
+    ok($to_bar,          "foo has a link to bar");
     ok(!$to_bar->unique, "foo -> bar link is one-to-many (bar.foo_id is not unique)");
 
     my ($to_foo) = grep { $_->other_table eq 'foo' } @{$bar->links};
-    ok($to_foo, "bar has a link to foo");
+    ok($to_foo,         "bar has a link to foo");
     ok($to_foo->unique, "bar -> foo link is one-to-one (foo.id is the primary key)");
 };
 

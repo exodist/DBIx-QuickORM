@@ -52,7 +52,7 @@ sub qorm_inflate {
     my $params = parse_conflate_args(@_);
     my $val    = $params->{value};
     return undef unless defined $val;
-    my $class  = $params->{class} // __PACKAGE__;
+    my $class = $params->{class} // __PACKAGE__;
 
     return $val if ref($val);
     return $class->JSON->decode($val);

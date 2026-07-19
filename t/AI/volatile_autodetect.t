@@ -14,8 +14,8 @@ BEGIN {
 
 require DBIx::QuickORM;
 
-my $dir  = tempdir(CLEANUP => 1);
-my $dsn  = "dbi:SQLite:dbname=$dir/vol.sqlite";
+my $dir = tempdir(CLEANUP => 1);
+my $dsn = "dbi:SQLite:dbname=$dir/vol.sqlite";
 {
     my $dbh = DBI->connect($dsn, '', '', {RaiseError => 1, PrintError => 0});
     $dbh->do(<<'    SQL');
@@ -29,8 +29,8 @@ my $dsn  = "dbi:SQLite:dbname=$dir/vol.sqlite";
     $dbh->disconnect;
 }
 
-my $con    = DBIx::QuickORM->quick(credentials => {dsn => $dsn});
-my $table  = $con->schema->table('widgets');
+my $con   = DBIx::QuickORM->quick(credentials => {dsn => $dsn});
+my $table = $con->schema->table('widgets');
 
 ok($table->column('id')->volatile,         "AUTOINCREMENT identity column is auto-volatile");
 ok($table->column('full_label')->volatile, "generated column is auto-volatile");

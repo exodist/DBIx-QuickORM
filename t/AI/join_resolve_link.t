@@ -18,21 +18,21 @@ use DBIx::QuickORM::Join;
 
 my $C = 'DBIx::QuickORM::Schema::Table::Column';
 sub col { $C->new(name => $_[0], order => $_[1], affinity => 'numeric') }
-sub L { DBIx::QuickORM::Link->new(@_) }
+sub L   { DBIx::QuickORM::Link->new(@_) }
 
 subtest cross_table_same_column_links => sub {
     my $addresses = DBIx::QuickORM::Schema::Table->new(name => 'addresses', columns => {id => col('id', 1)}, primary_key => ['id']);
     my $companies = DBIx::QuickORM::Schema::Table->new(
-        name => 'companies', columns => {id => col('id', 1), address_id => col('address_id', 2)}, primary_key => ['id'],
+        name  => 'companies', columns => {id => col('id', 1), address_id => col('address_id', 2)}, primary_key => ['id'],
         links => [L(local_table => 'companies', other_table => 'addresses', local_columns => ['address_id'], other_columns => ['id'], unique => 1)],
     );
     my $user_comp = L(local_table => 'users', other_table => 'companies', local_columns => ['company_id'], other_columns => ['id'], unique => 1);
-    my $users = DBIx::QuickORM::Schema::Table->new(
-        name => 'users', columns => {id => col('id', 1), company_id => col('company_id', 2), address_id => col('address_id', 3)}, primary_key => ['id'],
+    my $users     = DBIx::QuickORM::Schema::Table->new(
+        name  => 'users', columns => {id => col('id', 1), company_id => col('company_id', 2), address_id => col('address_id', 3)}, primary_key => ['id'],
         links => [$user_comp, L(local_table => 'users', other_table => 'addresses', local_columns => ['address_id'], other_columns => ['id'], unique => 1)],
     );
     my $schema = DBIx::QuickORM::Schema->new(name => 's', tables => {users => $users, companies => $companies, addresses => $addresses});
-    my $join = DBIx::QuickORM::Join->new(schema => $schema, primary_source => $users)->left_join($user_comp);
+    my $join   = DBIx::QuickORM::Join->new(schema => $schema, primary_source => $users)->left_join($user_comp);
 
     my $got;
     ok(lives { $got = $join->resolve_link(table => 'companies') }, "resolve_link no longer croaks on the local-table collision") or diag $@;
@@ -51,16 +51,16 @@ subtest cross_table_same_column_links => sub {
 subtest self_join_alias_not_duplicated => sub {
     my $mgr = L(local_table => 'emp', other_table => 'emp', local_columns => ['manager_id'], other_columns => ['id'], unique => 1, aliases => ['manager']);
     my $emp = DBIx::QuickORM::Schema::Table->new(
-        name => 'emp', columns => {id => col('id', 1), manager_id => col('manager_id', 2)}, primary_key => ['id'],
+        name  => 'emp', columns => {id => col('id', 1), manager_id => col('manager_id', 2)}, primary_key => ['id'],
         links => [$mgr],
     );
     my $schema = DBIx::QuickORM::Schema->new(name => 's2', tables => {emp => $emp});
-    my $sj = DBIx::QuickORM::Join->new(schema => $schema, primary_source => $emp)->left_join($mgr);
+    my $sj     = DBIx::QuickORM::Join->new(schema => $schema, primary_source => $emp)->left_join($mgr);
 
     my $got;
     ok(lives { $got = $sj->resolve_link('manager') }, "resolve_link on a self-join alias no longer croaks Ambiguous") or diag $@;
-    is($got->other_table, 'emp',        "resolved the self-referential link");
-    is($got->aliases, ['manager'],      "the merged link's alias list is de-duplicated");
+    is($got->other_table, 'emp',       "resolved the self-referential link");
+    is($got->aliases,     ['manager'], "the merged link's alias list is de-duplicated");
 };
 
 subtest hashref_spec_without_local_table_on_a_join => sub {

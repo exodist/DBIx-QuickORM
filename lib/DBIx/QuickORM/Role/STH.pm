@@ -72,7 +72,7 @@ sub dialect { $_[0]->{dialect} //= $_[0]->connection->dialect }
 
 sub next {
     my $self = shift;
-    my $row = $self->_next;
+    my $row  = $self->_next;
 
     if ($self->only_one) {
         # Finalize before throwing so the statement is released (child reaped,

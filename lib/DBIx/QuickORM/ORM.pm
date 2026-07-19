@@ -124,7 +124,7 @@ sub db {
 
     if (@_) {
         croak "'db' has already been set" if $self->{+DB};
-        croak "Too many arguments" if @_ > 1;
+        croak "Too many arguments"        if @_ > 1;
         ($self->{+DB}) = @_;
     }
 
@@ -179,7 +179,7 @@ Delegates to the active connection's C<handle>.
 
 sub disconnect {
     my $self = shift;
-    my $con = delete $self->{+CONNECTION} or return;
+    my $con  = delete $self->{+CONNECTION} or return;
     $con->disconnect;
     return;
 }

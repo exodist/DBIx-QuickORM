@@ -6,7 +6,7 @@ use feature qw/state/;
 our $VERSION = '0.000029';
 
 use Carp qw/croak confess/;
-$Carp::Internal{ (__PACKAGE__) }++;
+$Carp::Internal{(__PACKAGE__)}++;
 
 use Sub::Util qw/set_subname/;
 use Scalar::Util qw/blessed/;
@@ -82,7 +82,7 @@ my @EXPORT = qw{
 my %INSTALLED_NAMES;
 
 sub import {
-    my $class = shift;
+    my $class  = shift;
     my %params = @_;
 
     my $type   = $params{type}   // 'orm';
@@ -92,7 +92,7 @@ sub import {
 
     croak "Unknown import type '$type'" unless $type eq 'orm' || $type eq 'table';
 
-    $only = {map {($_ => 1)} @$only} if $only;
+    $only = {map { ($_ => 1) } @$only} if $only;
 
     my $caller = caller;
 
@@ -103,16 +103,18 @@ sub import {
     );
 
     if ($type eq 'orm') {
-        $export{import} = set_subname("${caller}::import" => sub { shift; $builder->import_into(scalar(caller), @_) }),
+        $export{import} = set_subname("${caller}::import" => sub { shift; $builder->import_into(scalar(caller), @_) }),;
     }
 
     for my $name (@EXPORT) {
         my $meth = $name;
-        $export{$name} //= set_subname("${caller}::$meth" => sub {
-            shift @_ if @_ && $_[0] && "$_[0]" eq $caller;
-            __PACKAGE__->_assert_not_core_shadow($meth, \@_);
-            return $builder->$meth(@_);
-        });
+        $export{$name} //= set_subname(
+            "${caller}::$meth" => sub {
+                shift @_ if @_ && $_[0] && "$_[0]" eq $caller;
+                __PACKAGE__->_assert_not_core_shadow($meth, \@_);
+                return $builder->$meth(@_);
+            }
+        );
     }
 
     my %seen;
@@ -147,7 +149,7 @@ sub _caller {
 }
 
 sub unimport {
-    my $class = shift;
+    my $class  = shift;
     my $caller = caller;
 
     $class->unimport_from($caller);
@@ -181,12 +183,12 @@ sub unimport_from {
 }
 
 sub new {
-    my $class = shift;
+    my $class  = shift;
     my %params = @_;
 
     croak "'package' is a required attribute" unless $params{+PACKAGE};
 
-    $params{+STACK}   //= [{base => 1, plugins => [], building => '', build => 'Should not access this', meta => 'Should not access this'}];
+    $params{+STACK} //= [{base => 1, plugins => [], building => '', build => 'Should not access this', meta => 'Should not access this'}];
 
     $params{+ORMS}    //= {};
     $params{+DBS}     //= {};
@@ -197,16 +199,16 @@ sub new {
 }
 
 sub quick {
-    my $class = shift;
+    my $class  = shift;
     my %params = @_;
 
-    my $creds   = delete $params{credentials};
-    my $connect = delete $params{connect};
-    my $types   = delete $params{auto_types} // [];
-    my $dialect = delete $params{dialect};
-    my $autorow = delete $params{autorow};    # 0 = off (default), 1 = generated namespace, or a class-name prefix
+    my $creds       = delete $params{credentials};
+    my $connect     = delete $params{connect};
+    my $types       = delete $params{auto_types} // [];
+    my $dialect     = delete $params{dialect};
+    my $autorow     = delete $params{autorow};                                               # 0 = off (default), 1 = generated namespace, or a class-name prefix
     my $row_manager = delete $params{row_manager} // 'DBIx::QuickORM::RowManager::Cached';
-    my $no_volatile = delete $params{no_volatile};    # 1 = every table, or an arrayref of table names
+    my $no_volatile = delete $params{no_volatile};                                           # 1 = every table, or an arrayref of table names
 
     croak "Unknown parameter(s) to quick(): " . join(', ', sort keys %params) if keys %params;
 
@@ -216,8 +218,8 @@ sub quick {
     croak "quick() requires exactly one of 'credentials' or 'connect'"
         unless (($creds ? 1 : 0) + ($connect ? 1 : 0)) == 1;
 
-    croak "'credentials' must be a hashref" if $creds   && ref($creds) ne 'HASH';
-    croak "'connect' must be a coderef"     if $connect && ref($connect) ne 'CODE';
+    croak "'credentials' must be a hashref"  if $creds   && ref($creds) ne 'HASH';
+    croak "'connect' must be a coderef"      if $connect && ref($connect) ne 'CODE';
     croak "'auto_types' must be an arrayref" if ref($types) ne 'ARRAY';
 
     my ($dialect_class, $db_name) = $class->_quick_detect($dialect, $creds, $connect);
@@ -274,7 +276,7 @@ sub _autorow_hook {
     my ($base, $name_to_class, $caller_file) = @_;
 
     $name_to_class //= sub {
-        my $name = shift;
+        my $name  = shift;
         my @parts = split /_/, $name;
         return join '' => map { ucfirst(lc($_)) } @parts;
     };
@@ -291,9 +293,9 @@ sub _autorow_hook {
     }
 
     return sub {
-        my %params = @_;
+        my %params   = @_;
         my $autofill = $params{autofill};
-        my $table = $params{table};
+        my $table    = $params{table};
 
         my $postfix = $name_to_class->($table->{name});
         my $package = "$base\::$postfix";
@@ -314,7 +316,7 @@ sub _autorow_hook {
         $file .= ".pm";
         $INC{$file} ||= $caller_file;
 
-        $table->{row_class} = $package;
+        $table->{row_class}          = $package;
         $table->{row_class_autofill} = $autofill;
     };
 }
@@ -411,16 +413,16 @@ sub top {
 
 sub alt {
     my $self = shift;
-    my $top = $self->top;
+    my $top  = $self->top;
     croak "alt() cannot be used outside of a builder" if $top->{base};
     my ($name, $builder) = @_;
 
     my $frame = $top->{alt}->{$name} // {building => $top->{building}, name => $name, meta => {}};
     return $self->_build(
         'Alt',
-        into => $top->{alt} //= {},
+        into  => $top->{alt} //= {},
         frame => $frame,
-        args => [$name, $builder],
+        args  => [$name, $builder],
     );
 }
 
@@ -440,7 +442,7 @@ sub plugin {
     my $class = load_class($proto, 'DBIx::QuickORM::Plugin') or croak "Could not load plugin '$proto': $@";
     croak "$class is not a subclass of DBIx::QuickORM::Plugin" unless $class->isa('DBIx::QuickORM::Plugin');
 
-    my $params = @proto_params == 1 ? shift(@proto_params) : { @proto_params };
+    my $params = @proto_params == 1 ? shift(@proto_params) : {@proto_params};
 
     my $plugin = $class->new(%$params);
     push @{$self->top->{plugins}} => $plugin;
@@ -526,8 +528,8 @@ sub db {
     if (@_ == 1 && $_[0] =~ m/^(\S+)\.([^:\s]+)(?::(\S+))?$/ && $self->{+SERVERS}->{$1}) {
         my ($server_name, $db_name, $variant_name) = ($1, $2, $3);
 
-        my $server = $self->{+SERVERS}->{$server_name} or croak "'$server_name' is not a defined server";
-        my $db = $server->{meta}->{dbs}->{$db_name} or croak "'$db_name' is not a defined database on server '$server_name'";
+        my $server = $self->{+SERVERS}->{$server_name}  or croak "'$server_name' is not a defined server";
+        my $db     = $server->{meta}->{dbs}->{$db_name} or croak "'$db_name' is not a defined database on server '$server_name'";
 
         if ($bld_orm) {
             # Binding a db to an orm stores the definition; a variant selection
@@ -538,7 +540,7 @@ sub db {
         return $self->compile($db, $variant_name);
     }
 
-    my $into = $self->{+DBS};
+    my $into  = $self->{+DBS};
     my $frame = {building => 'DB', class => 'DBIx::QuickORM::DB'};
 
     if ($bld_orm) {
@@ -559,8 +561,8 @@ sub db {
             %$frame,
             %{$top},
             building => 'DB',
-            meta => {%{$top->{meta}}},
-            server => $top->{name} // $top->{created},
+            meta     => {%{$top->{meta}}},
+            server   => $top->{name} // $top->{created},
         };
 
         # The variant (alt) hashref is inherited from the server frame via the
@@ -648,49 +650,57 @@ sub autoname {
     $top->{autoname}->{$type} = 1;
 
     if ($type eq 'field_accessor') {
-        $self->autohook(field_accessor => sub {
-            my %params = @_;
-            return $callback->(%params) || $params{name};
-        });
+        $self->autohook(
+            field_accessor => sub {
+                my %params = @_;
+                return $callback->(%params) || $params{name};
+            }
+        );
     }
     elsif ($type eq 'link_accessor') {
-        $self->autohook(link_accessor => sub {
-            my %params = @_;
-            return $callback->(%params) || $params{name};
-        });
+        $self->autohook(
+            link_accessor => sub {
+                my %params = @_;
+                return $callback->(%params) || $params{name};
+            }
+        );
     }
     elsif ($type eq 'table') {
-        $self->autohook(pre_table => sub {
-            my %params = @_;
-            my $table = $params{table} // return;
-            $table->{name} = $callback->(table => $table, name => $table->{name}) || $table->{name};
-            return $table;
-        });
+        $self->autohook(
+            pre_table => sub {
+                my %params = @_;
+                my $table  = $params{table} // return;
+                $table->{name} = $callback->(table => $table, name => $table->{name}) || $table->{name};
+                return $table;
+            }
+        );
     }
     elsif ($type eq 'link') {
-        $self->autohook(links => sub {
-            my %params = @_;
+        $self->autohook(
+            links => sub {
+                my %params = @_;
 
-            my $links = $params{links} // return;
-            return $links unless @$links;
-            for my $link_pair (@$links) {
-                my ($a, $b) = @$link_pair;
+                my $links = $params{links} // return;
+                return $links unless @$links;
+                for my $link_pair (@$links) {
+                    my ($a, $b) = @$link_pair;
 
-                # Only claim an alias when the callback actually returns one; a
-                # falsy ("no opinion") return must leave the pair unaliased so
-                # later naming hooks still get a chance at it.
-                unless (@$a > 2) {    # Skip if it already has an alias
-                    my $name = $callback->(in_table => $a->[0], fetch_table => $b->[0], in_fields => $a->[1], fetch_fields => $b->[1]);
-                    push @$a => $name if $name;
+                    # Only claim an alias when the callback actually returns one; a
+                    # falsy ("no opinion") return must leave the pair unaliased so
+                    # later naming hooks still get a chance at it.
+                    unless (@$a > 2) {    # Skip if it already has an alias
+                        my $name = $callback->(in_table => $a->[0], fetch_table => $b->[0], in_fields => $a->[1], fetch_fields => $b->[1]);
+                        push @$a => $name if $name;
+                    }
+
+                    unless (@$b > 2) {    # Skip if it already has an alias
+                        my $name = $callback->(in_table => $b->[0], fetch_table => $a->[0], in_fields => $b->[1], fetch_fields => $a->[1]);
+                        push @$b => $name if $name;
+                    }
                 }
-
-                unless (@$b > 2) {    # Skip if it already has an alias
-                    my $name = $callback->(in_table => $b->[0], fetch_table => $a->[0], in_fields => $b->[1], fetch_fields => $a->[1]);
-                    push @$b => $name if $name;
-                }
+                return $links;
             }
-            return $links;
-        });
+        );
     }
     else {
         croak "'$type' is not a valid autoname() type";
@@ -771,7 +781,7 @@ sub connect {
 }
 
 sub attributes {
-    my $self = shift;
+    my $self  = shift;
     my $attrs = @_ == 1 ? $_[0] : {@_};
 
     my $top = $self->_in_builder(qw{db server});
@@ -844,7 +854,7 @@ sub schema {
 sub tables {
     my $self = shift;
 
-    my $top = $self->_in_builder(qw{schema});
+    my $top  = $self->_in_builder(qw{schema});
     my $into = $top->{meta}->{tables} //= {};
 
     my (@modules, $cb);
@@ -889,20 +899,16 @@ sub _assert_not_core_shadow {
     # the Perl built-ins of the same name. A call whose arguments have the
     # shape of the built-in almost certainly meant the built-in, so rather than
     # quietly misroute it into the builder, tell the caller how to disambiguate.
-    my $looks_builtin
-        = ($meth eq 'connect' && @$args == 2 && ref($args->[0]))                                        ? 1
-        : ($meth eq 'index'   && @$args == 2 && !ref($args->[0]) && !ref($args->[1]))                    ? 1
-        : ($meth eq 'index'   && @$args == 3 && !grep { ref($_) } @$args)                                ? 1
-        : ($meth eq 'socket'  && @$args == 4)                                                            ? 1
-        :                                                                                                  0;
+    my $looks_builtin =
+          ($meth eq 'connect' && @$args == 2 && ref($args->[0]))                    ? 1
+        : ($meth eq 'index' && @$args == 2 && !ref($args->[0]) && !ref($args->[1])) ? 1
+        : ($meth eq 'index' && @$args == 3 && !grep { ref($_) } @$args)             ? 1
+        : ($meth eq 'socket' && @$args == 4)                                        ? 1
+        :                                                                             0;
 
     return unless $looks_builtin;
 
-    croak "'$meth' here is DBIx::QuickORM's DSL builder, which shadows the "
-        . "built-in $meth() in this package, but these arguments look like a call "
-        . "to the Perl built-in $meth(). Use CORE::$meth(...) to reach the "
-        . "built-in; the DSL only shadows connect/index/socket in a package that "
-        . "imported DBIx::QuickORM.";
+    croak "'$meth' here is DBIx::QuickORM's DSL builder, which shadows the " . "built-in $meth() in this package, but these arguments look like a call " . "to the Perl built-in $meth(). Use CORE::$meth(...) to reach the " . "built-in; the DSL only shadows connect/index/socket in a package that " . "imported DBIx::QuickORM.";
 }
 
 sub _clone_ref {
@@ -910,9 +916,9 @@ sub _clone_ref {
     my ($value) = @_;
 
     my $ref = ref($value) or return $value;
-    return $value if $ref eq 'CODE';
-    return do { my $copy = $$value; \$copy } if $ref eq 'SCALAR';
-    return [map { $self->_clone_ref($_) } @$value] if $ref eq 'ARRAY';
+    return $value                                                       if $ref eq 'CODE';
+    return do { my $copy = $$value; \$copy }                            if $ref eq 'SCALAR';
+    return [map { $self->_clone_ref($_) } @$value]                      if $ref eq 'ARRAY';
     return {map { $_ => $self->_clone_ref($value->{$_}) } keys %$value} if $ref eq 'HASH';
     return $value;
 }
@@ -940,8 +946,8 @@ sub _table {
 
         $self->unimport_from($self->{+PACKAGE});
 
-        my $pkg       = $self->{+PACKAGE};
-        my $row_class = $table->{meta}->{row_class} // 'DBIx::QuickORM::Row';
+        my $pkg          = $self->{+PACKAGE};
+        my $row_class    = $table->{meta}->{row_class} // 'DBIx::QuickORM::Row';
         my $loaded_class = load_class($row_class) or croak "Could not load row class '$row_class': $@";
         $table->{row_class} = $self->{+PACKAGE};
         $table->{meta}->{row_class} = $self->{+PACKAGE};
@@ -955,7 +961,7 @@ sub _table {
         return $table;
     }
 
-    my $top = $self->_in_builder(qw{schema});
+    my $top  = $self->_in_builder(qw{schema});
     my $into = $top->{meta}->{tables} //= {};
 
     # One of these:
@@ -1012,7 +1018,7 @@ sub index {
         else                    { croak "Not sure what to do with '$arg'" }
     }
 
-    my $index = { %{$params // {}}, name => $name, columns => $cols };
+    my $index = {%{$params // {}}, name => $name, columns => $cols};
 
     return $index if defined wantarray;
 
@@ -1038,7 +1044,7 @@ sub column {
         frame    => $frame,
         args     => \@_,
         extra_cb => sub {
-            my $self = shift;
+            my $self   = shift;
             my %params = @_;
 
             my $extra = $params{extra};
@@ -1107,7 +1113,7 @@ sub columns {
         my $ref = ref($arg);
         if    (!$ref)          { push @names => $arg }
         elsif ($ref eq 'HASH') { croak "Cannot provide multiple hashrefs" if $other; $other = $arg }
-        elsif ($ref eq 'CODE') { croak "Only one builder is supported"    if $cb;    $cb = $arg }
+        elsif ($ref eq 'CODE') { croak "Only one builder is supported" if $cb; $cb = $arg }
         else                   { croak "Not sure what to do with '$arg' ($ref)" }
     }
 
@@ -1126,7 +1132,7 @@ sub sql {
     croak "Not enough arguments" unless @_;
     croak "Too many arguments" if @_ > 2;
 
-    my $sql = pop;
+    my $sql   = pop;
     my $affix = lc(pop // 'infix');
 
     croak "'$affix' is not a valid sql position, use 'prefix', 'infix', or 'postfix'" unless $affix =~ m/^(pre|post|in)fix$/;
@@ -1173,7 +1179,7 @@ sub type {
     croak "Not enough arguments" unless @_;
     my ($type, @args) = @_;
 
-    croak "Too many arguments" if @args;
+    croak "Too many arguments"                                if @args;
     croak "cannot use a blessed instance of the type ($type)" if blessed($type);
 
     local $@;
@@ -1214,7 +1220,7 @@ sub default {
 }
 
 sub _in_builder {
-    my $self = shift;
+    my $self     = shift;
     my %builders = map { lc($_) => 1 } @_;
 
     if (@{$self->{+STACK}} > 1) {
@@ -1288,7 +1294,7 @@ sub primary_key {
     croak "primary_key is already defined for this table; pass { override => 1 } to replace it, or use the table-level list form for a composite key"
         if $meta->{primary_key} && !$opts->{override};
 
-    $meta->{primary_key} = \@list;
+    $meta->{primary_key}          = \@list;
     $meta->{primary_key_override} = 1 if $opts->{override};
 }
 
@@ -1347,10 +1353,10 @@ sub link {
     my @nodes;
     while (@args) {
         my $first = shift @args;
-        my $fref = ref($first);
+        my $fref  = ref($first);
         if (!$fref) {
             my $second = shift(@args);
-            my $sref = ref($second);
+            my $sref   = ref($second);
 
             croak "Expected an array, got '$second'" unless $sref && $sref eq 'ARRAY';
             my $eref = ref($second->[1]);
@@ -1383,9 +1389,9 @@ sub link {
         ($local, $other) = @nodes;
     }
 
-    my $caller = $self->_caller;
+    my $caller  = $self->_caller;
     my $created = "$caller->[3]() at $caller->[1] line $caller->[2]";
-    my $link = [$local, $other, $created];
+    my $link    = [$local, $other, $created];
 
     push @{($table // $top)->{meta}->{_links}} => $link;
 
@@ -1419,8 +1425,8 @@ sub compile {
     # Already compiled
     return $frame->{__COMPILED__}->{$alt} if $frame->{__COMPILED__}->{$alt};
 
-    my $bld = $frame->{building} or confess "Not currently building anything";
-    my $recurse = $RECURSE{$bld} or croak "Not sure how to compile '$bld'";
+    my $bld     = $frame->{building} or confess "Not currently building anything";
+    my $recurse = $RECURSE{$bld}     or croak "Not sure how to compile '$bld'";
 
     my $meta = $frame->{meta};
     my $alta = $alt_arg && $frame->{alt}->{$alt_arg} ? $frame->{alt}->{$alt_arg}->{meta} // {} : {};
@@ -1433,23 +1439,23 @@ sub compile {
 
         my $val = $self->_merge($alta->{$field}, $meta->{$field}) // next;
 
-        unless($recurse->{$field}) {
+        unless ($recurse->{$field}) {
             $obj_data{$field} = $val;
             next;
         }
 
         if ($recurse->{$field} > 1) {
-            $obj_data{$field} = { map { $_ => $self->compile($val->{$_}, $alt_arg) } keys %$val };
+            $obj_data{$field} = {map { $_ => $self->compile($val->{$_}, $alt_arg) } keys %$val};
         }
         else {
             $obj_data{$field} = $self->compile($val, $alt_arg);
         }
     }
 
-    my $proto = $frame->{class} or croak "No class to compile for '$frame->{name}' ($frame->{created})";
+    my $proto = $frame->{class}    or croak "No class to compile for '$frame->{name}' ($frame->{created})";
     my $class = load_class($proto) or croak "Could not load class '$proto' for '$frame->{name}' ($frame->{created}): $@";
 
-    my $caller = $self->_caller;
+    my $caller   = $self->_caller;
     my $compiled = "$caller->[3]() at $caller->[1] line $caller->[2]";
 
     $obj_data{compiled} = $compiled;
@@ -1467,7 +1473,7 @@ sub _variant_exists {
     return 1 if $frame->{alt}->{$variant};
 
     my $recurse = $RECURSE{$frame->{building}} or return 0;
-    my $meta = $frame->{meta} // {};
+    my $meta    = $frame->{meta} // {};
 
     for my $field (keys %$recurse) {
         my $val = $meta->{$field} // next;
@@ -1500,8 +1506,8 @@ sub _merge {
     # Not a ref, a wins
     return $a // $b unless $ref_a;
 
-    return { %$b, %$a } if $ref_a eq 'HASH';
-    return $a if $ref_a eq 'ARRAY' || $ref_a eq 'SCALAR' || $ref_a eq 'CODE';
+    return {%$b, %$a} if $ref_a eq 'HASH';
+    return $a         if $ref_a eq 'ARRAY' || $ref_a eq 'SCALAR' || $ref_a eq 'CODE';
 
     croak "Not sure how to merge $a and $b";
 }
@@ -1523,7 +1529,10 @@ sub _build {
     my ($name, $builder, $meta_arg, @extra);
     for my $arg (@$args) {
         my $ref = ref($arg);
-        if    (!$ref)          { if ($name) { push @extra => $arg } else { $name = $arg } }
+        if (!$ref) {
+            if ($name) { push @extra => $arg }
+            else       { $name = $arg }
+        }
         elsif ($ref eq 'CODE') {
             if (@extra && $extra[-1] eq 'perl_default') {
                 push @extra => $arg;
@@ -1543,7 +1552,7 @@ sub _build {
 
     my $meta = $meta_arg // {};
     $self->$extra_cb(%params, type => $type, extra => \@extra, meta => $meta, name => $name, frame => $frame) if $extra_cb;
-    croak "Multiple names provided: " . join(', ' => $name, @extra) if @extra;
+    croak "Multiple names provided: " . join(', ' => $name, @extra)                                           if @extra;
 
     # Simple fetch
     if ($name && !$builder && !$meta_arg && !$force_build) {
@@ -1556,13 +1565,13 @@ sub _build {
     my $created = "$caller->[3]() at $caller->[1] line $caller->[2]";
     %$frame = (
         %$frame,
-        plugins  => [],
-        created  => $created,
+        plugins => [],
+        created => $created,
     );
 
     $frame->{name} //= $name // "Anonymous builder ($created)";
 
-    $frame->{meta} = { %{$frame->{meta} // {}}, %{$meta} };
+    $frame->{meta} = {%{$frame->{meta} // {}}, %{$meta}};
 
     $frame->{meta}->{name} = $name if $name && $type ne 'Alt';
 

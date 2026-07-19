@@ -39,30 +39,30 @@ sub db_value {
 my $con = DBIx::QuickORM->quick(credentials => {dsn => $dsn}, auto_types => ['JSON']);
 isa_ok($con, ['DBIx::QuickORM::Connection'], "got a live Connection");
 
-my $bob = $con->handle('users')->where({name => 'bob'})->one;
+my $bob    = $con->handle('users')->where({name => 'bob'})->one;
 my $bob_pk = $bob->field('user_id');
 ok(defined($bob_pk), "fetched bob and have a primary key");
 
 subtest field_get_set_and_pending => sub {
-    ok($bob->is_stored, "freshly fetched row is stored");
-    ok($bob->in_storage, "freshly fetched row is in_storage");
-    ok($bob->is_valid, "freshly fetched row is valid");
-    ok(!$bob->is_invalid, "freshly fetched row is not invalid");
+    ok($bob->is_stored,    "freshly fetched row is stored");
+    ok($bob->in_storage,   "freshly fetched row is in_storage");
+    ok($bob->is_valid,     "freshly fetched row is valid");
+    ok(!$bob->is_invalid,  "freshly fetched row is not invalid");
     ok(!$bob->has_pending, "no pending changes after fetch");
 
     is($bob->field('name'), 'bob', "field() returns the stored value");
 
     $bob->field(name => 'robert');
     ok($bob->has_pending, "setting a field stages a pending change");
-    is($bob->field('name'), 'robert', "field() reflects the pending value");
-    is($bob->stored_field('name'), 'bob', "stored_field() still shows the original db value");
+    is($bob->field('name'),        'robert', "field() reflects the pending value");
+    is($bob->stored_field('name'), 'bob',    "stored_field() still shows the original db value");
 
     # Database is untouched until save.
     is(db_value(name => $bob_pk), 'bob', "database row unchanged before save");
 
     $bob->save;
     ok(!$bob->has_pending, "save() clears pending");
-    is($bob->field('name'), 'robert', "value persists in the row after save");
+    is($bob->field('name'),       'robert', "value persists in the row after save");
     is(db_value(name => $bob_pk), 'robert', "save() wrote the change to the database");
 
     # Reset for later subtests.
@@ -74,12 +74,12 @@ subtest modify_now_save_later => sub {
     $bob->field(name  => 'robert');
     $bob->field(email => 'r@example.com');
     ok($bob->has_pending, "multiple staged changes are pending together");
-    is($bob->field('name'),  'robert',        "first pending change visible");
-    is($bob->field('email'), 'r@example.com', "second pending change visible");
+    is($bob->field('name'),         'robert',          "first pending change visible");
+    is($bob->field('email'),        'r@example.com',   "second pending change visible");
     is($bob->stored_field('name'),  'bob',             "stored name unchanged while pending");
     is($bob->stored_field('email'), 'bob@example.com', "stored email unchanged while pending");
-    is(db_value(name  => $bob_pk), 'bob',             "db name unchanged while pending");
-    is(db_value(email => $bob_pk), 'bob@example.com', "db email unchanged while pending");
+    is(db_value(name => $bob_pk),   'bob',             "db name unchanged while pending");
+    is(db_value(email => $bob_pk),  'bob@example.com', "db email unchanged while pending");
 
     $bob->save;
     is(db_value(name  => $bob_pk), 'robert',        "both changes saved together (name)");
@@ -89,13 +89,13 @@ subtest modify_now_save_later => sub {
 };
 
 subtest inflated_vs_raw_vs_stored => sub {
-    is($bob->field('meta_json'),     {age => 42}, "field() inflates JSON to a ref");
+    is($bob->field('meta_json'),     {age => 42},  "field() inflates JSON to a ref");
     is($bob->raw_field('meta_json'), '{"age":42}', "raw_field() returns the raw db string");
 
     $bob->field(meta_json => {age => 43});
-    is($bob->field('meta_json'),         {age => 43}, "pending inflated value");
-    is($bob->pending_field('meta_json'), {age => 43}, "pending_field() shows pending value");
-    is($bob->stored_field('meta_json'),  {age => 42}, "stored_field() inflates the original");
+    is($bob->field('meta_json'),            {age => 43}, "pending inflated value");
+    is($bob->pending_field('meta_json'),    {age => 43}, "pending_field() shows pending value");
+    is($bob->stored_field('meta_json'),     {age => 42}, "stored_field() inflates the original");
     is($bob->raw_stored_field('meta_json'), '{"age":42}', "raw_stored_field() shows original raw db value");
     like($bob->raw_pending_field('meta_json'), qr/"age"\s*:\s*43/, "raw_pending_field() deflates the pending value");
 
@@ -108,15 +108,15 @@ subtest field_hash_views => sub {
     $bob->field(email => 'changed@example.com');
 
     my $fields = $bob->fields;
-    is(ref($fields), 'HASH', "fields() returns a hashref");
-    is($fields->{name},  'bob',                 "fields() merges stored name");
-    is($fields->{email}, 'changed@example.com', "fields() merges pending email over stored");
-    is($fields->{meta_json}, {age => 42}, "fields() inflates");
+    is(ref($fields),         'HASH',                "fields() returns a hashref");
+    is($fields->{name},      'bob',                 "fields() merges stored name");
+    is($fields->{email},     'changed@example.com', "fields() merges pending email over stored");
+    is($fields->{meta_json}, {age => 42},           "fields() inflates");
 
     my $raw = $bob->raw_fields;
-    is(ref($raw), 'HASH', "raw_fields() returns a hashref");
-    is($raw->{email}, 'changed@example.com', "raw_fields() includes pending value");
-    is($raw->{meta_json}, '{"age":42}', "raw_fields() returns raw db string");
+    is(ref($raw),         'HASH',                "raw_fields() returns a hashref");
+    is($raw->{email},     'changed@example.com', "raw_fields() includes pending value");
+    is($raw->{meta_json}, '{"age":42}',          "raw_fields() returns raw db string");
 
     my $stored = $bob->stored_fields;
     is($stored->{email}, 'bob@example.com', "stored_fields() shows original");
@@ -161,13 +161,13 @@ subtest update_discard_refresh => sub {
 subtest in_storage_and_validity => sub {
     # A vivified (not-yet-inserted) row is not in storage.
     my $new = $con->handle('users')->vivify({name => 'carol', email => 'carol@example.com'});
-    ok(!$new->is_stored, "vivified row is not stored");
+    ok(!$new->is_stored,  "vivified row is not stored");
     ok(!$new->in_storage, "vivified row is not in_storage");
     ok($new->has_pending, "vivified row has pending data");
 
     $new->insert;
-    ok($new->is_stored, "row is stored after insert");
-    ok(!$new->has_pending, "insert clears pending");
+    ok($new->is_stored,                 "row is stored after insert");
+    ok(!$new->has_pending,              "insert clears pending");
     ok(defined($new->field('user_id')), "insert assigned a primary key");
 
     $new->delete;
@@ -185,10 +185,10 @@ subtest delete => sub {
 
 subtest clone => sub {
     my $clone = $bob->clone(name => 'cloned');
-    ok(!$clone->is_stored, "clone is a new unsaved row");
+    ok(!$clone->is_stored,                 "clone is a new unsaved row");
     ok(!defined($clone->field('user_id')), "clone drops the primary key");
-    is($clone->field('name'),  'cloned',           "clone applied the name override");
-    is($clone->field('email'), 'bob@example.com',  "clone carried over non-pk fields");
+    is($clone->field('name'),  'cloned',          "clone applied the name override");
+    is($clone->field('email'), 'bob@example.com', "clone carried over non-pk fields");
 
     # The clone's inflated json must be an independent copy.
     my $clone2 = $bob->clone;
@@ -207,19 +207,19 @@ subtest clone => sub {
 
 subtest primary_key_helpers => sub {
     is([$bob->primary_key_field_list], ['user_id'], "primary_key_field_list");
-    is([$bob->primary_key_value_list], [$bob_pk], "primary_key_value_list");
+    is([$bob->primary_key_value_list], [$bob_pk],   "primary_key_value_list");
 
     my %pkh = $bob->primary_key_hash;
-    is(\%pkh, {user_id => $bob_pk}, "primary_key_hash");
+    is(\%pkh,                     {user_id => $bob_pk}, "primary_key_hash");
     is($bob->primary_key_hashref, {user_id => $bob_pk}, "primary_key_hashref");
 };
 
 subtest field_validation => sub {
     like(dies { $bob->field('nonesuch') }, qr/does not have a 'nonesuch' field/, "field() croaks on unknown field");
-    like(dies { $bob->field() }, qr/Must specify a field name/, "field() croaks without a field name");
-    like(dies { $bob->has_field() }, qr/Must specify a field name/, "has_field() croaks without a field name");
-    ok($bob->has_field('name'), "has_field() true for a real field");
-    ok(!$bob->has_field('nope'), "has_field() false for a missing field");
+    like(dies { $bob->field() },           qr/Must specify a field name/,        "field() croaks without a field name");
+    like(dies { $bob->has_field() },       qr/Must specify a field name/,        "has_field() croaks without a field name");
+    ok($bob->has_field('name'),          "has_field() true for a real field");
+    ok(!$bob->has_field('nope'),         "has_field() false for a missing field");
     ok(!$bob->field_is_desynced('name'), "field_is_desynced() false for a synced field");
 };
 

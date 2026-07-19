@@ -19,10 +19,7 @@ my $dsn = "dbi:SQLite:dbname=$dir/offset_distinct.sqlite";
 {
     my $dbh = DBI->connect($dsn, '', '', {RaiseError => 1, PrintError => 0});
     $dbh->do('CREATE TABLE people (id INTEGER PRIMARY KEY, surname TEXT, first_name TEXT)');
-    $dbh->do(
-        "INSERT INTO people (surname, first_name) VALUES "
-        . "('smith', 'al'), ('jones', 'bob'), ('smith', 'cy'), ('smith', 'di'), ('jones', 'ed')"
-    );
+    $dbh->do("INSERT INTO people (surname, first_name) VALUES " . "('smith', 'al'), ('jones', 'bob'), ('smith', 'cy'), ('smith', 'di'), ('jones', 'ed')");
     $dbh->disconnect;
 }
 
@@ -33,11 +30,13 @@ subtest offset_builder => sub {
     my $o = $base->limit(2)->offset(1);
 
     isnt(refaddr($o), refaddr($base), "offset() returns a new handle");
-    is($o->offset, 1, "offset is stored");
+    is($o->offset,    1,     "offset is stored");
     is($base->offset, undef, "original handle offset is untouched");
 
-    like(dies { $base->offset(1); 1 },
-        qr/Must not be called in void context/, "offset() croaks in void context");
+    like(
+        dies { $base->offset(1); 1 },
+        qr/Must not be called in void context/, "offset() croaks in void context"
+    );
 
     my $kv = $con->handle('people', limit => 2, offset => 1);
     is($kv->offset, 1, "offset accepted as a constructor key/value pair");
@@ -71,8 +70,10 @@ subtest distinct_builder => sub {
     my $off = $d->distinct(0);
     isnt(refaddr($off), refaddr($d), "distinct(0) returns a new handle");
 
-    like(dies { $base->distinct; 1 },
-        qr/Must not be called in void context/, "distinct() croaks in void context");
+    like(
+        dies { $base->distinct; 1 },
+        qr/Must not be called in void context/, "distinct() croaks in void context"
+    );
 
     my $kv = $con->handle('people', distinct => 1);
     ref_is($kv->distinct, $kv, "distinct flag stored from the constructor key/value pair");
@@ -87,21 +88,29 @@ subtest distinct_results => sub {
 };
 
 subtest unsupported_operations => sub {
-    like(dies { $base->offset(1)->update({surname => 'x'}) },
+    like(
+        dies { $base->offset(1)->update({surname => 'x'}) },
         qr/update\(\) with an 'offset' clause is not currently supported/,
-        "update with an offset croaks");
+        "update with an offset croaks"
+    );
 
-    like(dies { $base->distinct->update({surname => 'x'}) },
+    like(
+        dies { $base->distinct->update({surname => 'x'}) },
         qr/update\(\) with distinct set is not currently supported/,
-        "update with distinct croaks");
+        "update with distinct croaks"
+    );
 
-    like(dies { $base->distinct->insert({surname => 'x', first_name => 'y'}) },
+    like(
+        dies { $base->distinct->insert({surname => 'x', first_name => 'y'}) },
         qr/Cannot insert rows using a handle with distinct set/,
-        "insert with distinct croaks");
+        "insert with distinct croaks"
+    );
 
-    like(dies { $base->limit(1)->offset(1)->insert({surname => 'x', first_name => 'y'}) },
+    like(
+        dies { $base->limit(1)->offset(1)->insert({surname => 'x', first_name => 'y'}) },
         qr/Cannot insert rows using a handle with a limit set/,
-        "insert with a limit/offset croaks");
+        "insert with a limit/offset croaks"
+    );
 };
 
 done_testing;

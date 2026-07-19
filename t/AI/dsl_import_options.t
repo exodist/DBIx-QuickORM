@@ -7,6 +7,7 @@ use Test2::V0 '!meta', '!pass';
 
 # 1. only => ['table'] keeps import + builder installed.
 {
+
     package My::Only;
     use DBIx::QuickORM only => ['table'];
 }
@@ -16,7 +17,7 @@ ok(My::Only->can('builder'), "only => [...] still installs 'builder'");
 # ->can('import') is always true (every package inherits a default import), so
 # check the actually-installed slot in the package instead.
 ok(defined(&My::Only::import), "only => [...] still installs 'import' for a type=>orm package");
-ok(!My::Only->can('schema'), "only => ['table'] does skip the non-listed functions");
+ok(!My::Only->can('schema'),   "only => ['table'] does skip the non-listed functions");
 
 # 2. Unknown type croaks at import time.
 like(
@@ -27,6 +28,7 @@ like(
 
 # 3. A renamed function is removed by unimport.
 {
+
     package My::Rename;
     use DBIx::QuickORM rename => {table => 'mytable'};
 }

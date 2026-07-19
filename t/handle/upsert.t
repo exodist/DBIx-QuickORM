@@ -37,7 +37,7 @@ do_for_all_dbs {
     my $row3 = $h->upsert({id => $row->field('id'), name => 'x', xxx => 'c'});
     ref_is($row, $row3, "Same row ref");
     is($row->field('name'), "x", "Upsert name!");
-    is($row->field('xxx'), "c", "Upsert xxx!");
+    is($row->field('xxx'),  "c", "Upsert xxx!");
 
     # Insert arm: upserting a novel key with no matching row creates a new row.
     my $new = $h->upsert({name => 'z'});

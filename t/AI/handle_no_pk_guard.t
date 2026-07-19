@@ -93,7 +93,7 @@ subtest cached_bulk_delete_without_pk => sub {
     ok(lives { $h->where({name => {-in => ['d', 'e']}})->delete }, "bulk delete on a pk-less cached table does not enter the pk cache path")
         or note $@;
     is($h->count({name => {-in => ['d', 'e']}}), 0, "bulk delete removed the targeted pk-less rows");
-    is($h->count, 2, "bulk delete left the other pk-less rows alone");
+    is($h->count,                                2, "bulk delete left the other pk-less rows alone");
 };
 
 done_testing;

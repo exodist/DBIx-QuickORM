@@ -44,8 +44,8 @@ my $h   = $con->handle('people');
 
 sub desynced_row {
     my (%fields) = @_;
-    my $row = $h->insert({name => 'sync', email => 'sync@example.com', age => 1, %fields});
-    my $pk  = $row->field('person_id');
+    my $row      = $h->insert({name => 'sync', email => 'sync@example.com', age => 1, %fields});
+    my $pk       = $row->field('person_id');
 
     $row->field(name => 'mine');
     db_change($pk, name => 'theirs');
@@ -57,11 +57,11 @@ sub desynced_row {
 subtest refresh_with_pending_flags_desync => sub {
     my ($row, $pk) = desynced_row();
 
-    ok($row->is_desynced, "row is flagged as desynced");
-    ok($row->field_is_desynced('name'), "the conflicted field is flagged");
+    ok($row->is_desynced,                 "row is flagged as desynced");
+    ok($row->field_is_desynced('name'),   "the conflicted field is flagged");
     ok(!$row->field_is_desynced('email'), "untouched fields are not flagged");
-    is($row->stored_field('name'), 'theirs', "stored view has the refreshed value");
-    is($row->pending_field('name'), 'mine', "pending view kept the local edit");
+    is($row->stored_field('name'),  'theirs', "stored view has the refreshed value");
+    is($row->pending_field('name'), 'mine',   "pending view kept the local edit");
 
     like(dies { $row->save }, qr/This row is out of sync/, "save() croaks on a desynced row");
     is(db_value(name => $pk), 'theirs', "database value untouched by the failed save");
@@ -82,7 +82,7 @@ subtest force_sync_then_save => sub {
 
     $row->force_sync;
     ok(!$row->is_desynced, "force_sync cleared the desync flags");
-    ok($row->has_pending, "pending data is still staged");
+    ok($row->has_pending,  "pending data is still staged");
 
     ok(lives { $row->save }, "save() works after force_sync");
     is(db_value(name => $pk), 'mine', "local edit overwrote the conflicting value");
@@ -92,7 +92,7 @@ subtest update_clears_desync_per_field => sub {
     my ($row, $pk) = desynced_row();
 
     ok(lives { $row->update({name => 'updated'}) }, "update() of the desynced field is an explicit overwrite");
-    ok(!$row->is_desynced, "no desync flags remain");
+    ok(!$row->is_desynced,                          "no desync flags remain");
     is(db_value(name => $pk), 'updated', "database has the updated value");
 };
 
@@ -108,7 +108,7 @@ subtest update_of_other_field_still_croaks => sub {
 
     # Updating the conflicted field itself resolves the row.
     ok(lives { $row->update({name => 'resolved', email => 'new@example.com'}) }, "updating all desynced fields resolves the conflict");
-    is(db_value(name  => $pk), 'resolved',         "name written");
+    is(db_value(name  => $pk), 'resolved',        "name written");
     is(db_value(email => $pk), 'new@example.com', "email written");
 };
 

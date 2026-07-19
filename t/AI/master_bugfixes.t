@@ -1,7 +1,7 @@
 use Test2::V0;
 use File::Temp qw/tempdir/;
 use POSIX ();
-use DBI ();
+use DBI   ();
 
 # Regressions for the master-bugfix wave: one subtest per bugfix commit.
 
@@ -36,13 +36,17 @@ subtest retry_count_validation => sub {
 
     for my $bad (-1, 'banana', 1.5) {
         my $ran = 0;
-        my $err = dies { $con->auto_retry($bad, sub { $ran++ }) };
+        my $err = dies {
+            $con->auto_retry($bad, sub { $ran++ })
+        };
         like($err, qr/'count' must be a non-negative integer/, "count '$bad' croaks");
         is($ran, 0, "the callback never ran for count '$bad'");
     }
 
     my $txn_ran = 0;
-    my $txn_err = dies { $con->auto_retry_txn(count => -2, action => sub { $txn_ran++ }) };
+    my $txn_err = dies {
+        $con->auto_retry_txn(count => -2, action => sub { $txn_ran++ })
+    };
     like($txn_err, qr/'count' must be a non-negative integer/, 'auto_retry_txn validates count the same way');
     is($txn_ran, 0, 'the txn action never ran for an invalid count');
 
@@ -52,13 +56,17 @@ subtest retry_count_validation => sub {
     for my $bad (-1, 1.5, 'banana', []) {
         my $label = ref($bad) || $bad;
         my $ran   = 0;
-        my $err   = dies { $con->auto_retry_txn($bad, sub { $ran++ }) };
+        my $err   = dies {
+            $con->auto_retry_txn($bad, sub { $ran++ })
+        };
         like($err, qr/'count' must be a non-negative integer/, "positional (\$count, \\&cb) croaks for '$label'");
         is($ran, 0, "the action never ran for positional count '$label'");
         ok(!$con->in_txn, "no transaction was left open for positional count '$label'");
 
         $ran = 0;
-        $err = dies { $con->auto_retry_txn($bad, {action => sub { $ran++ }}) };
+        $err = dies {
+            $con->auto_retry_txn($bad, {action => sub { $ran++ }})
+        };
         like($err, qr/'count' must be a non-negative integer/, "positional (\$count, \\%params) croaks for '$label'");
         is($ran, 0, "the action never ran for hashref-form count '$label'");
         ok(!$con->in_txn, "no transaction was left open for hashref-form count '$label'");
@@ -73,7 +81,8 @@ subtest retry_count_validation => sub {
         [[force => sub { }],                  qr/'count' must be a non-negative integer/, 'a non-action scalar paired with a coderef'],
         [[5, {}],                             qr/requires an 'action' coderef/,           'a valid count with an actionless params hashref'],
         [[on_success => sub { }, count => 1], qr/requires an 'action' coderef/,           'flat params with hooks but no action'],
-    ) {
+        )
+    {
         my ($args, $want, $desc) = @$case;
         my $err = dies { $con->auto_retry_txn(@$args) };
         like($err, $want, "$desc croaks");
@@ -81,7 +90,9 @@ subtest retry_count_validation => sub {
     }
 
     $attempts = 0;
-    my $err3 = dies { $con->auto_retry(2, sub { $attempts++; die "always fails\n" }) };
+    my $err3 = dies {
+        $con->auto_retry(2, sub { $attempts++; die "always fails\n" })
+    };
     is($attempts, 3, 'count 2 still allows two retries (three attempts)');
     like($err3, qr/attempted 3 times/, 'the failure message reports three attempts');
 };
@@ -122,8 +133,8 @@ subtest invalidate_preserves_falsy_reason => sub {
     # The row validity predicates are real booleans, independent of the
     # reason's truthiness: a row invalidated with reason 0 must not read as
     # valid. RowData->invalid keeps its documented reason-returning contract.
-    is($row->is_valid,   0, 'a reason-0 row is not valid');
-    is($row->is_invalid, 1, 'a reason-0 row reports is_invalid true');
+    is($row->is_valid,              0, 'a reason-0 row is not valid');
+    is($row->is_invalid,            1, 'a reason-0 row reports is_invalid true');
     is($row->row_data_obj->invalid, 0, 'RowData->invalid still returns the recorded (falsy) reason');
 };
 

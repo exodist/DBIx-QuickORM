@@ -16,7 +16,7 @@ use DBIx::QuickORM::Test;
 do_for_all_dbs {
     my $db = shift;
 
-    if (curqdb() eq 'DuckDB') {        # DuckDB does not support triggers
+    if (curqdb() eq 'DuckDB') {    # DuckDB does not support triggers
         ok(1, "DuckDB has no triggers; the RETURNING/trigger case does not apply");
         return;
     }
@@ -39,11 +39,11 @@ do_for_all_dbs {
         warn $_[0];
     };
 
-    my $con = orm('my_orm')->connect;
+    my $con  = orm('my_orm')->connect;
     my $name = curname();
 
     my $t = $con->schema->table('things');
-    ok($t->has_triggers, "has_triggers detected on a triggered table ($name)");
+    ok($t->has_triggers,            "has_triggers detected on a triggered table ($name)");
     ok($t->column('tag')->volatile, "the trigger-set column 'tag' is auto-marked volatile ($name)");
 
     my $row = $con->handle('things')->insert({name => 'alice'});

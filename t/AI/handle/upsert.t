@@ -30,14 +30,14 @@ subtest insert_case => sub {
     my $row = $h->upsert({name => 'perl'});
     ok($row, "pk-only upsert returned a row when inserting");
     is($row->field('name'), 'perl', "row carries the inserted key");
-    is($h->count, 1, "one row in the table");
+    is($h->count,           1,      "one row in the table");
 };
 
 subtest conflict_case => sub {
     my $row = $h->upsert({name => 'perl'});
     ok($row, "pk-only upsert returned a row on conflict");
     is($row->field('name'), 'perl', "row carries the conflicting key");
-    is($h->count, 1, "still one row in the table");
+    is($h->count,           1,      "still one row in the table");
 };
 
 subtest mixed_still_updates => sub {
@@ -55,7 +55,7 @@ subtest mixed_still_updates => sub {
 
     my $row2 = $h2->upsert({id => 1, name => 'b'});
     is($row2->field('name'), 'b', "upsert with non-key fields still updates on conflict");
-    is($h2->count, 1, "no duplicate row");
+    is($h2->count,           1,   "no duplicate row");
 };
 
 subtest literal_value_containing_returning => sub {
@@ -74,7 +74,7 @@ subtest literal_value_containing_returning => sub {
         "upsert keeps the RETURNING clause separate from a literal value containing the word",
     ) or note $@;
 
-    is($row->field('id'), 1, "upsert returned the row primary key");
+    is($row->field('id'),            1,                          "upsert returned the row primary key");
     is($h2->by_id(1)->field('note'), 'contains returning token', "literal value was written intact");
 };
 

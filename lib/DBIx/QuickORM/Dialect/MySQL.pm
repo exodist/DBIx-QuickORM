@@ -88,7 +88,7 @@ MySQL family cannot cancel an in-flight async query.
 
 =cut
 
-sub datetime_formatter     { 'DateTime::Format::MySQL' }
+sub datetime_formatter { 'DateTime::Format::MySQL' }
 
 sub async_supported        { 1 }
 sub async_cancel_supported { 0 }
@@ -145,6 +145,7 @@ my %TYPES = (
     datetime  => 'DATETIME',
     timestamp => 'TIMESTAMP',
 );
+
 sub supports_type {
     my $self = shift;
     my ($type) = @_;
@@ -160,7 +161,7 @@ sub supports_type {
 
 BEGIN {
     my $mariadb = eval { require DBD::MariaDB; 1 };
-    my $mysql   = eval { require DBD::mysql; 1 };
+    my $mysql   = eval { require DBD::mysql;   1 };
 
     croak "You must install either DBD::MariaDB or DBD::mysql" unless $mariadb || $mysql;
 
@@ -204,9 +205,9 @@ C<DBI::SQL_BINARY> for C<DBD::MariaDB>.
 =cut
 
 sub quote_binary_data {
-    my $self = shift;
+    my $self   = shift;
     my $driver = $self->dbi_driver;
-    return undef if $driver eq 'DBD::mysql';
+    return undef           if $driver eq 'DBD::mysql';
     return DBI::SQL_BINARY if $driver eq 'DBD::MariaDB';
     croak "Unknown DBD::Driver '$driver'";
 }
@@ -270,7 +271,7 @@ sub dsn_socket_field {
     my ($driver) = @_;
 
     return 'mariadb_socket' if $driver eq 'DBD::MariaDB';
-    return 'mysql_socket' if $driver eq 'DBD::mysql';
+    return 'mysql_socket'   if $driver eq 'DBD::mysql';
 
     $this->SUPER::dsn_socket_field($driver);
 }
@@ -398,7 +399,7 @@ my %TEMP_TYPES = (
 );
 
 sub build_tables_from_db {
-    my $self = shift;
+    my $self   = shift;
     my %params = @_;
 
     my $dbh = $self->{+DBH};
@@ -459,7 +460,7 @@ sub build_table_keys_from_db {
 
         next unless $row->{type} eq 'FOREIGN KEY';
 
-        my $link = $item->{link} //= [[$table, $item->{columns}],[$row->{ftab},[]]];
+        my $link = $item->{link} //= [[$table, $item->{columns}], [$row->{ftab}, []]];
         push @{$link->[1]->[1]} => $row->{fcol};
     }
 
@@ -499,10 +500,10 @@ sub build_columns_from_db {
 
         $params{autofill}->hook(pre_column => {column => $col, table_name => $table, column_info => $res});
 
-        $col->{name} = $res->{COLUMN_NAME};
-        $col->{db_name} = $res->{COLUMN_NAME};
-        $col->{order} = $res->{ORDINAL_POSITION};
-        $col->{type} = \"$res->{DATA_TYPE}";
+        $col->{name}     = $res->{COLUMN_NAME};
+        $col->{db_name}  = $res->{COLUMN_NAME};
+        $col->{order}    = $res->{ORDINAL_POSITION};
+        $col->{type}     = \"$res->{DATA_TYPE}";
         $col->{nullable} = $self->_col_field_to_bool($res->{IS_NULLABLE});
 
         # EXTRA can carry more than one token (e.g. "auto_increment DEFAULT_GENERATED"),

@@ -159,7 +159,7 @@ the source has no primary key.
 =cut
 
 sub qorm_upsert {
-    my $self = shift;
+    my $self   = shift;
     my %params = @_;
 
     my $data = delete $params{insert} // delete $params{update};
@@ -167,13 +167,13 @@ sub qorm_upsert {
     my $sql = $self->qorm_insert(%params, insert => $data);
 
     my $source = $params{source};
-    my $pk = $source->primary_key;
+    my $pk     = $source->primary_key;
     confess "upsert cannot be used on a table without a primary key" unless $pk && @$pk;
 
-    my $changes = { %$data };
+    my $changes = {%$data};
     delete $changes->{$_} for @$pk;
 
-    my $binds = $sql->{bind} //= [];
+    my $binds   = $sql->{bind} //= [];
     my $counter = @$binds + 1;
 
     my $returning = "";
@@ -183,7 +183,7 @@ sub qorm_upsert {
     # dialect with no RETURNING support) would be mistaken for the clause.
     ($statement, $returning) = ($1, $2) if $params{returning} && $statement =~ m/(.*)\s+(returning\b.*)\z/is;
 
-    my $pk_db = [ map { $source->field_db_name($_) } @$pk ];
+    my $pk_db = [map { $source->field_db_name($_) } @$pk];
     my $dbh   = $params{dialect}->dbh;
     my $conf  = $params{dialect}->upsert_statement($pk_db);
     my @inject;
@@ -270,7 +270,7 @@ sub _reject_unsupported_clauses {
     my ($verb, $params, @clauses) = @_;
 
     for my $clause (@clauses) {
-        my $spec = $UNSUPPORTED_CLAUSE{$clause} or confess "Unknown clause '$clause'";
+        my $spec    = $UNSUPPORTED_CLAUSE{$clause} or confess "Unknown clause '$clause'";
         my $present = $spec->[1] ? defined($params->{$clause}) : $params->{$clause};
         confess "$verb() with $spec->[0] is not currently supported" if $present;
     }
@@ -282,7 +282,7 @@ sub _insert_args {
 
     $self->_reject_unsupported_clauses(insert => $params, qw/limit offset order_by distinct/);
 
-    my $values = $params->{insert} // croak "'insert' is required";
+    my $values    = $params->{insert} // croak "'insert' is required";
     my $returning = $params->{returning};
 
     $values = $self->_format_insert_and_update_data($values);
@@ -296,7 +296,7 @@ sub _delete_args {
 
     $self->_reject_unsupported_clauses(delete => $params, qw/limit offset order_by distinct/);
 
-    my $where = $params->{where};
+    my $where     = $params->{where};
     my $returning = $params->{returning};
 
     return ($where, $returning ? {returning => $returning} : ());
@@ -353,13 +353,13 @@ operators.
 sub qorm_and {
     my $self = shift;
     my ($a, $b) = @_;
-    return +{'-and' => [$a, $b]}
+    return +{'-and' => [$a, $b]};
 }
 
 sub qorm_or {
     my $self = shift;
     my ($a, $b) = @_;
-    return +{'-or' => [$a, $b]}
+    return +{'-or' => [$a, $b]};
 }
 
 =pod
@@ -401,7 +401,7 @@ sub _format_insert_and_update_data {
         # [column, value] pair, so tag every bind with this field so affinity
         # and deflation still apply.
         my ($sql, @binds) = @$v;
-        $out{$field} = \[ $$sql, map { [$field => $_] } @binds ];
+        $out{$field} = \[$$sql, map { [$field => $_] } @binds];
     }
 
     return \%out;
@@ -432,12 +432,12 @@ sub _translate_params {
 
     return unless $source->source_has_aliases;
 
-    $params->{insert}    = $self->_translate_data($source, $params->{insert})     if $params->{insert};
-    $params->{update}    = $self->_translate_data($source, $params->{update})     if $params->{update};
-    $params->{fields}    = $self->_translate_fields($source, $params->{fields})   if $params->{fields};
+    $params->{insert}    = $self->_translate_data($source, $params->{insert})      if $params->{insert};
+    $params->{update}    = $self->_translate_data($source, $params->{update})      if $params->{update};
+    $params->{fields}    = $self->_translate_fields($source, $params->{fields})    if $params->{fields};
     $params->{returning} = $self->_translate_fields($source, $params->{returning}) if $params->{returning};
-    $params->{where}     = $self->_translate_where($source, $params->{where})     if defined $params->{where};
-    $params->{order_by}  = $self->_translate_order($source, $params->{order_by})  if defined $params->{order_by};
+    $params->{where}     = $self->_translate_where($source, $params->{where})      if defined $params->{where};
+    $params->{order_by}  = $self->_translate_order($source, $params->{order_by})   if defined $params->{order_by};
 
     return;
 }
@@ -470,7 +470,7 @@ sub _translate_data {
     my $self = shift;
     my ($source, $data) = @_;
     return $data unless ref($data) eq 'HASH';
-    return { map { $source->field_db_name($_) => $data->{$_} } keys %$data };
+    return {map { $source->field_db_name($_) => $data->{$_} } keys %$data};
 }
 
 =pod
@@ -486,7 +486,7 @@ sub _translate_fields {
     my $self = shift;
     my ($source, $fields) = @_;
     return $fields unless ref($fields) eq 'ARRAY';
-    return [ map { $self->_field_to_db($source, $_) } @$fields ];
+    return [map { $self->_field_to_db($source, $_) } @$fields];
 }
 
 =pod
@@ -582,7 +582,7 @@ sub _translate_order {
     return $self->_field_to_db($source, $order) unless $ref;
 
     if ($ref eq 'ARRAY') {
-        return [ map { $self->_translate_order($source, $_) } @$order ];
+        return [map { $self->_translate_order($source, $_) } @$order];
     }
 
     if ($ref eq 'HASH') {
@@ -590,7 +590,7 @@ sub _translate_order {
         for my $key (keys %$order) {
             my $val = $order->{$key};
             if (ref($val) eq 'ARRAY') {
-                $out{$key} = [ map { $self->_field_to_db($source, $_) } @$val ];
+                $out{$key} = [map { $self->_field_to_db($source, $_) } @$val];
             }
             else {
                 $out{$key} = $self->_field_to_db($source, $val);

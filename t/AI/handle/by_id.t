@@ -28,7 +28,7 @@ subtest cache_hit_with_extra_constraints => sub {
 
     ref_is($users->by_id(1), $row, "bare by_id hits the cache");
     is($users->by_id({id => 1, name => 'alice'})->field('color'), 'red', "matching extra hash constraint can still fetch");
-    is($users->by_id({id => 1, name => 'bob'}), undef, "non-matching extra hash constraint does not return the cached row");
+    is($users->by_id({id => 1, name => 'bob'}),                   undef, "non-matching extra hash constraint does not return the cached row");
 };
 
 subtest data_only_cache_hit => sub {

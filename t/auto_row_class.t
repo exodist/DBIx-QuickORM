@@ -8,6 +8,7 @@ use DBIx::QuickORM::Test;
 sub SCHEMA_DIR { 't/handle/schema' }
 
 BEGIN {
+
     package My::AutoRowClass;
     use parent 'DBIx::QuickORM::Row';
     $INC{'My/AutoRowClass.pm'} = __FILE__;

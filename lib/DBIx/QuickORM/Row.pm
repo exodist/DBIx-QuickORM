@@ -107,11 +107,11 @@ active view.
 
 sub track_desync { 1 }
 
-sub source { $_[0]->{+ROW_DATA}->source }
-sub connection  { $_[0]->{+ROW_DATA}->connection }
+sub source     { $_[0]->{+ROW_DATA}->source }
+sub connection { $_[0]->{+ROW_DATA}->connection }
 
 sub row_data_obj { $_[0]->{+ROW_DATA} }
-sub row_data { $_[0]->{+ROW_DATA}->active }
+sub row_data     { $_[0]->{+ROW_DATA}->active }
 
 sub stored_data   { $_[0]->row_data->{+STORED} }
 sub pending_data  { $_[0]->row_data->{+PENDING} }
@@ -122,9 +122,9 @@ sub desynced_data { $_[0]->row_data->{+DESYNC} }
 sub is_invalid { $_[0]->{+ROW_DATA}->valid ? 0 : 1 }
 sub is_valid   { $_[0]->{+ROW_DATA}->valid ? 1 : 0 }
 
-sub in_storage  { my $a = $_[0]->{+ROW_DATA}->active(no_fatal => 1); $a && $a->{+STORED}  ? 1 : 0 }
+sub in_storage  { my $a = $_[0]->{+ROW_DATA}->active(no_fatal => 1); $a && $a->{+STORED} ? 1 : 0 }
 sub is_stored   { $_[0]->in_storage }
-sub is_desynced { my $a = $_[0]->{+ROW_DATA}->active(no_fatal => 1); $a && $a->{+DESYNC}  ? 1 : 0 }
+sub is_desynced { my $a = $_[0]->{+ROW_DATA}->active(no_fatal => 1); $a && $a->{+DESYNC} ? 1 : 0 }
 sub has_pending { my $a = $_[0]->{+ROW_DATA}->active(no_fatal => 1); $a && $a->{+PENDING} ? 1 : 0 }
 
 sub init {
@@ -529,8 +529,8 @@ You can do this with a call to ->refresh().
 }
 
 sub _field {
-    my $self  = shift;
-    my $meth  = shift;
+    my $self = shift;
+    my $meth = shift;
     croak "Must specify a field name" unless @_;
     my $field = shift;
     croak "Must specify a field name" unless defined $field && length $field;

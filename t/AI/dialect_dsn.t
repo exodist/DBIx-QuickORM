@@ -5,7 +5,7 @@ use Test2::V0;
 # both), while PostgreSQL and SQLite keep 'dbname='.
 
 package My::Test::DBConfig {
-    sub new { my $class = shift; bless {@_}, $class }
+    sub new        { my $class = shift; bless {@_}, $class }
     sub db_name    { $_[0]->{db_name} }
     sub host       { $_[0]->{host} }
     sub port       { $_[0]->{port} }
@@ -33,7 +33,7 @@ subtest postgresql => sub {
 
 subtest mysql_family => sub {
     my $mariadb = eval { require DBD::MariaDB; 1 };
-    my $mysql   = eval { require DBD::mysql; 1 };
+    my $mysql   = eval { require DBD::mysql;   1 };
     skip_all "DBD::MariaDB or DBD::mysql is required" unless $mariadb || $mysql;
 
     require DBIx::QuickORM::Dialect::MySQL;

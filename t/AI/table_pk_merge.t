@@ -12,7 +12,7 @@ my $C = 'DBIx::QuickORM::Schema::Table::Column';
 
 sub make_table {
     my %params = @_;
-    my $cols = delete $params{cols};
+    my $cols   = delete $params{cols};
 
     my $order   = 1;
     my %columns = map { $_ => $C->new(name => $_, order => $order++) } @$cols;
@@ -49,9 +49,9 @@ subtest conflict_croaks => sub {
     my $err = dies { $db->merge($user) };
     ok($err, "conflicting primary keys croak");
     like($err, qr/Table 'example' has conflicting primary keys/, "message names the table");
-    like($err, qr/database defines \(id\)/, "message includes the database key");
-    like($err, qr/declaration defines \(alt\)/, "message includes the declared key");
-    like($err, qr/primary_key 'override' option/, "message points at the override remedy");
+    like($err, qr/database defines \(id\)/,                      "message includes the database key");
+    like($err, qr/declaration defines \(alt\)/,                  "message includes the declared key");
+    like($err, qr/primary_key 'override' option/,                "message points at the override remedy");
 };
 
 subtest override_wins => sub {

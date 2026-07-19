@@ -12,6 +12,7 @@ require DBIx::QuickORM::STH::Async;
 # async_result (pg_result) croaks if called after a cancel -- exactly the
 # behavior that used to blow up out of cancel()/DESTROY.
 {
+
     package t::AsyncDialect;
     sub new                    { bless {}, shift }
     sub async_cancel_supported { 1 }
@@ -20,13 +21,14 @@ require DBIx::QuickORM::STH::Async;
     sub async_result           { die "async_result (pg_result) called on a cancelled query\n" }
 }
 {
+
     package t::AsyncCon;
     sub new         { bless {dialect => t::AsyncDialect->new}, shift }
     sub dialect     { $_[0]->{dialect} }
     sub clear_async { }
 }
 
-my $con = t::AsyncCon->new;
+my $con          = t::AsyncCon->new;
 my $ran_on_ready = 0;
 
 my $sth = DBIx::QuickORM::STH::Async->new(

@@ -26,9 +26,9 @@ my $con = DBIx::QuickORM->quick(credentials => {dsn => $dsn});
 my $h   = $con->handle('t');
 
 # The trailing "; 1" forces the immutator into void context.
-like(dies { $h->and({id => 1}); 1 }, qr/void context/, "and() croaks in void context");
-like(dies { $h->or({id => 1}); 1 },  qr/void context/, "or() croaks in void context");
-like(dies { $h->left_join('u'); 1 }, qr/void context/, "left_join() croaks in void context");
+like(dies { $h->and({id => 1});  1 }, qr/void context/, "and() croaks in void context");
+like(dies { $h->or({id => 1});   1 }, qr/void context/, "or() croaks in void context");
+like(dies { $h->left_join('u');  1 }, qr/void context/, "left_join() croaks in void context");
 like(dies { $h->inner_join('u'); 1 }, qr/void context/, "inner_join() croaks in void context");
 
 ok(lives { my $x = $h->and({id => 1}); $x }, "and() still works in non-void context");

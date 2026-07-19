@@ -30,6 +30,11 @@ like(
 );
 
 ok(lives { $con->handle('t', -allow_override => 0) }, "the correctly-spelled flag still works");
-ok(lives { $con->handle('t', -unknown => sub { die 'x' }) }, "the -unknown umbrella flag is accepted");
+ok(
+    lives {
+        $con->handle('t', -unknown => sub { die 'x' })
+    },
+    "the -unknown umbrella flag is accepted"
+);
 
 done_testing;

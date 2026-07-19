@@ -43,12 +43,12 @@ subtest sqlite => sub {
     # AUTOINCREMENT column); build_tables_from_db skips those by name, so ignore
     # them here too.
     is([sort grep { $_ !~ /^sqlite_/ } keys %{$all_xinfo->{0}}], [sort @TABLES], "xinfo sweep grouped all permanent tables under is_temp=0");
-    is($all_xinfo->{1}, undef, "no temporary tables, so no is_temp=1 group");
+    is($all_xinfo->{1},                                          undef,          "no temporary tables, so no is_temp=1 group");
 
     for my $tbl (@TABLES) {
         is($all_xinfo->{0}{$tbl}, $dialect->_query_xinfo($tbl), "xinfo: batch slice == single-table fallback for $tbl");
         is($all_idx->{0}{$tbl} // [], $dialect->_query_index_info($tbl), "index info: batch slice == fallback for $tbl");
-        is($all_fks->{0}{$tbl} // [], $dialect->_query_fks($tbl), "foreign keys: batch slice == fallback for $tbl");
+        is($all_fks->{0}{$tbl} // [], $dialect->_query_fks($tbl),        "foreign keys: batch slice == fallback for $tbl");
 
         is(
             [$dialect->_pk_from_xinfo($all_xinfo->{0}{$tbl})],
@@ -65,16 +65,16 @@ subtest sqlite => sub {
 
     # Spot-check the derivations resolve the way the schema layer expects.
     is([$dialect->_pk_from_xinfo($all_xinfo->{0}{memberships})], ['owner_id', 'pet_id'], "composite PK ordered correctly");
-    is($dialect->_rowid_alias_from($all_xinfo->{0}{owners}, $all_ddl->{owners}), 'id', "INTEGER PRIMARY KEY aliases rowid");
-    is($dialect->_rowid_alias_from($all_xinfo->{0}{wr}, $all_ddl->{wr}), undef, "WITHOUT ROWID table has no rowid alias");
+    is($dialect->_rowid_alias_from($all_xinfo->{0}{owners},      $all_ddl->{owners}),      'id',  "INTEGER PRIMARY KEY aliases rowid");
+    is($dialect->_rowid_alias_from($all_xinfo->{0}{wr},          $all_ddl->{wr}),          undef, "WITHOUT ROWID table has no rowid alias");
     is($dialect->_rowid_alias_from($all_xinfo->{0}{memberships}, $all_ddl->{memberships}), undef, "composite PK has no rowid alias");
 };
 
 subtest duckdb => sub {
     skip_all "DBD::DuckDB required" unless eval { require DBD::DuckDB; 1 };
 
-    my $dir = tempdir(CLEANUP => 1);
-    my $dsn = "dbi:DuckDB:dbname=$dir/methods.duckdb";
+    my $dir   = tempdir(CLEANUP => 1);
+    my $dsn   = "dbi:DuckDB:dbname=$dir/methods.duckdb";
     my $built = eval {
         my $dbh = DBI->connect($dsn, '', '', {RaiseError => 1, PrintError => 0, AutoCommit => 1});
         $dbh->do('CREATE SEQUENCE owners_seq');
@@ -121,21 +121,27 @@ subtest duckdb => sub {
     # Constraint and index sweeps carry an extra table_name column the
     # single-table fallbacks omit, so compare the logical content per table.
     my $cnorm = sub {
-        [sort map {
-            join('|', $_->{constraint_type}, join(',', @{$_->{constraint_column_names} // []}),
-                 $_->{referenced_table} // '', join(',', @{$_->{referenced_column_names} // []}))
-        } @{$_[0]}];
+        [
+            sort map {
+                join(
+                    '|', $_->{constraint_type}, join(',', @{$_->{constraint_column_names} // []}),
+                    $_->{referenced_table} // '', join(',', @{$_->{referenced_column_names} // []})
+                )
+            } @{$_[0]}
+        ];
     };
     for my $tbl (qw/owners pets memberships/) {
         is($cnorm->($all_con->{$tbl} // []), $cnorm->($dialect->_query_constraints($tbl)), "constraints: batch slice == fallback for $tbl");
     }
 
     my $inorm = sub {
-        [sort map {
-            my $e = $_->{expressions};
-            my $es = ref($e) eq 'ARRAY' ? join(',', @$e) : (defined $e ? $e : '');
-            join('|', $_->{index_name} // '', $_->{is_unique} ? 1 : 0, $es)
-        } @{$_[0]}];
+        [
+            sort map {
+                my $e  = $_->{expressions};
+                my $es = ref($e) eq 'ARRAY' ? join(',', @$e) : (defined $e ? $e : '');
+                join('|', $_->{index_name} // '', $_->{is_unique} ? 1 : 0, $es)
+            } @{$_[0]}
+        ];
     };
     my $all_idx = $dialect->_fetch_all_indexes;
     is($inorm->($all_idx->{pets} // []), $inorm->($dialect->_query_indexes('pets')), "indexes: batch slice == fallback for pets");

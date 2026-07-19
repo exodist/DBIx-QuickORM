@@ -44,9 +44,9 @@ subtest dialect_affinity_from_db_type => sub {
         unless eval { require DBD::SQLite; 1 };
     require DBIx::QuickORM::Dialect::SQLite;
 
-    my $dir  = tempdir(CLEANUP => 1);
-    my $dbh  = DBI->connect("dbi:SQLite:dbname=$dir/aff.sqlite", '', '', {RaiseError => 1, PrintError => 0});
-    my $dia  = DBIx::QuickORM::Dialect::SQLite->new(dbh => $dbh, db_name => 'main');
+    my $dir = tempdir(CLEANUP => 1);
+    my $dbh = DBI->connect("dbi:SQLite:dbname=$dir/aff.sqlite", '', '', {RaiseError => 1, PrintError => 0});
+    my $dia = DBIx::QuickORM::Dialect::SQLite->new(dbh => $dbh, db_name => 'main');
 
     # 1. Static name-map fast path: no warning.
     is(
@@ -58,7 +58,7 @@ subtest dialect_affinity_from_db_type => sub {
 
     # 2. Catalog fallback: a name absent from the static map but present in the
     #    (here injected) type-code catalog resolves via the numeric code, no warn.
-    $dia->{db_type_code_map} = { weirdint => DBI::SQL_INTEGER(), oddblob => DBI::SQL_VARBINARY() };
+    $dia->{db_type_code_map} = {weirdint => DBI::SQL_INTEGER(), oddblob => DBI::SQL_VARBINARY()};
     is(
         warnings {
             is($dia->affinity_from_db_type('weirdint'), 'numeric', "catalog code SQL_INTEGER -> numeric");
@@ -72,7 +72,7 @@ subtest dialect_affinity_from_db_type => sub {
     my $warns = warnings { is($dia->affinity_from_db_type('totally_bogus_xyz'), 'string', "unknown type defaults to string") };
     is(scalar(@$warns), 1, "an unknown type warns exactly once");
     like($warns->[0], qr/does not recognize the database type 'totally_bogus_xyz'/, "warning names the type");
-    like($warns->[0], qr{file a ticket}, "warning asks for a ticket");
+    like($warns->[0], qr{file a ticket},                                            "warning asks for a ticket");
 
     # Cached: a second lookup of the same unknown type does not warn again.
     is(

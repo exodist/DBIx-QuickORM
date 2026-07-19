@@ -102,6 +102,7 @@ my %TYPES = (
     blob    => 'BLOB',
     numeric => 'NUMERIC',
 );
+
 sub supports_type {
     my $self = shift;
     my ($type) = @_;
@@ -137,7 +138,6 @@ sub dsn { my $self_or_class = shift; $self_or_class->_dsn_dbname_only(@_) }
 # {{{ Schema Builder Code
 ###############################################################################
 
-
 my %TABLE_TYPES = (
     'table' => 'DBIx::QuickORM::Schema::Table',
     'view'  => 'DBIx::QuickORM::Schema::View',
@@ -166,7 +166,7 @@ of name to schema-table object.
 =cut
 
 sub build_tables_from_db {
-    my $self = shift;
+    my $self   = shift;
     my %params = @_;
 
     my $dbh = $self->{+DBH};
@@ -307,7 +307,7 @@ sub build_table_keys_from_db {
     $params{autofill}->hook(primary_key => {primary_key => $pk, table_name => $table});
     $params{autofill}->hook(unique_keys => {unique_keys => \%unique, table_name => $table});
 
-    return($pk, \%unique, \@links);
+    return ($pk, \%unique, \@links);
 }
 
 =pod
@@ -373,12 +373,12 @@ sub build_columns_from_db {
 
         $params{autofill}->hook(pre_column => {column => $col, table_name => $table, column_info => $res});
 
-        $col->{name}    = $res->{name};
-        $col->{db_name} = $res->{name};
-        $col->{order}   = $res->{cid} + 1;
+        $col->{name}      = $res->{name};
+        $col->{db_name}   = $res->{name};
+        $col->{order}     = $res->{cid} + 1;
         $col->{identity}  = 1 if defined($identity_col) && $res->{name} eq $identity_col;
         $col->{generated} = 1 if $hidden >= 2;
-        $col->{volatile}  //= 1 if $self->column_is_volatile_by_metadata($col, default => $res->{dflt_value});
+        $col->{volatile} //= 1 if $self->column_is_volatile_by_metadata($col, default => $res->{dflt_value});
 
         my $type = $res->{type};
         $type =~ s/\(.*$//;
@@ -529,7 +529,7 @@ sub _fetch_all_xinfo {
     for my $is_temp (0 .. $#MASTERS) {
         my $master = $MASTERS[$is_temp];
         my $schema = $SCHEMAS[$is_temp];
-        my $sth = $dbh->prepare(<<"        EOT");
+        my $sth    = $dbh->prepare(<<"        EOT");
             SELECT m.name AS qorm_tbl, x.*
               FROM $master m
               JOIN pragma_table_xinfo(m.name, '$schema') x
@@ -566,7 +566,7 @@ sub _fetch_all_index_info {
     for my $is_temp (0 .. $#MASTERS) {
         my $master = $MASTERS[$is_temp];
         my $schema = $SCHEMAS[$is_temp];
-        my $sth = $dbh->prepare(<<"        EOT");
+        my $sth    = $dbh->prepare(<<"        EOT");
             SELECT m.name, il.name, il.`unique`, il.origin, il.partial, ii.name
               FROM $master m
               JOIN pragma_index_list(m.name, '$schema')  AS il
@@ -613,7 +613,7 @@ sub _fetch_all_fks {
     for my $is_temp (0 .. $#MASTERS) {
         my $master = $MASTERS[$is_temp];
         my $schema = $SCHEMAS[$is_temp];
-        my $sth = $dbh->prepare(<<"        EOT");
+        my $sth    = $dbh->prepare(<<"        EOT");
             SELECT m.name, fk.id, fk.`table`, fk.`from`, fk.`to`
               FROM $master m
               JOIN pragma_foreign_key_list(m.name, '$schema') AS fk
@@ -648,7 +648,7 @@ sub _fetch_all_ddl {
     my %by_table;
     for my $is_temp (0 .. $#MASTERS) {
         my $master = $MASTERS[$is_temp];
-        my $sth = $dbh->prepare("SELECT name, sql FROM $master WHERE type = 'table'");
+        my $sth    = $dbh->prepare("SELECT name, sql FROM $master WHERE type = 'table'");
         $sth->execute();
         while (my ($name, $sql) = $sth->fetchrow_array) {
             $by_table{$is_temp}{$name} = $sql;

@@ -10,23 +10,23 @@ subtest builtin_shaped_calls => sub {
     # croaks with a hint to use CORE:: instead of silently misrouting into the
     # builder.
     like(
-        dies { index( 'abcdef', 'cd' ) },
+        dies { index('abcdef', 'cd') },
         qr/CORE::index/,
         "built-in-shaped index() croaks pointing at CORE::index",
     );
 
     like(
-        dies { socket( my $fh, AF_UNIX, SOCK_STREAM, PF_UNSPEC ) },
+        dies { socket(my $fh, AF_UNIX, SOCK_STREAM, PF_UNSPEC) },
         qr/CORE::socket/,
         "built-in-shaped socket() croaks pointing at CORE::socket",
     );
 
     # CORE:: reaches the real built-ins.
-    is( CORE::index( 'abcdef', 'cd' ), 2, "CORE::index reaches the Perl built-in" );
+    is(CORE::index('abcdef', 'cd'), 2, "CORE::index reaches the Perl built-in");
 
     ok(
         lives {
-            CORE::socket( my $fh, AF_UNIX, SOCK_STREAM, PF_UNSPEC );
+            CORE::socket(my $fh, AF_UNIX, SOCK_STREAM, PF_UNSPEC);
             close($fh) if $fh;
         },
         "CORE::socket reaches the Perl built-in",
@@ -57,10 +57,14 @@ subtest alt_overrides => sub {
     };
 
     my $table = schema('dsl_alt:mysql')->{tables}->{things};
-    is( $table->{columns}->{value}->{affinity},
-        'numeric', "alt hash values override base values" );
-    is( ${ $table->{columns}->{value}->{type} },
-        'BIGINT', "alt scalar-ref values override base scalar refs" );
+    is(
+        $table->{columns}->{value}->{affinity},
+        'numeric', "alt hash values override base values"
+    );
+    is(
+        ${$table->{columns}->{value}->{type}},
+        'BIGINT', "alt scalar-ref values override base scalar refs"
+    );
 
     like(
         dies { schema('dsl_alt:bogus') },
@@ -84,8 +88,10 @@ subtest column_coderef_default_shorthand => sub {
     };
 
     my $column = schema('dsl_default')->{tables}->{things}->{columns}->{answer};
-    ref_is( $column->{perl_default},
-        $default, "column foo => default(sub {...}) keeps the perl default" );
+    ref_is(
+        $column->{perl_default},
+        $default, "column foo => default(sub {...}) keeps the perl default"
+    );
 };
 
 {
@@ -129,7 +135,7 @@ subtest table_class_metadata => sub {
 
     my $one = Test::QORM::DSLTable->qorm_table;
     my $two = Test::QORM::DSLTable->qorm_table;
-    ref_is_not( $one, $two, "qorm_table returns a fresh clone" );
+    ref_is_not($one, $two, "qorm_table returns a fresh clone");
     ref_is(
         $one->{meta}->{columns}->{generated}->{meta}->{perl_default},
         $two->{meta}->{columns}->{generated}->{meta}->{perl_default},

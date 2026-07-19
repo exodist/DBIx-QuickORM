@@ -28,13 +28,47 @@ our @EXPORT = qw{
 
 use version ();
 
-sub psql     { require Test2::Tools::QuickDB; my @args = @_; eval { Test2::Tools::QuickDB::get_db({driver => 'PostgreSQL', fast_destroy => 1, @args}) } or diag(clean_err($@)) }
-sub mysql    { require Test2::Tools::QuickDB; my @args = @_; eval { Test2::Tools::QuickDB::get_db({driver => 'MySQL', fast_destroy => 1,      @args}) } or diag(clean_err($@)) }
-sub mysqlcom { require Test2::Tools::QuickDB; my @args = @_; eval { Test2::Tools::QuickDB::get_db({driver => 'MySQLCom', fast_destroy => 1,   @args}) } or diag(clean_err($@)) }
-sub mariadb  { require Test2::Tools::QuickDB; my @args = @_; eval { Test2::Tools::QuickDB::get_db({driver => 'MariaDB', fast_destroy => 1,    @args}) } or diag(clean_err($@)) }
-sub percona  { require Test2::Tools::QuickDB; my @args = @_; eval { Test2::Tools::QuickDB::get_db({driver => 'Percona', fast_destroy => 1,    @args}) } or diag(clean_err($@)) }
-sub sqlite   { require Test2::Tools::QuickDB; my @args = @_; eval { Test2::Tools::QuickDB::get_db({driver => 'SQLite', fast_destroy => 1,     @args}) } or diag(clean_err($@)) }
-sub duckdb   { require Test2::Tools::QuickDB; my @args = @_; eval { Test2::Tools::QuickDB::get_db({driver => 'DuckDB', fast_destroy => 1,     @args}) } or diag(clean_err($@)) }
+sub psql {
+    require Test2::Tools::QuickDB;
+    my @args = @_;
+    eval { Test2::Tools::QuickDB::get_db({driver => 'PostgreSQL', fast_destroy => 1, @args}) } or diag(clean_err($@));
+}
+
+sub mysql {
+    require Test2::Tools::QuickDB;
+    my @args = @_;
+    eval { Test2::Tools::QuickDB::get_db({driver => 'MySQL', fast_destroy => 1, @args}) } or diag(clean_err($@));
+}
+
+sub mysqlcom {
+    require Test2::Tools::QuickDB;
+    my @args = @_;
+    eval { Test2::Tools::QuickDB::get_db({driver => 'MySQLCom', fast_destroy => 1, @args}) } or diag(clean_err($@));
+}
+
+sub mariadb {
+    require Test2::Tools::QuickDB;
+    my @args = @_;
+    eval { Test2::Tools::QuickDB::get_db({driver => 'MariaDB', fast_destroy => 1, @args}) } or diag(clean_err($@));
+}
+
+sub percona {
+    require Test2::Tools::QuickDB;
+    my @args = @_;
+    eval { Test2::Tools::QuickDB::get_db({driver => 'Percona', fast_destroy => 1, @args}) } or diag(clean_err($@));
+}
+
+sub sqlite {
+    require Test2::Tools::QuickDB;
+    my @args = @_;
+    eval { Test2::Tools::QuickDB::get_db({driver => 'SQLite', fast_destroy => 1, @args}) } or diag(clean_err($@));
+}
+
+sub duckdb {
+    require Test2::Tools::QuickDB;
+    my @args = @_;
+    eval { Test2::Tools::QuickDB::get_db({driver => 'DuckDB', fast_destroy => 1, @args}) } or diag(clean_err($@));
+}
 
 # Static sets that do not live under ~/dbs: the system-installed servers and
 # sqlite. These are always offered (and skipped at runtime if unavailable).
@@ -77,10 +111,10 @@ sub pg_older_than {
 # metadata. 'server' is the binary that must exist under bin/ for the install to
 # count.
 my %ENGINE = (
-    postgresql => {db => \&psql,     dialect => 'PostgreSQL',       dbi => ['Pg'],               quickdb => 'PostgreSQL', server => 'postgres'},
-    mariadb    => {db => \&mariadb,  dialect => 'MySQL::MariaDB',   dbi => ['mysql', 'MariaDB'], quickdb => 'MariaDB',    server => 'mariadbd'},
-    mysql      => {db => \&mysqlcom, dialect => 'MySQL::Community', dbi => ['mysql', 'MariaDB'], quickdb => 'MySQLCom',   server => 'mysqld'},
-    percona    => {db => \&percona,  dialect => 'MySQL::Percona',   dbi => ['mysql', 'MariaDB'], quickdb => 'Percona',    server => 'mysqld'},
+    postgresql => {db => \&psql,     dialect => 'PostgreSQL',       dbi => ['Pg'], quickdb => 'PostgreSQL', server => 'postgres'},
+    mariadb    => {db => \&mariadb,  dialect => 'MySQL::MariaDB',   dbi => ['mysql', 'MariaDB'], quickdb => 'MariaDB',  server => 'mariadbd'},
+    mysql      => {db => \&mysqlcom, dialect => 'MySQL::Community', dbi => ['mysql', 'MariaDB'], quickdb => 'MySQLCom', server => 'mysqld'},
+    percona    => {db => \&percona,  dialect => 'MySQL::Percona',   dbi => ['mysql', 'MariaDB'], quickdb => 'Percona',  server => 'mysqld'},
 );
 
 # Discover every versioned database install under ~/dbs. Each is a directory
@@ -155,13 +189,14 @@ sub wait_ready {
     my $start = time;
     while (1) {
         my $ready = $obj->ready;
-        return $ready if $ready;
+        return $ready                                                                       if $ready;
         bail_out("Timed out after ${timeout}s waiting for an async result to become ready") if time - $start > $timeout;
         sleep 0.1;
     }
 }
 
 our $END_DELAY = 0;
+
 sub do_for_all_dbs(&;@) {
     my $code = shift;
     my %only = map { $_ => 1 } @_;
@@ -177,78 +212,81 @@ sub do_for_all_dbs(&;@) {
         next if @_ && !$only{$set->{name}};
         for my $dbi (@{$set->{dbi}}) {
             cull();
-            $pr->run(sub {
-                # Re-seed in the forked child. Test2::V0 seeds srand
-                # deterministically (from the date), and fork inherits that
-                # state, so sibling children otherwise produce identical
-                # File::Temp 'DB-QUICK-XXXX' names -> two databases collide on
-                # one temp dir -> initdb / disk I/O failures under concurrency.
-                srand();
+            $pr->run(
+                sub {
+                    # Re-seed in the forked child. Test2::V0 seeds srand
+                    # deterministically (from the date), and fork inherits that
+                    # state, so sibling children otherwise produce identical
+                    # File::Temp 'DB-QUICK-XXXX' names -> two databases collide on
+                    # one temp dir -> initdb / disk I/O failures under concurrency.
+                    srand();
 
-                subtest "$set->{name} x DBD::$dbi" => sub {
-                    local $CURRENT_QDB = $set->{quickdb};
-                    local $CURRENT_SET = $set;
-                    $ENV{$_} = $set->{env}->{$_} for keys %{$set->{env}};
-                    my $qdb = "DBIx::QuickDB::Driver::$set->{quickdb}";
-                    my %dbd_args = $dbi =~ m/^(?:mysql|MariaDB)$/ ? (dbd_driver => "DBD::$dbi") : ();
-                    my $have_qdb = eval { require "DBIx/QuickDB/Driver/$set->{quickdb}.pm"; my ($v, $why) = $qdb->viable({load_sql => 1, bootstrap => 1, %dbd_args}); $v || die $why } or note $@;
-                    my $have_dbi = eval { require "DBD/$dbi.pm"; 1 } or note $@;
+                    subtest "$set->{name} x DBD::$dbi" => sub {
+                        local $CURRENT_QDB = $set->{quickdb};
+                        local $CURRENT_SET = $set;
+                        $ENV{$_} = $set->{env}->{$_} for keys %{$set->{env}};
+                        my $qdb      = "DBIx::QuickDB::Driver::$set->{quickdb}";
+                        my %dbd_args = $dbi =~ m/^(?:mysql|MariaDB)$/ ? (dbd_driver => "DBD::$dbi") : ();
+                        my $have_qdb = eval { require "DBIx/QuickDB/Driver/$set->{quickdb}.pm"; my ($v, $why) = $qdb->viable({load_sql => 1, bootstrap => 1, %dbd_args}); $v || die $why } or note $@;
+                        my $have_dbi = eval { require "DBD/$dbi.pm"; 1 } or note $@;
 
-                    unless ($have_qdb && $have_dbi) {
-                        skip_all "Skipping $set->{name} (DBD::$dbi)...";
-                        return;
-                    }
-                    note "Running $set->{name} (DBD::$dbi)";
+                        unless ($have_qdb && $have_dbi) {
+                            skip_all "Skipping $set->{name} (DBD::$dbi)...";
+                            return;
+                        }
+                        note "Running $set->{name} (DBD::$dbi)";
 
-                    {
-                        no strict 'refs';
-                        no warnings 'redefine';
-                        *{"$pkg\::curdb"}      = $set->{db};
-                        *{"$pkg\::curname"}    = sub { $set->{name} };
-                        *{"$pkg\::curdbi"}     = sub { "DBD::$dbi" };
-                        *{"$pkg\::curqdb"}     = sub { $set->{quickdb} };
-                        *{"$pkg\::curdialect"} = sub { $set->{dialect} };
-                    }
+                        {
+                            no strict 'refs';
+                            no warnings 'redefine';
+                            *{"$pkg\::curdb"}      = $set->{db};
+                            *{"$pkg\::curname"}    = sub { $set->{name} };
+                            *{"$pkg\::curdbi"}     = sub { "DBD::$dbi" };
+                            *{"$pkg\::curqdb"}     = sub { $set->{quickdb} };
+                            *{"$pkg\::curdialect"} = sub { $set->{dialect} };
+                        }
 
-                    my $lc_dial = lc($set->{dialect});
-                    $lc_dial =~ s/::/_/g;
+                        my $lc_dial = lc($set->{dialect});
+                        $lc_dial =~ s/::/_/g;
 
-                    my $prefix;
-                    if ($pkg->can('SCHEMA_DIR')) {
-                        $prefix = $pkg->SCHEMA_DIR;
-                    }
-                    else {
-                        $prefix = $file;
-                        $prefix =~ s{\.t$}{}g;
-                    }
+                        my $prefix;
+                        if ($pkg->can('SCHEMA_DIR')) {
+                            $prefix = $pkg->SCHEMA_DIR;
+                        }
+                        else {
+                            $prefix = $file;
+                            $prefix =~ s{\.t$}{}g;
+                        }
 
-                    my $sql_file = "${prefix}/$lc_dial";
-                    my @check = ( "${sql_file}$set->{ver}.sql", "${sql_file}.sql" );
-                    push @check => "${prefix}/mariadb.sql" if $sql_file =~ m/mariadb/;
-                    push @check => "${prefix}/mysql.sql" if $sql_file =~ m/(mysql|mariadb)/;
-                    $sql_file = first { -f $_ } @check;
-                    my $db;
-                    if ($sql_file) {
-                        note "Loading SQL file: $sql_file\n";
-                        $db = $set->{db}->(%dbd_args, load_sql => [quickdb => $sql_file]);
-                    }
-                    else {
-                        note "No sql file found, skipping...\n";
-                        $db = $set->{db}->(%dbd_args);
-                    }
+                        my $sql_file = "${prefix}/$lc_dial";
+                        my @check    = ("${sql_file}$set->{ver}.sql", "${sql_file}.sql");
+                        push @check => "${prefix}/mariadb.sql" if $sql_file =~ m/mariadb/;
+                        push @check => "${prefix}/mysql.sql"   if $sql_file =~ m/(mysql|mariadb)/;
+                        $sql_file = first { -f $_ } @check;
+                        my $db;
+                        if ($sql_file) {
+                            note "Loading SQL file: $sql_file\n";
+                            $db = $set->{db}->(%dbd_args, load_sql => [quickdb => $sql_file]);
+                        }
+                        else {
+                            note "No sql file found, skipping...\n";
+                            $db = $set->{db}->(%dbd_args);
+                        }
 
-                    # The db getters return diag()'s value (false) when the boot
-                    # fails, so guard before handing a non-object to the test body.
-                    unless ($db) {
-                        skip_all "Failed to boot $set->{name}";
-                        return;
-                    }
+                        # The db getters return diag()'s value (false) when the boot
+                        # fails, so guard before handing a non-object to the test body.
+                        unless ($db) {
+                            skip_all "Failed to boot $set->{name}";
+                            return;
+                        }
 
-                    $code->($db);
+                        $code->($db);
 
-                    sleep $END_DELAY if $END_DELAY;
-                };
-            }, 'force_fork');
+                        sleep $END_DELAY if $END_DELAY;
+                    };
+                },
+                'force_fork'
+            );
         }
     }
 

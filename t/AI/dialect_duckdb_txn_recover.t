@@ -31,7 +31,7 @@ subtest failed_rollback_clears_flag => sub {
     my $ok = eval { $dialect->rollback_txn; 1 };
     ok(!$ok, "rollback_txn dies when the engine has no active transaction");
 
-    ok(!$dialect->in_txn, "the in-transaction flag is cleared despite the failed rollback");
+    ok(!$dialect->in_txn,               "the in-transaction flag is cleared despite the failed rollback");
     ok(eval { $dialect->start_txn; 1 }, "a fresh transaction can be started after the failure");
 
     $dialect->rollback_txn;

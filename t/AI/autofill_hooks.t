@@ -45,8 +45,8 @@ subtest seed_defaults_from_args => sub {
 
 subtest no_hooks_returns_seed => sub {
     my $autofill = DBIx::QuickORM::Schema::Autofill->new(hooks => {});
-    is($autofill->hook(field_accessor => {name => 'foo'}, 'foo'), 'foo', "explicit seed returned untouched");
-    is($autofill->hook(table => {table => {name => 'foo'}}), {name => 'foo'}, "arg-derived seed returned untouched");
+    is($autofill->hook(field_accessor => {name  => 'foo'}, 'foo'),    'foo',           "explicit seed returned untouched");
+    is($autofill->hook(table          => {table => {name => 'foo'}}), {name => 'foo'}, "arg-derived seed returned untouched");
 };
 
 subtest invalid_hook_croaks => sub {
@@ -63,9 +63,9 @@ subtest skip_falsy_names => sub {
         skip => {table => {0 => 1}, column => {0 => {c => 1}}},
     );
 
-    ok($autofill->skip(table => '0'), "a table named '0' can be skipped");
+    ok($autofill->skip(table  => '0'),        "a table named '0' can be skipped");
     ok($autofill->skip(column => ('0', 'c')), "a column on a table named '0' can be skipped");
-    ok(!$autofill->skip(table => 'other'), "non-skipped table is not skipped");
+    ok(!$autofill->skip(table => 'other'),    "non-skipped table is not skipped");
 };
 
 subtest tables_hook => sub {
@@ -87,7 +87,7 @@ subtest tables_hook => sub {
     my $tables = {foo => {name => 'foo'}, bar => {name => 'bar'}};
     $autofill->hook(tables => {tables => $tables});
 
-    ref_is($seen{tables}, $tables, "callback received the tables hashref under the 'tables' key");
+    ref_is($seen{tables},   $tables,   "callback received the tables hashref under the 'tables' key");
     ref_is($seen{autofill}, $autofill, "callback received the autofill object");
 };
 

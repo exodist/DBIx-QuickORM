@@ -233,7 +233,7 @@ sub _assert_innermost {
 
 sub state {
     my $self = shift;
-    my $r = $self->{+RESULT};
+    my $r    = $self->{+RESULT};
     return 'active' unless defined $r;
     return $r ? 'committed' : 'rolled_back';
 }
@@ -258,6 +258,7 @@ C<abort> is an alias for C<rollback>.
     no warnings 'once';
     *abort = \&rollback;
 }
+
 sub rollback {
     my $self = shift;
     my ($why) = @_;
@@ -266,7 +267,7 @@ sub rollback {
 
     if ($self->{+VERBOSE} || !$why) {
         my @caller = caller;
-        my $trace = "$caller[1] line $caller[2]";
+        my $trace  = "$caller[1] line $caller[2]";
 
         if (my $verbose = $self->{+VERBOSE}) {
             my $name = length($verbose) > 1 ? $verbose : $self->{+ID};
@@ -319,7 +320,7 @@ sub commit {
 
     if ($self->{+VERBOSE} || !$why) {
         my @caller = caller;
-        my $trace = "$caller[1] line $caller[2]";
+        my $trace  = "$caller[1] line $caller[2]";
 
         if (my $verbose = $self->{+VERBOSE}) {
             my $name = length($verbose) > 1 ? $verbose : $self->{+ID};
@@ -360,7 +361,7 @@ sub terminate {
     my $self = shift;
     my ($res, $err) = @_;
 
-    $self->{+RESULT} = $res ? 1 : 0;
+    $self->{+RESULT} = $res ? 1     : 0;
     $self->{+ERRORS} = $res ? undef : $err;
 
     my $todo = $res ? $self->{+ON_SUCCESS} : $self->{+ON_FAIL};
@@ -472,7 +473,7 @@ sub finalize {
 }
 
 sub DESTROY {
-    my $self = shift;
+    my $self     = shift;
     my $finalize = $self->{+FINALIZE} or return;
     $self->{+IN_DESTROY} = 1;
     $self->set_exception("Transaction fell out of scope");

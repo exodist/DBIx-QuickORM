@@ -137,7 +137,7 @@ sub init {
 
     delete $self->{+NAME} unless defined $self->{+NAME};
 
-    $self->{+ATTRIBUTES} //= {};
+    $self->{+ATTRIBUTES}                        //= {};
     $self->{+ATTRIBUTES}->{RaiseError}          //= 1;
     $self->{+ATTRIBUTES}->{PrintError}          //= 1;
     $self->{+ATTRIBUTES}->{AutoCommit}          //= 1;

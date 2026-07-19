@@ -3,6 +3,7 @@ use lib 't/lib';
 use DBIx::QuickORM::Test;
 
 {
+
     package My::Schema;
     use DBIx::QuickORM;
 

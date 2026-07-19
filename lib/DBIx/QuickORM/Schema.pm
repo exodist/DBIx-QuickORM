@@ -200,8 +200,8 @@ sub clone {
     my $self   = shift;
     my %params = @_;
 
-    $params{+TABLES}  //= {map { $_ => $self->{+TABLES}->{$_}->clone } keys %{$self->{+TABLES}}};
-    $params{+NAME}    //= $self->{+NAME} if $self->{+NAME};
+    $params{+TABLES} //= {map { $_ => $self->{+TABLES}->{$_}->clone } keys %{$self->{+TABLES}}};
+    $params{+NAME}   //= $self->{+NAME} if $self->{+NAME};
 
     return blessed($self)->new(%$self, %params);
 }

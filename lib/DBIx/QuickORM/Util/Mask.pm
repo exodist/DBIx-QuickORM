@@ -15,16 +15,16 @@ use constant INFLATED_REF => 2;
 
 use overload(
     fallback => 1,
-    '""'   => sub { $_[0]->[STR] },               # never inflates - always the display string
-    '0+'   => sub { 0 + $_[0]->qorm_unmask },
-    '<=>'  => sub {
+    '""'     => sub { $_[0]->[STR] },             # never inflates - always the display string
+    '0+'     => sub { 0 + $_[0]->qorm_unmask },
+    '<=>'    => sub {
         my ($self, $other, $swap) = @_;
         $other = $other->qorm_unmask if blessed($other) && $other->isa(__PACKAGE__);
         my $value = $self->qorm_unmask;
         return $swap ? $other <=> $value : $value <=> $other;
     },
     'bool' => sub { 1 },                          # a mask is always a defined wrapper
-    '%{}'  => sub { $_[0]->qorm_unmask },          # hash deref delegates to the wrapped object
+    '%{}'  => sub { $_[0]->qorm_unmask },         # hash deref delegates to the wrapped object
 );
 
 =pod
@@ -66,12 +66,12 @@ so it stays hidden from dumps even after it has been built.
 =cut
 
 sub new {
-    my $class = shift;
+    my $class  = shift;
     my %params = @_;
 
     my $raw = $params{generator} or croak "'generator' is required";
     croak "'generator' must be a coderef" unless ref($raw) eq 'CODE';
-    croak "'string' is required" unless defined $params{string};
+    croak "'string' is required"          unless defined $params{string};
 
     my $mask_class = $params{mask_class} // $class;
 
@@ -80,7 +80,10 @@ sub new {
     # the same lexical flag so callers can peek without forcing a build.
     my $built = 0;
     my $obj;
-    my $gen = sub { $built ||= do { $obj = $raw->(); 1 }; $obj };
+    my $gen = sub {
+        $built ||= do { $obj = $raw->(); 1 };
+        $obj;
+    };
 
     return bless(["$params{string}", $gen, \$built], $mask_class);
 }
@@ -113,6 +116,7 @@ sub can {
 }
 
 our $AUTOLOAD;
+
 sub AUTOLOAD {
     my $self = shift;
 

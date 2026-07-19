@@ -32,33 +32,33 @@ my $h       = $con->handle('pairs');
 my $manager = $con->manager;
 
 subtest composite_keys_with_separator_and_backslash => sub {
-    my $row_a = $h->insert({k1 => "a${sep}b", k2 => "c",        val => 'A'});
-    my $row_b = $h->insert({k1 => "a",        k2 => "b${sep}c", val => 'B'});
-    my $row_c = $h->insert({k1 => "x\\",      k2 => "${sep}y",  val => 'C'});
-    my $row_d = $h->insert({k1 => "x\\${sep}", k2 => "y",       val => 'D'});
+    my $row_a = $h->insert({k1 => "a${sep}b",  k2 => "c",        val => 'A'});
+    my $row_b = $h->insert({k1 => "a",         k2 => "b${sep}c", val => 'B'});
+    my $row_c = $h->insert({k1 => "x\\",       k2 => "${sep}y",  val => 'C'});
+    my $row_d = $h->insert({k1 => "x\\${sep}", k2 => "y",        val => 'D'});
 
-    my $key_a = $manager->cache_key(["a${sep}b", "c"]);
-    my $key_b = $manager->cache_key(["a", "b${sep}c"]);
-    my $key_c = $manager->cache_key(["x\\", "${sep}y"]);
+    my $key_a = $manager->cache_key(["a${sep}b",  "c"]);
+    my $key_b = $manager->cache_key(["a",         "b${sep}c"]);
+    my $key_c = $manager->cache_key(["x\\",       "${sep}y"]);
     my $key_d = $manager->cache_key(["x\\${sep}", "y"]);
 
     isnt($key_a, $key_b, "separator inside a value does not collide with the joined form");
     isnt($key_c, $key_d, "backslash before a separator does not collide with an escaped separator");
 
-    ref_is($h->by_id({k1 => "a${sep}b", k2 => "c"}),        $row_a, "row A found under its own key");
-    ref_is($h->by_id({k1 => "a",        k2 => "b${sep}c"}), $row_b, "row B found under its own key");
-    ref_is($h->by_id({k1 => "x\\",      k2 => "${sep}y"}),  $row_c, "row C found under its own key");
-    ref_is($h->by_id({k1 => "x\\${sep}", k2 => "y"}),       $row_d, "row D found under its own key");
+    ref_is($h->by_id({k1 => "a${sep}b",  k2 => "c"}),        $row_a, "row A found under its own key");
+    ref_is($h->by_id({k1 => "a",         k2 => "b${sep}c"}), $row_b, "row B found under its own key");
+    ref_is($h->by_id({k1 => "x\\",       k2 => "${sep}y"}),  $row_c, "row C found under its own key");
+    ref_is($h->by_id({k1 => "x\\${sep}", k2 => "y"}),        $row_d, "row D found under its own key");
 };
 
 subtest undef_pk_components_are_not_cached => sub {
-    is($manager->cache_key([undef]), undef, "cache_key returns undef for an undef component");
+    is($manager->cache_key([undef]),      undef, "cache_key returns undef for an undef component");
     is($manager->cache_key(['a', undef]), undef, "any undef component disqualifies the key");
 
     my $source = $con->source('solo');
     my $row    = $con->handle('solo')->insert({name => 'fine'});
 
-    my $bucket = $manager->{cache}{$source->source_orm_name};
+    my $bucket      = $manager->{cache}{$source->source_orm_name};
     my $keys_before = keys %$bucket;
 
     my $warnings = warnings {
@@ -69,7 +69,7 @@ subtest undef_pk_components_are_not_cached => sub {
 
     is(scalar keys %$bucket, $keys_before, "nothing was added to the cache bucket");
 
-    ok(!$manager->do_cache_lookup($source, undef, [undef], undef), "do_cache_lookup with an undef component misses cleanly");
+    ok(!$manager->do_cache_lookup($source, undef, [undef], undef),  "do_cache_lookup with an undef component misses cleanly");
     ok(lives { $manager->uncache($source, undef, [undef], undef) }, "uncache with an undef component is a no-op");
 };
 
@@ -77,7 +77,7 @@ subtest uncache_falls_back_to_ordered_pk_values => sub {
     my $row = $h->insert({k1 => 'unc1', k2 => 'unc2', val => 'U'});
 
     my $source = $con->source('pairs');
-    my $got = $manager->uncache($source, $row);
+    my $got    = $manager->uncache($source, $row);
     ref_is($got, $row, "uncache derived the composite key from the row itself");
 
     ok(!$con->state_cache_lookup('pairs', {k1 => 'unc1', k2 => 'unc2'}), "row is no longer cached");

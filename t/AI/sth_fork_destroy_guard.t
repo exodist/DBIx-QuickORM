@@ -9,6 +9,7 @@ use POSIX qw/_exit/;
 require DBIx::QuickORM::STH::Async;
 
 {
+
     package t::AsyncDialect;
     sub new                    { bless {}, shift }
     sub async_cancel_supported { 1 }
@@ -17,6 +18,7 @@ require DBIx::QuickORM::STH::Async;
     sub async_result           { $_[0]->{touched}++; die "async_result touched the shared socket\n" }
 }
 {
+
     package t::AsyncCon;
     sub new         { bless {dialect => t::AsyncDialect->new}, shift }
     sub dialect     { $_[0]->{dialect} }

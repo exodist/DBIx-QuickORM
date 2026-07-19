@@ -14,9 +14,9 @@ use Cpanel::JSON::XS ();
 use DBIx::QuickORM::STH::Fork;
 
 package My::Mock::Connection {
-    sub new { bless {cleared => []}, shift }
+    sub new        { bless {cleared => []}, shift }
     sub clear_fork { push @{$_[0]->{cleared}} => $_[1]; return }
-    sub cleared { $_[0]->{cleared} }
+    sub cleared    { $_[0]->{cleared} }
 }
 
 my $JSON = Cpanel::JSON::XS->new->utf8(1)->convert_blessed(1)->allow_nonref(1);

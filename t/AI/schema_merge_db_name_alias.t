@@ -44,12 +44,12 @@ my $schema = $con->schema;
 
 is(scalar($schema->tables), 1, "exactly one source survives for the single physical table");
 
-ok($schema->maybe_table('users'), "the declared ORM name 'users' is present");
+ok($schema->maybe_table('users'),      "the declared ORM name 'users' is present");
 ok(!$schema->maybe_table('app_users'), "no leftover source under the physical name 'app_users'");
 
 my $table = $schema->maybe_table('users');
-is($table->db_name, 'app_users', "the surviving source maps to the physical 'app_users' table");
-is($table->primary_key, ['id'], "the surviving source carries the introspected primary key");
+is($table->db_name,     'app_users', "the surviving source maps to the physical 'app_users' table");
+is($table->primary_key, ['id'],      "the surviving source carries the introspected primary key");
 ok($table->column('id'), "the surviving source carries the introspected columns");
 
 done_testing;

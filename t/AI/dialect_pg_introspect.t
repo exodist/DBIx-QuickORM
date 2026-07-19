@@ -50,18 +50,18 @@ subtest non_public_schema => sub {
     ok($things, "table in the app schema was introspected") or return;
 
     is([sort $things->column_names], [qw/label thing_id/], "all columns introspected");
-    is($things->primary_key, ['thing_id'], "primary key introspected");
-    ok($things->unique->{'label'}, "unique constraint introspected");
+    is($things->primary_key,         ['thing_id'],         "primary key introspected");
+    ok($things->unique->{'label'},            "unique constraint introspected");
     ok($things->column('thing_id')->identity, "serial column marked identity");
-    ok(!$things->column('label')->nullable, "NOT NULL introspected");
+    ok(!$things->column('label')->nullable,   "NOT NULL introspected");
 
     my $widgets = $schema->table('widgets');
     my ($to_things) = grep { $_->other_table eq 'things' } @{$widgets->links};
-    ok($to_things, "foreign key link introspected") or return;
+    ok($to_things,         "foreign key link introspected") or return;
     ok($to_things->unique, "widgets -> things link is one-to-one (points at the PK)");
 
     my ($to_widgets) = grep { $_->other_table eq 'widgets' } @{$things->links};
-    ok($to_widgets, "reverse link present") or return;
+    ok($to_widgets,          "reverse link present") or return;
     ok(!$to_widgets->unique, "things -> widgets link is one-to-many despite the plain index on widgets.thing_id");
 
     my ($plain_idx) = grep { $_->{name} eq 'widgets_thing_idx' } @{$widgets->indexes};
@@ -75,12 +75,12 @@ subtest mixed_case_table => sub {
     ok($mixed, "mixed-case quoted table was introspected") or return;
 
     is([sort $mixed->column_names], [qw/MyId MyVal/], "mixed-case columns keep their case");
-    is($mixed->primary_key, ['MyId'], "primary key keeps its case, quotes stripped");
+    is($mixed->primary_key,         ['MyId'],         "primary key keeps its case, quotes stripped");
     ok($mixed->unique->{'MyVal'}, "unique constraint keeps its case, quotes stripped");
-    ok($mixed->unique->{'MyId'}, "primary key recorded as unique");
+    ok($mixed->unique->{'MyId'},  "primary key recorded as unique");
 
     my ($pk_idx) = grep { $_->{columns} && @{$_->{columns}} == 1 && $_->{columns}[0] eq 'MyId' } @{$mixed->indexes};
-    ok($pk_idx, "index on the mixed-case PK column introspected") or return;
+    ok($pk_idx,           "index on the mixed-case PK column introspected") or return;
     ok($pk_idx->{unique}, "PK index introspected as unique");
 };
 
@@ -89,7 +89,7 @@ subtest search_path_first_match_wins => sub {
     ok($dupe, "colliding table name introspected once") or return;
 
     is([$dupe->column_names], ['app_col'], "the app schema's table won (search_path order)");
-    is($dupe->primary_key, ['app_col'], "constraints come from the winning schema's table");
+    is($dupe->primary_key,    ['app_col'], "constraints come from the winning schema's table");
 };
 
 done_testing;

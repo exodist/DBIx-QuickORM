@@ -60,7 +60,7 @@ sub do_cache_lookup {
     my $self = shift;
     my ($source, $fetched, $old_pk, $new_pk, $row) = @_;
 
-    my $pk = $old_pk // $new_pk // return;
+    my $pk     = $old_pk // $new_pk // return;
     my $scache = $self->{+CACHE}->{$source->source_orm_name} or return;
 
     my $cache_key = $self->cache_key($pk) // return;
@@ -195,7 +195,7 @@ sub _maybe_sweep {
     my $self = shift;
     my ($source, $scache) = @_;
 
-    my $name = $source->source_orm_name;
+    my $name      = $source->source_orm_name;
     my $watermark = $self->{+SWEEP}->{$name} //= SWEEP_FLOOR;
 
     return unless keys(%$scache) > 2 * $watermark;

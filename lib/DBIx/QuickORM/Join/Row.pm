@@ -83,8 +83,8 @@ sub init {
     my $self = shift;
 
     my $row_data = delete $self->{+ROW_DATA} or croak "No row data";
-    $self->{+SOURCE} = $row_data->{+SOURCE};
-    $self->{+CONNECTION}  = $row_data->{+CONNECTION};
+    $self->{+SOURCE}     = $row_data->{+SOURCE};
+    $self->{+CONNECTION} = $row_data->{+CONNECTION};
 
     my $join = $self->source;
     my $con  = $self->connection;
@@ -277,7 +277,10 @@ Run C<check_sync> on every sub-row and return self.
 
 =cut
 
-sub check_sync { $_[0]->_row_map(sub { $b->check_sync }); $_[0] }
+sub check_sync {
+    $_[0]->_row_map(sub { $b->check_sync });
+    $_[0];
+}
 
 #####################
 # }}} Sanity Checks #
@@ -407,7 +410,7 @@ pulled from the relevant sub-rows.
 
 =cut
 
-sub _split_field { split( /\./, (@_ ? $_[0] : $_), 2 ) }
+sub _split_field { split(/\./, (@_ ? $_[0] : $_), 2) }
 
 sub _subrow_field {
     my $self = shift;

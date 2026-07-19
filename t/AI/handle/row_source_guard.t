@@ -27,7 +27,7 @@ my $con   = DBIx::QuickORM->quick(credentials => {dsn => $dsn});
 my $users = $con->handle('users');
 my $posts = $con->handle('posts');
 
-my $user = $users->insert({id => 1, name => 'alice'});
+my $user = $users->insert({id => 1, name  => 'alice'});
 my $post = $posts->insert({id => 1, title => 'hello'});
 
 subtest row_source_must_match_handle_source => sub {

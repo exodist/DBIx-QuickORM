@@ -167,7 +167,7 @@ Build a row-state hashref, tagging it with the innermost active transaction.
 =cut
 
 sub _state {
-    my $self = shift;
+    my $self   = shift;
     my %params = @_;
 
     $params{+TRANSACTION} //= $self->{+TRANSACTIONS}->[-1] if @{$self->{+TRANSACTIONS}};
@@ -188,8 +188,8 @@ sub _vivify {
     my $self = shift;
     my ($source, $state) = @_;
     my $connection = $self->{+CONNECTION};
-    my $row_class = load_class($source->row_class // $connection->schema->row_class // 'DBIx::QuickORM::Row') or die $@;
-    my $row_data = DBIx::QuickORM::Connection::RowData->new(stack => [$state], connection => $connection, source => $source);
+    my $row_class  = load_class($source->row_class // $connection->schema->row_class // 'DBIx::QuickORM::Row') or die $@;
+    my $row_data   = DBIx::QuickORM::Connection::RowData->new(stack => [$state], connection => $connection, source => $source);
     return $row_class->new(ROW_DATA() => $row_data);
 }
 
@@ -261,9 +261,7 @@ sub _warn_vivify_discard {
 
     return unless @lost;
 
-    carp "vivify() returned an already-loaded row for this primary key; the supplied data for "
-        . join(', ', map { "'$_'" } @lost)
-        . " differs from the loaded row and was not applied. To change a loaded row, fetch it and call ->update(); to ensure a row exists in the database, use the connection's find_or_insert() or update_or_insert() helpers";
+    carp "vivify() returned an already-loaded row for this primary key; the supplied data for " . join(', ', map { "'$_'" } @lost) . " differs from the loaded row and was not applied. To change a loaded row, fetch it and call ->update(); to ensure a row exists in the database, use the connection's find_or_insert() or update_or_insert() helpers";
 }
 
 =pod
@@ -336,7 +334,7 @@ sub do_update {
         $row->{+ROW_DATA}->change_state($state);
     }
     else {
-        $row = $self->_vivify($source, $state)
+        $row = $self->_vivify($source, $state);
     }
 
     return $row;
@@ -410,14 +408,14 @@ sub parse_params {
     my $fetched = $params->{fetched};
     if ($fetched || !$skip{fetched}) {
         my @pk_vals;
-        confess "'fetched' is a required parameter" unless $fetched;
+        confess "'fetched' is a required parameter"          unless $fetched;
         confess "'$fetched' is not a valid fetched data set" unless ref($fetched) eq 'HASH';
 
         # Rows come back keyed by database column name; restore ORM names so the
         # rest of the row layer is uniformly ORM-keyed. field_orm_name is
         # idempotent, so data that is already ORM-keyed is unaffected. Skip the
         # rebuild entirely when the source has no aliased columns.
-        $fetched = $params->{fetched} = { map { $source->field_orm_name($_) => $fetched->{$_} } keys %$fetched }
+        $fetched = $params->{fetched} = {map { $source->field_orm_name($_) => $fetched->{$_} } keys %$fetched}
             if $source->source_has_aliases;
 
         if (my $pk_fields = $source->primary_key) {

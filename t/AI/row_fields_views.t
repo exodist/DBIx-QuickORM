@@ -31,9 +31,9 @@ subtest staged_null_visible_in_fields => sub {
 
     $row->field(body => undef);
 
-    is($row->field('body'), undef, "field() shows the staged NULL");
-    is($row->fields->{body}, undef, "fields() shows the staged NULL");
-    is($row->raw_fields->{body}, undef, "raw_fields() shows the staged NULL");
+    is($row->field('body'),        undef,   "field() shows the staged NULL");
+    is($row->fields->{body},       undef,   "fields() shows the staged NULL");
+    is($row->raw_fields->{body},   undef,   "raw_fields() shows the staged NULL");
     is($row->stored_field('body'), 'world', "stored view still has the old value");
 
     is($row->fields->{title}, 'hello', "untouched fields still come from stored data");

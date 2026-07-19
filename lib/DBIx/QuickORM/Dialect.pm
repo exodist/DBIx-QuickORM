@@ -157,7 +157,7 @@ sub datetime_formatter { my $self = shift; croak "No datetime formatter is defin
 
 sub dialect_name {
     my $self_or_class = shift;
-    my $class = blessed($self_or_class) || $self_or_class;
+    my $class         = blessed($self_or_class) || $self_or_class;
     $class =~ s/^DBIx::QuickORM::Dialect:://;
     return $class;
 }
@@ -249,9 +249,9 @@ parameter, or the dialect's own handle).
 =cut
 
 sub in_txn {
-    my $self = shift;
+    my $self   = shift;
     my %params = @_;
-    my $dbh = $params{dbh} // $self->dbh;
+    my $dbh    = $params{dbh} // $self->dbh;
 
     return 1 if $dbh->{BegunWork};
     return 0 if $dbh->{AutoCommit};
@@ -269,7 +269,7 @@ Validates that C<dbh> and C<db_name> were provided.
 sub init {
     my $self = shift;
 
-    croak "A 'dbh' is required"      unless $self->{+DBH};
+    croak "A 'dbh' is required"     unless $self->{+DBH};
     croak "A 'db_name' is required" unless $self->{+DB_NAME};
 }
 
@@ -291,9 +291,9 @@ sub dsn {
     my $dsn_driver = $driver;
     $dsn_driver =~ s/^DBD:://;
 
-    my $db_name = $db->db_name;
+    my $db_name      = $db->db_name;
     my $dbname_field = $self_or_class->dsn_dbname_field($driver);
-    my $dsn = "dbi:${dsn_driver}:${dbname_field}=${db_name};";
+    my $dsn          = "dbi:${dsn_driver}:${dbname_field}=${db_name};";
 
     if (my $socket = $db->socket) {
         $dsn .= $self_or_class->dsn_socket_field($driver) . "=$socket";
@@ -324,7 +324,7 @@ work.
 sub upsert_statement {
     my $self = shift;
     my ($pk) = @_;
-    my $dbh = $self->dbh;
+    my $dbh  = $self->dbh;
     return "ON CONFLICT(" . join(", " => map { $dbh->quote_identifier($_) } @$pk) . ") DO UPDATE SET";
 }
 
@@ -352,7 +352,7 @@ C<tables> key, giving callbacks one place to inspect or adjust the full set.
 =cut
 
 sub build_schema_from_db {
-    my $self = shift;
+    my $self   = shift;
     my %params = @_;
 
     croak "No autofill object provided" unless $params{autofill};
@@ -484,8 +484,8 @@ sub affinity_from_db_type {
 
     # 2. Database type catalog: name -> numeric code -> affinity.
     for my $name (@names) {
-        my $code = $self->_sql_type_code_for($name)      // next;
-        my $aff  = affinity_from_sql_type_code($code)     // next;
+        my $code = $self->_sql_type_code_for($name)   // next;
+        my $aff  = affinity_from_sql_type_code($code) // next;
         return $cache->{$key} = $aff;
     }
 
@@ -648,11 +648,7 @@ sub _warn_unknown_type {
     my $seen = $self->{+WARNED_TYPES} //= {};
     return if $seen->{$key}++;
 
-    carp "DBIx::QuickORM does not recognize the database type '$name' for the '"
-        . $self->dialect_name . "' dialect, and could not derive its affinity from "
-        . "the database's own type catalog; defaulting to 'string' affinity. If "
-        . "this type should map to a specific affinity, please file a ticket at "
-        . "https://github.com/exodist/DBIx-QuickORM/issues so it can be added.";
+    carp "DBIx::QuickORM does not recognize the database type '$name' for the '" . $self->dialect_name . "' dialect, and could not derive its affinity from " . "the database's own type catalog; defaulting to 'string' affinity. If " . "this type should map to a specific affinity, please file a ticket at " . "https://github.com/exodist/DBIx-QuickORM/issues so it can be added.";
 }
 
 sub _no_volatile_set {
@@ -660,9 +656,9 @@ sub _no_volatile_set {
     my ($nv) = @_;
 
     return {} unless $nv;
-    return {'*' => 1} if !ref($nv) && $nv;                 # a true scalar means "every table"
+    return {'*' => 1}             if !ref($nv) && $nv;      # a true scalar means "every table"
     return {map { $_ => 1 } @$nv} if ref($nv) eq 'ARRAY';
-    return {%$nv} if ref($nv) eq 'HASH';
+    return {%$nv}                 if ref($nv) eq 'HASH';
     return {};
 }
 
@@ -745,11 +741,7 @@ sub _warn_trigger_volatility {
     my $self = shift;
     my ($table) = @_;
 
-    carp "Table '$table' has an insert/update trigger, and QuickORM cannot "
-        . "reliably determine which columns the trigger modifies, so a column it "
-        . "changes may hold a stale value in memory after a write. Mark the "
-        . "affected columns 'volatile', or assert the table has no volatile "
-        . "columns (no_volatile) to silence this warning.";
+    carp "Table '$table' has an insert/update trigger, and QuickORM cannot " . "reliably determine which columns the trigger modifies, so a column it " . "changes may hold a stale value in memory after a write. Mark the " . "affected columns 'volatile', or assert the table has no volatile " . "columns (no_volatile) to silence this warning.";
 }
 
 =pod

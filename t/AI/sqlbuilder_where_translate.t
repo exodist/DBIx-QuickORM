@@ -9,9 +9,10 @@ use Test2::V0;
 require DBIx::QuickORM::SQLBuilder::SQLAbstract;
 
 {
+
     package t::AliasedSource;
-    sub new          { bless {}, shift }
-    sub field_db_name { my ($s, $n) = @_; "${n}_db" }   # ORM name -> db name
+    sub new           { bless {}, shift }
+    sub field_db_name { my ($s, $n) = @_; "${n}_db" }    # ORM name -> db name
 }
 
 my $b   = DBIx::QuickORM::SQLBuilder::SQLAbstract->new;
@@ -23,7 +24,7 @@ subtest flat_array_pairs => sub {
 };
 
 subtest hash_form_unchanged => sub {
-    is($b->_translate_where($src, {name => 'a'}), {name_db => 'a'}, "hash form still translates keys");
+    is($b->_translate_where($src, {name => 'a'}),        {name_db => 'a'},        "hash form still translates keys");
     is($b->_translate_where($src, {name => {'>' => 5}}), {name_db => {'>' => 5}}, "operator expressions are untouched");
 };
 

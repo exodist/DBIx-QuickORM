@@ -22,7 +22,7 @@ sub clean_version {
 }
 
 diag "\nDIAGNOSTICS INFO IN CASE OF FAILURE:\n";
-diag(join "\n", table(rows => [[ 'perl', $] ]]));
+diag(join "\n", table(rows => [['perl', $]]]));
 print STDERR "\n";
 
 {
@@ -45,9 +45,9 @@ print STDERR "\n";
             mysql_install_db => undef,
         },
         MariaDB => {
-           'mariadbd'           => '-V',
-           'mariadb'            => '-V',
-           'mariadb-install-db' => undef,
+            'mariadbd'           => '-V',
+            'mariadb'            => '-V',
+            'mariadb-install-db' => undef,
         },
     );
 
@@ -137,14 +137,10 @@ print STDERR "\n";
     }
 
     # Stable order: engine name, then numeric major, then full dir name.
-    @found = sort {
-        $a->{engine} cmp $b->{engine}
-        || $a->{major} <=> $b->{major}
-        || $a->{dir} cmp $b->{dir}
-    } @found;
+    @found = sort { $a->{engine} cmp $b->{engine} || $a->{major} <=> $b->{major} || $a->{dir} cmp $b->{dir} } @found;
 
     if (@found) {
-        my @rows = map { [$_->{dir}, $_->{driver}, $_->{avail}, $_->{ver}] } @found;
+        my @rows  = map { [$_->{dir}, $_->{driver}, $_->{avail}, $_->{ver}] } @found;
         my @table = table(
             header => ['INSTALL', 'DRIVER', 'AVAILABLE', 'VERSION'],
             rows   => \@rows,

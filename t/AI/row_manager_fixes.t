@@ -98,10 +98,10 @@ subtest find_or_insert => sub {
     my $count = db_count();
 
     my $made = $con->find_or_insert('gadgets', {name => 'felix', color => 'black'});
-    ok($made, "got a row back");
+    ok($made,            "got a row back");
     ok($made->is_stored, "row was inserted");
-    is(db_count(), $count + 1, "one new database row");
-    is($made->field('color'), 'black', "row has the supplied data");
+    is(db_count(),            $count + 1, "one new database row");
+    is($made->field('color'), 'black',    "row has the supplied data");
 
     my $found = $con->find_or_insert('gadgets', {name => 'felix', color => 'black'});
     ref_is($found, $made, "second call found the existing row instead of inserting");
@@ -113,14 +113,14 @@ subtest update_or_insert => sub {
 
     # The upsert resolves conflicts on the primary key, so supply one.
     my $made = $con->update_or_insert('gadgets', {gadget_id => 1000, name => 'oscar', color => 'white'});
-    ok($made, "got a row back");
+    ok($made,            "got a row back");
     ok($made->is_stored, "row was inserted");
     is(db_count(), $count + 1, "one new database row");
 
     my $updated = $con->update_or_insert('gadgets', {gadget_id => 1000, name => 'oscar', color => 'grey'});
     ok($updated->is_stored, "still stored");
-    is(db_count(), $count + 1, "no extra database row");
-    is($updated->field('color'), 'grey', "conflicting row was updated");
+    is(db_count(),               $count + 1, "no extra database row");
+    is($updated->field('color'), 'grey',     "conflicting row was updated");
 
     my $dbh = DBI->connect($dsn, '', '', {RaiseError => 1, PrintError => 0});
     my ($color) = $dbh->selectrow_array('SELECT color FROM gadgets WHERE gadget_id = 1000');

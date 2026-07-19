@@ -36,8 +36,8 @@ do_for_all_dbs {
         autofill;
     };
 
-    ok(my $orm = orm('my_orm')->connect, "Got a connection");
-    ok(my $row = $orm->handle('example')->insert({name => 'a'}), "Inserted a row");
+    ok(my $orm  = orm('my_orm')->connect, "Got a connection");
+    ok(my $row  = $orm->handle('example')->insert({name => 'a'}), "Inserted a row");
     ok(my $row2 = $orm->handle('example')->insert({name => 'b'}), "Inserted a row");
     ok(my $row3 = $orm->handle('example')->insert({name => 'c'}), "Inserted a row");
 
@@ -57,14 +57,14 @@ do_for_all_dbs {
 
     my $start = Time::HiRes::time();
     my $ready;
-    until($ready = $aside->ready) {
+    until ($ready = $aside->ready) {
         sleep 0.1;
     }
     my $elapsed = Time::HiRes::time() - $start;
 
     my $startC = Time::HiRes::time();
     my $readyC;
-    until($readyC = $asideC->ready) {
+    until ($readyC = $asideC->ready) {
         sleep 0.1;
     }
     my $elapsedC = Time::HiRes::time() - $startC;
@@ -72,7 +72,7 @@ do_for_all_dbs {
     # Both queries carry a server-side one-second sleep and run concurrently, so
     # the first wait must span about a second and the second, already in flight,
     # must resolve in no more time than the first did.
-    ok($elapsed >= 0.9, "The first async query blocked for about a second (${elapsed}s)");
+    ok($elapsed >= 0.9,       "The first async query blocked for about a second (${elapsed}s)");
     ok($elapsedC <= $elapsed, "The second async result resolved no slower than the first (${elapsedC}s)");
 
     isa_ok($ready, ['DBIx::QuickORM::Row'], "Row was returned from ready()");
@@ -83,10 +83,10 @@ do_for_all_dbs {
 
     is(blessed($aside), 'DBIx::QuickORM::Row::Async', "Still async");
     my $copy = $aside->row;
-    is($aside->field('name'), 'a', "Can get value");
-    is(blessed($aside), 'DBIx::QuickORM::Row', "Not async anymore!");
+    is($aside->field('name'), 'a',                   "Can get value");
+    is(blessed($aside),       'DBIx::QuickORM::Row', "Not async anymore!");
     ref_is($aside, $row, "Same ref");
-    ref_is($copy, $row, "Same ref");
+    ref_is($copy,  $row, "Same ref");
 
     my $aside2 = $orm->aside(example => (where => {name => 'b'}))->one;
     is($aside2->field('name'), 'b', "Got b");
@@ -100,11 +100,11 @@ do_for_all_dbs {
     );
 
     my $aside4 = $orm->aside(example => (where => {}, order_by => ['name']))->iterator;
-    is($aside4->next->field('name'), 'a', "Got a");
-    is($aside4->next->field('name'), 'b', "Got b");
-    is($aside4->next->field('name'), 'c', "Got c");
-    is($aside4->next, undef, "Out of rows");
-    is($aside4->next, undef, "Out of rows");
+    is($aside4->next->field('name'), 'a',   "Got a");
+    is($aside4->next->field('name'), 'b',   "Got b");
+    is($aside4->next->field('name'), 'c',   "Got c");
+    is($aside4->next,                undef, "Out of rows");
+    is($aside4->next,                undef, "Out of rows");
 };
 
 done_testing;

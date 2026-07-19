@@ -13,6 +13,7 @@ use Role::Tiny ();
 # it to the internal _find_paths name and delete it from the package stash so
 # it is neither mistaken for nor exportable as a Util function.
 use Module::Pluggable sub_name => '_find_mods';
+
 BEGIN {
     *_find_paths = \&search_path;
     no strict 'refs';
@@ -96,8 +97,8 @@ sub find_modules {
 sub merge_hash_of_objs {
     my ($hash_a, $hash_b, $merge_params) = @_;
 
-    $hash_a      //= {};
-    $hash_b      //= {};
+    $hash_a       //= {};
+    $hash_b       //= {};
     $merge_params //= {};
 
     my %out;
@@ -117,11 +118,11 @@ sub merge_hash_of_objs {
             # mixed-type merge (e.g. a user override replacing an introspected
             # scalar-ref with a blessed type, or vice versa). Only fall back to
             # $a->merge when both sides are blessed and can be merged.
-            if    (!defined $b)          { $out{$name} = $b }                             # Explicit undef in second wins
-            elsif (blessed($b))          { $out{$name} = blessed($a) ? $a->merge($b, %$merge_params) : $b->clone(%$merge_params) }
-            elsif (ref($b) eq 'HASH')    { $out{$name} = ref($a) eq 'HASH' ? {%$a, %$b} : {%$b} }
-            elsif (ref($b) eq 'ARRAY')   { $out{$name} = [@$b] }                          # Second array wins
-            else                         { $out{$name} = $b }                             # Second value wins
+            if    (!defined $b)        { $out{$name} = $b }       # Explicit undef in second wins
+            elsif (blessed($b))        { $out{$name} = blessed($a)       ? $a->merge($b, %$merge_params) : $b->clone(%$merge_params) }
+            elsif (ref($b) eq 'HASH')  { $out{$name} = ref($a) eq 'HASH' ? {%$a, %$b}                    : {%$b} }
+            elsif (ref($b) eq 'ARRAY') { $out{$name} = [@$b] }    # Second array wins
+            else                       { $out{$name} = $b }       # Second value wins
 
             next;
         }
@@ -167,7 +168,6 @@ sub clone_hash_of_objs {
 
     return \%out;
 }
-
 
 sub debug {
     local $Data::Dumper::Sortkeys      = 1;
@@ -242,7 +242,6 @@ sub parse_conflate_args {
 
     return \%params;
 }
-
 
 1;
 

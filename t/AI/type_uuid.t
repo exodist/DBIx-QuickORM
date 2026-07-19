@@ -28,10 +28,10 @@ subtest new_returns_v7_uuid => sub {
 };
 
 subtest looks_like => sub {
-    is($C->looks_like_uuid($SAMPLE), $SAMPLE, "looks_like_uuid returns the canonical string for a UUID");
-    is($C->looks_like_uuid(uc $SAMPLE), $SAMPLE, "looks_like_uuid canonicalizes to lowercase");
-    is($C->looks_like_uuid('not-a-uuid'), undef, "looks_like_uuid returns undef for a non-UUID");
-    is($C->looks_like_uuid(''), undef, "looks_like_uuid returns undef for empty string");
+    is($C->looks_like_uuid($SAMPLE),      $SAMPLE, "looks_like_uuid returns the canonical string for a UUID");
+    is($C->looks_like_uuid(uc $SAMPLE),   $SAMPLE, "looks_like_uuid canonicalizes to lowercase");
+    is($C->looks_like_uuid('not-a-uuid'), undef,   "looks_like_uuid returns undef for a non-UUID");
+    is($C->looks_like_uuid(''),           undef,   "looks_like_uuid returns undef for empty string");
 
     # Function form (no invocant): a single argument IS the value. These are
     # deliberate dual-call helpers (they take the value via pop), so they must
@@ -39,9 +39,9 @@ subtest looks_like => sub {
     # This guards against "fixing" them into shift-based methods, which would
     # break every function-form caller.
     no warnings 'once';
-    is(DBIx::QuickORM::Type::UUID::looks_like_uuid($SAMPLE), $SAMPLE, "looks_like_uuid works called as a plain function (no invocant)");
-    is(DBIx::QuickORM::Type::UUID::looks_like_uuid(uc $SAMPLE), $SAMPLE, "function-form looks_like_uuid canonicalizes to lowercase");
-    is(DBIx::QuickORM::Type::UUID::looks_like_uuid('not-a-uuid'), undef, "function-form looks_like_uuid returns undef for a non-UUID");
+    is(DBIx::QuickORM::Type::UUID::looks_like_uuid($SAMPLE),      $SAMPLE, "looks_like_uuid works called as a plain function (no invocant)");
+    is(DBIx::QuickORM::Type::UUID::looks_like_uuid(uc $SAMPLE),   $SAMPLE, "function-form looks_like_uuid canonicalizes to lowercase");
+    is(DBIx::QuickORM::Type::UUID::looks_like_uuid('not-a-uuid'), undef,   "function-form looks_like_uuid returns undef for a non-UUID");
 
     my $bin;
     UUID::parse($SAMPLE, $bin);
@@ -49,18 +49,18 @@ subtest looks_like => sub {
         use bytes;
         is(length($bin), 16, "packed UUID is 16 bytes");
     }
-    is($C->looks_like_bin($bin), $SAMPLE, "looks_like_bin unparses 16 bytes back to the canonical string");
-    is($C->looks_like_bin('short'), undef, "looks_like_bin returns undef for non-16-byte input");
-    is(DBIx::QuickORM::Type::UUID::looks_like_bin($bin), $SAMPLE, "looks_like_bin works called as a plain function (no invocant)");
-    is(DBIx::QuickORM::Type::UUID::looks_like_bin('short'), undef, "function-form looks_like_bin returns undef for non-16-byte input");
+    is($C->looks_like_bin($bin),                            $SAMPLE, "looks_like_bin unparses 16 bytes back to the canonical string");
+    is($C->looks_like_bin('short'),                         undef,   "looks_like_bin returns undef for non-16-byte input");
+    is(DBIx::QuickORM::Type::UUID::looks_like_bin($bin),    $SAMPLE, "looks_like_bin works called as a plain function (no invocant)");
+    is(DBIx::QuickORM::Type::UUID::looks_like_bin('short'), undef,   "function-form looks_like_bin returns undef for non-16-byte input");
 };
 
 subtest affinity => sub {
-    is($C->qorm_affinity(sql_type => 'uuid'), 'string', "native uuid sql_type -> string affinity");
-    is($C->qorm_affinity(sql_type => 'UUID'), 'string', "uuid sql_type match is case-insensitive");
-    is($C->qorm_affinity(sql_type => 'BLOB'),    'binary', "blob sql_type -> binary affinity");
-    is($C->qorm_affinity(sql_type => 'binary'),  'binary', "binary sql_type -> binary affinity");
-    is($C->qorm_affinity(sql_type => 'bytea'),   'binary', "bytea sql_type -> binary affinity");
+    is($C->qorm_affinity(sql_type => 'uuid'),   'string', "native uuid sql_type -> string affinity");
+    is($C->qorm_affinity(sql_type => 'UUID'),   'string', "uuid sql_type match is case-insensitive");
+    is($C->qorm_affinity(sql_type => 'BLOB'),   'binary', "blob sql_type -> binary affinity");
+    is($C->qorm_affinity(sql_type => 'binary'), 'binary', "binary sql_type -> binary affinity");
+    is($C->qorm_affinity(sql_type => 'bytea'),  'binary', "bytea sql_type -> binary affinity");
     is($C->qorm_affinity, 'string', "default affinity is string");
 
     my $mock_dialect = mock {} => (
@@ -71,7 +71,7 @@ subtest affinity => sub {
 
 subtest inflate => sub {
     is($C->qorm_inflate(class => $C, value => $SAMPLE), $SAMPLE, "inflate of a UUID string returns the canonical string");
-    is($C->qorm_inflate(class => $C, value => undef), undef, "undef inflates to undef");
+    is($C->qorm_inflate(class => $C, value => undef),   undef,   "undef inflates to undef");
 
     my $bin;
     UUID::parse($SAMPLE, $bin);
@@ -99,7 +99,7 @@ subtest deflate => sub {
     is($C->looks_like_bin($bin), $SAMPLE, "the packed bytes round-trip back to the original UUID");
 
     # Passing already-binary data through each affinity.
-    is($C->qorm_deflate(class => $C, value => $bin, affinity => 'binary'), $bin, "binary value stays binary for binary affinity");
+    is($C->qorm_deflate(class => $C, value => $bin, affinity => 'binary'), $bin,    "binary value stays binary for binary affinity");
     is($C->qorm_deflate(class => $C, value => $bin, affinity => 'string'), $SAMPLE, "binary value deflates to a string for string affinity");
 
     is($C->qorm_deflate(class => $C, value => undef, affinity => 'string'), undef, "undef deflates to undef");
@@ -120,9 +120,9 @@ subtest deflate => sub {
 subtest compare => sub {
     # qorm_compare follows the equality contract: true when the values are the
     # same, false when they differ.
-    ok($C->qorm_compare($SAMPLE, $SAMPLE), "identical UUID strings compare equal");
-    ok($C->qorm_compare(undef, undef), "two undefs compare equal");
-    ok(!$C->qorm_compare($SAMPLE, undef), "defined vs undef compares unequal");
+    ok($C->qorm_compare($SAMPLE,  $SAMPLE), "identical UUID strings compare equal");
+    ok($C->qorm_compare(undef,    undef),   "two undefs compare equal");
+    ok(!$C->qorm_compare($SAMPLE, undef),   "defined vs undef compares unequal");
     ok(!$C->qorm_compare($SAMPLE, $C->new), "different UUIDs compare unequal");
 
     # A UUID inflated from packed bytes is lowercase (UUID::unparse is
@@ -135,7 +135,7 @@ subtest compare => sub {
     # vs lower case compares equal.
     ok($C->qorm_compare($SAMPLE, uc $SAMPLE), "differing case compares equal (canonical lowercase)");
 
-    ok($C->qorm_compare('not-a-uuid', 'not-a-uuid'), "identical invalid values compare equal without croaking");
+    ok($C->qorm_compare('not-a-uuid',  'not-a-uuid'),      "identical invalid values compare equal without croaking");
     ok(!$C->qorm_compare('not-a-uuid', 'also-not-a-uuid'), "different invalid values compare unequal without croaking");
 };
 
@@ -198,7 +198,7 @@ subtest round_trip_through_sqlite => sub {
     is($seed->field('user_uuid'), $SAMPLE, "substring-named *uuid* column auto-typed and inflated");
 
     my $fresh = $C->new;
-    my $new = $con->handle('accounts')->insert({label => 'fresh', user_uuid => $fresh});
+    my $new   = $con->handle('accounts')->insert({label => 'fresh', user_uuid => $fresh});
     is($new->field('user_uuid'), $fresh, "UUID round-tripped on insert");
 
     # Read back from a fresh connection.

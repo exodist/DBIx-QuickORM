@@ -17,8 +17,8 @@ BEGIN {
 use DBIx::QuickORM;
 
 my $dir   = tempdir(CLEANUP => 1);
-my $flat  = "$dir/flat.sqlite";     # no foreign keys: safe to rename tables
-my $fkeys = "$dir/fkeys.sqlite";    # foreign keys: exercises the links hook
+my $flat  = "$dir/flat.sqlite";      # no foreign keys: safe to rename tables
+my $fkeys = "$dir/fkeys.sqlite";     # foreign keys: exercises the links hook
 
 {
     my $dbh = DBI->connect("dbi:SQLite:dbname=$flat", '', '', {RaiseError => 1, PrintError => 0});

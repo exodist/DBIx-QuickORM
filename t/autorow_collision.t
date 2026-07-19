@@ -17,17 +17,19 @@ sub check_both_directions {
 
     my $alice = $con->insert(users => {name => 'alice'});
     my $bob   = $con->insert(users => {name => 'bob'});
-    my $msg   = $con->insert(message => {
-        body         => 'hi',
-        sender_id    => $alice->field('user_id'),
-        recipient_id => $bob->field('user_id'),
-    });
+    my $msg   = $con->insert(
+        message => {
+            body         => 'hi',
+            sender_id    => $alice->field('user_id'),
+            recipient_id => $bob->field('user_id'),
+        }
+    );
 
     ref_is($msg->sender,    $alice, "forward accessor 'sender' returns the sender");
     ref_is($msg->recipient, $bob,   "forward accessor 'recipient' returns the recipient");
 
     is([map { $_->field('body') } $alice->sender_messages->all], ['hi'], "reverse accessor 'sender_messages' finds sent messages");
-    is([$bob->sender_messages->all], [], "bob is only a recipient, sent nothing");
+    is([$bob->sender_messages->all],                             [],     "bob is only a recipient, sent nothing");
 }
 
 # The non-conflicting relationships (team -> users single FK, node self-ref)
@@ -65,10 +67,10 @@ do_for_all_dbs {
     my $err = dies { orm('collide_default')->connect };
     ok($err, "connecting with an unresolved accessor collision dies");
     like($err, qr/Cannot generate the '(?:users|messages)' accessor on row class/, "names the conflicting accessor and row class");
-    like($err, qr/sender_id/,      "diagnostic mentions the sender_id foreign key");
-    like($err, qr/recipient_id/,   "diagnostic mentions the recipient_id foreign key");
-    like($err, qr/distinct alias/, "diagnostic suggests distinct aliases");
-    like($err, qr/autoname link/,  "diagnostic suggests an autoname hook");
+    like($err, qr/sender_id/,                                                      "diagnostic mentions the sender_id foreign key");
+    like($err, qr/recipient_id/,                                                   "diagnostic mentions the recipient_id foreign key");
+    like($err, qr/distinct alias/,                                                 "diagnostic suggests distinct aliases");
+    like($err, qr/autoname link/,                                                  "diagnostic suggests an autoname hook");
 
     # 2. Resolve via 'autoname link_accessor': name each accessor distinctly.
     orm by_accessor => sub {
@@ -76,8 +78,8 @@ do_for_all_dbs {
         autofill sub {
             autorow 'Collide::ByAccessor';
             autoname link_accessor => sub {
-                my %p    = @_;
-                my $link = $p{link};
+                my %p     = @_;
+                my $link  = $p{link};
                 my $local = join(',', @{$link->local_columns});
                 my $other = join(',', @{$link->other_columns});
 
@@ -105,7 +107,7 @@ do_for_all_dbs {
         autofill sub {
             autorow 'Collide::ByAlias';
             autoname link => sub {
-                my %p = @_;
+                my %p    = @_;
                 my @cols = (@{$p{in_fields}}, @{$p{fetch_fields}});
                 my ($fk) = grep { m/^(?:sender|recipient)_id$/ } @cols;
                 return unless $fk;    # default for non message<->users links
