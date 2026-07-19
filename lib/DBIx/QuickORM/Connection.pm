@@ -737,7 +737,13 @@ This is a convenience method that boils down to:
 
     $con->auto_retry(sub { $con->txn(sub { ... }) });
 
-C<< count => $NUM >> can be used to specify a maximum number of retries, the default is 1.
+C<< count => $NUM >> can be used to specify a maximum number of retries, the
+default is 1. A count of C<0> means no retries (a single attempt); a negative
+or non-integer count croaks.
+
+An action coderef is required; arguments that do not resolve to one croak
+(without an action C<txn()> would return a live manual transaction, which is
+never what a retry wrapper should silently do).
 
 All other params are passed to C<txn()>.
 
@@ -755,43 +761,41 @@ sub auto_retry_txn {
         croak "Not enough arguments";
     }
     elsif (@_ == 1 && ref($_[0]) eq 'CODE') {
-        $count = 1;
         $params{action} = $_[0];
     }
-    elsif (@_ == 2) {
-        my $ref0 = ref($_[0]);
-        my $ref1 = ref($_[1]);
-        my $count_like = !$ref0 && defined($_[0]) && $_[0] =~ /^\d+$/;
-        if ($ref0 eq 'HASH' && $ref1 eq 'CODE') {
-            %params = %{$_[0]};
-            $params{action} = $_[1];
-            $count = delete $params{count};
-        }
-        elsif ($count_like && $ref1 eq 'CODE') {
-            $count = $_[0];
-            $params{action} = $_[1];
-        }
-        elsif ($count_like && $ref1 eq 'HASH') {
-            $count  = $_[0];
-            %params = %{$_[1]};
-        }
-        elsif ($count_like) {
-            croak "Not sure what to do with second argument '$_[1]'";
-        }
-        else {
-            # Flat key => value form, e.g. (action => sub {...}). A positional
-            # ($count, $cb) only matches the branches above, where the first
-            # argument actually looks like a count.
-            %params = @_;
-            $count  = delete $params{count};
-        }
+    elsif (@_ == 2 && ref($_[0]) eq 'HASH' && ref($_[1]) eq 'CODE') {
+        %params = %{$_[0]};
+        $params{action} = $_[1];
+        $count = delete $params{count};
+    }
+    elsif (@_ == 2 && !ref($_[0]) && defined($_[0]) && $_[0] eq 'action' && ref($_[1]) eq 'CODE') {
+        # The one documented flat two-element form: (action => sub { ... }).
+        $params{action} = $_[1];
+    }
+    elsif (@_ == 2 && (ref($_[1]) eq 'CODE' || ref($_[1]) eq 'HASH')) {
+        # Positional ($count, $cb) and ($count, \%params). The first argument
+        # is the count, valid or not -- an invalid count of any spelling
+        # ('banana', -1, 1.5, a reference) reaches the normalizer and croaks
+        # there instead of being silently reinterpreted as flat parameters.
+        $count = $_[0];
+        if (ref($_[1]) eq 'CODE') { $params{action} = $_[1] }
+        else                      { %params = %{$_[1]} }
     }
     else {
+        # Flat key => value parameters; txn() owns this vocabulary.
         %params = @_;
         $count  = delete $params{count};
     }
 
-    $count ||= 1;
+    $count = $self->_normalize_retry_count($count);
+
+    # Every documented auto_retry_txn form supplies an action; without one the
+    # underlying txn() call would deliberately return a live manual
+    # transaction, silently discarding whatever the caller thought they
+    # passed. Malformed input (or a future parser mistake) must croak here
+    # instead of degrading into the manual form of txn().
+    croak "auto_retry_txn requires an 'action' coderef (got " . (defined($params{action}) ? "'$params{action}'" : 'none') . ")"
+        unless ref($params{action}) eq 'CODE';
 
     $self->auto_retry($count => sub { $self->txn(%params) });
 }
@@ -811,7 +815,8 @@ sub auto_retry_txn {
 =item $res = $con->auto_retry($count, sub { ... })
 
 Run the provided sub multiple times until it succeeds or the count is exceeded.
-Default count is 1. An exception will be thrown if it never succeeds. Cannot be
+Default count is 1; C<0> means no retries (a single attempt); a negative or
+non-integer count croaks. An exception will be thrown if it never succeeds. Cannot be
 used inside a transaction.
 
 Returns whatever the provided coderef returns; scalar context is always
@@ -822,7 +827,7 @@ assumed.
 sub auto_retry {
     my $self  = shift;
     my $cb    = pop;
-    my $count = shift || 1;
+    my $count = $self->_normalize_retry_count(shift);
     $self->pid_check;
     $self->async_check;
 
@@ -1131,6 +1136,29 @@ sub state_cache_lookup {
 =head1 PRIVATE METHODS
 
 =over 4
+
+=item $count = $con->_normalize_retry_count($count)
+
+Validate and normalize an C<auto_retry>/C<auto_retry_txn> retry count. An
+undefined count defaults to 1. C<0> is a valid count meaning "no retries" (a
+single attempt). Anything that is not a non-negative integer croaks before the
+callback ever runs.
+
+=cut
+
+sub _normalize_retry_count {
+    my $self = shift;
+    my ($count) = @_;
+
+    return 1 unless defined $count;
+
+    croak "auto_retry 'count' must be a non-negative integer, got '$count'"
+        if ref($count) || $count !~ m/^\d+$/;
+
+    return $count + 0;
+}
+
+=pod
 
 =item $dialect = $con->_build_dialect
 

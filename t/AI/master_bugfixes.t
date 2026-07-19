@@ -1,0 +1,89 @@
+use Test2::V0;
+use File::Temp qw/tempdir/;
+use POSIX ();
+use DBI ();
+
+# Regressions for the master-bugfix wave: one subtest per bugfix commit.
+
+BEGIN {
+    skip_all "DBD::SQLite is required for these tests"
+        unless eval { require DBD::SQLite; 1 };
+}
+
+require DBIx::QuickORM;
+
+my $dir          = tempdir(CLEANUP => 1);
+my $file_counter = 0;
+
+sub fresh_con {
+    $file_counter++;
+    my $dsn = "dbi:SQLite:dbname=$dir/db_${file_counter}.sqlite";
+    my $dbh = DBI->connect($dsn, '', '', {RaiseError => 1, PrintError => 0});
+    $dbh->do('CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE)');
+    $dbh->disconnect;
+    return DBIx::QuickORM->quick(credentials => {dsn => $dsn, attrs => {PrintError => 0}});
+}
+
+subtest retry_count_validation => sub {
+    my $con = fresh_con;
+
+    my $attempts = 0;
+    my $err      = dies {
+        $con->auto_retry(0, sub { $attempts++; die "always fails\n" });
+    };
+    is($attempts, 1, 'count 0 means a single attempt with no retries');
+    like($err, qr/attempted 1 times/, 'the failure message reports one attempt');
+
+    for my $bad (-1, 'banana', 1.5) {
+        my $ran = 0;
+        my $err = dies { $con->auto_retry($bad, sub { $ran++ }) };
+        like($err, qr/'count' must be a non-negative integer/, "count '$bad' croaks");
+        is($ran, 0, "the callback never ran for count '$bad'");
+    }
+
+    my $txn_ran = 0;
+    my $txn_err = dies { $con->auto_retry_txn(count => -2, action => sub { $txn_ran++ }) };
+    like($txn_err, qr/'count' must be a non-negative integer/, 'auto_retry_txn validates count the same way');
+    is($txn_ran, 0, 'the txn action never ran for an invalid count');
+
+    # Positional forms: an invalid count of any spelling must croak, not be
+    # silently reinterpreted as flat txn parameters (which dropped the action
+    # and left an open transaction behind).
+    for my $bad (-1, 1.5, 'banana', []) {
+        my $label = ref($bad) || $bad;
+        my $ran   = 0;
+        my $err   = dies { $con->auto_retry_txn($bad, sub { $ran++ }) };
+        like($err, qr/'count' must be a non-negative integer/, "positional (\$count, \\&cb) croaks for '$label'");
+        is($ran, 0, "the action never ran for positional count '$label'");
+        ok(!$con->in_txn, "no transaction was left open for positional count '$label'");
+
+        $ran = 0;
+        $err = dies { $con->auto_retry_txn($bad, {action => sub { $ran++ }}) };
+        like($err, qr/'count' must be a non-negative integer/, "positional (\$count, \\%params) croaks for '$label'");
+        is($ran, 0, "the action never ran for hashref-form count '$label'");
+        ok(!$con->in_txn, "no transaction was left open for hashref-form count '$label'");
+    }
+
+    # The required-action invariant: any argument shape that does not resolve
+    # to an action coderef croaks instead of degrading into txn()'s manual
+    # form (which would return a live transaction and never run anything). A
+    # non-'action' scalar paired with a lone coderef is a positional-count
+    # attempt and croaks in the count normalizer instead.
+    for my $case (
+        [[force => sub { }],                  qr/'count' must be a non-negative integer/, 'a non-action scalar paired with a coderef'],
+        [[5, {}],                             qr/requires an 'action' coderef/,           'a valid count with an actionless params hashref'],
+        [[on_success => sub { }, count => 1], qr/requires an 'action' coderef/,           'flat params with hooks but no action'],
+    ) {
+        my ($args, $want, $desc) = @$case;
+        my $err = dies { $con->auto_retry_txn(@$args) };
+        like($err, $want, "$desc croaks");
+        ok(!$con->in_txn, "no transaction was left open when $desc");
+    }
+
+    $attempts = 0;
+    my $err3 = dies { $con->auto_retry(2, sub { $attempts++; die "always fails\n" }) };
+    is($attempts, 3, 'count 2 still allows two retries (three attempts)');
+    like($err3, qr/attempted 3 times/, 'the failure message reports three attempts');
+};
+
+done_testing;
