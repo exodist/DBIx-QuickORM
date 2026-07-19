@@ -127,4 +127,23 @@ subtest invalidate_preserves_falsy_reason => sub {
     is($row->row_data_obj->invalid, 0, 'RowData->invalid still returns the recorded (falsy) reason');
 };
 
+subtest handle_fields_copy_from_source_memo => sub {
+    my $con    = fresh_con;
+    my $source = $con->source('users');
+
+    my $memo_before = [@{$source->fields_to_fetch}];
+
+    my $h1 = $con->handle('users');
+    $h1->count;    # force init
+
+    # Mutate the array the handle exposes; the source memo must not change.
+    push @{$h1->fields}, 'corrupted';
+
+    is([@{$source->fields_to_fetch}], $memo_before, 'the source fields_to_fetch memo is unchanged');
+
+    my $h2 = $con->handle('users');
+    is([grep { $_ eq 'corrupted' } @{$h2->fields // $source->fields_to_fetch}], [], 'a fresh handle does not see the mutation');
+    ok(lives { $h2->count }, 'fresh default handles still work');
+};
+
 done_testing;
