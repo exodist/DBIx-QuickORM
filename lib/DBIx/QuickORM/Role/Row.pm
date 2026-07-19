@@ -7,6 +7,8 @@ our $VERSION = '0.000029';
 use Carp qw/croak/;
 use List::Util qw/zip/;
 
+use DBIx::QuickORM::Raw;
+
 use Role::Tiny;
 
 =pod
@@ -322,7 +324,10 @@ Like C<follow>, but for a unique link: returns the single related row.
 =item $row->insert_related($link, \%row_data)
 
 Insert a related row across C<$link>, filling in the linking columns from
-this row.
+this row's confirmed stored values. Croaks when this row is not stored or a
+local linking field has a pending raw value or SQL literal; insert the row
+directly or through C<insert_or_save> first, or save/discard the pending
+linking-field change.
 
 =item $handle = $row->siblings($link_or_fields)
 
@@ -364,13 +369,16 @@ sub insert_related {
 
     $link = $self->source->resolve_link($link);
 
+    my %link_data;
+    my $pending = $self->raw_pending_fields;
     for my $set (zip($link->local_columns, $link->other_columns)) {
         my ($local, $other) = @$set;
         croak "field '$other' already exists in provided row data" if exists $row_data->{$other};
-        $row_data->{$other} = $self->field($local);
+        $link_data{$other} = $self->_stored_link_value($local, $pending);
     }
 
-    $self->connection->insert($link->other_table() => $row_data);
+    $row_data->{$_} = $link_data{$_} for keys %link_data;
+    return $self->connection->insert($link->other_table() => $row_data);
 }
 
 sub siblings {    # This includes the original
@@ -390,6 +398,40 @@ sub siblings {    # This includes the original
 
     my $where = +{map { $_ => $self->field($_) } @$fields};
     return $self->handle(where => $where);
+}
+
+=pod
+
+=head1 PRIVATE METHODS
+
+=over 4
+
+=item $value = $row->_stored_link_value($field, $pending)
+
+Return a relationship writer's linking value from confirmed stored state,
+lazily fetching it in raw database format when absent. Croaks for an unstored
+row or a pending raw/literal change to the field. Defined values are wrapped
+as L<DBIx::QuickORM::Raw>; undef remains SQL NULL. C<$pending> may supply a
+shared raw-pending snapshot when validating a composite link.
+
+=back
+
+=cut
+
+sub _stored_link_value {
+    my $self = shift;
+    my ($field, $pending) = @_;
+
+    my $source_name = $self->source->source_orm_name;
+    croak "Cannot write the relationship: the row from '$source_name' is not in storage, so its link field '$field' has no confirmed database value; insert it or call insert_or_save() before linking"
+        unless $self->in_storage;
+
+    $pending //= $self->raw_pending_fields;
+    croak "Cannot write the relationship: the row from '$source_name' has a pending raw value or SQL literal for link field '$field'; save or discard it before linking"
+        if exists $pending->{$field};
+
+    my $value = $self->raw_field($field);
+    return defined($value) ? DBIx::QuickORM::Raw->new($value) : undef;
 }
 
 ####################

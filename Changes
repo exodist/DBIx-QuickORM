@@ -8,6 +8,7 @@
     - Classes consuming Role::Row must now provide inflated_field and literal_field in addition to the existing field accessors.
 
     Bug Fixes:
+    - insert_related() now requires a stored parent and rejects pending linking-field changes, preventing children from being wired to nonexistent or unsaved keys.
     - Conflicting upserts now discard unreturned volatile fields from retained cached rows instead of serving values from before the conflict update.
     - Updates and winning compare-and-set operations now clear distrusted volatile fields from cached row state so the next access fetches the database value.
     - discard() inside a transaction now remains discarded after commit instead of resurrecting pending values from an outer row-state frame.
