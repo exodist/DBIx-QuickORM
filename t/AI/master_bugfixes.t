@@ -146,4 +146,31 @@ subtest handle_fields_copy_from_source_memo => sub {
     ok(lives { $h2->count }, 'fresh default handles still work');
 };
 
+subtest dbh_enforces_fork_contract => sub {
+    my $con = fresh_con;
+    $con->dbh;    # live handle pre-fork
+
+    pipe(my $rh, my $wh) or die "pipe failed: $!";
+    my $pid = fork // die "fork failed: $!";
+
+    unless ($pid) {
+        close($rh);
+        my $err = do {
+            local $@;
+            eval { $con->dbh; 1 } ? '' : $@;
+        };
+        print $wh ($err =~ /Connections cannot be used across multiple processes/ ? "CROAKED\n" : "GOT: $err\n");
+        close($wh);
+        POSIX::_exit(0);
+    }
+
+    close($wh);
+    chomp(my $result = <$rh> // '');
+    close($rh);
+    waitpid($pid, 0);
+
+    is($result, 'CROAKED', 'a forked child cannot check out the inherited handle via dbh()');
+    ok(lives { $con->dbh->ping }, 'the parent handle is unaffected');
+};
+
 done_testing;

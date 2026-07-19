@@ -29,12 +29,16 @@ subtest post_fork_reconnect_keeps_inherited_handle => sub {
     my $con = DBIx::QuickORM->quick(credentials => {dsn => $dsn});
     $con->handle('t')->count;    # force a real dbh to exist before the fork
 
-    my $pid = fork;
-    defined($pid) or skip_all "fork() is not available";
+    # Capture the handle before forking: the public dbh() accessor enforces the
+    # fork contract (croaks on a PID mismatch), and the child only needs the
+    # object to inspect its attributes after reconnect.
+    my $pre_fork_dbh = $con->dbh;
+
+    my $pid = fork // die "Could not fork: $!";
     if (!$pid) {
         # Child: reconnect() sees pid != $$ and must leave the inherited handle
         # connected (only marking InactiveDestroy), not disconnect it.
-        my $old = $con->dbh;
+        my $old = $pre_fork_dbh;
         $con->reconnect;
         my $pass = ($old->{Active} && $old->{InactiveDestroy}) ? 0 : 1;
         _exit($pass);

@@ -6,6 +6,7 @@
     - The auto_retry recovery ping is throw-safe; a driver ping that dies now triggers the reconnect instead of escaping.
     - An explicitly falsy invalidation reason (reason => 0 or "") now survives to the invalid-row diagnostic instead of being replaced by the call site.
     - A handle copies the source's memoized fetch-field list, so mutating one handle's fields cannot corrupt the table's memo.
+    - The public dbh() accessor enforces the fork contract; a forked child must reconnect instead of receiving the parent's socket.
 
 0.000028  2026-07-07 15:13:35-07:00 America/Los_Angeles
 

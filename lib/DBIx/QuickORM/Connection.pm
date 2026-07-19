@@ -13,7 +13,7 @@ use DBIx::QuickORM::Connection::Transaction;
 
 use Object::HashBase qw{
     <orm
-    <dbh
+    +dbh
     <dialect
     <pid
     <schema
@@ -389,6 +389,24 @@ sub pid_check {
     my $self = shift;
     confess "Connections cannot be used across multiple processes, you must reconnect post-fork" unless $$ == $self->{+PID};
     return 1;
+}
+
+=pod
+
+=item $dbh = $con->dbh
+
+Public checkout of the connection's DBI handle. Enforces the documented fork
+contract: a handle inherited across a fork must never be handed out (the child
+would talk over the parent's socket), so a PID mismatch croaks; reconnect() in
+the child resets the PID. Internal release/detach code reads the C<DBH> slot
+directly so it can neutralize an inherited handle safely.
+
+=cut
+
+sub dbh {
+    my $self = shift;
+    $self->pid_check;
+    return $self->{+DBH};
 }
 
 sub async_check {
