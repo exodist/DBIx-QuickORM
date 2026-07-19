@@ -313,10 +313,16 @@ sub refresh {
 sub discard {
     my $self = shift;
 
-    delete $self->row_data->{+DESYNC};
-    delete $self->row_data->{+PENDING_RAW};
-    delete $self->row_data->{+PENDING_INFLATED};
-    delete $self->row_data->{+PENDING_LITERAL};
+    # Clear markers on a transaction frame survive commit folds and remove
+    # pending state below it. Deleting only from the active frame would let an
+    # outer frame's pending values reappear after commit.
+    $self->{+ROW_DATA}->change_state({
+        TRANSACTION()      => $self->connection->current_txn,
+        DESYNC()           => undef,
+        PENDING_RAW()      => undef,
+        PENDING_INFLATED() => undef,
+        PENDING_LITERAL()  => undef,
+    });
 
     return $self;
 }

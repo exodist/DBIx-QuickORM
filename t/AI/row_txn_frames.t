@@ -248,6 +248,25 @@ subtest clone_inside_transaction => sub {
     ok($clone->is_valid, "the clone remains valid after commit");
 };
 
+subtest discard_inside_savepoint_survives_commit => sub {
+    my $row = $h->insert({name => 'discard source', size => 31});
+    $row->field(name => 'pending outside');
+
+    my $outer = $con->txn;
+    $row->refresh;
+    my $inner = $con->txn;
+    $row->refresh;
+
+    $row->discard;
+    ok(!$row->has_pending, "discard clears pending data inside the savepoint");
+
+    $inner->commit;
+    $outer->commit;
+
+    ok(!$row->has_pending, "the discarded pending data stays cleared after both commits");
+    is($row->field('name'), 'discard source', "the stored value remains visible after commit");
+};
+
 subtest update_during_savepoint_rolls_back => sub {
     my $row = $h->insert({name => 'upd_sp', size => 10});
     my $pk  = $row->field('widget_id');
