@@ -29,6 +29,7 @@ use Object::HashBase qw{
     on_finish
     +terminated
     +clean
+    <sent_values
 };
 
 =pod
@@ -43,8 +44,9 @@ DBIx::QuickORM::STH::Fork - Statement handle backed by a forked child process.
 
 An asynchronous statement-handle variant whose query runs in a forked child
 process that streams JSON-encoded messages back over a pipe. Every message is
-an envelope with exactly one key: C<result> (always first, the driver result),
-C<row> (one row), then a terminal C<done> on success or C<error> on failure.
+an envelope: C<result> (always first, the driver result, optionally accompanied
+by C<sent_values> for a write), C<row> (one row), then a terminal C<done> on
+success or C<error> on failure.
 The terminal frame lets the parent tell a clean end from a child that died
 mid-stream: end-of-file with no terminal frame is reported as a truncated
 result rather than silently looking like the last row. C<ready> peeks the pipe
@@ -87,6 +89,11 @@ True once the result message has been read from the pipe.
 =item got_result
 
 The driver result once it has been read; absent until then.
+
+=item sent_values
+
+For a forked write, the database-format field values the child bound, keyed by
+ORM field name. The parent uses them for row-cache maintenance.
 
 =item done
 
@@ -321,7 +328,7 @@ sub set_done {
     $self->{+DONE} = 1;
 
     if (my $on_finish = $self->{+ON_FINISH}) {
-        $on_finish->() if $self->{+CLEAN};
+        $on_finish->($self->{+SENT_VALUES}) if $self->{+CLEAN};
     }
 }
 
@@ -404,7 +411,10 @@ sub _decode_result {
     my ($msg) = @_;
 
     my $data = defined($msg) ? decode_json($msg) : undef;
-    return $data->{result} if $data && exists $data->{result};
+    if ($data && exists $data->{result}) {
+        $self->{+SENT_VALUES} = $data->{sent_values} if exists $data->{sent_values};
+        return $data->{result};
+    }
 
     # An error frame or EOF arrived where the result frame was expected.
     # Finalize so the child is reaped and the fork slot released, then surface
@@ -471,9 +481,16 @@ sub _drive_to_terminal {
         my $msg  = $self->_read_message(1);
         my $data = defined($msg) ? decode_json($msg) : undef;
 
-        if    ($data && exists $data->{result}) { $self->{+GOT_RESULT} = $data->{result} }
-        elsif ($data && exists $data->{error})  { return $self->_terminate_unclean($data->{error}) }
-        else                                    { return $self->_terminate_unclean() }
+        if ($data && exists $data->{result}) {
+            $self->{+GOT_RESULT}  = $data->{result};
+            $self->{+SENT_VALUES} = $data->{sent_values} if exists $data->{sent_values};
+        }
+        elsif ($data && exists $data->{error}) {
+            return $self->_terminate_unclean($data->{error});
+        }
+        else {
+            return $self->_terminate_unclean();
+        }
     }
 
     while (1) {

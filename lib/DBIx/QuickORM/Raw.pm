@@ -22,9 +22,10 @@ A thin wrapper around a single value that is already in its database
 being deflated again, which matters for types whose deflation is not
 idempotent (JSON re-encodes a string, for example).
 
-The main use is compare-and-set guards: the guard value is read straight from
-a row's stored data and must be compared against the exact bytes in the
-database, so it must not pass through deflation a second time.
+The row layer uses this wrapper when handing C<PENDING_RAW> values to the SQL
+bind path. Compare-and-set guards use it as well: a guard read straight from
+stored data must be compared against the exact database bytes without passing
+through deflation a second time.
 
 This is intentionally B<not> a column type and cannot be used with C<autotype>;
 it only ever wraps an individual value. It consumes the type role purely so the
