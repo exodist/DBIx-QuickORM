@@ -21,7 +21,6 @@ use Object::HashBase qw{
 
 use DBIx::QuickORM::Connection::RowData qw{
     STORED
-    PENDING
     DESYNC
     TRANSACTION
 };
@@ -218,7 +217,11 @@ sub _row_all {
 
 =item $data = $row->stored_data
 
-=item $data = $row->pending_data
+=item $data = $row->pending_raw_data
+
+=item $data = $row->pending_inflated_data
+
+=item $data = $row->pending_literal_data
 
 =item $data = $row->desynced_data
 
@@ -247,9 +250,11 @@ invalidated sub-row is not reported as valid.
 =cut
 
 #<<<
-sub stored_data   { +{ $_[0]->_row_map(sub { my $d = $b->stored_data;   map { ("$a.$_" => $d->{$_}) } keys %{$d} }) } }
-sub pending_data  { +{ $_[0]->_row_map(sub { my $d = $b->pending_data;  map { ("$a.$_" => $d->{$_}) } keys %{$d} }) } }
-sub desynced_data { +{ $_[0]->_row_map(sub { my $d = $b->desynced_data; map { ("$a.$_" => $d->{$_}) } keys %{$d} }) } }
+sub stored_data           { +{ $_[0]->_row_map(sub { my $d = $b->stored_data           // {}; map { ("$a.$_" => $d->{$_}) } keys %{$d} }) } }
+sub pending_raw_data      { +{ $_[0]->_row_map(sub { my $d = $b->pending_raw_data      // {}; map { ("$a.$_" => $d->{$_}) } keys %{$d} }) } }
+sub pending_inflated_data { +{ $_[0]->_row_map(sub { my $d = $b->pending_inflated_data // {}; map { ("$a.$_" => $d->{$_}) } keys %{$d} }) } }
+sub pending_literal_data  { +{ $_[0]->_row_map(sub { my $d = $b->pending_literal_data  // {}; map { ("$a.$_" => $d->{$_}) } keys %{$d} }) } }
+sub desynced_data         { +{ $_[0]->_row_map(sub { my $d = $b->desynced_data         // {}; map { ("$a.$_" => $d->{$_}) } keys %{$d} }) } }
 
 sub is_desynced { $_[0]->_row_any(sub { $_->is_desynced }) }
 sub has_pending { $_[0]->_row_any(sub { $_->has_pending }) }
@@ -378,6 +383,10 @@ sub delete {
 
 =item $value = $row->raw_field($proto, ...)
 
+=item $value = $row->inflated_field($proto, ...)
+
+=item $value = $row->literal_field($proto, ...)
+
 =item $value = $row->stored_field($proto, ...)
 
 =item $value = $row->pending_field($proto, ...)
@@ -429,7 +438,9 @@ sub _subrow_field {
 
 #<<<
 sub field             { my $self = shift; $self->_subrow_field(field             => @_) }
+sub inflated_field    { my $self = shift; $self->_subrow_field(inflated_field    => @_) }
 sub raw_field         { my $self = shift; $self->_subrow_field(raw_field         => @_) }
+sub literal_field     { my $self = shift; $self->_subrow_field(literal_field     => @_) }
 sub stored_field      { my $self = shift; $self->_subrow_field(stored_field      => @_) }
 sub pending_field     { my $self = shift; $self->_subrow_field(pending_field     => @_) }
 sub raw_stored_field  { my $self = shift; $self->_subrow_field(raw_stored_field  => @_) }

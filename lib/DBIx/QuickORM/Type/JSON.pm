@@ -26,6 +26,9 @@ A L<DBIx::QuickORM::Role::Type> implementation that stores Perl data
 structures as JSON. Inflation decodes the stored JSON to a Perl reference;
 deflation encodes a reference back to JSON. Comparison is done on a
 canonical encoding so structurally identical values compare equal.
+For row assignment, C<qorm_value_type> classifies references as inflated and
+leaves scalars ambiguous because a scalar may be either JSON text or an
+inflated JSON scalar.
 
 The affinity is C<string>. C<qorm_sql_type> prefers a native C<jsonb>/
 C<json> column type and falls back to C<longtext>/C<text>.
@@ -47,6 +50,14 @@ sub CJSON { shift; $CJSON }
 # }}} Shared JSON encoders
 
 sub qorm_affinity { 'string' }
+
+sub qorm_value_type {
+    my $class  = shift;
+    my $params = parse_conflate_args(class => $class, @_);
+    my $val    = $params->{value};
+    return 'inflated' if ref($val);
+    return undef;
+}
 
 sub qorm_inflate {
     my $params = parse_conflate_args(@_);

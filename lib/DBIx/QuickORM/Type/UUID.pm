@@ -27,6 +27,9 @@ inflate to the canonical hyphenated string form. Deflation honors the
 column affinity: C<string> produces the hyphenated form, C<binary>
 produces the packed 16-byte form.
 
+For row assignment, C<qorm_value_type> classifies a UUID string as inflated
+and a packed UUID as raw for binary affinity. Other values remain ambiguous.
+
 C<qorm_affinity> picks C<string> for native C<uuid> types (and by default),
 C<binary> for binary/blob storage. C<qorm_sql_type> uses a native C<uuid>
 type when available, otherwise C<VARCHAR(36)>. When registered for autofill
@@ -39,6 +42,17 @@ UUID column.
 =cut
 
 sub new { shift; uuid7() }
+
+sub qorm_value_type {
+    my $params   = parse_conflate_args(@_);
+    my $val      = $params->{value};
+    my $affinity = $params->{affinity} // 'string';
+    my $class    = $params->{class}    // __PACKAGE__;
+
+    return 'raw'      if $affinity eq 'binary' && $class->looks_like_bin($val);
+    return 'inflated' if $class->looks_like_uuid($val);
+    return undef;
+}
 
 sub qorm_inflate {
     my $params = parse_conflate_args(@_);

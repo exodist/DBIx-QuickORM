@@ -78,15 +78,16 @@ do_for_all_dbs {
     $no_ref->($r->field('stamp'), "cached stamp");
     is($fresh->($id, 'stamp'), 15, "perl_default scalar-ref: DB stamp = 15");
 
-    # update with a scalar-ref literal
-    $r->update({n => \'5 + 5'});
+    # A row literal is explicit and accepts a plain SQL string.
+    $r->literal_field(n => '5 + 5');
+    $r->save;
     is($r->field('n'), 10, "update scalar-ref literal: cached n = 10");
     $no_ref->($r->field('n'), "cached n after update");
     is($fresh->($id, 'n'), 10, "update scalar-ref literal: DB n = 10");
 
-    # update with a literal-with-bind value (one typed literal + one bind so
-    # Postgres can resolve the operand types; "? + ?" would be ambiguous there)
-    $r->update({n => [\'100 + ?', 23]});
+    # The explicit row accessor also accepts a scalar ref and optional binds.
+    $r->literal_field(n => \'100 + ?', 23);
+    $r->save;
     is($r->field('n'),     123, "literal-with-bind update: cached n = 123");
     is($fresh->($id, 'n'), 123, "literal-with-bind update: DB n = 123");
 

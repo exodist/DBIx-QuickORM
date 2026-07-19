@@ -62,11 +62,11 @@ do_for_all_dbs {
     is($row->field('name'), 'xyz', "Updated via row method");
 
     $row->field(name => 'foo');
-    is($row->field('name'),        'foo', "Asking row for field gives the pending value");
-    is($row->pending_data->{name}, 'foo', "Value is pending");
+    is($row->field('name'),            'foo', "Asking row for field gives the pending value");
+    is($row->pending_raw_data->{name}, 'foo', "Raw value is pending");
     $row->save;
     is($row->field('name'), 'foo', "Got new value");
-    ok(!($row->pending_data && $row->pending_data->{name}), "No pending value");
+    ok(!($row->pending_raw_data && $row->pending_raw_data->{name}), "No pending raw value");
     is($row->stored_data->{name}, 'foo', "Value is stored");
 
     my $dialect = $h->dialect;
@@ -86,4 +86,3 @@ do_for_all_dbs {
 };
 
 done_testing;
-

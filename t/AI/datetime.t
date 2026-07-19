@@ -76,12 +76,32 @@ subtest deflate_without_build => sub {
     ok(!$v->qorm_mask_inflated, "deflate did NOT build the DateTime");
 };
 
+subtest undef_conversions => sub {
+    my $C = 'DBIx::QuickORM::Type::DateTime';
+    is($C->qorm_inflate(class => $C, value => undef), undef, "undef inflates to undef (SQL NULL)");
+    is($C->qorm_deflate(class => $C, value => undef), undef, "undef deflates to undef (SQL NULL)");
+};
+
 subtest round_trip => sub {
     my $new = $con->insert(events => {created => '1999-12-31 23:59:59'});
     my $id  = $new->field('id');
 
     my $got = $con->by_id(events => $id)->field('created');
     is("$got", '1999-12-31 23:59:59', "inserted datetime round-trips");
+};
+
+subtest clone_uses_raw_datetime_values => sub {
+    my ($row) = $con->handle('events')->where({id => 1})->all;
+    my $clone;
+
+    ok(lives { $clone = $row->clone }, "a row with a lazy DateTime mask can be cloned");
+    is($clone->raw_pending_field('created'), '2020-01-02 03:04:05', "the clone stages the raw datetime string");
+    is("" . $clone->field('created'),        '2020-01-02 03:04:05', "the clone inflates its own datetime value");
+
+    my $null = $con->insert(events => {created => undef});
+    ok(lives { $clone = $null->clone },             "a row with a NULL typed field can be cloned");
+    ok(exists($clone->pending_raw_data->{created}), "the clone retains the NULL field");
+    is($clone->raw_pending_field('created'), undef, "the cloned NULL remains raw SQL NULL");
 };
 
 done_testing;

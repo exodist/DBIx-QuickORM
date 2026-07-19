@@ -77,8 +77,8 @@ Asynchronous, aside, and forked queries, and other multi-connection work.
 
 =item L<DBIx::QuickORM::Manual::Types>
 
-Inflating and deflating column values (JSON, UUID, ...) and writing your own
-type classes.
+Raw and inflated fetched/pending row values, the explicit row setters,
+built-in types (JSON, UUID, ...), and writing your own type classes.
 
 =item L<DBIx::QuickORM::Manual::Caching>
 

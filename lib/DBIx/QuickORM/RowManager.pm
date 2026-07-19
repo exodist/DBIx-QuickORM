@@ -10,10 +10,13 @@ use DBIx::QuickORM::Util qw/load_class/;
 
 use DBIx::QuickORM::Connection::RowData qw{
     STORED
-    PENDING
+    PENDING_RAW
+    PENDING_INFLATED
+    PENDING_LITERAL
     DESYNC
     TRANSACTION
     ROW_DATA
+    STORED_CLEAR
 };
 
 use Object::HashBase qw{
@@ -204,7 +207,12 @@ that row is stored in the database.
 
 If a row matching the data's primary key is already loaded, that existing row
 is returned as-is (it already carries known state, so it wins). Otherwise a
-new row is created with the supplied data as its pending (unsaved) state.
+new row is created and the supplied values are classified and staged as its
+pending (unsaved) state.
+
+Classification follows C<< $row->field(name => $value) >>. If a typed value
+is ambiguous, vivify an empty row and use C<raw_field> or C<inflated_field> to
+state its representation explicitly before saving it.
 
 C<vivify> does B<not> query the database and does B<not> guarantee the row
 exists there. On a cache hit the supplied data is B<not> applied to the
@@ -228,7 +236,9 @@ sub vivify {
         return $row;
     }
 
-    return $self->_vivify($source, $self->_state(pending => $fetched));
+    my $new = $self->_vivify($source, $self->_state(PENDING_RAW() => {}));
+    $new->_stage_fields($fetched, 'auto') if keys %$fetched;
+    return $new;
 }
 
 =pod
@@ -277,9 +287,9 @@ sub _warn_vivify_discard {
 Apply the named storage operation to a row (creating one if needed),
 updating the cache accordingly, and return the row.
 
-=item $row = $mgr->do_insert($source, $fetched, $old_pk, $new_pk, $row)
+=item $row = $mgr->do_insert($source, $fetched, $old_pk, $new_pk, $row, $stored_clear)
 
-=item $row = $mgr->do_update($source, $fetched, $old_pk, $new_pk, $row)
+=item $row = $mgr->do_update($source, $fetched, $old_pk, $new_pk, $row, $stored_clear)
 
 =item $row = $mgr->do_delete($source, $fetched, $old_pk, $new_pk, $row)
 
@@ -287,15 +297,16 @@ updating the cache accordingly, and return the row.
 
 Backend state transitions invoked by the matching public method, after
 parameters have been parsed. They change the row's state and skip cache
-maintenance.
+maintenance. C<$stored_clear> is optional and names fields whose existing
+stored values C<do_insert> or C<do_update> must remove.
 
 =cut
 
 sub insert {
     my $self = shift;
-    my ($source, $fetched, $old_pk, $new_pk, $row) = $self->parse_params({@_});
+    my ($source, $fetched, $old_pk, $new_pk, $row, $params, $stored_clear) = $self->parse_params({@_});
 
-    $row = $self->do_insert($source, $fetched, $old_pk, $new_pk, $row);
+    $row = $self->do_insert($source, $fetched, $old_pk, $new_pk, $row, $stored_clear);
     $self->cache($source, $row, $old_pk, $new_pk);
 
     return $row;
@@ -303,9 +314,15 @@ sub insert {
 
 sub do_insert {
     my $self = shift;
-    my ($source, $fetched, $old_pk, $new_pk, $row) = @_;
+    my ($source, $fetched, $old_pk, $new_pk, $row, $stored_clear) = @_;
 
-    my $state = $self->_state(stored => $fetched, pending => undef);
+    my $state = $self->_state(
+        STORED()           => $fetched,
+        PENDING_RAW()      => undef,
+        PENDING_INFLATED() => undef,
+        PENDING_LITERAL()  => undef,
+        ($stored_clear && @$stored_clear ? (STORED_CLEAR() => {map { $_ => 1 } @$stored_clear}) : ()),
+    );
 
     $row->{+ROW_DATA}->change_state($state) if $row;
 
@@ -316,9 +333,9 @@ sub do_insert {
 
 sub update {
     my $self = shift;
-    my ($source, $fetched, $old_pk, $new_pk, $row) = $self->parse_params({@_});
+    my ($source, $fetched, $old_pk, $new_pk, $row, $params, $stored_clear) = $self->parse_params({@_});
 
-    $row = $self->do_update($source, $fetched, $old_pk, $new_pk, $row);
+    $row = $self->do_update($source, $fetched, $old_pk, $new_pk, $row, $stored_clear);
     $self->cache($source, $row, $old_pk, $new_pk);
 
     return $row;
@@ -326,9 +343,16 @@ sub update {
 
 sub do_update {
     my $self = shift;
-    my ($source, $fetched, $old_pk, $new_pk, $row) = @_;
+    my ($source, $fetched, $old_pk, $new_pk, $row, $stored_clear) = @_;
 
-    my $state = $self->_state(stored => $fetched, pending => undef, desync => undef);
+    my $state = $self->_state(
+        STORED()           => $fetched,
+        PENDING_RAW()      => undef,
+        PENDING_INFLATED() => undef,
+        PENDING_LITERAL()  => undef,
+        DESYNC()           => undef,
+        ($stored_clear && @$stored_clear ? (STORED_CLEAR() => {map { $_ => 1 } @$stored_clear}) : ()),
+    );
 
     if ($row) {
         $row->{+ROW_DATA}->change_state($state);
@@ -355,7 +379,7 @@ sub do_delete {
     my $self = shift;
     my ($source, $fetched, $old_pk, $new_pk, $row) = @_;
 
-    $row->{+ROW_DATA}->change_state($self->_state(stored => undef));
+    $row->{+ROW_DATA}->change_state($self->_state(STORED() => undef));
 
     return $row;
 }
@@ -374,7 +398,7 @@ sub do_select {
     my $self = shift;
     my ($source, $fetched, $old_pk, $new_pk, $row) = @_;
 
-    my $state = $self->_state(stored => $fetched);
+    my $state = $self->_state(STORED() => $fetched);
 
     # No existing row, make a new one
     return $self->_vivify($source, $state)
@@ -387,12 +411,15 @@ sub do_select {
 
 =pod
 
-=item ($source, $fetched, $old_pk, $new_pk, $row, $params) = $mgr->parse_params(\%params, %skip)
+=item ($source, $fetched, $old_pk, $new_pk, $row, $params, $stored_clear) = $mgr->parse_params(\%params, %skip)
 
 Validate and normalize the common operation parameters: confirm the source
 role, extract old/new primary keys from the fetched data, validate any
 passed-in row against the source and connection, and resolve a cached row.
 Returns the unpacked values plus the original params hashref.
+C<$stored_clear> is an optional arrayref of field names whose stored values
+must be removed by C<do_update> because a completed write could not trust
+them.
 
 =cut
 
@@ -454,7 +481,11 @@ sub parse_params {
     confess "Cached row does not match operating row" if $cached && $row && $cached != $row;
     $row //= $cached;
 
-    return ($source, $fetched, $old_pk, $new_pk, $row, $params);
+    my $stored_clear = $params->{stored_clear};
+    confess "'stored_clear' must be an arrayref of field names"
+        if $stored_clear && ref($stored_clear) ne 'ARRAY';
+
+    return ($source, $fetched, $old_pk, $new_pk, $row, $params, $stored_clear);
 }
 
 =pod

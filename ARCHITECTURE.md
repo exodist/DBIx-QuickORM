@@ -50,7 +50,8 @@ covers structure and behavior only.
   query layer              Handle (immutable builder) ── SQLBuilder ── STH (sync/Async/Aside/Fork)
                               |                                          |
                               v                                          v
-  rows                     Row ── RowData (STORED/PENDING/DESYNC stack)   Iterator / Row::Async
+  rows                     Row ── RowData (raw/inflated/literal state + DESYNC)
+                                                                         Iterator / Row::Async
                               |
   value conversion         Affinity + Role::Type (JSON, UUID, ...)
 ```
@@ -414,19 +415,24 @@ invalid if the query yields no row.
 A `Row` wraps a single `RowData` object (`row_data`) and exposes typed,
 lazily inflated field access:
 
-- **Field access:** `field`/`raw_field` (get/set a single field; setting
-  writes to PENDING; getting prefers PENDING, then STORED, fetching from the
-  DB on demand if absent), `fields`/`raw_fields`, and the layer-specific
-  `stored_field`/`pending_field` (and `raw_*` variants).
-- **Inflation/deflation:** typed columns inflate on first access via the
-  type's `qorm_inflate` and deflate via `qorm_deflate`; `conflate_args`
-  assembles the `(field, value, source, dialect, affinity)` context.
+- **Field access:** `field` classifies and stages a value, `raw_field` and
+  `inflated_field` stage an explicitly represented value, and
+  `literal_field` stages explicit SQL from a string or scalar reference.
+  Getting prefers pending literal/raw/inflated state, then STORED, fetching
+  from the DB on demand if absent. `fields`/`raw_fields` and the
+  view-specific `stored_field`/`pending_field` (and `raw_*` variants) expose
+  the same precedence.
+- **Inflation/deflation:** typed STORED and PENDING_RAW columns inflate lazily
+  into separate caches. An explicitly or automatically inflated assignment
+  is deflated once when staged, making PENDING_RAW the authoritative write
+  snapshot. `conflate_args` assembles the `(field, value, source, dialect,
+  affinity)` context.
 - **State queries:** `in_storage`/`is_stored`, `is_valid`/`is_invalid`,
   `is_desynced`, `has_pending`, `field_is_desynced`, `check_sync`,
   `check_pk`.
-- **Mutation:** `insert`, `save` (update when PENDING exists), `update`,
-  `delete`, `refresh`, `discard` (drop PENDING/DESYNC), `force_sync` (clear
-  DESYNC), `insert_or_save`, `clone`.
+- **Mutation:** `insert`, `save` (update when pending data exists), `update`,
+  `delete`, `refresh`, `discard` (drop all pending views and DESYNC),
+  `force_sync` (clear DESYNC), `insert_or_save`, `clone`.
 - **Relationships (via `Role::Row`):** `follow` (Handle for related rows),
   `obtain` (the single related row for a unique link), `insert_related`,
   `siblings`, plus primary-key helpers and `display`.
@@ -436,30 +442,51 @@ lazily inflated field access:
 
 ### `DBIx::QuickORM::Connection::RowData`
 
-The state engine behind every row. Constants name the layers:
+The state engine behind every row. Constants name its value views and frame
+metadata:
 
-- **STORED** — last known database values (confirmed DB state).
-- **PENDING** — local unsaved changes.
-- **DESYNC** — fields whose STORED was refreshed while PENDING still held a
-  change to them (a conflict marker).
+- **STORED** — pristine database-format values returned by the database or
+  recovered from a completed write.
+- **INFLATED** — a sparse, non-frame map of typed fields to inflated values.
+- **PENDING_RAW** — authoritative database-format snapshots for local
+  unsaved data values.
+- **PENDING_INFLATED** — a transaction-frame-local cache of typed Perl values
+  corresponding to PENDING_RAW.
+- **PENDING_LITERAL** — explicit SQL expressions, mutually exclusive with
+  PENDING_RAW/PENDING_INFLATED for the same field.
+- **DESYNC** — fields whose STORED was refreshed while PENDING_RAW or
+  PENDING_LITERAL still held a change to them (a conflict marker).
 - **TRANSACTION** — the `Transaction` that owns a given state layer (undef at
   base level).
+- **STORED_CLEAR** — an internal per-field set of distrusted STORED values to
+  remove as the state merges into lower frames.
 
-`RowData` holds a `stack` of state dicts ordered by transaction nesting,
-plus `connection`, `source`, and an `invalid` reason. The `active` method
-computes the visible layer: starting from the bottom, it discards layers
-owned by rolled-back transactions, merges committed layers downward, and
-stops at the first still-open transaction (or the base layer). A row whose
-every layer belongs to a rolled-back transaction becomes invalid (e.g. a row
-inserted inside a transaction that rolled back).
+`RowData` holds a `stack` of state dicts ordered by transaction nesting, plus
+the INFLATED map, `connection`, `source`, and an `invalid` reason. Transaction
+frames carry an internal set of STORED fields changed relative to the frame
+below. The `active` method computes the visible layer: starting from the
+bottom, it discards layers owned by rolled-back transactions, merges committed
+layers downward, and stops at the first still-open transaction (or the base
+layer). A row whose every layer belongs to a rolled-back transaction becomes
+invalid (e.g. a row inserted inside a transaction that rolled back).
 
 State transitions go through `change_state`: when the incoming state shares
 the active layer's transaction (or neither is in a transaction) it merges in
 place via `_merge_state`; otherwise it pushes a new layer. Merging replaces
 STORED field-by-field, sets DESYNC where a refreshed STORED value differs
-from a field that has PENDING changes, and folds PENDING/DESYNC forward.
+from a field that has pending raw or literal data, and folds the pending maps
+and DESYNC forward.
 Field comparison uses the source's type (`qorm_compare`) or its affinity
-(`compare_affinity_values`).
+(`compare_affinity_values`). `_merge_state` evicts an INFLATED entry only for
+an incoming field whose STORED value compares different; a pending-only merge
+and an identical refresh leave it cached. A transaction frame records those
+fields so rollback evicts values inflated from discarded raw state. Commit
+keeps inflations because the committed raw values remain visible, and carries
+the changed-field set into an enclosing transaction for a possible later
+rollback. A per-field STORED clear removes only those stored/desync fields,
+evicts their inflations immediately, and remains on a transaction frame until
+commit applies it to the lower frame. A later fetched STORED value supersedes
+the clear. Clearing all STORED or invalidating a row clears the complete view.
 
 ## 12. RowManager — dedup / cache
 
@@ -469,7 +496,7 @@ dicts (`_state`, stamping the current transaction) and vivifies rows
 (`_vivify`, choosing the row class from the source, then connection schema,
 then `DBIx::QuickORM::Row`). Its operations — `select`, `insert`, `update`,
 `delete`, `vivify`, `invalidate` — translate a database result into the
-right STORED/PENDING/DESYNC transition on a new or existing row via
+right stored/pending/desync transition on a new or existing row via
 `change_state`. The base class does no caching (`does_cache` is false).
 
 `DBIx::QuickORM::RowManager::Cached` (the default) adds a weak-reference
@@ -477,8 +504,10 @@ cache keyed `source_orm_name → cache_key → row`, where `cache_key` joins
 primary-key values with `chr(31)` (escaped). On `select`/`insert`/`update`
 it looks up an existing row by PK and, on a hit, mutates that same object's
 state rather than creating a duplicate — this is both the dedup and the cache
-mechanism. PK changes move the cache entry; weak refs let GC drop entries
-automatically. Caches are per-connection and per-source, never global.
+mechanism. That state transition evicts INFLATED entries only for changed
+STORED fields, so an existing row cannot retain a stale typed value. PK changes
+move the cache entry; weak refs let GC drop entries automatically. Caches are
+per-connection and per-source, never global.
 
 ## 13. Transactions & savepoints
 
@@ -518,18 +547,23 @@ comparison: xor for boolean, numeric `==`, string/binary `eq`).
 ### `Role::Type` and type classes
 
 `Role::Type` is the inflate/deflate contract, requiring `qorm_inflate`,
-`qorm_deflate`, `qorm_compare`, `qorm_affinity`, and `qorm_sql_type`; an
-optional `qorm_register_type` hooks a type into the autotype system.
+`qorm_deflate`, `qorm_compare`, `qorm_affinity`, and `qorm_sql_type`.
+`qorm_value_type` classifies an unblessed caller value as `raw`, `inflated`,
+or undef when it cannot tell; its default returns undef. An optional
+`qorm_register_type` hooks a type into the autotype system.
 
-- **`Type::JSON`** — affinity `string`; inflates JSON text to a Perl ref,
-  deflates a ref to JSON, compares canonically; picks `jsonb`/`json` then
+- **`Type::JSON`** — affinity `string`; classifies references as inflated and
+  scalar values as ambiguous, inflates JSON text to a Perl ref, deflates a
+  ref to JSON, compares canonically; picks `jsonb`/`json` then
   falls back to `longtext`/`text`. Registers the `json`/`jsonb` type names.
 - **`Type::UUID`** — affinity depends on storage (`string` for native/text
-  UUID, `binary` for 16-byte binary); validates and normalizes both forms;
+  UUID, `binary` for 16-byte binary); classifies UUID strings as inflated and
+  packed values as raw for binary storage; validates and normalizes both forms;
   `new` mints a uuid7; `qorm_sql_type` uses native `uuid` or `VARCHAR(36)`.
   Registers the `uuid` type name.
-- **`Type::DateTime`** — affinity `string`; inflates a database date/time
-  string to a lazy mask wrapping a `DateTime` (the `DateTime` is not built
+- **`Type::DateTime`** — affinity `string`; classifies unblessed scalars as
+  raw and inflates a database date/time string to a lazy mask wrapping a
+  `DateTime` (the `DateTime` is not built
   until the value is actually used, and stringifying the mask returns the
   original DB string); deflates a `DateTime`, mask, or plain string back to the
   database string form via the dialect's `datetime_formatter`; `qorm_sql_type`
@@ -756,12 +790,12 @@ leapfrog into the base frame past an enclosing rollback. The model is now:
   a dataless frame surfacing on top is discarded, so a row inserted inside a
   rolled-back transaction subtree becomes invalid.
 - `_merge_state` takes an explicit target frame and marks DESYNC by key
-  existence, not truthiness, so a PENDING value of `0`/`''`/`undef` still
+  existence, not truthiness, so a pending raw value of `0`/`''`/`undef` still
   counts as a pending change.
 
 ## Addendum: Desynced rows croak on save by default
 
-A row whose STORED was refreshed out from under a PENDING change to the same
+A row whose STORED was refreshed out from under a pending change to the same
 field (a DESYNC) croaks when saved, by default. A botched boolean collapse in
 earlier join work had inverted this to silent-by-default; the guard is back to
 `DESYNC && track_desync`. Resolution paths are unchanged: discard the pending
@@ -769,7 +803,7 @@ edit, force a re-sync then save, or update the field explicitly.
 
 ## Addendum: Pending edits are transactional
 
-Field setters and `update()` route their PENDING changes through
+Field setters and `update()` route their pending maps through
 `change_state` stamped with the current transaction, so edits staged inside a
 savepoint are discarded when that savepoint rolls back, matching the row-state
 model in §11 rather than surviving as orphaned pending data.
@@ -832,15 +866,16 @@ comparator result would invert desync detection.
 ## Addendum: Forked query pipe protocol and process ownership
 
 The forked statement handle (§17) streams its results from the child over a
-pipe. Each message is now an envelope with exactly one key: `result` (always
-first, the driver result), `row` (one row), then a terminal `done` on success
-or `error` on failure. Previously the child signalled end-of-rows by closing
-the pipe, which the parent could not distinguish from a child that died
-mid-stream, and child-side exceptions only reached STDERR. The whole child body
-runs under one eval, so an execute or fetch failure emits an `error` frame; the
-parent raises a child `error` frame as an exception carrying the child's
-message, and treats end-of-file with no terminal frame as a truncated result,
-finalizing (reaping the child, releasing the fork slot) on every exit path.
+pipe. Each message is an envelope: `result` (always first, the driver result,
+optionally accompanied by `sent_values` for a write), `row` (one row), then a
+terminal `done` on success or `error` on failure. Previously the child
+signalled end-of-rows by closing the pipe, which the parent could not
+distinguish from a child that died mid-stream, and child-side exceptions only
+reached STDERR. The whole child body runs under one eval, so an execute or
+fetch failure emits an `error` frame; the parent raises a child `error` frame
+as an exception carrying the child's message, and treats end-of-file with no
+terminal frame as a truncated result, finalizing (reaping the child, releasing
+the fork slot) on every exit path.
 
 The handle's reap/cancel/clear operations are guarded by `owner_pid`, the
 process that created it. If the owner forks again the child inherits the
@@ -848,20 +883,22 @@ handle; its destructor must not signal or reap the owner's child process or
 release the owner's fork slot, so those operations no-op outside the owning
 process.
 
-A forked write maintains the parent's row cache in the parent, not the child
-(whose updated cache is discarded). The write's cache-maintenance callback is
-passed to the forked handle as `on_finish` rather than `on_ready`: the child
-just executes the statement and streams `result`/`done`, and the handle runs
-`on_finish` once, in the owning process, at reap — after confirming the child
-finished cleanly (`set_done` drives the stream to its terminal frame when
-nothing else did). A handle carrying an `on_finish` reports `cancel_on_destroy`
-false, so its destructor waits for the child to finish rather than signalling
-it mid-write. Forked writes are limited to a bound row: the parent maintains
-the cache from the bound row's data, so no rows need streaming back, and a bulk
-forked write (no bound row) croaks. If the child errors or its stream is
-truncated, `on_finish` is skipped and the reap warns. Insert already followed
-the streaming model — the child streams the inserted row and the parent's
-`Row::Async` proxy applies `state_insert_row` when it materializes.
+A forked write maintains the parent's row state/cache in the parent, not the
+child (whose updated state is discarded). The write's cache-maintenance
+callback is passed to the forked handle as `on_finish` rather than `on_ready`:
+the child executes the statement, adds the exact post-deflation values it
+bound to the result envelope, and streams `done`; the handle retains those
+values and runs `on_finish` once, in the owning process, at reap — after
+confirming the child finished cleanly (`set_done` drives the stream to its
+terminal frame when nothing else did). A handle carrying an `on_finish`
+reports `cancel_on_destroy` false, so its destructor waits for the child to
+finish rather than signalling it mid-write. Forked writes are limited to a
+bound row: the parent maintains the state from that row and the relayed bind
+values, so no rows need streaming back, and a bulk forked write (no bound row)
+croaks. If the child errors or its stream is truncated, `on_finish` is skipped
+and the reap warns. Insert already followed the streaming model — the child
+streams the inserted row and the parent's `Row::Async` proxy applies
+`state_insert_row` when it materializes.
 
 ## Addendum: vivify is a find-or-create primitive
 
@@ -926,7 +963,9 @@ a non-omitted column on insert is kept (a server default does not override it). 
 column both **volatile and omitted** has any sent value dropped after the write
 (the omit+volatile clear-and-lazy). On **update**, where an `ON UPDATE` or trigger
 may change a value, any volatile column not read back by a literal-write readback
-is dropped → lazily re-read. A primary-key column is never dropped. (An earlier
+is explicitly cleared from stored row state and lazily re-read. The per-field
+clear survives transaction/savepoint commit folds and never clears a primary
+key. (An earlier
 eager design added non-omitted volatile columns to `RETURNING`; that broke a
 plain insert's "DB-set columns stay lazy" contract and dropped supplied `cas`
 guard values, so volatile is lazy.)
@@ -947,3 +986,89 @@ implemented per dialect (SQLite `sqlite_master`, PostgreSQL `pg_catalog`, MySQL
 `Table::has_volatile_columns`, `Schema::volatile_free_tables`, and
 `Connection::volatile_free_tables` report which tables are free of volatile
 columns.
+
+## Addendum: Row value representation and provenance
+
+This supersedes the earlier row model in which typed inflation could replace
+STORED and unsaved data occupied one representation-ambiguous PENDING map. A
+row now has five value views with distinct ownership:
+
+- **STORED** contains pristine database-format values. A fetch keeps exactly
+  what DBI returned, including the byte representation of textual values. A
+  completed write records the database-format value actually bound, with a
+  trusted `RETURNING` value taking precedence when present.
+- **INFLATED** is a sparse, non-transactional cache of typed STORED fields.
+  Scalar, undef, blessed, and unblessed reference results use the same cache
+  without replacing STORED.
+- **PENDING_RAW** contains the authoritative database-format snapshot for
+  each unsaved data value.
+- **PENDING_INFLATED** caches the typed Perl value corresponding to
+  PENDING_RAW in the same transaction frame. An explicitly inflated setter
+  populates both at staging time; an explicitly raw setter populates only
+  PENDING_RAW and inflates lazily when read.
+- **PENDING_LITERAL** contains explicit SQL expressions. It is mutually
+  exclusive with PENDING_RAW and PENDING_INFLATED for a field because the
+  database result is unknowable until execution.
+
+`field(name => $value)` determines provenance before staging. A field with no
+type treats ordinary values as raw. A blessed typed value is inflated. Every
+other typed value is passed, with the full conflate context, to the type's
+`qorm_value_type`, which returns `raw`, `inflated`, or undef. Undef means the
+type cannot distinguish the representations and the setter croaks, directing
+the caller to `raw_field` or `inflated_field`. Undef as a value represents SQL
+NULL and is safely raw. A scalar reference or the literal-with-binds array
+shape is ambiguous even for an untyped field and must be disambiguated.
+
+`literal_field(name => $sql, @binds)` is the explicit SQL escape hatch. It
+accepts either a plain SQL string or scalar reference; optional binds produce
+the normal literal-with-binds representation. `raw_field` and
+`inflated_field` are also explicit "I know this representation" setters and
+therefore bypass automatic classification. JSON classifies non-literal
+references as inflated and scalars as ambiguous; DateTime classifies
+unblessed scalars as raw; UUID classifies UUID strings as inflated and packed
+binary UUIDs as raw for binary storage.
+
+Deflation happens when an inflated value is staged, not when it is saved.
+PENDING_RAW is consequently a snapshot and is the only data map used to build
+a row write. PENDING_INFLATED is disposable: mutating a reference returned
+from it does not rewrite PENDING_RAW. A caller that wants a later mutation
+saved must assign the field again. Row writes wrap PENDING_RAW values in
+`DBIx::QuickORM::Raw` at the Handle boundary so the existing bind path records
+and sends them without double-deflation. Literals pass through unchanged.
+
+`RowData` invalidates STORED inflations field-by-field. A base-state merge
+compares incoming fields that have cached inflations or pending changes and
+deletes only cached entries whose values differ; other raw fields can be
+replaced without a typed comparison. A transaction frame compares every
+incoming field because rollback must evict a value that may be inflated later
+inside that transaction. Identical refreshes, unrelated field updates, and
+pending-only changes keep their cached inflations. A changed transaction
+field is recorded on that frame. Rollback deletes those entries again because
+older raw values become visible, while commit preserves them because the
+visible values do not change and propagates the changed-field set to an
+enclosing frame. A whole-STORED clear or row invalidation clears INFLATED
+immediately. A per-field STORED clear evicts only the named inflations and
+marks those fields dirty on a transaction frame so rollback cannot retain an
+inflation made from discarded state. It survives commit folds until it reaches
+the lower stored value, while a later fetched STORED value supersedes it.
+Pending caches live in their transaction frames and commit or
+roll back with pending raw/literal state; map merges enforce per-field
+raw/inflated/literal exclusivity across savepoint commits.
+
+Write completion follows the same boundary. Row insert and update recover
+post-deflation values from the executed statement's bind descriptors rather
+than placing inflated changes into STORED. A forked update cannot inspect
+child-local binds in the parent, so the child relays its exact bound values in
+`sent_values`; the parent uses them verbatim. This matters for non-idempotent
+and non-deterministic types.
+
+The Handle APIs that accept caller hashrefs directly (`insert`, `update`,
+`upsert`, and `cas`) still use their existing value interpretation. Extending
+the provenance/classification contract to those entry points is a separate
+design and implementation task; this addendum defines the row-side contract
+and the already-raw handoff used when a Handle writes a row.
+
+Keeping inflation out of raw state has a deliberate memory cost: a typed
+reference may retain both its database string and expanded value. The caches
+are evicted as soon as their raw source changes, but no mode discards the
+authoritative raw value because raw fidelity must not depend on access order.

@@ -126,7 +126,8 @@ L<DBIx::QuickORM::Manual::Caching>.
 
 =item Inflate/deflate types
 
-Built-in JSON, UUID, and DateTime types, automatic application with
+Raw and inflated fetched/pending row values, explicit representation setters,
+built-in JSON, UUID, and DateTime types, automatic application with
 C<autotype>, and writing your own. See L<DBIx::QuickORM::Manual::Types>.
 
 =item Affinities

@@ -350,6 +350,14 @@ C<< $row->insert >> or C<< $row->save >> on it:
     my $row = $con->handle('people')->vivify({name => 'Bob'});
     $row->insert;    # now it hits the database
 
+Values are classified like row field assignments. If a typed value could be
+either raw database data or an inflated Perl value, create the empty row and
+use an explicit setter:
+
+    my $row = $con->handle('events')->vivify({});
+    $row->raw_field(payload => $json_text);
+    # or: $row->inflated_field(payload => $perl_structure);
+
 On a hit the existing row wins and your data is not applied to it (you get a
 warning if that would silently drop differing values). To change a loaded row
 use C<< $row->update >>; to ensure a row exists in the database use

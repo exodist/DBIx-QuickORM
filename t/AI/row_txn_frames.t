@@ -218,6 +218,55 @@ subtest pending_edit_no_txn_unchanged => sub {
     ok(!$row->has_pending, "discard removed the staged edit");
 };
 
+subtest empty_vivify_survives_nested_commit => sub {
+    my $outer = $con->txn;
+    $h->count;
+    my $inner = $con->txn;
+    my $row   = $h->vivify({});
+
+    ok($row->is_valid,     "an empty vivified row is valid inside a savepoint");
+    ok(!$row->has_pending, "the empty-row marker is not writable data");
+
+    $inner->commit;
+    $outer->commit;
+
+    ok($row->is_valid, "the empty vivified row survives both commit folds");
+    $row->field(name => 'filled later');
+    is($row->field('name'), 'filled later', "the committed empty row remains usable");
+};
+
+subtest clone_inside_transaction => sub {
+    my $row = $h->insert({name => 'clone source', size => 30});
+    my $txn = $con->txn;
+    $row->refresh;
+
+    my $clone;
+    ok(lives { $clone = $row->clone }, "clone lives inside an open transaction");
+    is($clone->field('name'), 'clone source', "the transactional clone carries source data");
+
+    $txn->commit;
+    ok($clone->is_valid, "the clone remains valid after commit");
+};
+
+subtest discard_inside_savepoint_survives_commit => sub {
+    my $row = $h->insert({name => 'discard source', size => 31});
+    $row->field(name => 'pending outside');
+
+    my $outer = $con->txn;
+    $row->refresh;
+    my $inner = $con->txn;
+    $row->refresh;
+
+    $row->discard;
+    ok(!$row->has_pending, "discard clears pending data inside the savepoint");
+
+    $inner->commit;
+    $outer->commit;
+
+    ok(!$row->has_pending, "the discarded pending data stays cleared after both commits");
+    is($row->field('name'), 'discard source', "the stored value remains visible after commit");
+};
+
 subtest update_during_savepoint_rolls_back => sub {
     my $row = $h->insert({name => 'upd_sp', size => 10});
     my $pk  = $row->field('widget_id');

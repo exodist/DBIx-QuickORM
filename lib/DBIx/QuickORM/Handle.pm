@@ -1600,6 +1600,16 @@ Prepare, bind, and execute a statement.
 Bind parameters, applying type deflation and binary-data quoting per the
 dialect.
 
+=item $values = $h->_deflated_stored_values($sql, $source, \@fields, $relayed)
+
+Return the database-format value each field was written with, using executed
+binds or the optional values relayed by a forked child.
+
+=item $values = $h->_sent_values_from_binds($sql, $source)
+
+Return the first database-format value bound for each field, keyed by its ORM
+name.
+
 =item $sth = $h->_make_sync_sth($sql, %params)
 
 =item $sth = $h->_make_async_sth($sql, %params)
@@ -1674,12 +1684,50 @@ sub _do_binds {
             if ($quote_bin && $affinity eq 'binary') {
                 @args = ($quote_bin);
             }
+
+            $item->{sent_value} = $val;
         }
 
         $sth->bind_param($param, $val, @args);
     }
 
     return $sth;
+}
+
+sub _deflated_stored_values {
+    my $self = shift;
+    my ($sql, $source, $fields, $relayed) = @_;
+
+    my %wanted = map { $_ => 1 } @$fields;
+    my $values = ref($relayed) eq 'HASH' ? $relayed : $self->_sent_values_from_binds($sql, $source);
+
+    return {map { $_ => $values->{$_} } grep { $wanted{$_} } keys %$values};
+}
+
+sub _sent_values_from_binds {
+    my $self = shift;
+    my ($sql, $source) = @_;
+
+    my $can_translate = $source && $source->can('field_orm_name');
+    my %values;
+
+    for my $item (@{$sql->{bind} // []}) {
+        next unless ($item->{type} // '') eq 'field';
+        next unless exists $item->{sent_value};
+
+        my $field = $item->{field};
+        next unless defined $field;
+
+        my $name = $can_translate ? $source->field_orm_name($field) : $field;
+
+        # UPDATE bind descriptors are ordered with SET values before WHERE
+        # values. Keep the first value for a field so a primary-key update
+        # records the new SET value rather than the old guarded value.
+        next if exists $values{$name};
+        $values{$name} = $item->{sent_value};
+    }
+
+    return \%values;
 }
 
 sub _make_sync_sth {
@@ -1741,6 +1789,8 @@ sub _make_forked_sth {
     my $self = shift;
     my ($sql, %params) = @_;
 
+    my $relay_sent_values = delete $params{relay_sent_values};
+
     # The child protocol closes over $sql and finalizes via terminal frames, so
     # a forked handle uses neither the sql nor no_rows keys the read paths pass.
     delete $params{no_rows};
@@ -1778,16 +1828,20 @@ sub _make_forked_sth {
 
     my $json = Cpanel::JSON::XS->new->utf8(1)->convert_blessed(1)->allow_nonref(1);
 
-    # Every message is an envelope with exactly one of these keys so the parent
-    # can tell rows apart from control frames: {result=>...} (always first),
-    # {row=>...} per row, then a terminal {done=>1} on success or {error=>...}
-    # on failure. The terminal frame lets the parent distinguish a clean end
-    # from a child that died mid-stream (which would otherwise look like EOF).
+    # Every message is an envelope so the parent can tell rows apart from
+    # control frames: {result=>...} first, {row=>...} per row, then a terminal
+    # {done=>1} on success or {error=>...} on failure. A write result may also
+    # carry the database-format field values bound by the child.
     my $ok = eval {
         my $dbh = $con->aside_dbh;
 
         my ($sth, $res) = $self->_execute($dbh, $sql);
-        $wh->write_message($json->encode({result => $res}));
+        my $result = {result => $res};
+        if ($relay_sent_values) {
+            my $sent = $self->_sent_values_from_binds($sql, $sql->{+SOURCE});
+            $result->{sent_values} = $sent if keys %$sent;
+        }
+        $wh->write_message($json->encode($result));
 
         if (my $on_ready = $params{on_ready}) {
             if (my $fetch = $on_ready->($dbh, $sth, $res, $sql)) {
@@ -1897,6 +1951,10 @@ data's primary key is already loaded, that existing row is returned as-is;
 otherwise a new row is created with the provided data. The Row will NOT be
 inserted into the database unless you call C<< $row->insert >> or
 C<< $row->save >>.
+
+New-row values are classified like C<< $row->field(name => $value) >>. If a
+typed value is ambiguous, first call C<< $h->vivify({}) >>, then use the row's
+C<raw_field> or C<inflated_field> setter to state its representation.
 
 This does not query the database and does not guarantee the row exists there.
 On a hit the provided data is not applied to the existing row (existing values
@@ -2137,7 +2195,7 @@ sub _write_has_literal {
         $data = $self->{+TARGET};
     }
     elsif (my $row = $self->{+ROW}) {
-        $data = $row->pending_data;
+        $data = $row->pending_literal_data;
     }
 
     return 0 unless ref($data) eq 'HASH';
@@ -2171,12 +2229,10 @@ sub _source_volatile_columns {
     return grep { $_->can('volatile') && $_->volatile } $source->columns;
 }
 
-# Columns that are BOTH volatile and omitted. A volatile value the caller sent
-# is trusted (kept) unless the column is also on the omit list, in which case the
-# omit+volatile contract clears it after the write so the next access lazily
-# re-fetches the real stored value. (A non-omitted volatile column that was NOT
-# sent is simply never in the stored data and lazily fetches on access; nothing
-# special to do for it here.)
+# Columns that are BOTH volatile and omitted. On insert, a caller-sent volatile
+# value is trusted unless the column is also omitted. Updates distrust every
+# volatile field, while CAS additionally uses this subset to deny the raw-guard
+# exception when the database always owns the field.
 sub _omitted_volatile_field_names {
     my $self = shift;
     return map { $_->name } grep { $_->omit } $self->_source_volatile_columns;
@@ -2210,7 +2266,8 @@ sub _insert {
     if (my $row = $self->{+ROW}) {
         croak "Cannot provide both a row and data to insert()"                              if $data;
         croak "Cannot " . ($upsert ? 'upsert' : 'insert') . " a row that is already stored" if $row->in_storage;
-        $data = $row->row_data_obj->pending_data or croak "Row has no pending data to insert";
+        croak "Row has no pending data to insert" unless $row->has_pending;
+        $data = $row->_pending_write_data;
     }
 
     croak "No data provided to insert"      unless $data;
@@ -2269,6 +2326,19 @@ sub _insert {
         ];
     }
 
+    # A conflict arm can change volatile fields absent from the partial result.
+    # Clear those fields on a retained row unless caller data or trusted
+    # RETURNING proves the value; primary keys always remain trusted.
+    my @stored_clear;
+    if ($upsert) {
+        my %trusted           = map { $_ => 1 } keys %$data;
+        my $trusted_returning = $ret_trusted ? ($builder_args->{returning} // []) : [];
+        $trusted{$_} = 1 for @$trusted_returning;
+
+        my %is_pk = map { $_ => 1 } @{$has_pk // []};
+        @stored_clear = grep { !$is_pk{$_} && !$trusted{$_} } $self->_volatile_field_names;
+    }
+
     my $meth = $upsert ? 'qorm_upsert' : 'qorm_insert';
     my $sql  = $self->sql_builder->$meth(%$builder_args);
     my $sth  = $self->_make_sth(
@@ -2278,22 +2348,23 @@ sub _insert {
             my ($dbh, $sth, $res, $sql) = @_;
 
             my $row_data;
-            my $fetched = {};
+            my $fetched  = {};
+            my $deflated = $self->_deflated_stored_values($sql, $source, [keys %$data]);
 
             # Add generated PKs, mixed with insert values
             if ($builder_args->{returning}) {
                 $fetched  = $self->sql_builder->qorm_row_to_orm($self->{+SOURCE}, $sth->fetchrow_hashref);
-                $row_data = {%$data, %$fetched};
+                $row_data = {%$data, %$deflated, %$fetched};
             }
             elsif ($has_pk) {
-                $row_data = {%$data};
+                $row_data = {%$data, %$deflated};
                 unless (defined $row_data->{$has_pk->[0]}) {
                     my $kv = $dbh->last_insert_id(undef, undef, $self->{+SOURCE}->source_db_moniker);
                     $row_data->{$has_pk->[0]} = $kv;
                 }
             }
             else {
-                $row_data = {%$data};
+                $row_data = {%$data, %$deflated};
             }
 
             # RETURNING (above) fills literal write values with the
@@ -2317,7 +2388,7 @@ sub _insert {
         return DBIx::QuickORM::Row::Async->new(
             async        => $sth,
             state_method => 'state_insert_row',
-            state_args   => [row => $self->{+ROW}],
+            state_args   => [row => $self->{+ROW}, (@stored_clear ? (stored_clear => \@stored_clear) : ())],
         );
     }
 
@@ -2325,6 +2396,7 @@ sub _insert {
         source  => $source,
         fetched => $sth->next,
         row     => $self->{+ROW},
+        (@stored_clear ? (stored_clear => \@stored_clear) : ()),
     );
 
     # RETURNING carried only the primary key for a table whose triggers make it
@@ -2562,13 +2634,11 @@ sub update {
 
     my $row = $self->{+ROW};
     if ($changes && $row) {
-        if (my $pending = $row->pending_data) {
-            croak "Attempt to update row with pending changes and additional changes"
-                if keys(%$changes) && keys(%$pending);
-        }
+        croak "Attempt to update row with pending changes and additional changes"
+            if keys(%$changes) && $row->has_pending;
     }
     elsif ($row) {
-        $changes = $row->pending_data;
+        $changes = $row->_pending_write_data;
     }
 
     croak "No changes for update"                    unless $changes;
@@ -2615,10 +2685,12 @@ sub update {
         $builder_args->{returning} = [grep { !$seen{$_}++ } @$pk_fields, @readback_fields];
     }
 
-    my $sql = $self->sql_builder->qorm_update(%$builder_args, update => $changes);
+    my $sql     = $self->sql_builder->qorm_update(%$builder_args, update => $changes);
+    my %literal = map  { $_ => 1 } @literal_fields;
+    my @plain   = grep { !$literal{$_} } keys %$changes;
 
     my $handle_row = sub {
-        my ($row, $db_row) = @_;
+        my ($row, $db_row, $relayed) = @_;
 
         my ($old_pk, $new_pk, $fetched);
         if (blessed($row)) {
@@ -2630,6 +2702,9 @@ sub update {
             $fetched = {%$row, %$changes};
         }
 
+        my $deflated = $self->_deflated_stored_values($sql, $source, \@plain, $relayed);
+        $fetched->{$_} = $deflated->{$_} for keys %$deflated;
+
         my $got = $db_row ? $self->sql_builder->qorm_row_to_orm($source, $db_row) : {};
 
         # Take literal fields from the RETURNING row when we have it; the refresh
@@ -2640,16 +2715,16 @@ sub update {
         }
 
         # A volatile column's value after this write is untrusted: take it from
-        # the RETURNING row when we have it, otherwise drop it so the next access
-        # lazily re-fetches. This clears a volatile+omit column, and any volatile
-        # column on a dialect without RETURNING (the refresh fallback below then
-        # re-reads the non-omitted ones). Never drop a primary-key column.
+        # the RETURNING row when we have it, otherwise drop it and explicitly
+        # clear any older stored value so the next access lazily re-fetches.
+        # Never clear a primary-key column.
+        my @stored_clear;
         if (@volatile_names) {
             my %is_pk = map { $_ => 1 } @{$pk_fields || []};
             for my $v (@volatile_names) {
                 next if $is_pk{$v};
                 if (exists $got->{$v}) { $fetched->{$v} = $got->{$v} }
-                else                   { delete $fetched->{$v} }
+                else                   { delete $fetched->{$v}; push @stored_clear => $v }
             }
         }
 
@@ -2663,13 +2738,24 @@ sub update {
             new_primary_key => $new_pk,
             fetched         => $fetched,
             source          => $source,
-            (blessed($row) ? (row => $row) : ()),
+            (blessed($row) ? (row          => $row)           : ()),
+            (@stored_clear ? (stored_clear => \@stored_clear) : ()),
         );
     };
 
     # No cache, or not cachable, just do the update (but still sync the bound
     # row's state when there is one).
     unless ($do_cache) {
+        if ($row && $self->is_forked) {
+            my $on_finish = sub { $handle_row->($row, undef, $_[0]) };
+            return $self->_make_sth(
+                $sql,
+                on_finish         => $on_finish,
+                relay_sent_values => 1,
+                no_rows           => 1,
+            );
+        }
+
         my $sth = $self->_make_sth($sql, no_rows => 1);
         if ($row) {
             my $db_row = $db_returning ? $sth->sth->fetchrow_hashref : undef;
@@ -2685,17 +2771,17 @@ sub update {
     my $finish = sub {
         return if $done++;
 
-        my ($dbh, $sth) = @_;
+        my ($dbh, $sth, $relayed) = @_;
         my $source = $self->{+SOURCE};
 
         if ($rows) {
-            $handle_row->($_) for @$rows;
+            $handle_row->($_, undef, $relayed) for @$rows;
             return;
         }
 
         if ($row) {
             my $db_row = $db_returning ? $sth->fetchrow_hashref : undef;
-            $handle_row->($row, $db_row);
+            $handle_row->($row, $db_row, $relayed);
             return;
         }
 
@@ -2707,11 +2793,18 @@ sub update {
         # For a forked write the cache maintenance must run in the parent at
         # reap, not in the child (whose updated cache is discarded), so pass it
         # as on_finish; sync/async run it in-process via on_ready.
-        $sth = $self->_make_sth(
-            $sql,
-            ($self->is_forked ? (on_finish => $finish) : (on_ready => $finish)),
-            no_rows => 1,
-        );
+        if ($self->is_forked) {
+            my $on_finish = sub { $finish->(undef, undef, $_[0]) };
+            $sth = $self->_make_sth(
+                $sql,
+                on_finish         => $on_finish,
+                relay_sent_values => 1,
+                no_rows           => 1,
+            );
+        }
+        else {
+            $sth = $self->_make_sth($sql, on_ready => $finish, no_rows => 1);
+        }
     }
     else {
         croak "Cannot maintain the row cache for a bulk update without a specific row on a non-synchronous handle: the updated rows must be identified with a synchronous SELECT-then-UPDATE in an internal transaction, which an async, aside, or forked handle cannot run. Bind the handle to a specific row, or use a synchronous handle." unless $sync;
@@ -2782,7 +2875,7 @@ sub cas {
 
     $self->_cas_warn_found_rows;
 
-    my $resolver = $self->_cas_resolver($row, \%clean, $pk_fields);
+    my $resolver = $self->_cas_resolver($row, \%clean, $pk_fields, $sql, $raw_fields);
     my $sth      = $self->_make_sth($sql, no_rows => 1);
 
     require DBIx::QuickORM::CAS::Result;
@@ -2849,15 +2942,18 @@ being deflated a second time.
 Return a field-list guard's stored raw value, croaking if the row has not
 fetched that field.
 
-=item $resolver = $h->_cas_resolver($row, \%changes, $pk_fields)
+=item $resolver = $h->_cas_resolver($row, \%changes, $pk_fields, $sql, $raw_guard_fields)
 
 Return a coderef that reads the affected-row count from a finished statement
 handle, applying the row update on a win and croaking if more than one row
 matched.
 
-=item $h->_cas_sync_row($row, \%changes, $pk_fields)
+=item $h->_cas_sync_row($row, \%changes, $pk_fields, $sql, $raw_guard_fields)
 
-Apply a winning compare-and-set's changes to the row object and the cache.
+Apply a winning compare-and-set's database-format changes to the row object and
+the cache. Volatile values that the write cannot trust are cleared for lazy
+re-fetch. An untouched raw guard field is retained because the winning WHERE
+proved its stored value, unless the field is omitted and database-owned.
 
 =item $h->_cas_warn_found_rows
 
@@ -3042,7 +3138,7 @@ sub _cas_raw_stored_guard {
 
 sub _cas_resolver {
     my $self = shift;
-    my ($row, $changes, $pk_fields) = @_;
+    my ($row, $changes, $pk_fields, $sql, $raw_guard_fields) = @_;
 
     return sub {
         my ($sth) = @_;
@@ -3062,7 +3158,7 @@ sub _cas_resolver {
         }
         croak "cas() matched more than one row; the guard does not identify a single row" if $count > 1;
 
-        $self->_cas_sync_row($row, $changes, $pk_fields) if $count == 1;
+        $self->_cas_sync_row($row, $changes, $pk_fields, $sql, $raw_guard_fields) if $count == 1;
 
         return $count;
     };
@@ -3070,7 +3166,7 @@ sub _cas_resolver {
 
 sub _cas_sync_row {
     my $self = shift;
-    my ($row, $changes, $pk_fields) = @_;
+    my ($row, $changes, $pk_fields, $sql, $raw_guard_fields) = @_;
 
     # Literal SQL write values are computed by the database. cas() recovers them
     # with a refresh, not RETURNING: RETURNING moves the affected-row count into
@@ -3079,7 +3175,24 @@ sub _cas_sync_row {
 
     my $changes_pk = grep { exists $changes->{$_} } @$pk_fields;
     my $fetched    = {%{$row->stored_data}, %$changes};
+
+    my %literal  = map  { $_ => 1 } @literal;
+    my @plain    = grep { !$literal{$_} } keys %$changes;
+    my $deflated = $self->_deflated_stored_values($sql, $self->{+SOURCE}, \@plain);
+    $fetched->{$_} = $deflated->{$_} for keys %$deflated;
+
     delete @{$fetched}{@literal} if @literal;
+
+    my %is_pk     = map { $_ => 1 } @$pk_fields;
+    my %omit      = map { $_ => 1 } $self->_omitted_volatile_field_names;
+    my %raw_guard = map { $_ => 1 } @{$raw_guard_fields // []};
+    my @stored_clear;
+    for my $field ($self->_volatile_field_names) {
+        next if $is_pk{$field};
+        next if !$omit{$field} && $raw_guard{$field} && !exists $changes->{$field};
+        delete $fetched->{$field};
+        push @stored_clear => $field;
+    }
 
     my $old_pk = $changes_pk ? [$row->primary_key_value_list]       : undef;
     my $new_pk = $changes_pk ? [map { $fetched->{$_} } @$pk_fields] : undef;
@@ -3090,6 +3203,7 @@ sub _cas_sync_row {
         fetched         => $fetched,
         source          => $self->{+SOURCE},
         row             => $row,
+        (@stored_clear ? (stored_clear => \@stored_clear) : ()),
     );
 
     $row->refresh if @literal;
