@@ -140,8 +140,10 @@ sub invalidate {
     my $self = shift;
     my ($source, $fetched, $old_pk, $new_pk, $row, $params) = $self->parse_params({@_}, fetched => 1);
 
+    # Definedness, not truthiness: an explicit falsy reason ('' or 0) is a real
+    # reason and must survive to the row.
     my $reason = $params->{reason};
-    unless ($reason) {
+    unless (defined $reason) {
         my @caller = caller;
         $reason = "$caller[1] line $caller[2]";
     }

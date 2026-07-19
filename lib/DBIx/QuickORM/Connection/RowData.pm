@@ -125,7 +125,10 @@ True when the row has a live active state.
 
 =item $reason = $data->invalid
 
-False when the row is valid, otherwise the invalidation reason string.
+False when the row is valid, otherwise the invalidation reason string. Note
+that the reason may itself be an explicitly falsy value (0 or ''), so this is
+not a reliable invalidity predicate; use C<valid> (or a row's C<is_invalid>)
+when you need a boolean.
 
 =cut
 
@@ -145,8 +148,10 @@ sub invalidate {
     my $self = shift;
     my %params = @_;
 
+    # Definedness, not truthiness: an explicit falsy reason ('' or 0) is a real
+    # reason and must survive.
     my $reason = $params{reason};
-    unless ($reason) {
+    unless (defined $reason) {
         my @caller = caller;
         $reason = "unknown at $caller[1] line $caller[2]";
     }

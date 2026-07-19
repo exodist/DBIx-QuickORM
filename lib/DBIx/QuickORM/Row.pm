@@ -117,7 +117,9 @@ sub stored_data   { $_[0]->row_data->{+STORED} }
 sub pending_data  { $_[0]->row_data->{+PENDING} }
 sub desynced_data { $_[0]->row_data->{+DESYNC} }
 
-sub is_invalid { $_[0]->{+ROW_DATA}->invalid }
+# A real boolean, based on state validity rather than the truthiness of the
+# invalidation reason (which may legitimately be 0 or '').
+sub is_invalid { $_[0]->{+ROW_DATA}->valid ? 0 : 1 }
 sub is_valid   { $_[0]->{+ROW_DATA}->valid ? 1 : 0 }
 
 sub in_storage  { my $a = $_[0]->{+ROW_DATA}->active(no_fatal => 1); $a && $a->{+STORED}  ? 1 : 0 }
