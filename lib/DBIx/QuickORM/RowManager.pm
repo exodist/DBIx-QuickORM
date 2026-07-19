@@ -287,7 +287,7 @@ sub _warn_vivify_discard {
 Apply the named storage operation to a row (creating one if needed),
 updating the cache accordingly, and return the row.
 
-=item $row = $mgr->do_insert($source, $fetched, $old_pk, $new_pk, $row)
+=item $row = $mgr->do_insert($source, $fetched, $old_pk, $new_pk, $row, $stored_clear)
 
 =item $row = $mgr->do_update($source, $fetched, $old_pk, $new_pk, $row, $stored_clear)
 
@@ -298,15 +298,15 @@ updating the cache accordingly, and return the row.
 Backend state transitions invoked by the matching public method, after
 parameters have been parsed. They change the row's state and skip cache
 maintenance. C<$stored_clear> is optional and names fields whose existing
-stored values C<do_update> must remove.
+stored values C<do_insert> or C<do_update> must remove.
 
 =cut
 
 sub insert {
     my $self = shift;
-    my ($source, $fetched, $old_pk, $new_pk, $row) = $self->parse_params({@_});
+    my ($source, $fetched, $old_pk, $new_pk, $row, $params, $stored_clear) = $self->parse_params({@_});
 
-    $row = $self->do_insert($source, $fetched, $old_pk, $new_pk, $row);
+    $row = $self->do_insert($source, $fetched, $old_pk, $new_pk, $row, $stored_clear);
     $self->cache($source, $row, $old_pk, $new_pk);
 
     return $row;
@@ -314,13 +314,14 @@ sub insert {
 
 sub do_insert {
     my $self = shift;
-    my ($source, $fetched, $old_pk, $new_pk, $row) = @_;
+    my ($source, $fetched, $old_pk, $new_pk, $row, $stored_clear) = @_;
 
     my $state = $self->_state(
         STORED()           => $fetched,
         PENDING_RAW()      => undef,
         PENDING_INFLATED() => undef,
         PENDING_LITERAL()  => undef,
+        ($stored_clear && @$stored_clear ? (STORED_CLEAR() => {map { $_ => 1 } @$stored_clear}) : ()),
     );
 
     $row->{+ROW_DATA}->change_state($state) if $row;

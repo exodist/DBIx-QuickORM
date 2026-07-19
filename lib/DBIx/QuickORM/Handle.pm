@@ -2326,6 +2326,19 @@ sub _insert {
         ];
     }
 
+    # A conflict arm can change volatile fields absent from the partial result.
+    # Clear those fields on a retained row unless caller data or trusted
+    # RETURNING proves the value; primary keys always remain trusted.
+    my @stored_clear;
+    if ($upsert) {
+        my %trusted           = map { $_ => 1 } keys %$data;
+        my $trusted_returning = $ret_trusted ? ($builder_args->{returning} // []) : [];
+        $trusted{$_} = 1 for @$trusted_returning;
+
+        my %is_pk = map { $_ => 1 } @{$has_pk // []};
+        @stored_clear = grep { !$is_pk{$_} && !$trusted{$_} } $self->_volatile_field_names;
+    }
+
     my $meth = $upsert ? 'qorm_upsert' : 'qorm_insert';
     my $sql  = $self->sql_builder->$meth(%$builder_args);
     my $sth  = $self->_make_sth(
@@ -2375,7 +2388,7 @@ sub _insert {
         return DBIx::QuickORM::Row::Async->new(
             async        => $sth,
             state_method => 'state_insert_row',
-            state_args   => [row => $self->{+ROW}],
+            state_args   => [row => $self->{+ROW}, (@stored_clear ? (stored_clear => \@stored_clear) : ())],
         );
     }
 
@@ -2383,6 +2396,7 @@ sub _insert {
         source  => $source,
         fetched => $sth->next,
         row     => $self->{+ROW},
+        (@stored_clear ? (stored_clear => \@stored_clear) : ()),
     );
 
     # RETURNING carried only the primary key for a table whose triggers make it
