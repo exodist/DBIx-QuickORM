@@ -840,7 +840,13 @@ sub auto_retry {
         $err = $@;
         last if $attempt == $count;
         warn "Error encountered in auto-retry, will retry...\n Exception was: $err\n";
-        $self->reconnect unless $self->{+DBH} && $self->{+DBH}->ping;
+
+        # ping() is driver-defined and may report a dead handle by throwing
+        # (RaiseError, or a DBI callback) rather than returning false; treat an
+        # exception as a failed ping so the reconnect happens instead of the
+        # raw ping error escaping and replacing the original error.
+        my $alive = $self->{+DBH} && eval { $self->{+DBH}->ping ? 1 : 0 };
+        $self->reconnect unless $alive;
     }
 
     croak "auto_retry did not succeed (attempted " . ($count + 1) . " times). Last exception: $err"

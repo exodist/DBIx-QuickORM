@@ -3,6 +3,7 @@
     Bug Fixes:
     - auto_retry/auto_retry_txn validate the retry count: 0 means no retries, negative or non-integer counts croak.
     - auto_retry_txn now requires an action coderef instead of silently returning a live manual transaction without running the intended callback.
+    - The auto_retry recovery ping is throw-safe; a driver ping that dies now triggers the reconnect instead of escaping.
 
 0.000028  2026-07-07 15:13:35-07:00 America/Los_Angeles
 

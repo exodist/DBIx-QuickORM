@@ -86,4 +86,27 @@ subtest retry_count_validation => sub {
     like($err3, qr/attempted 3 times/, 'the failure message reports three attempts');
 };
 
+subtest retry_recovery_ping_is_throw_safe => sub {
+    my $con = fresh_con;
+
+    # Make the current handle's ping throw (drivers may report a dead handle
+    # by throwing rather than returning false). The retry loop must treat that
+    # as a failed ping and reconnect, not let the ping exception replace the
+    # original error.
+    $con->dbh->{Callbacks}{ping} = sub { die "ping exploded\n" };
+
+    my $attempts = 0;
+    my $out      = $con->auto_retry(
+        1,
+        sub {
+            $attempts++;
+            die "transient failure\n" if $attempts == 1;
+            return $con->dbh->selectrow_array('SELECT 42');
+        },
+    );
+
+    is($attempts, 2,  'the failure was retried despite the throwing ping');
+    is($out,      42, 'the retry succeeded on the reconnected handle');
+};
+
 done_testing;
