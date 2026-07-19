@@ -64,7 +64,7 @@ subtest auto_retry_txn_forms => sub {
     is($calls, 1, "(\$count, \\\%params) form ran the action once");
 
     my $err = dies { $con->auto_retry_txn(2, \"nope") };
-    like($err, qr/Not sure what to do with second argument/, "bad second argument croaks");
+    like($err, qr/requires an 'action' coderef/, "bad second argument croaks (no action resolved)");
 
     # Two-element flat form (action => sub): the first argument is not a count,
     # so it must be parsed as flat params and still retry, not be mistaken for

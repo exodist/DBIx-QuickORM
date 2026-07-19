@@ -265,7 +265,17 @@ sub init {
         $self->{+WHERE} = $self->sql_builder->qorm_where_for_row($row) if $self->_has_pk;
     }
 
-    my $fields = $self->{+FIELDS} //= $source->fields_to_fetch;
+    my $fields = $self->{+FIELDS};
+    unless (defined $fields) {
+        $fields = $source->fields_to_fetch;
+
+        # The source memoizes this list and hands the same arrayref to every
+        # caller; take a copy so handle-side manipulation (or a caller mutating
+        # the array fields() returns) cannot corrupt the shared memo and change
+        # what every future default handle for the table fetches.
+        $fields = [@$fields] if ref($fields) eq 'ARRAY';
+        $self->{+FIELDS} = $fields;
+    }
 
     if (my $omit = $self->{+OMIT}) {
         croak "Cannot mix 'omit' and a non-arrayref field specification ('$fields')" if ref($fields) ne 'ARRAY';
