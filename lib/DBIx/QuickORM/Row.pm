@@ -464,10 +464,10 @@ C<stored_*> / C<pending_*> variants read only that view, and the C<raw_*>
 variants return deflated values instead of inflated ones.
 
 For a partially-fetched row the hash-returning variants (C<fields>,
-C<raw_fields>, C<stored_fields>, etc.) return only the fields that have been
-fetched so far. In contrast C<field($name)> (and the single-field accessors)
-will fetch a missing stored field from the database on demand, so use those
-if you need a column that may not yet be loaded.
+C<raw_fields>, C<stored_fields>, etc.) return only the fields already present
+in their view. C<field($name)> and C<raw_field($name)> fetch a missing stored
+field from the database on demand. The stored-only and pending-only accessors
+inspect their current view without fetching.
 
 =item $bool = $row->field_is_desynced($name)
 
