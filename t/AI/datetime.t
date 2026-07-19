@@ -76,6 +76,12 @@ subtest deflate_without_build => sub {
     ok(!$v->qorm_mask_inflated, "deflate did NOT build the DateTime");
 };
 
+subtest undef_conversions => sub {
+    my $C = 'DBIx::QuickORM::Type::DateTime';
+    is($C->qorm_inflate(class => $C, value => undef), undef, "undef inflates to undef (SQL NULL)");
+    is($C->qorm_deflate(class => $C, value => undef), undef, "undef deflates to undef (SQL NULL)");
+};
+
 subtest round_trip => sub {
     my $new = $con->insert(events => {created => '1999-12-31 23:59:59'});
     my $id  = $new->field('id');
