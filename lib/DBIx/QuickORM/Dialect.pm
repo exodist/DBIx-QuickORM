@@ -608,12 +608,79 @@ sub affinity_from_db_type {
 
 =over 4
 
+=item $result = $dialect->_dbi_call(%params)
+
+Invoke exactly one method on a supplied DBI handle while preserving caller
+context. A plain failure is promoted using immediately captured driver
+metadata; a reference failure is rethrown unchanged.
+
 =item $dsn = $dialect->_dsn_dbname_only($db)
 
 Builds a C<dbi:$driver:dbname=$name> DSN for embedded, file-backed engines
 (no host, port, or socket). Shared by the SQLite and DuckDB dialects.
 
 =cut
+
+sub _dbi_call {
+    my $self   = shift;
+    my %params = @_;
+
+    my $target = delete $params{target} or croak "A DBI call target is required";
+    my $method = delete $params{method} or croak "A DBI method is required";
+    my $args   = delete $params{args} // [];
+    croak "DBI call arguments must be an arrayref" unless ref($args) eq 'ARRAY';
+
+    my $want = wantarray;
+    my ($scalar, @list);
+    local $@;
+    my $ok = eval {
+        if (!defined $want) {
+            $target->$method(@$args);
+        }
+        elsif ($want) {
+            @list = $target->$method(@$args);
+        }
+        else {
+            $scalar = $target->$method(@$args);
+        }
+        1;
+    };
+    my $error = $@;
+
+    unless ($ok) {
+        die $error if ref($error);
+
+        my ($sqlstate, $dberr);
+        local $@;
+        my $captured = eval {
+            for my $handle (grep { $_ } delete($params{sth}), delete($params{dbh}), $target) {
+                next unless ref($handle);
+                $sqlstate = $handle->state
+                    if (!defined($sqlstate) || !length($sqlstate)) && $handle->can('state');
+                $dberr = $handle->err
+                    if (!defined($dberr) || !length($dberr)) && $handle->can('err');
+                last
+                    if defined($sqlstate)
+                    && length($sqlstate)
+                    && defined($dberr)
+                    && length($dberr);
+            }
+            1;
+        };
+        my $capture_error = $@;
+        unless ($captured) {
+            warn "Failed to capture database error metadata, propagating the original: $capture_error";
+            die $error;
+        }
+
+        $params{sqlstate} = $sqlstate if defined($sqlstate) && length($sqlstate);
+        $params{dberr}    = $dberr    if defined($dberr)    && length($dberr);
+        $self->throw_db_exception($error, %params);
+    }
+
+    return unless defined $want;
+    return $want ? @list : $scalar;
+}
 
 sub _dsn_dbname_only {
     my $self_or_class = shift;

@@ -1593,7 +1593,16 @@ handle's execution mode.
 
 =item ($sth, $res) = $h->_execute($dbh, $sql, @prepare_args)
 
-Prepare, bind, and execute a statement.
+Prepare, bind, and execute a statement. Type deflation and binding remain
+outside the classified prepare and execute boundaries.
+
+=item $result = $h->_fetch_dbi($dbh, $sth, $sql, $method, @args)
+
+Invoke one DBI result-reading method in a classified fetch boundary.
+
+=item %metadata = $h->_db_error_context($sql)
+
+Extract scalar statement and source context without retaining the source.
 
 =item $sth = $h->_do_binds($sth, $sql)
 
@@ -1651,10 +1660,62 @@ sub _make_sth {
 sub _execute {
     my $self = shift;
     my ($dbh, $sql, @prepare_args) = @_;
-    my $sth = $dbh->prepare($sql->{statement}, @prepare_args);
+
+    my $dialect = $self->dialect;
+    my %context = $self->_db_error_context($sql);
+    my $sth     = $dialect->_dbi_call(
+        target    => $dbh,
+        dbh       => $dbh,
+        method    => 'prepare',
+        args      => [$sql->{statement}, @prepare_args],
+        operation => 'prepare',
+        %context,
+    );
+
     $self->_do_binds($sth, $sql);
-    my $res = $sth->execute();
+
+    my $res = $dialect->_dbi_call(
+        target    => $sth,
+        sth       => $sth,
+        dbh       => $dbh,
+        method    => 'execute',
+        operation => 'execute',
+        %context,
+    );
+
     return ($sth, $res);
+}
+
+sub _fetch_dbi {
+    my $self = shift;
+    my ($dbh, $sth, $sql, $method, @args) = @_;
+
+    return $self->dialect->_dbi_call(
+        target    => $sth,
+        sth       => $sth,
+        dbh       => $dbh,
+        method    => $method,
+        args      => \@args,
+        operation => 'fetch',
+        $self->_db_error_context($sql),
+    );
+}
+
+sub _db_error_context {
+    my $self = shift;
+    my ($sql) = @_;
+
+    my $structured = ref($sql) eq 'HASH';
+    my $source     = $structured ? ($sql->{+SOURCE} // $self->{+SOURCE}) : $self->{+SOURCE};
+    my $source_name =
+        blessed($source) && $source->can('source_orm_name')
+        ? $source->source_orm_name
+        : undef;
+
+    return (
+        statement   => $structured ? $sql->{statement} : undef,
+        source_name => $source_name,
+    );
 }
 
 sub _do_binds {
@@ -2365,13 +2426,21 @@ sub _insert_fetcher {
         my $row_data;
 
         if ($builder_args->{returning}) {
-            $fetched  = $self->sql_builder->qorm_row_to_orm($self->{+SOURCE}, $sth->fetchrow_hashref);
+            my $db_row = $self->_fetch_dbi($dbh, $sth, $sql, 'fetchrow_hashref');
+            $fetched  = $self->sql_builder->qorm_row_to_orm($self->{+SOURCE}, $db_row);
             $row_data = {%$data, %$deflated, %$fetched};
         }
         elsif ($has_pk) {
             $row_data = {%$data, %$deflated};
-            $row_data->{$has_pk->[0]} = $dbh->last_insert_id(undef, undef, $self->{+SOURCE}->source_db_moniker)
-                unless defined $row_data->{$has_pk->[0]};
+            $row_data->{$has_pk->[0]} = $self->_fetch_dbi(
+                $dbh,
+                $dbh,
+                $sql,
+                'last_insert_id',
+                undef,
+                undef,
+                $self->{+SOURCE}->source_db_moniker,
+            ) unless defined $row_data->{$has_pk->[0]};
         }
         else {
             $row_data = {%$data, %$deflated};
@@ -2549,7 +2618,7 @@ sub _delete_finisher {
     my $done = 0;
     return sub {
         return if $done++;
-        my ($dbh, $sth) = @_;
+        my ($dbh, $sth, $res, $sql) = @_;
 
         if ($$rows) {
             $con->_row_delete(scope => $$row_scope, source => $source, fetched => $_) for @{$$rows};
@@ -2560,7 +2629,7 @@ sub _delete_finisher {
             return;
         }
         if ($has_ret) {
-            while (my $r = $sth->fetchrow_hashref) {
+            while (my $r = $self->_fetch_dbi($dbh, $sth, $sql, 'fetchrow_hashref')) {
                 $con->_row_delete(scope => $$row_scope, source => $source, fetched => $r);
             }
             return;
@@ -2592,9 +2661,9 @@ sub _delete_cached_sth {
                 $self->{+CONNECTION}->_mark_row_scope_work($$row_scope);
                 my $row_sql = $self->sql_builder->qorm_select(%$builder_args, fields => $has_pk);
                 my ($row_sth, $row_res) = $self->_execute($self->{+CONNECTION}->dbh, $row_sql);
-                $$rows = $row_sth->fetchall_arrayref({});
+                $$rows = $self->_fetch_dbi($self->{+CONNECTION}->dbh, $row_sth, $row_sql, 'fetchall_arrayref', {});
                 $sth   = $self->_make_sth($sql, on_ready => $finish, no_rows => 1);
-                $finish->($sth->dbh, $sth->sth);
+                $finish->($sth->dbh, $sth->sth, undef, $sth->sql);
             },
         );
     }
@@ -2657,7 +2726,7 @@ sub delete {
     my $sth    = $self->_delete_cached_sth($sql, $finish, \$row_scope, \$rows, $row, $has_ret, $sync, $builder_args, $has_pk);
 
     return $sth unless $sync;
-    $finish->($sth->dbh, $sth->sth);
+    $finish->($sth->dbh, $sth->sth, undef, $sth->sql);
     return undef;
 }
 
@@ -2829,7 +2898,10 @@ sub _update_without_cache {
 
     my $sth = $self->_make_sth($ctx->{sql}, no_rows => 1);
     if ($row) {
-        my $db_row = $ctx->{db_returning} ? $sth->sth->fetchrow_hashref : undef;
+        my $db_row =
+              $ctx->{db_returning}
+            ? $self->_fetch_dbi($sth->dbh, $sth->sth, $sth->sql, 'fetchrow_hashref')
+            : undef;
         $handle_row->($row, $db_row);
         $row->refresh if @{$ctx->{literal_fields}} && $ctx->{sync} && !$ctx->{db_returning};
     }
@@ -2843,13 +2915,16 @@ sub _update_finisher {
     my $done = 0;
     return sub {
         return if $done++;
-        my ($dbh, $sth, $relayed) = @_;
+        my ($dbh, $sth, $relayed, $sql) = @_;
         if ($$rows) {
             $handle_row->($_, undef, $relayed) for @{$$rows};
             return;
         }
         if ($ctx->{row}) {
-            my $db_row = $ctx->{db_returning} ? $sth->fetchrow_hashref : undef;
+            my $db_row =
+                  $ctx->{db_returning}
+                ? $self->_fetch_dbi($dbh, $sth, $sql, 'fetchrow_hashref')
+                : undef;
             $handle_row->($ctx->{row}, $db_row, $relayed);
             return;
         }
@@ -2884,9 +2959,10 @@ sub _update_cached_sth {
                 $ctx->{con}->_mark_row_scope_work($ctx->{row_scope});
                 my $row_sql = $self->sql_builder->qorm_select(%{$ctx->{builder_args}}, fields => $ctx->{pk_fields});
                 my ($row_sth, $row_res) = $self->_execute($self->{+CONNECTION}->dbh, $row_sql);
-                $$rows = [map { $self->sql_builder->qorm_row_to_orm($ctx->{source}, $_) } @{$row_sth->fetchall_arrayref({})}];
+                my $db_rows = $self->_fetch_dbi($self->{+CONNECTION}->dbh, $row_sth, $row_sql, 'fetchall_arrayref', {});
+                $$rows = [map { $self->sql_builder->qorm_row_to_orm($ctx->{source}, $_) } @$db_rows];
                 $sth   = $self->_make_sth($ctx->{sql}, on_ready => $finish, no_rows => 1);
-                $finish->($sth->dbh, $sth->sth);
+                $finish->($sth->dbh, $sth->sth, undef, $sth->sql);
             },
         );
     }
@@ -2920,7 +2996,7 @@ sub update {
         my $finish = $self->_update_finisher($ctx, $handle_row, \$rows);
         my $sth    = $self->_update_cached_sth($ctx, $finish, \$rows);
         return $sth unless $ctx->{sync};
-        $finish->($sth->dbh, $sth->sth);
+        $finish->($sth->dbh, $sth->sth, undef, $sth->sql);
         $ctx->{row}->refresh if $ctx->{row} && @{$ctx->{literal_fields}} && !$ctx->{db_returning};
         return undef;
     };
@@ -3269,6 +3345,8 @@ sub _cas_resolver {
 
     return sub {
         my ($sth) = @_;
+        my $scope = $sth->row_scope;
+        $self->{+CONNECTION}->_assert_row_scope($scope, $scope ? $scope->epoch : undef);
 
         # Drivers disagree on where the affected-row count lives. Most report it
         # from execute (0E0 meaning zero); DuckDB always returns 0E0 there but
@@ -3277,7 +3355,7 @@ sub _cas_resolver {
         # shows up as 1 in exactly one of them, a loss as 0. -1 from both means
         # the driver could not tell us.
         my $exec = $sth->result;
-        my $rows = $sth->sth->rows;
+        my $rows = $self->_fetch_dbi($sth->dbh, $sth->sth, $sth->sql, 'rows');
 
         my $count = -1;
         for my $val ((defined($exec) ? 0 + $exec : -1), (defined($rows) ? 0 + $rows : -1)) {
@@ -3405,9 +3483,9 @@ sub _do_select {
     return $self->_make_sth(
         $sql,
         on_ready => sub {
-            my ($dbh, $sth) = @_;
+            my ($dbh, $sth, $res, $ready_sql) = @_;
             return sub {
-                my $fetched = $sth->fetchrow_hashref or return undef;
+                my $fetched = $self->_fetch_dbi($dbh, $sth, $ready_sql, 'fetchrow_hashref') or return undef;
                 return $builder->qorm_row_to_orm($source, $fetched);
             };
         },
@@ -3545,7 +3623,8 @@ sub all {
 
     if ($self->{+DATA_ONLY}) {
         my $builder = $self->sql_builder;
-        return map { $builder->qorm_row_to_orm($self->{+SOURCE}, $_) } @{$sth->sth->fetchall_arrayref({})};
+        my $rows    = $self->_fetch_dbi($sth->dbh, $sth->sth, $sth->sql, 'fetchall_arrayref', {});
+        return map { $builder->qorm_row_to_orm($self->{+SOURCE}, $_) } @$rows;
     }
 
     my @out;

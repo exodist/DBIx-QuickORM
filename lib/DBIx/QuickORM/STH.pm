@@ -213,7 +213,18 @@ sub _fetch {
     return $self->{+FETCH_CB} if exists $self->{+FETCH_CB};
 
     if (my $on_ready = $self->{+ON_READY}) {
-        return $self->{+FETCH_CB} = $on_ready->($self->{+DBH}, $self->{+STH}, $self->result, $self->{+SQL});
+        my $fetch;
+        local $@;
+        my $ok = eval {
+            $fetch = $on_ready->($self->{+DBH}, $self->{+STH}, $self->result, $self->{+SQL});
+            1;
+        };
+        my $error = $@;
+        unless ($ok) {
+            $self->{+FETCH_CB} = undef;
+            die $error;
+        }
+        return $self->{+FETCH_CB} = $fetch;
     }
 
     $self->result;

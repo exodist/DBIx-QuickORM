@@ -232,6 +232,34 @@ sub complete { $_[0]->{+STATUS} ne 'active' }
 
 =pod
 
+=item $result = $txn->dbh_call($method, @args)
+
+Delegate one exact DBI call through the owning connection's classified
+C<dbh_call> boundary. The transaction must be active and must be the current,
+innermost transaction.
+
+=cut
+
+sub dbh_call {
+    my $self = shift;
+
+    croak "Transaction is already complete" if $self->complete;
+    $self->_assert_innermost('use dbh_call through');
+
+    my $connection = $self->{+CONNECTION}
+        or croak "Cannot use dbh_call through a transaction whose connection is gone";
+
+    my $want = wantarray;
+    unless (defined $want) {
+        $connection->dbh_call(@_);
+        return;
+    }
+    return $connection->dbh_call(@_) if $want;
+    return scalar $connection->dbh_call(@_);
+}
+
+=pod
+
 =item $str = $txn->state
 
 Returns C<active>, C<committed>, C<rolled_back>, or C<unknown>.

@@ -352,6 +352,65 @@ sub dbh {
     return $self->{+DBH};
 }
 
+=pod
+
+=item $result = $con->dbh_call($method, @args)
+
+Invoke exactly one method on the primary DBI handle and promote a plain driver
+failure to L<DBIx::QuickORM::Exception::DB>. Return context and successful
+values are preserved. Arguments and bind values are never retained.
+
+Transaction lifecycle methods and recognizable transaction-control SQL passed
+to C<do> are rejected; use C<txn> for those operations. Every accepted call is
+conservatively treated as database work, even a local-looking method such as
+C<quote>. QuickORM cannot infer which cached rows a raw write affects, so call
+C<invalidate_rows> afterward when needed. A raw statement handle returned by
+this method remains raw; its later calls are not promoted.
+
+=cut
+
+sub dbh_call {
+    my $self = shift;
+    my ($method, @args) = @_;
+
+    $self->pid_and_async_check;
+    $self->_assert_transaction_alignment;
+
+    croak "dbh_call requires a DBI method name"
+        unless defined($method) && !ref($method) && length($method);
+
+    my $normalized = lc($method);
+    my %denied     = map { $_ => 1 } qw/begin_work commit rollback disconnect clone destroy/;
+    croak "dbh_call cannot manage the DBI connection lifecycle with '$method'"
+        if $denied{$normalized};
+
+    if ($normalized eq 'do' && $self->_is_transaction_control_sql($args[0])) {
+        croak "dbh_call cannot execute transaction-control SQL; use txn()";
+    }
+
+    my $dbh = $self->{+DBH};
+    croak "The DBI handle has no '$method' method" unless $dbh->can($method);
+
+    $self->_mark_row_scope_work($self->_current_row_scope);
+
+    my %call = (
+        target     => $dbh,
+        dbh        => $dbh,
+        method     => $method,
+        args       => \@args,
+        operation  => 'dbh_call',
+        dbi_method => $method,
+    );
+
+    my $want = wantarray;
+    unless (defined $want) {
+        $self->dialect->_dbi_call(%call);
+        return;
+    }
+    return $self->dialect->_dbi_call(%call) if $want;
+    return scalar $self->dialect->_dbi_call(%call);
+}
+
 sub async_check {
     my $self = shift;
 
@@ -1222,6 +1281,11 @@ sub _snapshot_row {
 
 =pod
 
+=item $bool = $con->_is_transaction_control_sql($sql)
+
+True when a plain SQL string begins with a recognizable transaction-control
+statement after comments and string contents are removed.
+
 =item $count = $con->_normalize_retry_count($count)
 
 Validate and normalize an C<auto_retry>/C<auto_retry_txn> retry count. An
@@ -1230,6 +1294,28 @@ single attempt). Anything that is not a non-negative integer croaks before the
 callback ever runs.
 
 =cut
+
+sub _is_transaction_control_sql {
+    my $self = shift;
+    my ($sql) = @_;
+
+    return 0 unless defined($sql) && !ref($sql);
+    $sql = $self->dialect->_strip_sql_noise($sql);
+    $sql =~ s/^\s+//;
+
+    return $sql =~ m{\A(?:
+        BEGIN\b
+        | START\s+TRANSACTION\b
+        | COMMIT\b
+        | END\b
+        | ROLLBACK\b
+        | ABORT\b
+        | SAVEPOINT\b
+        | RELEASE(?:\s+SAVEPOINT)?\b
+        | SET(?:\s+SESSION)?\s+TRANSACTION\b
+        | SET\s+SESSION\s+CHARACTERISTICS\s+AS\s+TRANSACTION\b
+    )}ix ? 1 : 0;
+}
 
 sub _normalize_retry_count {
     my $self = shift;

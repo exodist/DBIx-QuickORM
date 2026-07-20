@@ -1,6 +1,7 @@
 {{$NEXT}}
 
     Features:
+    - Runtime prepare, execute, and fetch failures now become classified database exceptions; dbh_call provides the same boundary for one explicit DBI call.
     - Database dialects now classify captured SQLSTATE, SQLite, and MySQL-family failures into portable exception categories, with SQLite extended result codes enabled by default.
     - Native QuickORM exceptions now provide classified database categories, safe construction constants and selectors, append-only retry context, and structured multi-error aggregation.
     - Database dialects now report whether nested transactions use savepoints, a parent-dooming logical boundary, or are unsupported; DuckDB reports the logical-boundary fallback.
@@ -22,6 +23,7 @@
     - Classes consuming Role::Row must now provide inflated_field and literal_field in addition to the existing field accessors.
 
     Bug Fixes:
+    - dbh_call rejects PostgreSQL SET SESSION CHARACTERISTICS transaction control alongside the other transaction-management statements.
     - Database error classification recognizes SQLite ROWID conflicts, MySQL duplicate keys, and MySQL-family shutdown or killed-connection codes.
     - Aggregate exception text marks only the first matching scalar error as primary when duplicate errors are present.
     - Classified database boundaries always preserve the actual driver error text, even if conflicting message metadata is supplied.
