@@ -4,7 +4,7 @@ use warnings;
 
 use Carp qw/confess croak/;
 use Storable qw/dclone/;
-use Scalar::Util qw/blessed reftype/;
+use Scalar::Util qw/blessed reftype weaken/;
 use DBIx::QuickORM::Util qw/literal_write_value/;
 use DBIx::QuickORM::Raw();
 
@@ -19,9 +19,14 @@ use DBIx::QuickORM::Connection::RowData qw{
     TRANSACTION
     INFLATED
 };
+use DBIx::QuickORM::RowState ();
 
 use Object::HashBase qw{
     +row_data
+    +connection
+    +source
+    +lineage
+    +detached_state
 };
 
 use Role::Tiny::With qw/with/;
@@ -67,6 +72,18 @@ The row-data object holding the stored, pending-raw, pending-inflated,
 pending-literal, and desync views and transaction tracking. Required at
 construction.
 
+=item connection
+
+=item source
+
+=item lineage
+
+Stable managed-row identity supplied by QuickORM's internal row constructor.
+
+=item detached_state
+
+Immutable state for a detached snapshot.
+
 =back
 
 =head1 PUBLIC METHODS
@@ -93,6 +110,12 @@ construction.
 
 =item $desynced = $row->desynced_data
 
+=item $data = $row->pending_data
+
+=item $data = $row->data
+
+=item $detached = $row->snapshot
+
 =item $bool = $row->is_invalid
 
 =item $bool = $row->is_valid
@@ -115,33 +138,54 @@ active view.
 
 sub track_desync { 1 }
 
-sub source     { $_[0]->{+ROW_DATA}->source }
-sub connection { $_[0]->{+ROW_DATA}->connection }
+sub source     { $_[0]->{+SOURCE}     // $_[0]->{+ROW_DATA}->source }
+sub connection { $_[0]->{+CONNECTION} // $_[0]->{+ROW_DATA}->connection }
 
 sub row_data_obj { $_[0]->{+ROW_DATA} }
 sub row_data     { $_[0]->{+ROW_DATA}->active }
 
-sub stored_data           { $_[0]->row_data->{+STORED} }
-sub pending_raw_data      { $_[0]->row_data->{+PENDING_RAW} }
-sub pending_inflated_data { $_[0]->row_data->{+PENDING_INFLATED} }
-sub pending_literal_data  { $_[0]->row_data->{+PENDING_LITERAL} }
-sub desynced_data         { $_[0]->row_data->{+DESYNC} }
+sub stored_data           { my $data = $_[0]->_state_data->{+STORED};           return $_[0]->_public_map($data) }
+sub pending_raw_data      { my $data = $_[0]->_state_data->{+PENDING_RAW};      return $_[0]->_public_map($data) }
+sub pending_inflated_data { my $data = $_[0]->_state_data->{+PENDING_INFLATED}; return $_[0]->_public_map($data) }
+sub pending_literal_data  { my $data = $_[0]->_state_data->{+PENDING_LITERAL};  return $_[0]->_public_map($data) }
+sub desynced_data         { my $data = $_[0]->_state_data->{+DESYNC};           return $_[0]->_public_map($data) }
+sub pending_data          { $_[0]->pending_fields }
+sub data                  { $_[0]->fields }
+
+sub snapshot {
+    my $self = shift;
+    return $self if $self->{+DETACHED_STATE};
+    return $self->connection->_snapshot_row($self);
+}
 
 # A real boolean, based on state validity rather than the truthiness of the
 # invalidation reason (which may legitimately be 0 or '').
-sub is_invalid { $_[0]->{+ROW_DATA}->valid ? 0 : 1 }
-sub is_valid   { $_[0]->{+ROW_DATA}->valid ? 1 : 0 }
+sub is_invalid { my $state = $_[0]->_state(no_fatal => 1); $state && $state->valid ? 0 : 1 }
+sub is_valid   { $_[0]->is_invalid                                                 ? 0 : 1 }
 
-sub in_storage  { my $a = $_[0]->{+ROW_DATA}->active(no_fatal => 1); $a && $a->{+STORED} ? 1 : 0 }
+sub in_storage  { my $state = $_[0]->_state_data(no_fatal => 1); $state && $state->{+STORED} ? 1 : 0 }
 sub is_stored   { $_[0]->in_storage }
-sub is_desynced { my $a = $_[0]->{+ROW_DATA}->active(no_fatal => 1); $a && $a->{+DESYNC} ? 1 : 0 }
+sub is_desynced { my $state = $_[0]->_state_data(no_fatal => 1); $state && $state->{+DESYNC} ? 1 : 0 }
 
-sub has_pending { $_[0]->{+ROW_DATA}->has_pending }
+sub has_pending { my $state = $_[0]->_state(no_fatal => 1); $state ? $state->has_pending : 0 }
 
 sub init {
     my $self = shift;
 
-    confess "No 'row_data' provided" unless $self->{+ROW_DATA};
+    return if $self->{+ROW_DATA};
+
+    confess "No 'connection' provided" unless $self->{+CONNECTION};
+    confess "No 'source' provided"     unless $self->{+SOURCE};
+
+    my $managed  = defined $self->{+LINEAGE};
+    my $detached = $self->{+DETACHED_STATE};
+    confess "A row must be managed or detached, not both" if $managed && $detached;
+    confess "No 'lineage' or 'detached_state' provided" unless $managed || $detached;
+    confess "Invalid detached row state"
+        if $detached && !(blessed($detached) && $detached->isa('DBIx::QuickORM::RowState'));
+
+    weaken($self->{+CONNECTION});
+    return;
 }
 
 =pod
@@ -204,7 +248,7 @@ C<force_sync> to resolve a desynced row.
 =cut
 
 sub check_sync {
-    croak <<"    EOT" if $_[0]->row_data->{+DESYNC} && $_[0]->track_desync;
+    croak <<"    EOT" if $_[0]->_state_data->{+DESYNC} && $_[0]->track_desync;
 
 This row is out of sync, this means it was refreshed while it had pending
 changes and the data retrieved from the database does not match what was in
@@ -294,7 +338,8 @@ See the C<cas> method in L<DBIx::QuickORM::Handle> for the full description.
 
 sub force_sync {
     my $self = shift;
-    delete $self->row_data->{+DESYNC};
+    $self->_assert_mutable;
+    delete $self->_state_data->{+DESYNC};
     return $self;
 }
 
@@ -312,34 +357,40 @@ sub refresh {
 # Remove pending changes (and clear desync)
 sub discard {
     my $self = shift;
+    $self->_assert_mutable;
 
-    # Clear markers on a transaction frame survive commit folds and remove
-    # pending state below it. Deleting only from the active frame would let an
-    # outer frame's pending values reappear after commit.
-    $self->{+ROW_DATA}->change_state({
-        TRANSACTION()      => $self->connection->current_txn,
-        DESYNC()           => undef,
-        PENDING_RAW()      => undef,
-        PENDING_INFLATED() => undef,
-        PENDING_LITERAL()  => undef,
-    });
+    if ($self->{+ROW_DATA}) {
+        $self->{+ROW_DATA}->change_state({
+            TRANSACTION()      => $self->connection->current_txn,
+            DESYNC()           => undef,
+            PENDING_RAW()      => undef,
+            PENDING_INFLATED() => undef,
+            PENDING_LITERAL()  => undef,
+        });
+    }
+    else {
+        $self->_state->clear_pending;
+    }
 
     return $self;
 }
 
 sub delete {
     my $self = shift;
+    $self->_assert_mutable;
     return $self->_stored_handle->delete;
 }
 
 sub cas {
     my $self = shift;
     my ($input, $changes) = @_;
+    $self->_assert_mutable;
     return $self->_stored_handle->cas($input, $changes);
 }
 
 sub update {
     my $self = shift;
+    $self->_assert_mutable;
 
     my $changes;
     if (@_ == 1) {
@@ -365,7 +416,7 @@ sub update {
     # updated are allowed to be desynced (they are about to be
     # overwritten), but any *other* desynced field is an error.
     if ($self->track_desync) {
-        if (my $desync = $self->row_data->{+DESYNC}) {
+        if (my $desync = $self->_state_data->{+DESYNC}) {
             my %remaining = %$desync;
             delete $remaining{$_} for keys %$changes;
             croak <<"    EOT" if keys %remaining;
@@ -511,19 +562,19 @@ sub literal_field {
     return $self->_field(literal => literal => $field => $literal);
 }
 
-sub fields     { my $d = $_[0]->row_data; $_[0]->_fields(field     => $d->{+PENDING_LITERAL}, $d->{+PENDING_RAW}, $d->{+STORED}) }
-sub raw_fields { my $d = $_[0]->row_data; $_[0]->_fields(raw_field => $d->{+PENDING_LITERAL}, $d->{+PENDING_RAW}, $d->{+STORED}) }
+sub fields     { my $d = $_[0]->_state_data; $_[0]->_fields(field     => $d->{+PENDING_LITERAL}, $d->{+PENDING_RAW}, $d->{+STORED}) }
+sub raw_fields { my $d = $_[0]->_state_data; $_[0]->_fields(raw_field => $d->{+PENDING_LITERAL}, $d->{+PENDING_RAW}, $d->{+STORED}) }
 
 sub stored_field {
     my $self = shift;
     my ($field) = @_;
-    return $self->_stored_inflated_field($self->row_data->{+STORED}, $field);
+    return $self->_stored_inflated_field($self->_state_data->{+STORED}, $field);
 }
 
 sub pending_field {
     my $self    = shift;
     my ($field) = @_;
-    my $data    = $self->row_data;
+    my $data    = $self->_state_data;
     return $data->{+PENDING_LITERAL}->{$field} if $data->{+PENDING_LITERAL} && exists $data->{+PENDING_LITERAL}->{$field};
     return $self->_pending_inflated_field($field);
 }
@@ -531,21 +582,21 @@ sub pending_field {
 sub raw_stored_field {
     my $self = shift;
     my ($field) = @_;
-    return $self->_raw_from($self->row_data->{+STORED}, $field);
+    return $self->_raw_from($self->_state_data->{+STORED}, $field);
 }
 
 sub raw_pending_field {
     my $self    = shift;
     my ($field) = @_;
-    my $data    = $self->row_data;
+    my $data    = $self->_state_data;
     return $data->{+PENDING_LITERAL}->{$field} if $data->{+PENDING_LITERAL} && exists $data->{+PENDING_LITERAL}->{$field};
     return $self->_raw_from($data->{+PENDING_RAW}, $field);
 }
 
-sub stored_fields      { my $d = $_[0]->row_data; $_[0]->_fields(stored_field      => $d->{+STORED}) }
-sub pending_fields     { my $d = $_[0]->row_data; $_[0]->_fields(pending_field     => $d->{+PENDING_LITERAL}, $d->{+PENDING_RAW}) }
-sub raw_stored_fields  { my $d = $_[0]->row_data; $_[0]->_fields(raw_stored_field  => $d->{+STORED}) }
-sub raw_pending_fields { my $d = $_[0]->row_data; $_[0]->_fields(raw_pending_field => $d->{+PENDING_LITERAL}, $d->{+PENDING_RAW}) }
+sub stored_fields      { my $d = $_[0]->_state_data; $_[0]->_fields(stored_field      => $d->{+STORED}) }
+sub pending_fields     { my $d = $_[0]->_state_data; $_[0]->_fields(pending_field     => $d->{+PENDING_LITERAL}, $d->{+PENDING_RAW}) }
+sub raw_stored_fields  { my $d = $_[0]->_state_data; $_[0]->_fields(raw_stored_field  => $d->{+STORED}) }
+sub raw_pending_fields { my $d = $_[0]->_state_data; $_[0]->_fields(raw_pending_field => $d->{+PENDING_LITERAL}, $d->{+PENDING_RAW}) }
 
 sub field_is_desynced {
     my $self = shift;
@@ -553,7 +604,7 @@ sub field_is_desynced {
 
     croak "You must specify a field name" unless @_;
 
-    my $desync = $self->row_data->{+DESYNC} or return 0;
+    my $desync = $self->_state_data->{+DESYNC} or return 0;
     return $desync->{$field} // 0;
 }
 
@@ -567,6 +618,31 @@ sub field_is_desynced {
 
 Assert the row has a primary key and is stored, then return a handle bound to
 it. Shared preamble for C<refresh> / C<delete> / C<cas>.
+
+=item $state = $row->_state(%params)
+
+=item $data = $row->_state_data(%params)
+
+Resolve the current managed state, or the legacy/detached state during
+construction and transition.
+
+=item $state = $row->_cas_state
+
+Return the closest materialized stored observation used by compare-and-set.
+
+=item $copy = $row->_public_map($map)
+
+Return a shallow copy for public inspection.
+
+=item $row = $row->_assert_mutable
+
+Reject writes through detached snapshots.
+
+=item $lineage = $row->_lineage
+
+=item $bool = $row->_detached
+
+Return the managed lineage or report whether this is a detached snapshot.
 
 =item $row = $row->_check_stale
 
@@ -623,8 +699,45 @@ Return an already-raw value unchanged.
 
 =cut
 
+sub _state {
+    my $self   = shift;
+    my %params = @_;
+    return $self->{+ROW_DATA}       if $self->{+ROW_DATA};
+    return $self->{+DETACHED_STATE} if $self->{+DETACHED_STATE};
+
+    my $connection = $self->{+CONNECTION};
+    return undef if !$connection && $params{no_fatal};
+    croak "This row's connection is no longer available" unless $connection;
+    return $connection->_row_state(row => $self, %params);
+}
+
+sub _state_data {
+    my $self   = shift;
+    my %params = @_;
+    my $state  = $self->_state(%params) or return undef;
+    return $state->active(%params) if $self->{+ROW_DATA};
+    return $state;
+}
+
+sub _public_map {
+    my $self = shift;
+    my ($map) = @_;
+    return undef unless $map;
+    return {%$map};
+}
+
+sub _assert_mutable {
+    my $self = shift;
+    croak "Detached row snapshots are immutable" if $self->{+DETACHED_STATE};
+    return $self;
+}
+
+sub _lineage  { $_[0]->{+LINEAGE} }
+sub _detached { $_[0]->{+DETACHED_STATE} ? 1 : 0 }
+
 sub _stored_handle {
     my $self = shift;
+    $self->_assert_mutable;
     $self->check_pk;
     croak "This row is not in the database yet" unless $self->is_stored;
     return $self->connection->handle($self);
@@ -632,6 +745,8 @@ sub _stored_handle {
 
 sub _check_stale {
     my $self = shift;
+
+    return $self unless $self->{+ROW_DATA};
 
     return $self unless $self->connection->current_txn;
     return $self if $self->row_data->{+TRANSACTION};
@@ -656,9 +771,10 @@ sub _field {
 
     croak "This row does not have a '$field' field" unless $self->has_field($field);
 
-    my $row_data = $self->row_data;
+    my $row_data = $self->_state_data;
 
     if (@_) {
+        $self->_assert_mutable;
         croak "Cannot set field '$field': it is a database-generated column"
             if $self->source->field_is_generated($field);
 
@@ -667,7 +783,7 @@ sub _field {
 
         croak "Too many values provided for field '$field'" unless @_ == 1;
         $self->_stage_fields({$field => shift}, $kind);
-        $row_data = $self->row_data;
+        $row_data = $self->_state_data;
     }
 
     my $literal = $row_data->{+PENDING_LITERAL};
@@ -682,6 +798,8 @@ sub _field {
 
     if (my $st = $row_data->{+STORED}) {
         unless (exists $st->{$field}) {
+            return undef if $self->_detached;
+
             my $data = $self->connection->handle($self->source, where => $self->primary_key_hashref, fields => [$field])->data_only->one;
 
             unless ($data) {
@@ -689,8 +807,13 @@ sub _field {
                 croak "Cannot fetch field '$field': this row no longer exists in the database";
             }
 
-            $self->{+ROW_DATA}->change_state({TRANSACTION() => $self->connection->current_txn, STORED() => {$field => $data->{$field}}});
-            $row_data = $self->row_data;
+            if ($self->{+ROW_DATA}) {
+                $self->{+ROW_DATA}->change_state({TRANSACTION() => $self->connection->current_txn, STORED() => {$field => $data->{$field}}});
+            }
+            else {
+                $self->_state->observe(stored => {$field => $data->{$field}});
+            }
+            $row_data = $self->_state_data;
             $st       = $row_data->{+STORED};
         }
 
@@ -756,11 +879,21 @@ sub _stage_fields {
         }
     }
 
-    my $state = {TRANSACTION() => $self->connection->current_txn};
-    $state->{+PENDING_RAW}      = \%raw      if keys %raw;
-    $state->{+PENDING_INFLATED} = \%inflated if keys %inflated;
-    $state->{+PENDING_LITERAL}  = \%literal  if keys %literal;
-    $self->{+ROW_DATA}->change_state($state);
+    if ($self->{+ROW_DATA}) {
+        my $state = {TRANSACTION() => $self->connection->current_txn};
+        $state->{+PENDING_RAW}      = \%raw      if keys %raw;
+        $state->{+PENDING_INFLATED} = \%inflated if keys %inflated;
+        $state->{+PENDING_LITERAL}  = \%literal  if keys %literal;
+        $self->{+ROW_DATA}->change_state($state);
+    }
+    else {
+        my $state = $self->_state;
+        for my $field (keys %raw) {
+            if (exists $inflated{$field}) { $state->stage_inflated($field, $raw{$field}, $inflated{$field}) }
+            else                          { $state->stage_raw($field, $raw{$field}) }
+        }
+        $state->stage_literal($_, $literal{$_}) for keys %literal;
+    }
 
     return $self;
 }
@@ -788,7 +921,7 @@ sub _value_kind {
 
 sub _pending_write_data {
     my $self = shift;
-    my $data = $self->row_data;
+    my $data = $self->_state_data;
     my %out  = %{$data->{+PENDING_LITERAL} // {}};
 
     my $raw = $data->{+PENDING_RAW} // {};
@@ -813,7 +946,7 @@ sub _pending_inflated_field {
 
     croak "This row does not have a '$field' field" unless $self->has_field($field);
 
-    my $data     = $self->row_data;
+    my $data     = $self->_state_data;
     my $raw      = $data->{+PENDING_RAW};
     my $inflated = $data->{+PENDING_INFLATED};
     return $inflated->{$field} if $inflated && exists $inflated->{$field};
@@ -840,7 +973,7 @@ sub _stored_inflated_field {
     my $val = $from->{$field};
 
     my $type = $self->source->field_type($field) or return $val;
-    my $data = $self->{+ROW_DATA};
+    my $data = $self->{+ROW_DATA} // $self->_state_data;
 
     my $inflated = $data->{+INFLATED} //= {};
     return $inflated->{$field} if exists $inflated->{$field};

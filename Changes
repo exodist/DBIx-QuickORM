@@ -5,6 +5,7 @@
     - Row state now has a flat per-scope representation with exact completeness, independent pending proposals, and pending-basis desync detection.
     - Row identity now has a weak, binary-safe index that distinguishes collected entries from transaction tombstones.
     - RowScope now owns weak row state and identity per transaction level, with preflighted exact child-state merges and rollback-safe discard.
+    - Rows now support stable scope-managed construction and immutable detached snapshots; public state-map readers return copies instead of mutable internal maps.
 
     Behavior Changes:
     - Raw stored-field readers now preserve the exact database bytes, including JSON formatting and key order.

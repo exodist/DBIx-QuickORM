@@ -10,6 +10,8 @@ use DBIx::QuickORM::Util qw/load_class/;
 
 use DBIx::QuickORM::Handle;
 use DBIx::QuickORM::Connection::Transaction;
+use DBIx::QuickORM::Connection::Rows;
+use DBIx::QuickORM::RowScope;
 
 use Object::HashBase qw{
     <orm
@@ -27,6 +29,11 @@ use Object::HashBase qw{
     <default_sql_builder
     <default_internal_txn
     <default_handle_class
+    +_lineage_counter
+    +row_epoch
+    +row_scope_counter
+    +row_scopes
+    +rows
 };
 
 =pod
@@ -251,6 +258,19 @@ sub init {
     else {
         $self->{+SCHEMA} = $orm->schema->clone;
     }
+
+    $self->{+ROW_EPOCH}         = 1;
+    $self->{+ROW_SCOPE_COUNTER} = 1;
+    my $base_scope = DBIx::QuickORM::RowScope->new(
+        connection => $self,
+        id         => $self->{+ROW_SCOPE_COUNTER},
+        kind       => 'base',
+        epoch      => $self->{+ROW_EPOCH},
+        dedup      => 1,
+        cache      => $self->{+MANAGER}->does_cache,
+    );
+    $self->{+ROW_SCOPES} = [$base_scope];
+    $self->{+ROWS}       = DBIx::QuickORM::Connection::Rows->new(connection => $self);
 }
 
 ########################
@@ -1164,6 +1184,48 @@ sub state_cache_lookup {
 =head1 PRIVATE METHODS
 
 =over 4
+
+=item $lineage = $con->_next_lineage
+
+Returns the next immutable row-lineage identifier for this connection.
+
+=cut
+
+sub _next_lineage {
+    my $self = shift;
+    $self->{+_LINEAGE_COUNTER} //= 0;
+    return ++$self->{+_LINEAGE_COUNTER};
+}
+
+=pod
+
+=item $scope = $con->_current_row_scope
+
+Returns the active top RowScope.
+
+=item $state = $con->_row_state(%params)
+
+Resolves a stable facade through the active RowScope.
+
+=item $detached = $con->_snapshot_row($row)
+
+Builds an immutable detached snapshot.
+
+=cut
+
+sub _current_row_scope { $_[0]->{+ROW_SCOPES}->[-1] }
+
+sub _row_state {
+    my $self = shift;
+    return $self->{+ROWS}->state_for(scope => $self->_current_row_scope, @_);
+}
+
+sub _snapshot_row {
+    my $self = shift;
+    return $self->{+ROWS}->snapshot(@_);
+}
+
+=pod
 
 =item $count = $con->_normalize_retry_count($count)
 

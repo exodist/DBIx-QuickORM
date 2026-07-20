@@ -179,14 +179,41 @@ sub init {
 
 =item $bool = $scope->closed
 
+=item $connection = $scope->connection
+
+=item $parent = $scope->parent
+
+=item $id = $scope->id
+
+=item $kind = $scope->kind
+
+=item $epoch = $scope->epoch
+
+=item $bool = $scope->dedup
+
+=item $bool = $scope->cache
+
+=item $bool = $scope->internal
+
+=item $status = $scope->status
+
 =item $scope->assert_active
 
 Report or require an active scope.
 
 =cut
 
-sub active { $_[0]->{+STATUS} eq 'active' ? 1 : 0 }
-sub closed { $_[0]->active                ? 0 : 1 }
+sub active     { $_[0]->{+STATUS} eq 'active' ? 1 : 0 }
+sub closed     { $_[0]->active                ? 0 : 1 }
+sub connection { $_[0]->{+CONNECTION} }
+sub parent     { $_[0]->{+PARENT} }
+sub id         { $_[0]->{+ID} }
+sub kind       { $_[0]->{+KIND} }
+sub epoch      { $_[0]->{+EPOCH} }
+sub dedup      { $_[0]->{+DEDUP} }
+sub cache      { $_[0]->{+CACHE} }
+sub internal   { $_[0]->{+INTERNAL} }
+sub status     { $_[0]->{+STATUS} }
 
 sub assert_active {
     my $self = shift;
@@ -387,8 +414,31 @@ sub inherit_state {
     my ($row, $lineage) = @_;
     $self->assert_active;
     my $parent = $self->{+PARENT} or croak "The base RowScope cannot inherit state";
-    my $state  = $parent->state_for($row) // return undef;
+    my $state;
+    for (my $scope = $parent; $scope; $scope = $scope->{+PARENT}) {
+        $state = $scope->state_for($row);
+        last if $state;
+    }
+    return undef unless $state;
     return $self->install_state($row, $lineage, $state->clone_for_child);
+}
+
+=pod
+
+=item $state = $scope->closest_ancestor_state($row)
+
+Returns the nearest materialized state below this scope.
+
+=cut
+
+sub closest_ancestor_state {
+    my $self = shift;
+    my ($row) = @_;
+    for (my $scope = $self->{+PARENT}; $scope; $scope = $scope->{+PARENT}) {
+        my $state = $scope->state_for($row);
+        return $state if $state;
+    }
+    return undef;
 }
 
 =pod

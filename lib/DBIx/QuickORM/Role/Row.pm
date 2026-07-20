@@ -232,6 +232,7 @@ Delete the row from storage (requires a primary key).
 
 sub insert_or_save {
     my $self = shift;
+    $self->_assert_mutable;
 
     return $self->save(@_)   if $self->is_stored;
     return $self->insert(@_) if $self->has_pending;
@@ -241,6 +242,7 @@ sub insert_or_save {
 
 sub insert {
     my $self = shift;
+    $self->_assert_mutable;
 
     croak "This row is already in the database" if $self->is_stored;
     croak "This row has no data to write" unless $self->has_pending;
@@ -252,6 +254,7 @@ sub insert {
 
 sub save {
     my $self = shift;
+    $self->_assert_mutable;
 
     $self->check_pk;
     $self->check_sync;
