@@ -141,6 +141,11 @@ SQL executed outside the ORM is not observable by the identity and cache
 layers. After raw writes, explicitly invalidate every affected Row, identity,
 or source before relying on managed observations.
 
+C<< $connection->dbh_call($method, @args) >> adds QuickORM's classified-error
+and connection-state boundary to one exact DBI call, but cannot infer the rows
+affected by a raw write. It therefore has the same invalidation requirement.
+See L<DBIx::QuickORM::Manual::Errors> for the boundary and its restrictions.
+
 =head1 SEE ALSO
 
 =over 4

@@ -108,6 +108,11 @@ L<DBIx::QuickORM::Manual::Relations>.
 Transactions, nested transactions / savepoints, callbacks, and auto-retry.
 See L<DBIx::QuickORM::Manual::Transactions>.
 
+=item Classified database errors
+
+Catch portable constraint, conflict, connection, and unknown database
+failures. See L<DBIx::QuickORM::Manual::Errors>.
+
 =item Async, aside, and forked queries
 
 Run queries asynchronously, on a side connection, or in a forked child. See

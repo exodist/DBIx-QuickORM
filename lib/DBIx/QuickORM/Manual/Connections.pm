@@ -105,17 +105,24 @@ L<DBIx::QuickORM::Manual::Async>.
 
 =head1 AUTO-RETRY FOR TRANSIENT FAILURES
 
-Network blips and dropped connections happen. C<auto_retry> runs a block,
-retrying it if it throws, and reconnects in place between attempts when the
-handle is no longer responding:
+Some database conflicts are safe to repeat. C<auto_retry> runs a callback the
+caller knows is replay-safe. Its default policy retries native deadlock,
+serialization-failure, and lock-timeout exceptions; connection loss requires
+an explicit policy because the failed operation may already have completed:
 
     my $result = $con->auto_retry(sub { ... });
     my $result = $con->auto_retry($count => sub { ... });
 
-C<auto_retry> cannot be used inside a transaction (a half-applied transaction
-cannot be safely retried). For the transactional case use C<auto_retry_txn>,
-which wraps the retried block in a transaction for you. Both are documented in
-detail in L<DBIx::QuickORM::Manual::Transactions>.
+    my $result = $con->auto_retry(
+        {count => 3, retry_if => sub { my $error = shift; ... }},
+        sub { ... },
+    );
+
+C<auto_retry> cannot be used inside a transaction. For transactional work use
+C<auto_retry_txn>, which starts a new transaction for each attempt and retries
+only after a clean, confirmed rollback. See
+L<DBIx::QuickORM::Manual::Transactions> and
+L<DBIx::QuickORM::Manual::Errors>.
 
 =head1 CONFIGURING THE CONNECTION
 
@@ -184,6 +191,10 @@ The database connection definition.
 =item L<DBIx::QuickORM::Manual::Transactions>
 
 Transactions, savepoints, and automatic retry.
+
+=item L<DBIx::QuickORM::Manual::Errors>
+
+Classified database exceptions, exact DBI calls, and retry policy.
 
 =item L<DBIx::QuickORM::Manual::Caching>
 

@@ -71,6 +71,11 @@ Define links (foreign keys) and follow them between rows, plus joins.
 Transactions, nested transactions and savepoints, callbacks, and automatic
 retry.
 
+=item L<DBIx::QuickORM::Manual::Errors>
+
+Portable database-error categories, structured multi-error propagation,
+explicit DBI calls, and retry policy.
+
 =item L<DBIx::QuickORM::Manual::Async>
 
 Asynchronous, aside, and forked queries, and other multi-connection work.

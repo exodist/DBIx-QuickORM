@@ -1,5 +1,8 @@
 {{$NEXT}}
 
+    Documentation:
+    - Add a classified-errors guide covering portable catches, exact DBI calls, multi-error propagation, and safe retry policy.
+
     Features:
     - Automatic retry now uses transient database categories plus confirmed transaction provenance, supports retry_if overrides, and rethrows exact final errors with native retry context.
     - Managed transaction and savepoint failures are classified, exact single errors retain identity, and independent body, boundary, recovery, or callback failures propagate as structured aggregates.
