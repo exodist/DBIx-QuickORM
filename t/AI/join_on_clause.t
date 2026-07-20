@@ -74,6 +74,7 @@ subtest runtime_sqlite => sub {
 
     my $alice = $con->handle('users')->insert({name => 'alice'});
     my $bob   = $con->handle('users')->insert({name => 'bob'});
+    my $carol = $con->handle('users')->insert({name => 'carol'});
 
     $con->handle('posts')->insert({user_id => $alice->field('id'), title => 'a1'});
     $con->handle('posts')->insert({user_id => $alice->field('id'), title => 'a2'});
@@ -81,7 +82,8 @@ subtest runtime_sqlite => sub {
 
     my $h = $con->handle('users')->left_join('posts')->order_by(qw/a.id b.post_id/);
 
-    my @rows = map { +{user => $_->field('a.name'), title => $_->field('b.title')} } $h->all;
+    my @join_rows = $h->all;
+    my @rows      = map { +{user => $_->field('a.name'), title => $_->field('b.title')} } @join_rows;
 
     is(
         \@rows,
@@ -89,8 +91,15 @@ subtest runtime_sqlite => sub {
             {user => 'alice', title => 'a1'},
             {user => 'alice', title => 'a2'},
             {user => 'bob',   title => 'b1'},
+            {user => 'carol', title => undef},
         ],
-        "asymmetric-column join associates each post with its own user"
+        "asymmetric-column join associates posts and preserves a live LEFT JOIN miss"
+    );
+
+    is(
+        $join_rows[-1]->fields('a.name', 'b.title'),
+        {'a.name' => 'carol', 'b.title' => undef},
+        'bulk field access preserves a live LEFT JOIN miss',
     );
 
     ref_ok($h->fields, 'ARRAY', "a join handle's field list is an arrayref");

@@ -84,7 +84,7 @@ subtest unbound_operations_still_work => sub {
 };
 
 subtest cached_bulk_delete_without_pk => sub {
-    ok($con->state_does_cache, "connection is using the cached row manager");
+    ok($con->cache, 'connection caching is enabled');
 
     $h->insert({name => 'd'});
     $h->insert({name => 'e'});

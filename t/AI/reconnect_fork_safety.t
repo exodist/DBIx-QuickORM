@@ -59,4 +59,29 @@ subtest same_process_reconnect_disconnects => sub {
     ok($con->dbh->{Active}, "and the connection has a fresh live handle");
 };
 
+subtest child_cannot_finalize_parent_transaction => sub {
+    my $con = DBIx::QuickORM->quick(credentials => {dsn => $dsn});
+    my $txn = $con->txn;
+    $con->dbh->do('INSERT INTO t (id) VALUES (100)');
+
+    my $pid = fork // die "Could not fork: $!";
+    if (!$pid) {
+        my $ok = eval {
+            $con->reconnect;
+            undef $txn;
+            1;
+        };
+        _exit($ok ? 0 : 1);
+    }
+
+    waitpid($pid, 0);
+    is($? >> 8, 0, 'the child reconnects and discards the inherited facade safely');
+    ok(lives { $txn->commit }, 'the parent transaction remains active and commits');
+
+    my $probe = DBI->connect($dsn, '', '', {RaiseError => 1, PrintError => 0});
+    my ($count) = $probe->selectrow_array('SELECT COUNT(*) FROM t WHERE id = 100');
+    $probe->disconnect;
+    is($count, 1, 'the parent transaction write persisted');
+};
+
 done_testing;

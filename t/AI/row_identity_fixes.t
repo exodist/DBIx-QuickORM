@@ -2,10 +2,8 @@ use Test2::V0;
 use DBI;
 use File::Temp qw/tempdir/;
 
-# Exercises RowManager-level behaviors: cache_lookup, vivify returning an
-# already-loaded row (and warning when that drops differing data),
-# insert_or_save with nothing to write, and the connection's
-# find_or_insert / update_or_insert helpers.
+# Exercises vivify identity reuse, empty insert_or_save handling, and the
+# connection's find_or_insert and update_or_insert helpers.
 
 BEGIN {
     skip_all "DBD::SQLite is required for these tests"
@@ -46,23 +44,6 @@ subtest insert_or_save_with_no_data_croaks => sub {
         qr/This row has no data to write/,
         "insert_or_save croaks when there is nothing to write",
     );
-};
-
-subtest cache_lookup => sub {
-    my $row = $h->insert({name => 'findme', color => 'teal'});
-    my $pk  = $row->field('gadget_id');
-
-    my $manager = $con->manager;
-    my $source  = $con->source('gadgets');
-
-    my $hit = $manager->cache_lookup(source => $source, fetched => {gadget_id => $pk, name => 'findme'});
-    ref_is($hit, $row, "cache_lookup found the cached row by fetched data");
-
-    $hit = $manager->cache_lookup(source => $source, old_primary_key => [$pk]);
-    ref_is($hit, $row, "cache_lookup found the cached row by primary key alone");
-
-    my $miss = $manager->cache_lookup(source => $source, old_primary_key => [999_999]);
-    ok(!$miss, "cache_lookup returns undef on a miss");
 };
 
 subtest vivify_of_loaded_row_returns_existing => sub {

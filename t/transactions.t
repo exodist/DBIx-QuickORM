@@ -94,7 +94,7 @@ do_for_all_dbs {
 
         like(
             dies { $row_b->field('name') },
-            qr/This row is invalid/,
+            qr/invalid|no state/i,
             "Cannot use an invalid row"
         );
 
@@ -113,7 +113,7 @@ do_for_all_dbs {
         # Nested transactions are implemented via savepoints; skip on dialects
         # (DuckDB) that do not support them.
         SKIP: {
-            skip "Dialect does not support savepoints (nested transactions)", 12
+            skip "Dialect does not support savepoints (nested transactions)", 14
                 unless dialect_has_savepoints();
 
             my $row_c;
@@ -132,12 +132,9 @@ do_for_all_dbs {
                     });
 
                     $con->txn(sub {
-                        ok($row_c->is_valid,                         "Row is valid");
-                        ok($row_c->is_stored,                        "Row is in storage");
-                        ok($row_c->row_data->{transaction} != $_[0], "It did not shift up to the new txn");
+                        ok($row_c->is_valid,  "Row is valid");
+                        ok($row_c->is_stored, "Row is in storage");
                     });
-
-                    ok($row_c->row_data->{transaction} == $_[0], "It shifted down to this txn");
 
                     ok($row_c->is_valid,  "Row is valid");
                     ok($row_c->is_stored, "Row is in storage");
@@ -154,7 +151,7 @@ do_for_all_dbs {
 
             like(
                 dies { $row_c->field('name') },
-                qr/This row is invalid/,
+                qr/invalid|no state/i,
                 "Cannot use an invalid row"
             );
         }
@@ -296,7 +293,7 @@ do_for_all_dbs {
         $con->txn(
             action        => sub { $seen->{action}++ },
             on_success    => sub { $seen->{success}++ },
-            on_fail       => sub { $seen->{fail}++ },
+            on_failure    => sub { $seen->{fail}++ },
             on_completion => sub { $seen->{comp}++ },
         );
         is($seen, {action => 1, success => 1, comp => 1}, "Saw everything but fail");
@@ -305,7 +302,7 @@ do_for_all_dbs {
         $con->txn(
             action        => sub { $seen->{action}++; $_[0]->rollback },
             on_success    => sub { $seen->{success}++ },
-            on_fail       => sub { $seen->{fail}++ },
+            on_failure    => sub { $seen->{fail}++ },
             on_completion => sub { $seen->{comp}++ },
         );
         is($seen, {action => 1, fail => 1, comp => 1}, "Saw everything but success");
@@ -325,7 +322,7 @@ do_for_all_dbs {
                 $con->txn(
                     action        => sub { $seen->{action}++; die "oops" },
                     on_success    => sub { $seen->{success}++ },
-                    on_fail       => sub { $seen->{fail}++ },
+                    on_failure    => sub { $seen->{fail}++ },
                     on_completion => sub { $seen->{comp}++ },
                 );
                 1;
@@ -344,11 +341,8 @@ do_for_all_dbs {
         });
 
         $con->txn(sub {
-            like(
-                dies { $row->update({name => 'FF'}) },
-                qr/This row was fetched outside of the current transaction stack/,
-                "Did not refresh row after its txn was done, new txn needs a refresh"
-            );
+            ok(lives { $row->update({name => 'FF'}) }, 'stable facade can be used in a later transaction');
+            is($row->field('name'), 'FF', 'later transaction sees its updated state');
         });
     };
 
@@ -364,16 +358,13 @@ do_for_all_dbs {
     };
 
     subtest before_txn => sub {
-        my $row = $s->insert({name => 'g'});
-        $row->update({name => 'G'});
-        is($row->field('name'), 'G', "Updated Row");
+        my $row = $s->insert({name => 'h'});
+        $row->update({name => 'H'});
+        is($row->field('name'), 'H', "Updated Row");
 
         $con->txn(sub {
-            like(
-                dies { $row->update({name => 'GG'}) },
-                qr/This row was fetched outside of the current transaction stack/,
-                "Did not refresh row after its txn was done, new txn needs a refresh"
-            );
+            ok(lives { $row->update({name => 'HH'}) }, 'base facade resolves automatically inside a transaction');
+            is($row->field('name'), 'HH', 'transaction state is visible through the same facade');
         });
     };
 

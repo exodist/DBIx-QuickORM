@@ -83,6 +83,57 @@ subtest weak_lineage_sweep_is_bounded => sub {
     ) or diag explain $summary;
 };
 
+subtest weak_identity_sweep_is_bounded => sub {
+    my $base  = build_scope(kind => 'base');
+    my $count = 2_000;
+    for my $id (1 .. $count) {
+        my $row = Local::ScopeRow->new;
+        $base->register_identity($source, [$id], $row);
+    }
+
+    my $identity = scope_summary($base)->{identity};
+    is($identity->{live}, 0, 'the identity map retains no facade strongly');
+    ok(
+        $identity->{dead} < $count / 4,
+        'amortized sweeping keeps dead identity slots bounded',
+    ) or diag explain $identity;
+};
+
+subtest repeated_identity_reads_keep_one_effect => sub {
+    my $base  = build_scope(kind => 'base');
+    my $child = build_scope(kind => 'root', parent => $base);
+    my $row   = Local::ScopeRow->new;
+
+    $child->register_identity($source, [1], $row) for 1 .. 2_000;
+    is(scope_summary($child)->{effects}, 1, 'repeated reads do not grow duplicate install effects');
+};
+
+subtest base_identity_tombstones_do_not_accumulate => sub {
+    my $base  = build_scope(kind => 'base');
+    my $count = 2_000;
+
+    $base->tombstone_identity($source, [$_]) for 1 .. $count;
+    is(
+        scope_summary($base)->{identity}->{tombstones},
+        0,
+        'base identity removals do not retain tombstones',
+    );
+
+    my $row = Local::ScopeRow->new;
+    $base->register_identity($source, [0], $row);
+    $base->move_identity($source, [$_ - 1], [$_], $row) for 1 .. $count;
+
+    my $identity = scope_summary($base)->{identity};
+    is($identity->{tombstones}, 0, 'base rekeys do not retain old identities as tombstones');
+    is($identity->{live},       1, 'the final rekeyed identity remains live');
+    ref_is($base->lookup_identity($source, [$count]), $row, 'the final identity resolves its facade');
+
+    $base->invalidate_key($source, [$_]) for 1 .. $count;
+    my $summary = scope_summary($base);
+    is($summary->{identity}->{tombstones}, 0, 'base invalidations do not retain tombstones');
+    is($summary->{invalidated_keys},       0, 'base invalidations do not retain ancestor masks');
+};
+
 subtest identity_ancestry_and_rollback => sub {
     my $base  = build_scope(kind => 'base');
     my $row   = Local::ScopeRow->new;
@@ -99,6 +150,30 @@ subtest identity_ancestry_and_rollback => sub {
     is(scope_summary($child)->{status}, 'rolled_back', 'child reports confirmed rollback');
 };
 
+subtest transaction_inheritance_stops_before_base => sub {
+    my $base  = build_scope(kind => 'base');
+    my $root  = build_scope(kind => 'root', parent => $base);
+    my $row   = Local::ScopeRow->new;
+    my $state = build_state({id => 1, name => 'base only'});
+    $base->install_state($row, 'base-lineage', $state);
+
+    my $savepoint = build_scope(kind => 'savepoint', parent => $root);
+    is(
+        $savepoint->inherit_state($row, 'base-lineage'),
+        undef,
+        'a nested transaction does not inherit through an empty root into base',
+    );
+
+    my $root_state = $state->clone_for_child;
+    $root_state->invalidate('stale root observation');
+    $root->install_state($row, 'base-lineage', $root_state);
+    is(
+        $savepoint->inherit_state($row, 'base-lineage'),
+        undef,
+        'an invalid transaction ancestor is not cloned',
+    );
+};
+
 subtest exact_state_commit => sub {
     my $base         = build_scope(kind => 'base');
     my $row          = Local::ScopeRow->new;
@@ -106,7 +181,8 @@ subtest exact_state_commit => sub {
     $base->install_state($row, 'lineage-2', $parent_state);
 
     my $child       = build_scope(kind => 'root', parent => $base);
-    my $child_state = $child->inherit_state($row, 'lineage-2');
+    my $child_state = $parent_state->clone_proposal_for_child;
+    $child->install_state($row, 'lineage-2', $child_state);
     $child_state->observe(stored => {id => 1, name => 'Augusta'}, replace => 1);
     $child_state->stage_raw(name => 'pending name');
 
@@ -131,7 +207,9 @@ subtest rollback_discards_state => sub {
     my $parent_state = build_state({id => 1, name => 'Ada'});
     $base->install_state($row, 'lineage-3', $parent_state);
 
-    my $child = build_scope(kind => 'savepoint', parent => $base);
+    my $root = build_scope(kind => 'root', parent => $base);
+    $root->install_state($row, 'lineage-3', $parent_state->clone_for_child);
+    my $child = build_scope(kind => 'savepoint', parent => $root);
     $child->inherit_state($row, 'lineage-3')->observe(stored => {id => 1, name => 'child'}, replace => 1);
     $child->doom('inner work failed');
     $child->finish_rollback;
@@ -175,6 +253,69 @@ subtest invalidated_claim_apply_matches_preflight => sub {
     ok(lives { $child->finish_commit($plan) }, 'preflighted invalidated claim applies without a late collision');
     ok(!$parent_state->valid,                  'the stale parent facade is invalidated');
     ref_is($base->lookup_identity($source, [7]), $fresh_row, 'the fresh facade owns the committed identity');
+};
+
+subtest deferred_identity_transitions => sub {
+    my $base  = build_scope(kind => 'base');
+    my $row_a = Local::ScopeRow->new;
+    my $row_b = Local::ScopeRow->new;
+    $base->register_identity($source, [1], $row_a);
+    $base->register_identity($source, [2], $row_b);
+
+    my $swap = build_scope(kind => 'root', parent => $base);
+    $swap->move_identity($source, [1], [2], $row_a);
+    $swap->move_identity($source, [2], [1], $row_b);
+    $swap->finish_commit($swap->prepare_merge);
+    ref_is($base->lookup_identity($source, [1]), $row_b, 'a complete key swap installs the second facade');
+    ref_is($base->lookup_identity($source, [2]), $row_a, 'a complete key swap installs the first facade');
+
+    my $replace = build_scope(kind => 'root', parent => $base);
+    $replace->tombstone_identity($source, [1], $row_b);
+    $replace->move_identity($source, [2], [1], $row_a);
+    $replace->finish_commit($replace->prepare_merge);
+    ref_is($base->lookup_identity($source, [1]), $row_a, 'a delete can vacate the destination of a rekey');
+    is($base->lookup_identity($source, [2]), undef, 'the replaced source identity stays hidden');
+};
+
+subtest nested_effects_reach_base => sub {
+    my $base = build_scope(kind => 'base');
+    my $row  = Local::ScopeRow->new;
+    $base->register_identity($source, [1], $row);
+
+    my $root = build_scope(kind => 'root', parent => $base);
+    $root->move_identity($source, [1], [2], $row);
+    my $savepoint = build_scope(kind => 'savepoint', parent => $root);
+    $savepoint->move_identity($source, [2], [3], $row);
+    $savepoint->finish_commit($savepoint->prepare_merge);
+    $root->finish_commit($root->prepare_merge);
+
+    is($base->lookup_identity($source, [1]), undef, 'the original key remains vacated');
+    is($base->lookup_identity($source, [2]), undef, 'the intermediate key remains vacated');
+    ref_is($base->lookup_identity($source, [3]), $row, 'the final nested identity reaches base');
+};
+
+subtest invalidation_is_transactional => sub {
+    my $base  = build_scope(kind => 'base');
+    my $row   = Local::ScopeRow->new;
+    my $state = build_state({id => 1, name => 'Ada'});
+    $base->install_state($row, 'lineage-invalidation', $state);
+    $base->register_identity($source, [1], $row);
+
+    my $rollback = build_scope(kind => 'root', parent => $base);
+    my $local    = $state->clone_for_child;
+    $rollback->install_state($row, 'lineage-invalidation', $local);
+    $rollback->invalidate_key($source, [1]);
+    ok(!$local->valid, 'key invalidation reaches inherited local state');
+    ok($state->valid,  'child invalidation does not mutate parent state');
+    $rollback->finish_rollback;
+    ref_is($base->lookup_identity($source, [1]), $row, 'rollback preserves the parent identity');
+
+    my $commit = build_scope(kind => 'root', parent => $base);
+    $commit->install_state($row, 'lineage-invalidation', $state->clone_for_child);
+    $commit->invalidate_key($source, [1]);
+    $commit->finish_commit($commit->prepare_merge);
+    ok(!$state->valid, 'committed invalidation reaches parent state');
+    is($base->lookup_identity($source, [1]), undef, 'committed invalidation hides the parent identity');
 };
 
 subtest unknown_outcome_discards_child => sub {

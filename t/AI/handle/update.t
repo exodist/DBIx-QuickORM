@@ -2,7 +2,7 @@ use Test2::V0;
 use DBI;
 use File::Temp qw/tempdir/;
 
-# Under the base (non-caching) RowManager a row-bound update never passed the
+# Without connection-level deduplication, a row-bound update never passed the
 # row object through to the state layer, so the caller's row kept its stale
 # stored data (and its pending changes) after a save.
 
@@ -24,10 +24,12 @@ my $dsn = "dbi:SQLite:dbname=$dir/update.sqlite";
 
 my $con = DBIx::QuickORM->quick(
     credentials => {dsn => $dsn},
-    row_manager => 'DBIx::QuickORM::RowManager',
+    dedup       => 0,
+    cache       => 0,
 );
 
-ok(!$con->state_does_cache, "using the base non-caching row manager");
+ok(!$con->dedup, 'deduplication is disabled');
+ok(!$con->cache, 'caching is disabled');
 
 my $h   = $con->handle('example');
 my $row = $h->insert({name => 'a'});

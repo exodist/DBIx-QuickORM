@@ -107,15 +107,9 @@ do_for_all_dbs {
     $a_row->field(name => 'aa');
     $con->dbh->do("UPDATE example SET name = 'ax' WHERE id = 2");
     $a_row->refresh;
-    like(
-        $a_row->row_data,
-        {
-            stored      => {name => 'ax'},
-            pending_raw => {name => 'aa'},
-            desync      => {name => 1},
-        },
-        "Row is desynced, pending changes were made before a refresh showed changes",
-    );
+    is($a_row->stored_data->{name},      'ax',        'refresh records the changed stored value');
+    is($a_row->pending_raw_data->{name}, 'aa',        'refresh preserves the pending value');
+    is($a_row->desynced_data,            {name => 1}, 'refresh marks the pending field desynchronized');
 
     {
         my $a_row2;
@@ -133,19 +127,6 @@ do_for_all_dbs {
             ref_is($a_row2, $a_row, "Got the row");
         }
 
-        {
-            local $s->connection->manager->{cache}->{$s->source->source_orm_name}->{2};    # Remove from cache
-            ok($a_row2 = $s->by_id(2), "Fetched row");
-            ref_is_not($a_row2, $a_row, "Not the previously cached copy, newly fetched (single id)");
-
-            delete $s->connection->manager->{cache}->{$s->source->source_orm_name}->{2};    # Remove from cache
-            ok($a_row2 = $s->by_id([2]), "Fetched row");
-            ref_is_not($a_row2, $a_row, "Not the previously cached copy, newly fetched (array id)");
-
-            delete $s->connection->manager->{cache}->{$s->source->source_orm_name}->{2};    # Remove from cache
-            ok($a_row2 = $s->by_id({id => 2}), "Fetched row");
-            ref_is_not($a_row2, $a_row, "Not the previously cached copy, newly fetched (hash id)");
-        }
     }
 
     my $b_uuid = DBIx::QuickORM::Type::UUID->new;

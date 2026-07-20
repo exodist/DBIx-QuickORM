@@ -58,6 +58,7 @@ subtest non_returning_insert_preserves_supplied_pk => sub {
         package DBIx::QuickORM::Dialect::SQLite::NoReturningInsert;
         use parent -norequire, 'DBIx::QuickORM::Dialect::SQLite';
         sub supports_returning_insert { 0 }
+        sub supports_returning_update { 0 }
     }
 
     bless $con2->dialect, 'DBIx::QuickORM::Dialect::SQLite::NoReturningInsert';
@@ -70,6 +71,22 @@ subtest non_returning_insert_preserves_supplied_pk => sub {
     my $again = $h2->by_id('abc');
     ref_is($again, $row, "identity cache is keyed under the supplied primary key");
     is($h2->count, 1, "only the inserted row exists");
+
+    my @sql;
+    $con2->dbh->sqlite_trace(sub { push @sql => $_[0] });
+    my $refreshed = $h2->insert_and_refresh({id => 'def', name => 'refreshed'});
+    is($refreshed->field('name'), 'refreshed', 'non-returning insert refreshes the row');
+    ok(grep(m/^BEGIN\b/i,  @sql), 'insert and refresh opens an internal transaction');
+    ok(grep(m/^COMMIT\b/i, @sql), 'insert and refresh commits its internal transaction');
+
+    @sql = ();
+    $con2->txn(sub {
+        $refreshed->literal_field(name => q{upper('changed')});
+        $refreshed->save;
+    });
+    ok(grep(m/^SAVEPOINT\b/i, @sql), 'literal update and refresh opens an internal child boundary');
+    is($refreshed->field('name'), 'CHANGED', 'literal update retains the refreshed database value');
+    $con2->dbh->sqlite_trace(undef);
 };
 
 subtest pk_update_to_zero_rekeys_cache => sub {
@@ -87,8 +104,8 @@ subtest pk_update_to_zero_rekeys_cache => sub {
     my $row = $h2->insert({id => 50, name => 'fifty'});
     $h2->where({id => 50})->update({id => 0});
 
-    ok(!$con2->state_cache_lookup($h2->source, [50]), "old pk is no longer cached after a pk change to 0");
-    ref_is($con2->state_cache_lookup($h2->source, [0]), $row, "row moved to pk 0 in the cache");
+    is($h2->by_id(50), undef, 'old primary key is absent after a change to zero');
+    ref_is($h2->by_id(0), $row, 'zero primary key resolves to the retained facade');
     is($row->field('id'), 0, "row identity reflects the new pk 0");
 };
 

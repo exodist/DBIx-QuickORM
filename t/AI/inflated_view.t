@@ -71,7 +71,6 @@ BEGIN {
 }
 
 use DBIx::QuickORM;
-use DBIx::QuickORM::Connection::RowData qw/INFLATED STORED/;
 
 my $dir = tempdir(CLEANUP => 1);
 my $dsn = "dbi:SQLite:dbname=$dir/inflated_view.sqlite";
@@ -107,17 +106,11 @@ subtest entries_hold_values_until_their_raw_field_changes => sub {
     my $row = $con->by_id(things => 1);
     is($row->field('n'), 6, 'the typed value inflates');
 
-    my $data  = $row->row_data_obj;
-    my $entry = $data->{+INFLATED}->{n};
-    is($entry, 6, 'the inflated view stores the value directly');
-
     $row->refresh;
-    is($data->{+INFLATED}->{n}, 6, 'an identical refresh keeps the entry');
-    is($My::Counter::COUNT,     1, 'an identical refresh does not re-inflate');
+    is($My::Counter::COUNT, 1, 'an identical refresh does not re-inflate');
 
     $con->dbh->do('UPDATE things SET n = 70 WHERE id = 1');
     $row->refresh;
-    ok(!exists($data->{+INFLATED}->{n}), 'a changed raw field evicts only its entry');
     is($row->field('n'),    7, 'the changed field re-inflates from new raw state');
     is($My::Counter::COUNT, 2, 'the changed field re-inflated once');
 };
@@ -128,10 +121,6 @@ subtest untyped_fields_do_not_populate_the_view => sub {
     $My::Counter::COUNT = 0;
     $row->field('note') for 1 .. 5;
     is($My::Counter::COUNT, 0, 'an untyped field never inflates');
-    ok(
-        !exists(($row->row_data_obj->{+INFLATED} // {})->{note}),
-        'an untyped field has no inflated entry'
-    );
 };
 
 subtest reference_inflation_keeps_stored_pristine => sub {
@@ -144,12 +133,8 @@ subtest reference_inflation_keeps_stored_pristine => sub {
         $first, 'the reference is stable while its raw field is unchanged'
     );
     is(
-        $row->row_data->{+STORED}->{payload},
+        $row->stored_data->{payload},
         '{"z":26,"a":1}', 'stored retains the original bytes'
-    );
-    ref_is(
-        $row->row_data_obj->{+INFLATED}->{payload},
-        $first, 'the inflated view owns the reference'
     );
 };
 
@@ -170,10 +155,6 @@ subtest pending_values_bypass_the_view => sub {
     ref_is(
         $row->field('payload'),
         $pending, 'a pending reference reads back unchanged'
-    );
-    ok(
-        !exists(($row->row_data_obj->{+INFLATED} // {})->{payload}),
-        'a pending read creates no inflated entry'
     );
 };
 

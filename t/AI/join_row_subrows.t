@@ -24,7 +24,7 @@ require DBIx::QuickORM::Join::Row;
     sub field      { "$_[0]->{tag}:$_[1]" }
 }
 
-# Build a Join::Row directly (its real init needs a live connection/manager);
+# Build a Join::Row directly; its real init needs a live connection.
 # 'c' is intentionally absent from by_alias to model a LEFT-JOIN miss. Note
 # Join::Row stores source/connection as closures (source() calls the slot).
 sub join_row {

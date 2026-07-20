@@ -57,7 +57,7 @@ subtest pid_recorded => sub {
     ok($con->pid_check, "pid_check passes in the establishing process");
 };
 
-subtest reconnect_in_place_preserves_object_and_cache => sub {
+subtest reconnect_in_place_advances_row_epoch => sub {
     my $con = connect_orm();
 
     my $row = $con->handle('users')->one(user_id => 1);
@@ -72,13 +72,11 @@ subtest reconnect_in_place_preserves_object_and_cache => sub {
     ref_is_not($con->dbh, $old_dbh, "the underlying dbh was swapped for a fresh one");
     is($con->pid, $$, "pid still recorded after reconnect");
 
-    # The cache lives on the manager, which is preserved across in-place reconnect.
-    my $cached = $con->state_cache_lookup('users', {user_id => 1});
-    ref_is($cached, $row, "the row cache is preserved across an in-place reconnect");
+    ok(!$row->is_valid, 'a facade from the old connection epoch is invalid');
 
-    # The new handle is usable.
     my $again = $con->handle('users')->one(user_id => 1);
-    ref_is($again, $row, "queries still work and return the cached identity after reconnect");
+    ref_is_not($again, $row, 'the new connection epoch builds a fresh facade');
+    is($again->field('name'), 'bob', 'the new handle is usable');
 };
 
 subtest transaction_state_reflected => sub {

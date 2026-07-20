@@ -17,7 +17,7 @@ my $dir = tempdir(CLEANUP => 1);
 my $dsn = "dbi:SQLite:dbname=$dir/stable-row.sqlite";
 my $dbh = DBI->connect($dsn, '', '', {RaiseError => 1, PrintError => 0});
 $dbh->do('CREATE TABLE artists (id INTEGER PRIMARY KEY, name TEXT, note TEXT)');
-$dbh->do('CREATE TABLE events (kind TEXT, detail TEXT)');
+$dbh->do('CREATE TABLE events (kind TEXT UNIQUE, detail TEXT)');
 $dbh->do("INSERT INTO artists (id, name, note) VALUES (1, 'Ada', 'first')");
 $dbh->do("INSERT INTO events (kind, detail) VALUES ('show', 'opening')");
 $dbh->disconnect;
@@ -88,7 +88,8 @@ subtest detached_results_are_immutable => sub {
         source  => $events,
         fetched => {kind => 'show', detail => 'opening'},
     );
-    ok($event->_detached, 'a primary-key-less table produces detached rows');
+    ok($event->_detached,       'a primary-key-less table produces detached rows');
+    ok($events->unique->{kind}, 'the detached table still has an arbitrary unique constraint');
     like(
         dies { $event->update(detail => 'closed') },
         qr/Detached row snapshots are immutable/,
@@ -111,6 +112,20 @@ subtest snapshot_is_detached => sub {
         dies { $snapshot->delete },
         qr/Detached row snapshots are immutable/,
         'snapshot rejects database mutation',
+    );
+
+    my $pending = ['independent'];
+    $row->raw_field(note => $pending);
+    my $pending_snapshot = $row->snapshot;
+    push @$pending => 'mutated';
+    is($pending_snapshot->raw_field('note'), ['independent'], 'snapshot raw values are deeply independent');
+    $row->discard;
+
+    $row->literal_field(note => q{upper('computed')});
+    like(
+        dies { $row->snapshot },
+        qr/Cannot snapshot a row with pending SQL literal fields/,
+        'snapshot rejects a proposal whose value is not known until execution',
     );
 };
 

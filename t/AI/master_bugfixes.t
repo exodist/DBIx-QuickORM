@@ -124,7 +124,7 @@ subtest invalidate_preserves_falsy_reason => sub {
     my $con = fresh_con;
     my $row = $con->insert(users => {id => 1, email => 'zero@x.com'});
 
-    $con->state_invalidate(source => $con->source('users'), row => $row, reason => 0);
+    $row->invalidate(0);
 
     my $err = dies { $row->field('email') };
     like($err, qr/\(Reason: 0\)/, 'an explicit reason of 0 survives to the invalid-row error');
@@ -132,10 +132,9 @@ subtest invalidate_preserves_falsy_reason => sub {
 
     # The row validity predicates are real booleans, independent of the
     # reason's truthiness: a row invalidated with reason 0 must not read as
-    # valid. RowData->invalid keeps its documented reason-returning contract.
-    is($row->is_valid,              0, 'a reason-0 row is not valid');
-    is($row->is_invalid,            1, 'a reason-0 row reports is_invalid true');
-    is($row->row_data_obj->invalid, 0, 'RowData->invalid still returns the recorded (falsy) reason');
+    # valid.
+    is($row->is_valid,   0, 'a reason-0 row is not valid');
+    is($row->is_invalid, 1, 'a reason-0 row reports is_invalid true');
 };
 
 subtest handle_fields_copy_from_source_memo => sub {
