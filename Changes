@@ -1,6 +1,7 @@
 {{$NEXT}}
 
     Features:
+    - Automatic retry now uses transient database categories plus confirmed transaction provenance, supports retry_if overrides, and rethrows exact final errors with native retry context.
     - Managed transaction and savepoint failures are classified, exact single errors retain identity, and independent body, boundary, recovery, or callback failures propagate as structured aggregates.
     - Deferred async and aside failures are classified, and forked queries transport native database exceptions back to the parent without promoting other child errors.
     - Runtime prepare, execute, and fetch failures now become classified database exceptions; dbh_call provides the same boundary for one explicit DBI call.
@@ -27,6 +28,7 @@
     Bug Fixes:
     - Transaction setup recovery preserves facade-construction and rollback exceptions structurally instead of stringifying them.
     - dbh_call rejects PostgreSQL SET SESSION CHARACTERISTICS transaction control alongside the other transaction-management statements.
+    - Retry context now says when a transaction committed and replay is inapplicable instead of implying that rollback provenance failed.
     - Database error classification recognizes SQLite ROWID conflicts, MySQL duplicate keys, and MySQL-family shutdown or killed-connection codes.
     - Aggregate exception text marks only the first matching scalar error as primary when duplicate errors are present.
     - Classified database boundaries always preserve the actual driver error text, even if conflicting message metadata is supplied.

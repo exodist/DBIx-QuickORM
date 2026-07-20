@@ -756,11 +756,10 @@ sub current_txn {
 
 =item $con->auto_retry_txn(%params, action => sub { my $txn = shift; ... })
 
-Run the specified action in a transaction, retry if an exception is thrown.
-
-This is a convenience method that boils down to:
-
-    $con->auto_retry(sub { $con->txn(sub { ... }) });
+Run the specified action in a fresh transaction for each attempt. By default,
+retry only a native transient database exception after the transaction
+controller confirms that the complete attempt rolled back without another
+error.
 
 C<< count => $NUM >> can be used to specify a maximum number of retries, the
 default is 1. A count of C<0> means no retries (a single attempt); a negative
@@ -772,6 +771,14 @@ never what a retry wrapper should silently do).
 
 All other params are passed to C<txn()>.
 
+C<< retry_if => sub { my ($error) = @_; ... } >> replaces the default category
+test, but cannot override unsafe transaction provenance. The callback receives
+the original action error. If it throws, its exception propagates.
+
+On final failure the exact propagated value is rethrown. A native QuickORM
+exception is enriched in place with the actual retry count and readable retry
+context before it escapes.
+
 =cut
 
 sub auto_retry_txn {
@@ -779,16 +786,21 @@ sub auto_retry_txn {
     $self->pid_check;
     $self->async_check;
 
-    my ($count, $params) = $self->_auto_retry_txn_params(@_);
+    my ($count, $retry_if, $params) = $self->_auto_retry_txn_params(@_);
+    croak "auto_retry_txn 'retry_if' must be a coderef"
+        if defined($retry_if) && ref($retry_if) ne 'CODE';
     $count = $self->_normalize_retry_count($count);
     croak "Cannot use auto_retry_txn inside a transaction" if $self->in_txn;
     croak "auto_retry_txn requires an 'action' coderef (got " . (defined($params->{action}) ? "'$params->{action}'" : 'none') . ")"
         unless ref($params->{action}) eq 'CODE';
 
-    my $action = delete $params->{action};
-    my ($txn, $err);
-    for my $attempt (0 .. $count) {
-        undef $txn;
+    my $action       = delete $params->{action};
+    my $max_attempts = $count + 1;
+    my ($txn, $err, $attempts, $retries, $stop);
+    $retries = 0;
+    for my $attempt (1 .. $max_attempts) {
+        $attempts = $attempt;
+        $txn      = undef;
         local $@;
         my $ok = eval {
             $txn = $self->txn(
@@ -802,17 +814,41 @@ sub auto_retry_txn {
         };
         $err = $@;
         return $txn if $ok;
-        last        if $attempt == $count || !$txn || !$txn->_retryable;
+        if ($attempt == $max_attempts) {
+            $stop = 'exhausted';
+            last;
+        }
+        unless ($txn && $txn->_retryable) {
+            $stop =
+                  $txn && $txn->committed
+                ? 'transaction committed; replay not applicable'
+                : 'transaction provenance did not permit replay';
+            last;
+        }
 
-        warn "Error encountered in auto-retry transaction, will retry...\n Exception was: $err\n";
-        local $@;
-        my $alive = eval { $self->{+DBH} && $self->{+DBH}->ping ? 1 : 0 };
-        $self->reconnect unless $alive;
+        my $candidate = $txn->exception;
+        unless ($self->_retry_error_allowed($candidate, 'auto_retry_txn', $retry_if)) {
+            $stop = 'policy did not approve replay';
+            last;
+        }
+
+        if (my $recovery_error = $self->_recover_for_retry($candidate)) {
+            $err  = $self->_retry_recovery_error($candidate, $recovery_error, 'rolled_back');
+            $stop = 'recovery failed';
+            last;
+        }
+
+        $retries++;
+        $self->_warn_retry('auto_retry_txn', $candidate, $attempt + 1, $max_attempts);
     }
 
-    croak "auto_retry_txn committed, but a post-commit callback failed: $err"
-        if $txn && $txn->committed;
-    croak "auto_retry_txn did not succeed (attempted " . ($count + 1) . " times). Last exception: $err";
+    $self->_throw_retry_error(
+        $err,
+        helper   => 'auto_retry_txn',
+        attempts => $attempts,
+        retries  => $retries,
+        stop     => $stop,
+    );
 }
 
 ###########################
@@ -829,10 +865,20 @@ sub auto_retry_txn {
 
 =item $res = $con->auto_retry($count, sub { ... })
 
-Run the provided sub multiple times until it succeeds or the count is exceeded.
-Default count is 1; C<0> means no retries (a single attempt); a negative or
-non-integer count croaks. An exception will be thrown if it never succeeds. Cannot be
-used inside a transaction.
+=item $res = $con->auto_retry(\%params, sub { ... })
+
+Run a replay-safe callback until it succeeds or retry policy stops it. Default
+policy accepts native deadlock, serialization-failure, and lock-timeout
+exceptions. Connection loss requires an explicit C<retry_if> because the
+failed operation may already have completed.
+
+Default C<count> is 1; C<0> means no retries (a single attempt); a negative or
+non-integer count croaks. A params hashref accepts C<count> and
+C<< retry_if => sub { my ($error) = @_; ... } >>. The callback cannot run
+inside a transaction.
+
+On final failure the exact error value is rethrown. Native QuickORM exceptions
+are enriched in place with actual retry count and readable context.
 
 Returns whatever the provided coderef returns; scalar context is always
 assumed.
@@ -840,34 +886,72 @@ assumed.
 =cut
 
 sub auto_retry {
-    my $self  = shift;
-    my $cb    = pop;
-    my $count = $self->_normalize_retry_count(shift);
+    my $self = shift;
+
+    my ($count, $retry_if, $cb);
+    if (@_ == 1 && ref($_[0]) eq 'CODE') {
+        $cb = $_[0];
+    }
+    elsif (@_ == 2 && ref($_[0]) eq 'HASH') {
+        my %params = %{$_[0]};
+        $cb       = $_[1];
+        $count    = delete $params{count};
+        $retry_if = delete $params{retry_if};
+        croak 'Unknown auto_retry parameter(s): ' . join(', ', sort keys %params) if keys %params;
+    }
+    elsif (@_ == 2) {
+        ($count, $cb) = @_;
+    }
+    else {
+        croak "auto_retry requires a callback";
+    }
+
+    croak "auto_retry requires a callback coderef" unless ref($cb) eq 'CODE';
+    croak "auto_retry 'retry_if' must be a coderef"
+        if defined($retry_if) && ref($retry_if) ne 'CODE';
+    $count = $self->_normalize_retry_count($count);
+
     $self->pid_check;
     $self->async_check;
 
     croak "Cannot use auto_retry inside a transaction" if $self->in_txn;
 
-    my ($ok, $out, $err);
-    for my $attempt (0 .. $count) {
-        $ok = eval { $out = $cb->(); 1 };
-        last if $ok;
+    my $max_attempts = $count + 1;
+    my ($out, $err, $attempts, $retries, $stop);
+    $retries = 0;
+    for my $attempt (1 .. $max_attempts) {
+        $attempts = $attempt;
+        local $@;
+        my $ok = eval { $out = $cb->(); 1 };
         $err = $@;
-        last if $attempt == $count;
-        warn "Error encountered in auto-retry, will retry...\n Exception was: $err\n";
+        return $out if $ok;
 
-        # ping() is driver-defined and may report a dead handle by throwing
-        # (RaiseError, or a DBI callback) rather than returning false; treat an
-        # exception as a failed ping so the reconnect happens instead of the
-        # raw ping error escaping and replacing the original error.
-        my $alive = $self->{+DBH} && eval { $self->{+DBH}->ping ? 1 : 0 };
-        $self->reconnect unless $alive;
+        if ($attempt == $max_attempts) {
+            $stop = 'exhausted';
+            last;
+        }
+        unless ($self->_retry_error_allowed($err, 'auto_retry', $retry_if)) {
+            $stop = 'policy did not approve replay';
+            last;
+        }
+
+        if (my $recovery_error = $self->_recover_for_retry($err)) {
+            $err  = $self->_retry_recovery_error($err, $recovery_error);
+            $stop = 'recovery failed';
+            last;
+        }
+
+        $retries++;
+        $self->_warn_retry('auto_retry', $err, $attempt + 1, $max_attempts);
     }
 
-    croak "auto_retry did not succeed (attempted " . ($count + 1) . " times). Last exception: $err"
-        unless $ok;
-
-    return $out;
+    $self->_throw_retry_error(
+        $err,
+        helper   => 'auto_retry',
+        attempts => $attempts,
+        retries  => $retries,
+        stop     => $stop,
+    );
 }
 
 =pod
@@ -1293,6 +1377,30 @@ undefined count defaults to 1. C<0> is a valid count meaning "no retries" (a
 single attempt). Anything that is not a non-negative integer croaks before the
 callback ever runs.
 
+=item $bool = $con->_retry_error_allowed($error, $helper, $retry_if)
+
+Apply an explicit retry policy or the helper's native database-category
+default.
+
+=item $error = $con->_recover_for_retry($trigger)
+
+Prepare the connection for another attempt, returning a recovery error on
+failure.
+
+=item $error = $con->_retry_recovery_error($trigger, $recovery)
+
+Combine a triggering failure and failed recovery without losing either value.
+
+=item $con->_warn_retry($helper, $error, $next_attempt, $max_attempts)
+
+Warn about an actual next attempt without allowing exception stringification
+to replace the original failure.
+
+=item $con->_throw_retry_error($error, %context)
+
+Append retry context to a native QuickORM exception, then rethrow the exact
+value.
+
 =cut
 
 sub _is_transaction_control_sql {
@@ -1329,12 +1437,118 @@ sub _normalize_retry_count {
     return $count + 0;
 }
 
+sub _retry_error_allowed {
+    my $self = shift;
+    my ($error, $helper, $retry_if) = @_;
+
+    return $retry_if->($error) ? 1 : 0 if $retry_if;
+    return 0 unless blessed($error) && $error->isa('DBIx::QuickORM::Exception::DB');
+    return $error->is_transient if $helper eq 'auto_retry_txn';
+    return 1                    if $error->is_deadlock || $error->is_serialization_failure || $error->is_lock_timeout;
+    return 0;
+}
+
+sub _recover_for_retry {
+    my $self = shift;
+    my ($trigger) = @_;
+
+    my $reconnect =
+           blessed($trigger)
+        && $trigger->isa('DBIx::QuickORM::Exception::DB')
+        && $trigger->is_connection_lost;
+
+    unless ($reconnect) {
+        my $alive;
+        local $@;
+        my $ping_ok = eval {
+            $alive = $self->{+DBH} && $self->{+DBH}->ping ? 1 : 0;
+            1;
+        };
+        my $ping_error = $@;
+        warn "Connection ping failed while preparing a retry: $ping_error" unless $ping_ok;
+        $reconnect = 1                                                     unless $ping_ok && $alive;
+    }
+
+    return undef unless $reconnect;
+
+    local $@;
+    my $ok = eval {
+        $self->reconnect;
+        1;
+    };
+    my $error = $@;
+    return $ok ? undef : $error;
+}
+
+sub _retry_recovery_error {
+    my $self = shift;
+    my ($trigger, $recovery, $outcome) = @_;
+
+    my @records = (
+        DBIx::QuickORM::Connection::Transaction->_error_record(
+            value     => $trigger,
+            phase     => 'body',
+            operation => 'action',
+        ),
+        DBIx::QuickORM::Connection::Transaction->_error_record(
+            value     => $recovery,
+            phase     => 'recovery',
+            operation => 'reconnect',
+        ),
+    );
+    return DBIx::QuickORM::Connection::Transaction->_error_from_records(
+        \@records,
+        outcome => $outcome,
+    );
+}
+
+sub _warn_retry {
+    my $self = shift;
+    my ($helper, $error, $next_attempt, $max_attempts) = @_;
+
+    my $display;
+    local $@;
+    my $ok = eval {
+        $display = "$error";
+        1;
+    };
+    my $string_error = $@;
+    $display = "Exception could not be stringified: $string_error" unless $ok;
+    $display =~ s{\s+\z}{};
+
+    warn "$helper will retry with attempt $next_attempt of $max_attempts. Exception was: $display\n";
+    return;
+}
+
+sub _throw_retry_error {
+    my $self = shift;
+    my ($error, %params) = @_;
+
+    my $helper       = $params{helper};
+    my $attempts     = $params{attempts};
+    my $retries      = $params{retries};
+    my $stop         = $params{stop} // 'policy did not approve replay';
+    my $state        = $stop eq 'exhausted' ? 'exhausted' : 'stopped';
+    my $detail       = $stop eq 'exhausted' ? ''          : "; $stop";
+    my $attempt_word = $attempts == 1       ? 'attempt'   : 'attempts';
+    my $retry_word   = $retries == 1        ? 'retry'     : 'retries';
+
+    if (blessed($error) && $error->isa('DBIx::QuickORM::Exception')) {
+        $error->_add_retry_context(
+            retry_count => $retries,
+            context     => "$helper $state after $attempts $attempt_word ($retries $retry_word$detail)",
+        );
+    }
+
+    die $error;
+}
+
 =pod
 
-=item ($count, \%params) = $con->_auto_retry_txn_params(@args)
+=item ($count, $retry_if, \%params) = $con->_auto_retry_txn_params(@args)
 
 Normalizes the supported C<auto_retry_txn> calling forms without validating
-the retry count or action.
+the retry count, policy, or action.
 
 =cut
 
@@ -1365,7 +1579,8 @@ sub _auto_retry_txn_params {
         $count  = delete $params{count};
     }
 
-    return ($count, \%params);
+    my $retry_if = delete $params{retry_if};
+    return ($count, $retry_if, \%params);
 }
 
 =pod

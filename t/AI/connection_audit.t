@@ -96,14 +96,13 @@ subtest auto_retry_terminal_failure => sub {
     my ($err, $warnings);
     $warnings = warns {
         $err = dies {
-            $con->auto_retry(2, sub { $calls++; die "always fails\n" })
+            $con->auto_retry({count => 2, retry_if => sub { 1 }}, sub { $calls++; die "always fails\n" })
         };
     };
 
-    is($calls,    3, "auto_retry attempted count + 1 times");
-    is($warnings, 2, "warned for each retry, but not for the terminal failure");
-    like($err, qr/auto_retry did not succeed \(attempted 3 times\)/, "terminal croak reports the attempt count");
-    like($err, qr/always fails/,                                     "terminal croak includes the last exception");
+    is($calls,    3,                "auto_retry attempted count + 1 times");
+    is($warnings, 2,                "warned for each retry, but not for the terminal failure");
+    is($err,      "always fails\n", "terminal failure is rethrown unchanged");
 };
 
 subtest handle_undef => sub {
