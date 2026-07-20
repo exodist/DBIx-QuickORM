@@ -17,7 +17,7 @@ L<DBIx::QuickORM>.
 
 A L<DBIx::QuickORM::Connection> is the live link between your code and the
 database: it holds the C<DBI> handle, a connection-local copy of the schema,
-the transaction stack, and the per-connection row cache. This guide covers how
+the transaction stack, and scoped Row identity and state. This guide covers how
 you obtain a connection, how it is reconnected, why connections cannot cross a
 C<fork>, and how the underlying database link is configured.
 
@@ -56,27 +56,26 @@ There are two distinct "reconnect" operations, and they behave differently.
     $con->reconnect;
 
 This swaps out the underlying C<DBI> handle for a fresh one B<on the same
-connection object>. The connection object itself - and therefore its row cache,
-schema, and the transaction stack - is preserved. The same C<$con> reference
-remains valid. This is what you use after a C<fork> (see below), and it is what
-C<auto_retry> uses internally to recover from a dropped link.
+connection object>. The schema and C<$con> reference remain valid, but
+reconnect starts a new Row epoch. Rows and unfinished iterators from the old
+epoch cannot observe data through the new handle. Reconnect croaks while a
+managed transaction is active.
 
 =head2 ORM->reconnect (drop and rebuild)
 
     my $con = $orm->reconnect;
 
 This drops the ORM's cached connection entirely and builds a new one from
-scratch, returning it. The old connection object - along with its row cache - is
-discarded. Any references you were holding to the previous connection now point
+scratch, returning it. Any references you were holding to the previous connection now point
 at the old, orphaned object, so re-fetch via C<< $orm->connection >>.
 
 To drop the cached connection without immediately rebuilding it, use
 C<< $orm->disconnect >>; the next call to C<< $orm->connection >> will build a
 fresh one lazily.
 
-In short: C<< $con->reconnect >> keeps everything except the C<dbh>, while
-C<< $orm->reconnect >> throws the whole connection (and its
-L<cache|DBIx::QuickORM::Manual::Caching>) away and starts over.
+In short: C<< $con->reconnect >> keeps the connection and schema but replaces
+the database handle and Row epoch. C<< $orm->reconnect >> replaces the entire
+connection.
 
 =head1 FORK SAFETY
 
@@ -91,7 +90,7 @@ The fix in a forked child is to reconnect in place:
     my $pid = fork // die "fork failed: $!";
     if ($pid == 0) {
         # child
-        $con->reconnect;   # gives the child its own dbh, keeps the cache
+        $con->reconnect;   # gives the child its own dbh and Row epoch
         ...
         exit 0;
     }
@@ -172,7 +171,7 @@ L<DBIx::QuickORM::DB> for the full set of configuration attributes.
 =item L<DBIx::QuickORM::Connection>
 
 The connection object itself: transactions, handles, async/aside/forked
-queries, and the state operations backing the row cache.
+queries, and Row invalidation.
 
 =item L<DBIx::QuickORM::ORM>
 
@@ -188,8 +187,7 @@ Transactions, savepoints, and automatic retry.
 
 =item L<DBIx::QuickORM::Manual::Caching>
 
-The per-connection row cache that reconnecting in place preserves and that
-C<< $orm->reconnect >> discards.
+Row identity, scoped state, query caching, and invalidation.
 
 =item L<DBIx::QuickORM::Manual::QuickStart>
 

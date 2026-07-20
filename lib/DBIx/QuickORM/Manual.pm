@@ -82,7 +82,7 @@ built-in types (JSON, UUID, ...), and writing your own type classes.
 
 =item L<DBIx::QuickORM::Manual::Caching>
 
-How the per-connection row cache keeps one copy of each row in memory.
+Row identity, transaction-scoped state, query caching, and invalidation.
 
 =item L<DBIx::QuickORM::Manual::Connections>
 
