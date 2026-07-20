@@ -1493,13 +1493,26 @@ sub _start_txn_scope {
     my $scope_ok    = eval { $scope = $self->_push_row_scope($boundary, internal => $params{internal}); 1 };
     my $scope_error = $@;
     unless ($scope_ok) {
-        my ($outcome, $recovery_errors) = $self->_txn_resolve_boundary($boundary, 'rolled_back');
+        my @records = DBIx::QuickORM::Connection::Transaction->_error_record(
+            value     => $scope_error,
+            phase     => 'scope',
+            operation => 'construct_scope',
+        );
+        my ($outcome, $recovery_records) = $self->_txn_resolve_boundary(
+            $boundary,
+            'rolled_back',
+            phase => 'recovery',
+        );
+        push @records => @$recovery_records if $recovery_records;
         if ($outcome eq 'unknown') {
             $self->_doom_managed_root('new transaction scope could not be constructed or recovered')
                 unless $boundary->{mode} eq 'root';
             $self->_quarantine_row_epoch if $boundary->{mode} eq 'root';
         }
-        croak join "\n" => grep { defined($_) && length($_) } $scope_error, @{$recovery_errors // []};
+        die DBIx::QuickORM::Connection::Transaction->_error_from_records(
+            \@records,
+            outcome => $outcome,
+        );
     }
 
     return ($boundary, $scope);
@@ -1537,7 +1550,17 @@ sub _recover_txn_facade_failure {
     my $txns = $self->{+TRANSACTIONS};
     splice @$txns, $transaction_depth if @$txns > $transaction_depth;
 
-    my ($outcome, $recovery_errors) = $self->_txn_resolve_boundary($boundary, 'rolled_back');
+    my @records = DBIx::QuickORM::Connection::Transaction->_error_record(
+        value     => $error,
+        phase     => 'scope',
+        operation => 'construct_facade',
+    );
+    my ($outcome, $recovery_records) = $self->_txn_resolve_boundary(
+        $boundary,
+        'rolled_back',
+        phase => 'recovery',
+    );
+    push @records => @$recovery_records if $recovery_records;
     $outcome eq 'rolled_back' ? $scope->finish_rollback : $scope->finish_unknown;
     pop @{$self->{+ROW_SCOPES}} if $self->{+ROW_SCOPES}->[-1] == $scope;
 
@@ -1547,7 +1570,10 @@ sub _recover_txn_facade_failure {
         $self->_quarantine_row_epoch if $boundary->{mode} eq 'root';
     }
 
-    croak join "\n" => grep { defined($_) && length($_) } $error, @{$recovery_errors // []};
+    die DBIx::QuickORM::Connection::Transaction->_error_from_records(
+        \@records,
+        outcome => $outcome,
+    );
 }
 
 =pod
@@ -1597,7 +1623,7 @@ sub _txn_begin {
         my $mode = $dialect->nested_txn_mode;
         if ($mode eq 'savepoint') {
             my $savepoint = "SAVEPOINT_${$}_" . $self->{+_SAVEPOINT_COUNTER}++;
-            $dialect->create_savepoint(savepoint => $savepoint);
+            $self->_txn_dialect_call('create_savepoint', 'savepoint', savepoint => $savepoint);
             return {mode => 'savepoint', savepoint => $savepoint};
         }
         return {mode => 'joined'} if $mode eq 'join_doom_parent';
@@ -1606,49 +1632,86 @@ sub _txn_begin {
 
     croak "A transaction is already open, but it is not controlled by DBIx::QuickORM" if $dialect->in_txn;
 
-    $dialect->start_txn;
+    $self->_txn_dialect_call('start_txn', 'begin');
     return {mode => 'root'};
 }
 
 =pod
 
-=item ($outcome, $errors) = $con->_txn_resolve_boundary($boundary, $wanted)
+=item $result = $con->_txn_dialect_call($method, $operation, @args)
+
+Invoke one transaction-control dialect method through the classified database
+boundary.
+
+=item ($outcome, $records) = $con->_txn_resolve_boundary($boundary, $wanted, %params)
 
 Resolves one database boundary and classifies failures without changing Row
-state.
+state. Errors are tagged at the point they are caught. C<phase> may mark the
+requested resolution as recovery work.
 
 =cut
 
-sub _txn_resolve_boundary {
+sub _txn_dialect_call {
     my $self = shift;
-    my ($boundary, $wanted) = @_;
-    return ($wanted, undef) if $boundary->{mode} eq 'joined';
+    my ($method, $operation, @args) = @_;
 
     my $dialect = $self->dialect;
-    my @errors;
+    my $dbh     = $self->{+DBH};
+    return $dialect->_dbi_call(
+        target    => $dialect,
+        method    => $method,
+        args      => [dbh => $dbh, @args],
+        dbh       => $dbh,
+        operation => $operation,
+    );
+}
+
+sub _txn_resolve_boundary {
+    my $self = shift;
+    my ($boundary, $wanted, %params) = @_;
+    return ($wanted, undef) if $boundary->{mode} eq 'joined';
+
+    my $phase = $params{phase} // 'boundary';
+    my @records;
+    my ($method, $operation);
+    if ($boundary->{mode} eq 'savepoint') {
+        ($method, $operation) =
+            $wanted eq 'committed'
+            ? ('commit_savepoint', 'release_savepoint')
+            : ('rollback_savepoint', 'rollback_savepoint');
+    }
+    else {
+        ($method, $operation) =
+            $wanted eq 'committed'
+            ? ('commit_txn', 'commit')
+            : ('rollback_txn', 'rollback');
+    }
+
     local $@;
     my $ok = eval {
-        if ($boundary->{mode} eq 'savepoint') {
-            my $method = $wanted eq 'committed' ? 'commit_savepoint' : 'rollback_savepoint';
-            $dialect->$method(savepoint => $boundary->{savepoint});
-        }
-        else {
-            my $method = $wanted eq 'committed' ? 'commit_txn' : 'rollback_txn';
-            $dialect->$method;
-        }
+        my @args = $boundary->{mode} eq 'savepoint' ? (savepoint => $boundary->{savepoint}) : ();
+        $self->_txn_dialect_call($method, $operation, @args);
         1;
     };
     my $err = $@;
     return ($wanted, undef) if $ok;
-    push @errors => $err;
+    push @records => DBIx::QuickORM::Connection::Transaction->_error_record(
+        value     => $err,
+        phase     => $phase,
+        operation => $operation,
+    );
 
-    return ('unknown', \@errors) unless $boundary->{mode} eq 'root' && $wanted eq 'committed';
+    return ('unknown', \@records) unless $boundary->{mode} eq 'root' && $wanted eq 'committed';
 
     local $@;
-    my $recovered      = eval { $dialect->rollback_txn; 1 };
+    my $recovered      = eval { $self->_txn_dialect_call('rollback_txn', 'rollback'); 1 };
     my $recovery_error = $@;
-    push @errors => $recovery_error unless $recovered;
-    return ($recovered ? 'rolled_back' : 'unknown', \@errors);
+    push @records => DBIx::QuickORM::Connection::Transaction->_error_record(
+        value     => $recovery_error,
+        phase     => 'recovery',
+        operation => 'rollback',
+    ) unless $recovered;
+    return ($recovered ? 'rolled_back' : 'unknown', \@records);
 }
 
 =pod

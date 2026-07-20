@@ -7,6 +7,8 @@ our $VERSION = '0.000029';
 use Carp qw/croak confess/;
 use Scalar::Util qw/blessed weaken/;
 
+use DBIx::QuickORM::Exception::Aggregate();
+
 use Object::HashBase qw{
     <id
     +connection
@@ -104,7 +106,8 @@ Undef while active or unknown; 1 after commit and 0 after rollback.
 
 =item errors
 
-The error(s) captured on failure.
+Arrayref of exact error values captured from the body, boundary, recovery, and
+callbacks in chronological order, or undef when none occurred.
 
 =item trace
 
@@ -432,18 +435,18 @@ sub commit {
 
 =pod
 
-=item ($ok, $errors) = $txn->terminate($outcome, $err)
+=item ($ok, $records) = $txn->terminate($outcome)
 
 Records C<committed>, C<rolled_back>, or C<unknown>, clears the local callback
-queues, then runs callbacks appropriate to the confirmed outcome. Returns a
-boolean and an arrayref of callback errors. Boolean outcomes remain accepted
-for compatibility with internal callers.
+queues, then runs callbacks appropriate to the confirmed outcome. Callback
+failures are returned as tagged internal records. Boolean outcomes remain
+accepted for compatibility with internal callers.
 
 =cut
 
 sub terminate {
     my $self = shift;
-    my ($outcome, $err) = @_;
+    my ($outcome) = @_;
     $outcome = $outcome ? 'committed' : 'rolled_back'
         unless defined($outcome) && !ref($outcome) && $outcome =~ m{^(?:committed|rolled_back|unknown)$};
 
@@ -452,19 +455,19 @@ sub terminate {
           $outcome eq 'committed'   ? 1
         : $outcome eq 'rolled_back' ? 0
         :                             undef;
-    $self->{+ERRORS} = $outcome eq 'committed' ? undef : $err;
 
-    my $todo =
-          $outcome eq 'committed'   ? $self->{+ON_SUCCESS}
-        : $outcome eq 'rolled_back' ? $self->{+ON_FAILURE}
-        :                             [];
-    $todo = [@{$todo // []}, @{$self->{+ON_COMPLETION} // []}];
+    my @todo;
+    push @todo => map { ['on_success', $_] } @{$self->{+ON_SUCCESS} // []}
+        if $outcome eq 'committed';
+    push @todo => map { ['on_failure', $_] } @{$self->{+ON_FAILURE} // []}
+        if $outcome eq 'rolled_back';
+    push @todo => map { ['on_completion', $_] } @{$self->{+ON_COMPLETION} // []};
 
     delete $self->{+ON_SUCCESS};
     delete $self->{+ON_FAILURE};
     delete $self->{+ON_COMPLETION};
 
-    return $self->_run_callbacks($todo, $self);
+    return $self->_run_callbacks(\@todo, $self);
 }
 
 =pod
@@ -569,14 +572,16 @@ sub after_completion {
 
 =item $txn->throw($err)
 
-Confesses with C<$err> annotated by where the transaction was started, noting
-when the throw happens during C<DESTROY>.
+Rethrows a reference unchanged. A plain error is annotated by where the
+transaction was started and by whether the throw happens during C<DESTROY>.
 
 =cut
 
 sub throw {
     my $self = shift;
     my ($err) = @_;
+
+    die $err if ref($err);
 
     my $trace = $self->{+TRACE} // [qw/unknown unknown unknown/];
     $err = "Transaction error in transaction started in $trace->[1] line $trace->[2]: $err";
@@ -654,6 +659,19 @@ Pops matching transaction and RowScope entries.
 
 Promotes or discards durable queues and runs local and root callbacks.
 
+=item $record = $class->_error_record(%params)
+
+Build an internal error record with C<value>, C<phase>, and C<operation>.
+
+=item $error = $class->_error_from_records(\@records, %params)
+
+Return the sole exact error value or construct an aggregate for multiple
+tagged failures.
+
+=item $record = $class->_primary_error_record(\@records)
+
+Select the failure that left the requested operation unresolved.
+
 =cut
 
 sub _build_finalizer {
@@ -662,18 +680,24 @@ sub _build_finalizer {
 
     my $ran = 0;
     return sub {
-        my ($txn, $body_ok, @errors) = @_;
-        @errors = grep { defined($_) && length($_) } @errors unless $body_ok;
-        @errors = () if $body_ok;
-        my $body_error_count = @errors;
+        my ($txn, $body_ok, $body_error) = @_;
+        my @records;
+        push @records => $class->_error_record(
+            value     => $body_error,
+            phase     => 'body',
+            operation => 'action',
+        ) unless $body_ok;
 
         return unless $class->_claim_finalization($connection, $txn, $scope, \$ran);
-        my ($outcome, $plan) = $class->_classify_outcome($connection, $boundary, $scope, $txn, $body_ok, \@errors);
+        my ($outcome, $plan) = $class->_classify_outcome($connection, $boundary, $scope, $txn, $body_ok, \@records);
         $class->_apply_scope_outcome($connection, $boundary, $scope, $outcome, $plan);
         my $parent = $class->_pop_boundary($connection, $txn, $scope);
-        $class->_run_outcome_callbacks($boundary, $txn, $parent, $outcome, \@errors);
+        $class->_run_outcome_callbacks($boundary, $txn, $parent, $outcome, \@records);
 
-        $txn->_set_retryable(!$txn->in_destroy && !$body_ok && $outcome eq 'rolled_back' && @errors == $body_error_count);
+        my $has_body_error  = grep { $_->{phase} eq 'body' } @records;
+        my $has_other_error = grep { $_->{phase} ne 'body' } @records;
+        $txn->_set_retryable(!$txn->in_destroy && !$body_ok && $outcome eq 'rolled_back' && $has_body_error && !$has_other_error);
+        $txn->{+ERRORS} = @records ? [map { $_->{value} } @records] : undef;
         $connection->_quarantine_row_epoch if $outcome eq 'unknown' && $boundary->{mode} eq 'root';
         $connection->_unwind_abandoned_scopes;
 
@@ -682,8 +706,8 @@ sub _build_finalizer {
             return;
         }
 
-        return if $body_ok && $outcome ne 'unknown' && !@errors;
-        $txn->throw(join "\n" => grep { defined($_) && length($_) } @errors);
+        return unless @records;
+        $txn->throw($class->_error_from_records(\@records, outcome => $outcome));
     };
 }
 
@@ -735,7 +759,7 @@ sub _claim_finalization {
 
 sub _classify_outcome {
     my $class = shift;
-    my ($connection, $boundary, $scope, $txn, $body_ok, $errors) = @_;
+    my ($connection, $boundary, $scope, $txn, $body_ok, $records) = @_;
     my $outcome = $body_ok && !$txn->aborted ? 'committed' : 'rolled_back';
 
     my $database_active;
@@ -744,9 +768,13 @@ sub _classify_outcome {
     my $alignment_error = $@;
     unless ($alignment_ok && $database_active) {
         $outcome = 'unknown';
-        push @$errors => $alignment_ok
+        push @$records => $class->_error_record(
+            value => $alignment_ok
             ? 'The database transaction ended outside DBIx::QuickORM'
-            : $alignment_error;
+            : $alignment_error,
+            phase     => 'alignment',
+            operation => 'transaction_state',
+        );
     }
 
     my $rollback_only = $scope->rollback_only;
@@ -754,7 +782,11 @@ sub _classify_outcome {
     $rollback_only = $root->rollback_only if !defined($rollback_only) && $root;
     if ($outcome eq 'committed' && defined $rollback_only) {
         $outcome = 'rolled_back';
-        push @$errors => "Transaction is rollback-only: $rollback_only";
+        push @$records => $class->_error_record(
+            value     => "Transaction is rollback-only: $rollback_only",
+            phase     => 'alignment',
+            operation => 'rollback_only',
+        );
     }
 
     my $plan;
@@ -764,13 +796,17 @@ sub _classify_outcome {
         my $err = $@;
         unless ($ok) {
             $outcome = 'rolled_back';
-            push @$errors => $err;
+            push @$records => $class->_error_record(
+                value     => $err,
+                phase     => 'scope',
+                operation => 'prepare_merge',
+            );
         }
     }
 
     if ($outcome ne 'unknown') {
-        my ($confirmed, $db_errors) = $connection->_txn_resolve_boundary($boundary, $outcome);
-        push @$errors => @$db_errors if $db_errors;
+        my ($confirmed, $db_records) = $connection->_txn_resolve_boundary($boundary, $outcome);
+        push @$records => @$db_records if $db_records;
         $outcome = $confirmed;
     }
 
@@ -813,19 +849,69 @@ sub _pop_boundary {
 
 sub _run_outcome_callbacks {
     my $class = shift;
-    my ($boundary, $txn, $parent, $outcome, $errors) = @_;
+    my ($boundary, $txn, $parent, $outcome, $records) = @_;
 
     if    ($outcome eq 'committed' && $parent) { $txn->_promote_durable_to($parent) }
     elsif ($boundary->{mode} ne 'root')        { $txn->_discard_durable }
 
-    my ($callbacks_ok, $callback_errors) = $txn->terminate($outcome, $errors);
-    push @$errors => @$callback_errors unless $callbacks_ok;
+    my ($callbacks_ok, $callback_records) = $txn->terminate($outcome);
+    push @$records => @$callback_records unless $callbacks_ok;
 
     if ($boundary->{mode} eq 'root') {
-        my ($durable_ok, $durable_errors) = $txn->_run_durable($outcome, $txn);
-        push @$errors => @$durable_errors unless $durable_ok;
+        my ($durable_ok, $durable_records) = $txn->_run_durable($outcome, $txn);
+        push @$records => @$durable_records unless $durable_ok;
     }
     return;
+}
+
+sub _error_record {
+    my $class  = shift;
+    my %params = @_;
+
+    croak "An error record value is required" unless exists $params{value};
+    croak "An error record phase is required"
+        unless defined($params{phase}) && !ref($params{phase}) && length($params{phase});
+    croak "An error record operation is required"
+        unless defined($params{operation}) && !ref($params{operation}) && length($params{operation});
+
+    return {
+        value     => $params{value},
+        phase     => $params{phase},
+        operation => $params{operation},
+    };
+}
+
+sub _error_from_records {
+    my $class = shift;
+    my ($records, %params) = @_;
+
+    croak "Error records must be a non-empty arrayref"
+        unless ref($records) eq 'ARRAY' && @$records;
+    return $records->[0]->{value} if @$records == 1;
+
+    my $primary = $class->_primary_error_record($records);
+    return DBIx::QuickORM::Exception::Aggregate->new(
+        primary   => $primary->{value},
+        errors    => [map { $_->{value} } @$records],
+        outcome   => $params{outcome},
+        operation => $primary->{operation},
+    );
+}
+
+sub _primary_error_record {
+    my $class = shift;
+    my ($records) = @_;
+
+    croak "Error records must be a non-empty arrayref"
+        unless ref($records) eq 'ARRAY' && @$records;
+
+    my @superseding = grep { $_->{phase} =~ m{\A(?:alignment|scope|boundary|recovery)\z} } @$records;
+    return $superseding[-1] if @superseding;
+
+    my ($body) = grep { $_->{phase} eq 'body' } @$records;
+    return $body if $body;
+
+    return $records->[0];
 }
 
 =pod
@@ -861,7 +947,7 @@ sub _discard_durable {
 
 =pod
 
-=item ($ok, $errors) = $txn->_run_durable($outcome, $root)
+=item ($ok, $records) = $txn->_run_durable($outcome, $root)
 
 Runs root durable callbacks appropriate to the final outcome.
 
@@ -872,20 +958,22 @@ sub _run_durable {
     my ($outcome, $root) = @_;
     $root //= $self;
 
-    my $todo =
-          $outcome eq 'committed'   ? $self->{+AFTER_COMMIT}
-        : $outcome eq 'rolled_back' ? $self->{+AFTER_ROLLBACK}
-        :                             [];
-    $todo = [@{$todo // []}, @{$self->{+AFTER_COMPLETION} // []}];
+    my @todo;
+    push @todo => map { ['after_commit', $_] } @{$self->{+AFTER_COMMIT} // []}
+        if $outcome eq 'committed';
+    push @todo => map { ['after_rollback', $_] } @{$self->{+AFTER_ROLLBACK} // []}
+        if $outcome eq 'rolled_back';
+    push @todo => map { ['after_completion', $_] } @{$self->{+AFTER_COMPLETION} // []};
     $self->_discard_durable;
-    return $self->_run_callbacks($todo, $root);
+    return $self->_run_callbacks(\@todo, $root);
 }
 
 =pod
 
-=item ($ok, $errors) = $txn->_run_callbacks($callbacks, $argument)
+=item ($ok, $records) = $txn->_run_callbacks($callbacks, $argument)
 
-Runs every callback in FIFO order and collects exceptions.
+Runs every tagged callback in FIFO order and records exceptions with their
+callback family.
 
 =back
 
@@ -896,14 +984,19 @@ sub _run_callbacks {
     my ($callbacks, $argument) = @_;
     return (1, undef) unless $callbacks && @$callbacks;
 
-    my @errors;
-    for my $callback (@$callbacks) {
+    my @records;
+    for my $item (@$callbacks) {
+        my ($family, $callback) = @$item;
         local $@;
         my $ok  = eval { $callback->($argument); 1 };
         my $err = $@;
-        push @errors => $err unless $ok;
+        push @records => $self->_error_record(
+            value     => $err,
+            phase     => 'callback',
+            operation => $family,
+        ) unless $ok;
     }
-    return @errors ? (0, \@errors) : (1, undef);
+    return @records ? (0, \@records) : (1, undef);
 }
 
 sub _set_retryable { $_[0]->{+RETRYABLE} = $_[1] ? 1 : 0; return }
