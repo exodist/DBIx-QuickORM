@@ -1,6 +1,7 @@
 {{$NEXT}}
 
     Features:
+    - Native QuickORM exceptions now provide classified database categories, safe construction constants and selectors, append-only retry context, and structured multi-error aggregation.
     - Database dialects now report whether nested transactions use savepoints, a parent-dooming logical boundary, or are unsupported; DuckDB reports the logical-boundary fallback.
     - Row state now has a flat per-scope representation with exact completeness, independent pending proposals, and pending-basis desync detection.
     - Row identity now has a weak, binary-safe index that distinguishes collected entries from transaction tombstones.
@@ -20,6 +21,7 @@
     - Classes consuming Role::Row must now provide inflated_field and literal_field in addition to the existing field accessors.
 
     Bug Fixes:
+    - Aggregate exception text marks only the first matching scalar error as primary when duplicate errors are present.
     - Row convenience cas() calls now use the closest stored transaction observation without first materializing pending data into a new guard scope.
     - Transaction recovery now preserves earlier abandoned slots after facade-construction errors and still attempts root rollback after an unknown nested boundary.
     - Primary-key-less query results no longer incur a redundant deep copy; explicit row snapshots remain deeply isolated.
