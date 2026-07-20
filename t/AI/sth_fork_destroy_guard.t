@@ -7,10 +7,12 @@ use POSIX qw/_exit/;
 # non-owner process must touch nothing on destruction.
 
 require DBIx::QuickORM::STH::Async;
+require DBIx::QuickORM::Dialect;
 
 {
 
     package t::AsyncDialect;
+    our @ISA = ('DBIx::QuickORM::Dialect');
     sub new                    { bless {}, shift }
     sub async_cancel_supported { 1 }
     sub async_ready            { 0 }

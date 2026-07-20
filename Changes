@@ -1,6 +1,7 @@
 {{$NEXT}}
 
     Features:
+    - Deferred async and aside failures are classified, and forked queries transport native database exceptions back to the parent without promoting other child errors.
     - Runtime prepare, execute, and fetch failures now become classified database exceptions; dbh_call provides the same boundary for one explicit DBI call.
     - Database dialects now classify captured SQLSTATE, SQLite, and MySQL-family failures into portable exception categories, with SQLite extended result codes enabled by default.
     - Native QuickORM exceptions now provide classified database categories, safe construction constants and selectors, append-only retry context, and structured multi-error aggregation.

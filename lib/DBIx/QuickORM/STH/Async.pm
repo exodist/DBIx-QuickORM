@@ -15,6 +15,7 @@ use parent 'DBIx::QuickORM::STH';
 use Object::HashBase qw{
     <got_result
     <invalidated
+    <result_error
 };
 
 =pod
@@ -50,6 +51,10 @@ The driver result once it has arrived; absent until then.
 
 True once the owning connection has reconnected out from under this handle,
 closing the driver handle it was running on.
+
+=item result_error
+
+The exact deferred result or cancellation failure after the operation fails.
 
 =back
 
@@ -125,7 +130,24 @@ sub cancel {
     return if $self->{+DONE};
 
     unless ($self->ready && defined $self->result) {
-        $self->dialect->async_cancel(dbh => $self->{+DBH}, sth => $self->{+STH});
+        my $dialect = $self->dialect;
+        croak "cancel() is not supported" unless $dialect->async_cancel_supported;
+
+        local $@;
+        my $cancelled = eval {
+            $dialect->_dbi_call(
+                target    => $dialect,
+                method    => 'async_cancel',
+                args      => [dbh => $self->{+DBH}, sth => $self->{+STH}],
+                dbh       => $self->{+DBH},
+                sth       => $self->{+STH},
+                operation => 'async_cancel',
+                $self->_db_error_context,
+            );
+            1;
+        };
+        my $error = $@;
+        $self->_throw_deferred_error($error, 'cancellation') unless $cancelled;
 
         # The query was cancelled, so there is no result to collect. Mark the
         # fetch spent so set_done's _fetch does not call async_result (e.g.
@@ -139,6 +161,21 @@ sub cancel {
 
 =pod
 
+=item $row = $sth->next
+
+Rethrow a stored deferred failure before applying the normal completed-handle
+short circuit.
+
+=cut
+
+sub next {
+    my $self = shift;
+    die $self->{+RESULT_ERROR} if exists $self->{+RESULT_ERROR};
+    return $self->SUPER::next(@_);
+}
+
+=pod
+
 =item $result = $sth->result
 
 Block until the driver result is available, caching and returning it.
@@ -148,12 +185,31 @@ Block until the driver result is available, caching and returning it.
 sub result {
     my $self = shift;
     return $self->{+GOT_RESULT} if exists $self->{+GOT_RESULT};
+    die $self->{+RESULT_ERROR}  if exists $self->{+RESULT_ERROR};
 
     croak "This asynchronous statement handle was invalidated by a database reconnect and can no longer be used"
         if $self->{+INVALIDATED};
 
     # Blocking
-    $self->{+GOT_RESULT} = $self->dialect->async_result(sth => $self->{+STH}, dbh => $self->{+DBH});
+    my $dialect = $self->dialect;
+    my $result;
+    local $@;
+    my $ok = eval {
+        $result = $dialect->_dbi_call(
+            target    => $dialect,
+            method    => 'async_result',
+            args      => [sth => $self->{+STH}, dbh => $self->{+DBH}],
+            sth       => $self->{+STH},
+            dbh       => $self->{+DBH},
+            operation => 'async_result',
+            $self->_db_error_context,
+        );
+        1;
+    };
+    my $error = $@;
+    $self->_throw_deferred_error($error, 'result') unless $ok;
+
+    $self->{+GOT_RESULT} = $result;
 
     if ($self->no_rows) {
         $self->{+READY} = 1;
@@ -177,7 +233,8 @@ on first readiness.
 
 sub ready {
     my $self = shift;
-    return $self->{+READY} if $self->{+READY};
+    die $self->{+RESULT_ERROR} if exists $self->{+RESULT_ERROR};
+    return $self->{+READY}     if $self->{+READY};
 
     croak "This asynchronous statement handle was invalidated by a database reconnect and can no longer be used"
         if $self->{+INVALIDATED};
@@ -191,6 +248,38 @@ sub ready {
     $self->result if $self->no_rows;
 
     return $self->{+READY};
+}
+
+=pod
+
+=head1 PRIVATE METHODS
+
+=over 4
+
+=item $sth->_throw_deferred_error($error, $operation)
+
+Cache an exact deferred failure, release the async slot, and rethrow it. A
+secondary cleanup failure is warned without replacing the original.
+
+=back
+
+=cut
+
+sub _throw_deferred_error {
+    my $self = shift;
+    my ($error, $operation) = @_;
+
+    $self->{+RESULT_ERROR} = $error;
+    $self->{+FETCH_CB}     = undef;
+    $self->{+DONE}         = 1;
+
+    local $@;
+    my $cleared       = eval { $self->clear; 1 };
+    my $cleanup_error = $@;
+    warn "Failed to clear an asynchronous statement after $operation failure: $cleanup_error"
+        unless $cleared;
+
+    die $error;
 }
 
 1;

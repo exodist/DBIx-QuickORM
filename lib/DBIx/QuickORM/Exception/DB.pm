@@ -217,6 +217,14 @@ base exception initialization.
 
 Return the base and database constructor field names.
 
+=item $record = $error->_fork_record
+
+Return a versioned, JSON-safe scalar snapshot for forked-query transport.
+
+=item $error = DBIx::QuickORM::Exception::DB->_from_fork_record($record)
+
+Validate a forked-query transport record and reconstruct the exception.
+
 =back
 
 =cut
@@ -248,6 +256,53 @@ sub init {
 sub _valid_fields {
     my $self = shift;
     return $self->SUPER::_valid_fields, qw/category sqlstate dberr operation dbi_method statement source_name/;
+}
+
+sub _fork_record {
+    my $self = shift;
+
+    return {
+        version => 1,
+        fields  => {
+            message     => $self->message,
+            location    => $self->location,
+            retry_count => $self->retry_count,
+            context     => $self->context,
+            category    => $self->category,
+            sqlstate    => $self->sqlstate,
+            dberr       => $self->dberr,
+            operation   => $self->operation,
+            dbi_method  => $self->dbi_method,
+            statement   => $self->statement,
+            source_name => $self->source_name,
+        },
+    };
+}
+
+sub _from_fork_record {
+    my $class = shift;
+    my ($record) = @_;
+
+    croak "Invalid forked database exception record" unless ref($record) eq 'HASH';
+    croak "Unknown forked database exception record fields"
+        if grep { $_ ne 'version' && $_ ne 'fields' } keys %$record;
+    croak "Unsupported forked database exception record version"
+        unless defined($record->{version}) && !ref($record->{version}) && $record->{version} eq '1';
+
+    my $fields = $record->{fields};
+    croak "Invalid forked database exception fields" unless ref($fields) eq 'HASH';
+
+    my @names = qw{
+        message location retry_count context category sqlstate dberr
+        operation dbi_method statement source_name
+    };
+    my %valid   = map  { $_ => 1 } @names;
+    my @missing = grep { !exists $fields->{$_} } @names;
+    my @unknown = grep { !$valid{$_} } keys %$fields;
+    croak "Incomplete forked database exception fields" if @missing;
+    croak "Unknown forked database exception fields"    if @unknown;
+
+    return $class->new(%$fields);
 }
 
 1;

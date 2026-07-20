@@ -1898,6 +1898,11 @@ sub _make_forked_sth {
 
 Runs the child-side query protocol and exits the child process.
 
+=item $frame = $h->_fork_error_frame($error)
+
+Build the terminal child-error frame. Native database exceptions include a
+versioned scalar transport record; all other errors remain readable text only.
+
 =back
 
 =cut
@@ -1940,7 +1945,10 @@ sub _run_forked_child {
     my $err = $@;
 
     unless ($ok) {
-        eval { $wh->write_message($json->encode({error => "$err"})); 1 };
+        local $@;
+        my $sent       = eval { $wh->write_message($json->encode($self->_fork_error_frame($err))); 1 };
+        my $send_error = $@;
+        warn "Could not send forked query error to the parent: $send_error" unless $sent;
         undef $wh;
         $guard->dismiss();
         POSIX::_exit(1);
@@ -1949,6 +1957,17 @@ sub _run_forked_child {
     undef $wh;
     $guard->dismiss();
     POSIX::_exit(0);
+}
+
+sub _fork_error_frame {
+    my $self = shift;
+    my ($error) = @_;
+
+    my $frame = {error => "$error"};
+    $frame->{qorm_db_exception} = $error->_fork_record
+        if blessed($error) && $error->isa('DBIx::QuickORM::Exception::DB');
+
+    return $frame;
 }
 
 ####################
