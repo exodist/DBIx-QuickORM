@@ -9,8 +9,10 @@ use DBI();
 our $VERSION = '0.000029';
 
 use DBIx::QuickORM::Util qw/load_class/;
+use DBIx::QuickORM::Util::DBError qw/db_error_category/;
 
 use DBIx::QuickORM::Schema;
+use DBIx::QuickORM::Exception::DB;
 
 use DBIx::QuickORM::Affinity qw/affinity_from_type affinity_from_sql_type_code/;
 
@@ -124,6 +126,11 @@ Describes how the dialect can implement a nested ORM transaction. The result is
 C<savepoint>, C<join_doom_parent>, or C<unsupported>. The base implementation
 reports C<savepoint>.
 
+=item $attributes = $dialect->default_dbi_attributes
+
+Default DBI connection attributes for the dialect. Explicit connection
+attributes take precedence. The base returns an empty hashref.
+
 =cut
 
 # {{{ Feature flags and simple accessors
@@ -160,6 +167,8 @@ sub supports_type { my $self = shift; return undef }
 sub cas_count_reliable { return 1 }
 
 sub nested_txn_mode { 'savepoint' }
+
+sub default_dbi_attributes { return {} }
 
 sub datetime_formatter { my $self = shift; croak "No datetime formatter is defined for the '" . $self->dialect_name . "' dialect" }
 
@@ -343,6 +352,77 @@ sub upsert_noop_assignment {
     # still yields the row) without changing any data.
     return "$quoted_col = $quoted_col";
 }
+
+###############################################################################
+# {{{ Error classification
+###############################################################################
+
+=pod
+
+=item $category = $dialect->error_category(%metadata)
+
+Classify captured database metadata into C<unique_violation>,
+C<foreign_key_violation>, C<not_null_violation>, C<check_violation>,
+C<deadlock>, C<serialization_failure>, C<connection_lost>, C<lock_timeout>, or
+C<unknown>. Native codes take precedence for SQLite and the MySQL family;
+other dialects prefer SQLSTATE. Message fallback is for errors caught directly
+at a known database-operation boundary, not arbitrary application exceptions.
+
+=item $exception = $dialect->db_exception(%metadata)
+
+Construct a L<DBIx::QuickORM::Exception::DB> from already-captured scalar
+metadata. C<message> is required. This method does not inspect a DBI handle,
+retain bind values, or issue SQL.
+
+=item $dialect->throw_db_exception($error, %metadata)
+
+Throw a classified database exception for a plain driver error. Reference
+exceptions are rethrown unchanged. If classification fails, warns about that
+secondary failure and rethrows the original error.
+
+=cut
+
+sub error_category {
+    my $self = shift;
+    return db_error_category($self->dialect_name, @_);
+}
+
+sub db_exception {
+    my $self     = shift;
+    my %metadata = @_;
+
+    $metadata{category} //= $self->error_category(%metadata);
+    return DBIx::QuickORM::Exception::DB->new(%metadata);
+}
+
+sub throw_db_exception {
+    my $self = shift;
+    my ($error, %metadata) = @_;
+
+    die $error if ref($error);
+
+    my $exception;
+    local $@;
+    my $ok = eval {
+        $exception = $self->db_exception(
+            %metadata,
+            message => "$error",
+        );
+        1;
+    };
+    my $classification_error = $@;
+
+    unless ($ok && $exception) {
+        warn "Failed to classify database error, propagating the original: $classification_error" unless $ok;
+        die $error;
+    }
+
+    die $exception;
+}
+
+###############################################################################
+# }}} Error classification
+###############################################################################
 
 ###############################################################################
 # {{{ Schema Builder Code
