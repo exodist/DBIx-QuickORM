@@ -1,0 +1,385 @@
+package DBIx::QuickORM::IdentityMap;
+use strict;
+use warnings;
+
+our $VERSION = '0.000029';
+
+use Carp qw/croak/;
+use Encode qw/encode_utf8/;
+use Scalar::Util qw/blessed refaddr weaken/;
+
+use Object::HashBase qw{
+    +epoch
+    +entries
+    +tombstones
+    +operations
+};
+
+=pod
+
+=encoding UTF-8
+
+=head1 NAME
+
+DBIx::QuickORM::IdentityMap - Weak database-identity index for row facades.
+
+=head1 DESCRIPTION
+
+An IdentityMap indexes live row facades by connection epoch, source object,
+and complete raw primary-key tuple. Keys use length-prefixed bytes, so binary
+values and composite-key boundaries cannot collide. Entries are weak; a
+tombstone is stored separately and remains distinguishable from a collected
+weak entry.
+
+=head1 SYNOPSIS
+
+    my $map = DBIx::QuickORM::IdentityMap->new(epoch => 1);
+    $map->install($source, [$raw_id], $row);
+
+    my $same = $map->lookup($source, [$raw_id]);
+
+=head1 ATTRIBUTES
+
+=over 4
+
+=item epoch
+
+Positive connection-epoch identifier included in every identity key.
+
+=item entries
+
+Hash of encoded identities to weak row facades.
+
+=item tombstones
+
+Set of identities hidden by this map.
+
+=item operations
+
+Counter used to amortize dead-entry cleanup.
+
+=back
+
+=head1 PUBLIC METHODS
+
+=over 4
+
+=item $map->init
+
+Validates the epoch and initializes the indexes.
+
+=cut
+
+sub init {
+    my $self = shift;
+    croak "'epoch' must be a positive integer"
+        unless defined($self->{+EPOCH}) && !ref($self->{+EPOCH}) && $self->{+EPOCH} =~ m{^[1-9][0-9]*$};
+
+    $self->{+ENTRIES}    //= {};
+    $self->{+TOMBSTONES} //= {};
+    $self->{+OPERATIONS} //= 0;
+    return;
+}
+
+=pod
+
+=item $key = $map->identity_key($source, \@raw_primary_key)
+
+Returns the collision-safe encoded identity. Every primary-key value must be a
+defined scalar in database format.
+
+=cut
+
+sub identity_key {
+    my $self = shift;
+    my ($source, $primary_key) = @_;
+
+    croak "A blessed source object is required" unless blessed($source);
+    croak "The raw primary key must be a non-empty arrayref"
+        unless ref($primary_key) eq 'ARRAY' && @$primary_key;
+
+    my @parts = ($self->{+EPOCH}, ref($source), refaddr($source), scalar(@$primary_key), @$primary_key);
+    return join '' => map { $self->_encode_part($_) } @parts;
+}
+
+=pod
+
+=item $row = $map->lookup($source, \@raw_primary_key)
+
+Returns the live facade, or nothing for a missing, collected, or tombstoned
+identity. Looking up a collected entry removes its dead slot.
+
+=cut
+
+sub lookup {
+    my $self = shift;
+    my ($source, $primary_key) = @_;
+    my $key = $self->identity_key($source, $primary_key);
+    return $self->_lookup_key($key);
+}
+
+=pod
+
+=item $status = $map->entry_status($source, \@raw_primary_key)
+
+Returns C<live>, C<dead>, C<tombstone>, or C<missing>. Unlike C<lookup>, this
+does not remove a collected weak slot.
+
+=cut
+
+sub entry_status {
+    my $self = shift;
+    my ($source, $primary_key) = @_;
+    my $key = $self->identity_key($source, $primary_key);
+
+    return 'tombstone' if $self->{+TOMBSTONES}->{$key};
+    return 'missing' unless exists $self->{+ENTRIES}->{$key};
+    return defined($self->{+ENTRIES}->{$key}) ? 'live' : 'dead';
+}
+
+=pod
+
+=item $row = $map->install($source, \@raw_primary_key, $row, %params)
+
+Installs a weak facade. A different live facade at the same identity is an
+error. C<revive> permits replacing a tombstone.
+
+=cut
+
+sub install {
+    my $self = shift;
+    my ($source, $primary_key, $row, %params) = @_;
+    croak "A blessed row facade is required" unless blessed($row);
+
+    my $key = $self->identity_key($source, $primary_key);
+    croak "Cannot install a tombstoned database identity" if $self->{+TOMBSTONES}->{$key} && !$params{revive};
+
+    my $current = $self->{+ENTRIES}->{$key};
+    croak "A different live row facade already has this database identity"
+        if $current && $current != $row;
+
+    delete $self->{+TOMBSTONES}->{$key};
+    $self->{+ENTRIES}->{$key} = $row;
+    weaken($self->{+ENTRIES}->{$key});
+    $self->_tick;
+    return $row;
+}
+
+=pod
+
+=item $map->remove($source, \@raw_primary_key, $row)
+
+Removes an identity. When C<$row> is supplied, a different live facade is not
+removed.
+
+=cut
+
+sub remove {
+    my $self = shift;
+    my ($source, $primary_key, $row) = @_;
+    my $key = $self->identity_key($source, $primary_key);
+
+    my $current = $self->{+ENTRIES}->{$key};
+    return 0 if $row && $current && $current != $row;
+    delete $self->{+ENTRIES}->{$key};
+    delete $self->{+TOMBSTONES}->{$key};
+    $self->_tick;
+    return 1;
+}
+
+=pod
+
+=item $map->tombstone($source, \@raw_primary_key, $row)
+
+Hides an identity in this map. When C<$row> is supplied, a different live
+facade is not replaced.
+
+=cut
+
+sub tombstone {
+    my $self = shift;
+    my ($source, $primary_key, $row) = @_;
+    my $key = $self->identity_key($source, $primary_key);
+
+    my $current = $self->{+ENTRIES}->{$key};
+    return 0 if $row && $current && $current != $row;
+    delete $self->{+ENTRIES}->{$key};
+    $self->{+TOMBSTONES}->{$key} = 1;
+    $self->_tick;
+    return 1;
+}
+
+=pod
+
+=item $map->move($source, \@old_key, \@new_key, $row)
+
+Moves a facade to a new identity and tombstones the old one. Validation is
+completed before either index is changed.
+
+=cut
+
+sub move {
+    my $self = shift;
+    my ($source, $old_primary_key, $new_primary_key, $row) = @_;
+    croak "A blessed row facade is required" unless blessed($row);
+
+    my $old_key = $self->identity_key($source, $old_primary_key);
+    my $new_key = $self->identity_key($source, $new_primary_key);
+    my $old_row = $self->{+ENTRIES}->{$old_key};
+    my $new_row = $self->{+ENTRIES}->{$new_key};
+
+    croak "The old database identity belongs to a different live facade"
+        if $old_row && $old_row != $row;
+    croak "The new database identity belongs to a different live facade"
+        if $new_row && $new_row != $row;
+
+    delete $self->{+TOMBSTONES}->{$new_key};
+    $self->{+ENTRIES}->{$new_key} = $row;
+    weaken($self->{+ENTRIES}->{$new_key});
+    if ($old_key ne $new_key) {
+        delete $self->{+ENTRIES}->{$old_key};
+        $self->{+TOMBSTONES}->{$old_key} = 1;
+    }
+    $self->_tick;
+    return $row;
+}
+
+=pod
+
+=item $map->clear
+
+Removes all entries and tombstones.
+
+=cut
+
+sub clear {
+    my $self = shift;
+    $self->{+ENTRIES}    = {};
+    $self->{+TOMBSTONES} = {};
+    $self->{+OPERATIONS} = 0;
+    return;
+}
+
+=pod
+
+=back
+
+=head1 PRIVATE METHODS
+
+=over 4
+
+=item $encoded = $map->_encode_part($value)
+
+Encodes one identity component with a byte length prefix.
+
+=cut
+
+sub _encode_part {
+    my $self = shift;
+    my ($value) = @_;
+    croak "Database identity values must be defined scalars" unless defined($value) && !ref($value);
+
+    my $bytes = utf8::is_utf8($value) ? encode_utf8($value) : "$value";
+    return pack('N', length($bytes)) . $bytes;
+}
+
+=pod
+
+=item $row = $map->_lookup_key($key)
+
+Looks up an already encoded key.
+
+=cut
+
+sub _lookup_key {
+    my $self = shift;
+    my ($key) = @_;
+    $self->_tick;
+    return undef if $self->{+TOMBSTONES}->{$key};
+    return undef unless exists $self->{+ENTRIES}->{$key};
+
+    my $row = $self->{+ENTRIES}->{$key};
+    return $row if $row;
+    delete $self->{+ENTRIES}->{$key};
+    return undef;
+}
+
+=pod
+
+=item $map->_tick
+
+Performs a small dead-entry sweep after every thirty-two index operations.
+
+=cut
+
+sub _tick {
+    my $self = shift;
+    $self->{+OPERATIONS}++;
+    return unless $self->{+OPERATIONS} % 32 == 0;
+
+    my $entries = $self->{+ENTRIES};
+    for (1 .. 16) {
+        my ($key, $row) = each %$entries;
+        last                    unless defined $key;
+        delete $entries->{$key} unless $row;
+    }
+    return;
+}
+
+=pod
+
+=item $summary = $map->_diagnostic_summary
+
+Returns counts used by the private test probe without exposing the index.
+
+=back
+
+=cut
+
+sub _diagnostic_summary {
+    my $self = shift;
+    my ($live, $dead) = (0, 0);
+    defined($_) ? $live++ : $dead++ for values %{$self->{+ENTRIES}};
+    return {
+        epoch      => $self->{+EPOCH},
+        live       => $live,
+        dead       => $dead,
+        tombstones => scalar(keys %{$self->{+TOMBSTONES}}),
+    };
+}
+
+1;
+
+__END__
+
+=head1 SOURCE
+
+The source code repository for DBIx::QuickORM can be found at
+L<https://github.com/exodist/DBIx-QuickORM>.
+
+=head1 MAINTAINERS
+
+=over 4
+
+=item Chad Granum E<lt>exodist7@gmail.comE<gt>
+
+=back
+
+=head1 AUTHORS
+
+=over 4
+
+=item Chad Granum E<lt>exodist7@gmail.comE<gt>
+
+=back
+
+=head1 COPYRIGHT
+
+Copyright Chad Granum E<lt>exodist7@gmail.comE<gt>.
+
+This program is free software; you can redistribute it and/or
+modify it under the same terms as Perl itself.
+
+See L<https://dev.perl.org/licenses/>
+
+=cut
