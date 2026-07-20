@@ -4,6 +4,7 @@
     - Database dialects now report whether nested transactions use savepoints, a parent-dooming logical boundary, or are unsupported; DuckDB reports the logical-boundary fallback.
     - Row state now has a flat per-scope representation with exact completeness, independent pending proposals, and pending-basis desync detection.
     - Row identity now has a weak, binary-safe index that distinguishes collected entries from transaction tombstones.
+    - RowScope now owns weak row state and identity per transaction level, with preflighted exact child-state merges and rollback-safe discard.
 
     Behavior Changes:
     - Raw stored-field readers now preserve the exact database bytes, including JSON formatting and key order.

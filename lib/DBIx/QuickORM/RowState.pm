@@ -136,6 +136,12 @@ Report whether this state is usable and, if not, why it was invalidated.
 
 Report whether stored data or a pending write proposal is present.
 
+=item $connection = $state->connection
+
+=item $source = $state->source
+
+Return the owning connection and source.
+
 =item $href = $state->stored_data
 
 =item $href = $state->pending_raw_data
@@ -153,6 +159,8 @@ Return the corresponding internal view. Row-facing APIs return copies instead.
 sub valid                 { defined($_[0]->{+INVALID})                                   ? 0 : 1 }
 sub invalid               { $_[0]->valid                                                 ? 0 : $_[0]->{+INVALID} }
 sub has_stored            { ref($_[0]->{+STORED}) eq 'HASH' && keys(%{$_[0]->{+STORED}}) ? 1 : 0 }
+sub connection            { $_[0]->{+CONNECTION} }
+sub source                { $_[0]->{+SOURCE} }
 sub stored_data           { $_[0]->{+STORED} }
 sub pending_raw_data      { $_[0]->{+PENDING_RAW} }
 sub pending_inflated_data { $_[0]->{+PENDING_INFLATED} }

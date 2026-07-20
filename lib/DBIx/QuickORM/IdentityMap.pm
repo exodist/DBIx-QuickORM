@@ -149,6 +149,27 @@ error. C<revive> permits replacing a tombstone.
 sub install {
     my $self = shift;
     my ($source, $primary_key, $row, %params) = @_;
+    my $key = $self->assert_installable($source, $primary_key, $row, %params);
+
+    delete $self->{+TOMBSTONES}->{$key};
+    $self->{+ENTRIES}->{$key} = $row;
+    weaken($self->{+ENTRIES}->{$key});
+    $self->_tick;
+    return $row;
+}
+
+=pod
+
+=item $key = $map->assert_installable($source, \@raw_primary_key, $row, %params)
+
+Validates an installation without changing the map and returns its encoded
+key. This supports transaction merge preflight.
+
+=cut
+
+sub assert_installable {
+    my $self = shift;
+    my ($source, $primary_key, $row, %params) = @_;
     croak "A blessed row facade is required" unless blessed($row);
 
     my $key = $self->identity_key($source, $primary_key);
@@ -157,12 +178,7 @@ sub install {
     my $current = $self->{+ENTRIES}->{$key};
     croak "A different live row facade already has this database identity"
         if $current && $current != $row;
-
-    delete $self->{+TOMBSTONES}->{$key};
-    $self->{+ENTRIES}->{$key} = $row;
-    weaken($self->{+ENTRIES}->{$key});
-    $self->_tick;
-    return $row;
+    return $key;
 }
 
 =pod
@@ -199,14 +215,30 @@ facade is not replaced.
 sub tombstone {
     my $self = shift;
     my ($source, $primary_key, $row) = @_;
-    my $key = $self->identity_key($source, $primary_key);
-
-    my $current = $self->{+ENTRIES}->{$key};
-    return 0 if $row && $current && $current != $row;
+    my $key = $self->assert_tombstonable($source, $primary_key, $row);
     delete $self->{+ENTRIES}->{$key};
     $self->{+TOMBSTONES}->{$key} = 1;
     $self->_tick;
     return 1;
+}
+
+=pod
+
+=item $key = $map->assert_tombstonable($source, \@raw_primary_key, $row)
+
+Validates a tombstone without changing the map and returns its encoded key.
+
+=cut
+
+sub assert_tombstonable {
+    my $self = shift;
+    my ($source, $primary_key, $row) = @_;
+    my $key = $self->identity_key($source, $primary_key);
+
+    my $current = $self->{+ENTRIES}->{$key};
+    croak "The database identity belongs to a different live facade"
+        if $row && $current && $current != $row;
+    return $key;
 }
 
 =pod
@@ -221,6 +253,30 @@ completed before either index is changed.
 sub move {
     my $self = shift;
     my ($source, $old_primary_key, $new_primary_key, $row) = @_;
+    my ($old_key, $new_key) = $self->assert_movable($source, $old_primary_key, $new_primary_key, $row);
+
+    delete $self->{+TOMBSTONES}->{$new_key};
+    $self->{+ENTRIES}->{$new_key} = $row;
+    weaken($self->{+ENTRIES}->{$new_key});
+    if ($old_key ne $new_key) {
+        delete $self->{+ENTRIES}->{$old_key};
+        $self->{+TOMBSTONES}->{$old_key} = 1;
+    }
+    $self->_tick;
+    return $row;
+}
+
+=pod
+
+=item ($old_key, $new_key) = $map->assert_movable($source, \@old_key, \@new_key, $row)
+
+Validates a rekey without changing the map and returns both encoded keys.
+
+=cut
+
+sub assert_movable {
+    my $self = shift;
+    my ($source, $old_primary_key, $new_primary_key, $row) = @_;
     croak "A blessed row facade is required" unless blessed($row);
 
     my $old_key = $self->identity_key($source, $old_primary_key);
@@ -232,16 +288,7 @@ sub move {
         if $old_row && $old_row != $row;
     croak "The new database identity belongs to a different live facade"
         if $new_row && $new_row != $row;
-
-    delete $self->{+TOMBSTONES}->{$new_key};
-    $self->{+ENTRIES}->{$new_key} = $row;
-    weaken($self->{+ENTRIES}->{$new_key});
-    if ($old_key ne $new_key) {
-        delete $self->{+ENTRIES}->{$old_key};
-        $self->{+TOMBSTONES}->{$old_key} = 1;
-    }
-    $self->_tick;
-    return $row;
+    return ($old_key, $new_key);
 }
 
 =pod
@@ -332,6 +379,10 @@ sub _tick {
 
 Returns counts used by the private test probe without exposing the index.
 
+=item $copy = $map->_copy_for_preflight
+
+Builds an internal weak copy for simulating a complete merge plan.
+
 =back
 
 =cut
@@ -346,6 +397,19 @@ sub _diagnostic_summary {
         dead       => $dead,
         tombstones => scalar(keys %{$self->{+TOMBSTONES}}),
     };
+}
+
+sub _copy_for_preflight {
+    my $self = shift;
+    my $copy = ref($self)->new(epoch => $self->{+EPOCH});
+    $copy->{+TOMBSTONES} = {%{$self->{+TOMBSTONES}}};
+
+    for my $key (keys %{$self->{+ENTRIES}}) {
+        my $row = $self->{+ENTRIES}->{$key} or next;
+        $copy->{+ENTRIES}->{$key} = $row;
+        weaken($copy->{+ENTRIES}->{$key});
+    }
+    return $copy;
 }
 
 1;
