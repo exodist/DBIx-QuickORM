@@ -155,6 +155,28 @@ subtest identity_effect_commit => sub {
     ref_is($base->lookup_identity($source, [2]), $row, 'successful rekey installs the new identity');
 };
 
+subtest invalidated_claim_apply_matches_preflight => sub {
+    my $base         = build_scope(kind => 'base');
+    my $old_row      = Local::ScopeRow->new;
+    my $parent_state = build_state({id => 7, name => 'old'});
+    $base->install_state($old_row, 'lineage-old-claim', $parent_state);
+    $base->register_identity($source, [7], $old_row);
+    $parent_state->clear_stored('id');
+
+    my $child = build_scope(kind => 'root', parent => $base);
+    $child->invalidate_all('fresh transaction observation');
+
+    my $fresh_row   = Local::ScopeRow->new;
+    my $fresh_state = build_state({id => 7, name => 'fresh'});
+    $child->install_state($fresh_row, 'lineage-fresh-claim', $fresh_state);
+    $child->register_identity($source, [7], $fresh_row);
+
+    my $plan = $child->prepare_merge;
+    ok(lives { $child->finish_commit($plan) }, 'preflighted invalidated claim applies without a late collision');
+    ok(!$parent_state->valid,                  'the stale parent facade is invalidated');
+    ref_is($base->lookup_identity($source, [7]), $fresh_row, 'the fresh facade owns the committed identity');
+};
+
 subtest unknown_outcome_discards_child => sub {
     my $base  = build_scope(kind => 'base');
     my $row   = Local::ScopeRow->new;

@@ -209,10 +209,12 @@ Load (or autovivify) the row class, then install field accessors for each column
 and link accessors for each link, honoring the C<field_accessor> and
 C<link_accessor> hooks.
 
-An accessor that already exists on the row class is left untouched. Each
-generated accessor name must be unique on the row class; if two relationships,
-or a relationship and a column, resolve to the same name this croaks and names
-the conflict. Names are resolved after any C<aliases> and
+An accessor inherited by or already defined on the row class is left
+untouched. This applies to both columns and relationships; a skipped
+relationship remains available through C<follow> or C<obtain>. Each generated
+accessor name must be unique on the row class; if two relationships, or a
+relationship and a column, resolve to the same name this croaks and names the
+conflict. Names are resolved after any C<aliases> and
 C<link_accessor>/C<link> hooks, so those hooks resolve a collision: give the
 relationships distinct aliases, or a name hook that returns a distinct name for
 each.
@@ -262,7 +264,7 @@ sub define_autorow {
         }
 
         no strict 'refs';
-        next if defined &{"$row_class\::$accessor"};
+        next if $row_class->can($accessor);
 
         $columns->{$accessor} = $desc;
         *{"$row_class\::$accessor"} = sub { shift->field($field, @_) };
@@ -285,7 +287,7 @@ sub define_autorow {
                 if $links{$accessor};
 
             no strict 'refs';
-            next if defined &{"$row_class\::$accessor"};
+            next if $row_class->can($accessor);
 
             $links{$accessor} = $self->_link_description($link);
             *{"$row_class\::$accessor"} = $link->unique ? sub { shift->obtain($link) } : sub { shift->follow($link) };

@@ -13,6 +13,7 @@ use Object::HashBase qw{
     +entries
     +tombstones
     +operations
+    +sources
 };
 
 =pod
@@ -58,6 +59,10 @@ Set of identities hidden by this map.
 
 Counter used to amortize dead-entry cleanup.
 
+=item sources
+
+Strong references to source objects used by encoded identities.
+
 =back
 
 =head1 PUBLIC METHODS
@@ -78,6 +83,7 @@ sub init {
     $self->{+ENTRIES}    //= {};
     $self->{+TOMBSTONES} //= {};
     $self->{+OPERATIONS} //= 0;
+    $self->{+SOURCES}    //= {};
     return;
 }
 
@@ -98,7 +104,9 @@ sub identity_key {
     croak "The raw primary key must be a non-empty arrayref"
         unless ref($primary_key) eq 'ARRAY' && @$primary_key;
 
-    my @parts = ($self->{+EPOCH}, ref($source), refaddr($source), scalar(@$primary_key), @$primary_key);
+    my $source_id = refaddr($source);
+    $self->{+SOURCES}->{$source_id} //= $source;
+    my @parts = ($self->{+EPOCH}, ref($source), $source_id, scalar(@$primary_key), @$primary_key);
     return join '' => map { $self->_encode_part($_) } @parts;
 }
 
@@ -304,6 +312,7 @@ sub clear {
     $self->{+ENTRIES}    = {};
     $self->{+TOMBSTONES} = {};
     $self->{+OPERATIONS} = 0;
+    $self->{+SOURCES}    = {};
     return;
 }
 
@@ -326,7 +335,7 @@ sub _encode_part {
     my ($value) = @_;
     croak "Database identity values must be defined scalars" unless defined($value) && !ref($value);
 
-    my $bytes = utf8::is_utf8($value) ? encode_utf8($value) : "$value";
+    my $bytes = encode_utf8("$value");
     return pack('N', length($bytes)) . $bytes;
 }
 
@@ -353,6 +362,36 @@ sub _lookup_key {
 
 =pod
 
+=item $map->_move_deferred($source, \@old_key, \@new_key, $row)
+
+Moves an identity inside an active RowScope while permitting temporary
+displacement during a deferred-constraint key swap. RowScope merge preflight
+validates the final identities.
+
+=cut
+
+sub _move_deferred {
+    my $self = shift;
+    my ($source, $old_primary_key, $new_primary_key, $row) = @_;
+    croak "A blessed row facade is required" unless blessed($row);
+
+    my $old_key = $self->identity_key($source, $old_primary_key);
+    my $new_key = $self->identity_key($source, $new_primary_key);
+    my $old_row = $self->{+ENTRIES}->{$old_key};
+
+    delete $self->{+TOMBSTONES}->{$new_key};
+    $self->{+ENTRIES}->{$new_key} = $row;
+    weaken($self->{+ENTRIES}->{$new_key});
+    if ($old_key ne $new_key && (!$old_row || $old_row == $row)) {
+        delete $self->{+ENTRIES}->{$old_key};
+        $self->{+TOMBSTONES}->{$old_key} = 1;
+    }
+    $self->_tick;
+    return $row;
+}
+
+=pod
+
 =item $map->_tick
 
 Performs a small dead-entry sweep after every thirty-two index operations.
@@ -365,7 +404,7 @@ sub _tick {
     return unless $self->{+OPERATIONS} % 32 == 0;
 
     my $entries = $self->{+ENTRIES};
-    for (1 .. 16) {
+    for (1 .. 64) {
         my ($key, $row) = each %$entries;
         last                    unless defined $key;
         delete $entries->{$key} unless $row;
@@ -378,12 +417,6 @@ sub _tick {
 =item $summary = $map->_diagnostic_summary
 
 Returns counts used by the private test probe without exposing the index.
-
-=item $copy = $map->_copy_for_preflight
-
-Builds an internal weak copy for simulating a complete merge plan.
-
-=back
 
 =cut
 
@@ -399,10 +432,21 @@ sub _diagnostic_summary {
     };
 }
 
+=pod
+
+=item $copy = $map->_copy_for_preflight
+
+Builds an internal weak copy for simulating a complete merge plan.
+
+=back
+
+=cut
+
 sub _copy_for_preflight {
     my $self = shift;
     my $copy = ref($self)->new(epoch => $self->{+EPOCH});
     $copy->{+TOMBSTONES} = {%{$self->{+TOMBSTONES}}};
+    $copy->{+SOURCES}    = {%{$self->{+SOURCES}}};
 
     for my $key (keys %{$self->{+ENTRIES}}) {
         my $row = $self->{+ENTRIES}->{$key} or next;

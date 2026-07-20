@@ -142,6 +142,52 @@ subtest failed_rollback_does_not_leak_a_silent_commit => sub {
     is(scalar(@{$con->transactions}), 0, "transaction stack is clean");
 };
 
+subtest destroy_during_async_defers_rollback => sub {
+    my $con = connect_orm();
+    my $txn = $con->txn();
+    $con->handle('things')->insert({name => 'async-abandoned'});
+
+    my $fake = My::Test::FakeAsync->new(done => 0);
+    $con->{in_async} = $fake;
+
+    my $warnings = warnings { undef $txn };
+    ok($con->dialect->in_txn, 'database transaction stays open while the async query is active');
+    like(
+        $warnings->[0],
+        qr/will be rolled back after the active async query finishes/,
+        'destructor warns without throwing while rollback is deferred',
+    );
+
+    $fake->set_done(1);
+    $con->clear_async($fake);
+
+    ok(!$con->dialect->in_txn, 'finishing the async query unwinds the abandoned transaction');
+    is(scalar(@{$con->transactions}), 0, 'deferred destructor rollback clears the transaction stack');
+
+    my $dbh = DBI->connect($dsn, '', '', {RaiseError => 1, PrintError => 0});
+    my ($count) = $dbh->selectrow_array("SELECT COUNT(*) FROM things WHERE name = 'async-abandoned'");
+    $dbh->disconnect;
+    is($count, 0, 'deferred destructor rollback does not persist transaction work');
+};
+
+subtest doomed_root_rolls_back_savepoint => sub {
+    my $con  = connect_orm();
+    my $root = $con->txn();
+    my %seen;
+    my $inner = $con->txn(
+        on_success => sub { $seen{success}++ },
+        on_failure => sub { $seen{failure}++ },
+    );
+
+    $con->_doom_managed_root('nested work made the root unsafe');
+    my $error = dies { $inner->commit };
+    like($error, qr/rollback-only: nested work made the root unsafe/, 'savepoint close reports the doomed root');
+    ok($inner->rolled_back, 'savepoint is rolled back under a doomed root');
+    is(\%seen, {failure => 1}, 'savepoint runs failure callbacks instead of success callbacks');
+
+    ok(lives { $root->rollback }, 'the doomed root remains recoverable by rollback');
+};
+
 subtest on_parent_callbacks => sub {
     my $con = connect_orm();
 

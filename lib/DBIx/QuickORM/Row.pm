@@ -4,25 +4,22 @@ use warnings;
 
 use Carp qw/confess croak/;
 use Storable qw/dclone/;
-use Scalar::Util qw/blessed reftype weaken/;
+use Scalar::Util qw/blessed reftype/;
 use DBIx::QuickORM::Util qw/literal_write_value/;
 use DBIx::QuickORM::Raw();
 
 our $VERSION = '0.000029';
 
-use DBIx::QuickORM::Connection::RowData qw{
+use DBIx::QuickORM::RowState qw{
     STORED
     PENDING_RAW
     PENDING_INFLATED
     PENDING_LITERAL
     DESYNC
-    TRANSACTION
     INFLATED
 };
-use DBIx::QuickORM::RowState ();
 
 use Object::HashBase qw{
-    +row_data
     +connection
     +source
     +lineage
@@ -47,11 +44,10 @@ supplies the higher-level operations (insert / save, primary-key helpers,
 link traversal); this class supplies the low-level state and field
 accessors that role builds on.
 
-Row state is held in a row-data object (see
-L<DBIx::QuickORM::Connection::RowData>) that keeps database-format values
-separate from typed Perl values. Stored raw values have an inflated cache;
-unsaved values have raw, inflated-cache, and SQL-literal views. C<DESYNC>
-flags fields whose stored value changed underneath a pending edit.
+Managed Rows are stable facades whose mutable state belongs to the active
+transaction scope. Stored database-format values remain separate from typed
+Perl values and unsaved proposals. C<DESYNC> flags fields whose stored value
+changed underneath a pending edit.
 
 =head1 SYNOPSIS
 
@@ -65,12 +61,6 @@ flags fields whose stored value changed underneath a pending edit.
 =head1 ATTRIBUTES
 
 =over 4
-
-=item row_data
-
-The row-data object holding the stored, pending-raw, pending-inflated,
-pending-literal, and desync views and transaction tracking. Required at
-construction.
 
 =item connection
 
@@ -95,10 +85,6 @@ Immutable state for a detached snapshot.
 =item $source = $row->source
 
 =item $conn = $row->connection
-
-=item $obj = $row->row_data_obj
-
-=item $data = $row->row_data
 
 =item $stored = $row->stored_data
 
@@ -128,9 +114,7 @@ Immutable state for a detached snapshot.
 
 =item $bool = $row->has_pending
 
-State predicates and accessors over the row-data object. C<row_data_obj>
-returns the row-data object itself; C<row_data> returns its currently
-active view.
+State predicates and safe by-value inspection methods.
 
 =back
 
@@ -138,11 +122,8 @@ active view.
 
 sub track_desync { 1 }
 
-sub source     { $_[0]->{+SOURCE}     // $_[0]->{+ROW_DATA}->source }
-sub connection { $_[0]->{+CONNECTION} // $_[0]->{+ROW_DATA}->connection }
-
-sub row_data_obj { $_[0]->{+ROW_DATA} }
-sub row_data     { $_[0]->{+ROW_DATA}->active }
+sub source     { $_[0]->{+SOURCE} }
+sub connection { $_[0]->{+CONNECTION}->() }
 
 sub stored_data           { my $data = $_[0]->_state_data->{+STORED};           return $_[0]->_public_map($data) }
 sub pending_raw_data      { my $data = $_[0]->_state_data->{+PENDING_RAW};      return $_[0]->_public_map($data) }
@@ -163,7 +144,7 @@ sub snapshot {
 sub is_invalid { my $state = $_[0]->_state(no_fatal => 1); $state && $state->valid ? 0 : 1 }
 sub is_valid   { $_[0]->is_invalid                                                 ? 0 : 1 }
 
-sub in_storage  { my $state = $_[0]->_state_data(no_fatal => 1); $state && $state->{+STORED} ? 1 : 0 }
+sub in_storage  { my $state = $_[0]->_state(no_fatal => 1); $state && $state->has_stored ? 1 : 0 }
 sub is_stored   { $_[0]->in_storage }
 sub is_desynced { my $state = $_[0]->_state_data(no_fatal => 1); $state && $state->{+DESYNC} ? 1 : 0 }
 
@@ -172,10 +153,8 @@ sub has_pending { my $state = $_[0]->_state(no_fatal => 1); $state ? $state->has
 sub init {
     my $self = shift;
 
-    return if $self->{+ROW_DATA};
-
-    confess "No 'connection' provided" unless $self->{+CONNECTION};
-    confess "No 'source' provided"     unless $self->{+SOURCE};
+    my $connection = $self->{+CONNECTION} or confess "No 'connection' provided";
+    confess "No 'source' provided" unless $self->{+SOURCE};
 
     my $managed  = defined $self->{+LINEAGE};
     my $detached = $self->{+DETACHED_STATE};
@@ -184,7 +163,7 @@ sub init {
     confess "Invalid detached row state"
         if $detached && !(blessed($detached) && $detached->isa('DBIx::QuickORM::RowState'));
 
-    weaken($self->{+CONNECTION});
+    $self->{+CONNECTION} = sub { $connection };
     return;
 }
 
@@ -289,6 +268,11 @@ Re-fetch the row from the database (requires a stored row with a primary
 key). If the row no longer exists in the database it is invalidated and
 this croaks.
 
+=item $row = $row->invalidate($reason)
+
+Forget this row's current cached identity and state. The invalidation follows
+the current transaction: commit promotes it and rollback discards it.
+
 =item $row = $row->discard
 
 Drop pending changes and clear desync flags.
@@ -350,8 +334,16 @@ sub refresh {
     my $row = $self->_stored_handle->one;
     return $row if $row;
 
-    $self->connection->state_invalidate(source => $self->source, row => $self, reason => "row no longer exists in the database");
+    $self->connection->_row_invalidate(source => $self->source, row => $self, reason => "row no longer exists in the database");
     croak "Cannot refresh: this row no longer exists in the database";
+}
+
+sub invalidate {
+    my $self = shift;
+    my ($reason) = @_;
+    $self->_assert_mutable;
+    $self->connection->_row_invalidate(source => $self->source, row => $self, reason => $reason);
+    return $self;
 }
 
 # Remove pending changes (and clear desync)
@@ -359,18 +351,7 @@ sub discard {
     my $self = shift;
     $self->_assert_mutable;
 
-    if ($self->{+ROW_DATA}) {
-        $self->{+ROW_DATA}->change_state({
-            TRANSACTION()      => $self->connection->current_txn,
-            DESYNC()           => undef,
-            PENDING_RAW()      => undef,
-            PENDING_INFLATED() => undef,
-            PENDING_LITERAL()  => undef,
-        });
-    }
-    else {
-        $self->_state->clear_pending;
-    }
+    $self->_state->clear_pending;
 
     return $self;
 }
@@ -385,7 +366,9 @@ sub cas {
     my $self = shift;
     my ($input, $changes) = @_;
     $self->_assert_mutable;
-    return $self->_stored_handle->cas($input, $changes);
+    $self->check_pk;
+    $self->_cas_state;
+    return $self->connection->handle($self->source)->_cas_for_row($self, $input, $changes);
 }
 
 sub update {
@@ -623,8 +606,7 @@ it. Shared preamble for C<refresh> / C<delete> / C<cas>.
 
 =item $data = $row->_state_data(%params)
 
-Resolve the current managed state, or the legacy/detached state during
-construction and transition.
+Resolve the current managed state or detached snapshot state.
 
 =item $state = $row->_cas_state
 
@@ -688,7 +670,7 @@ raw value.
 
 =item $val = $row->_stored_inflated_field($from, $name)
 
-Return the inflated value of C<$name> from stored data, using RowData's
+Return the inflated value of C<$name> from stored data, using the RowState's
 field-local cache.
 
 =item $val = $row->_raw_from($from, $name)
@@ -702,21 +684,28 @@ Return an already-raw value unchanged.
 sub _state {
     my $self   = shift;
     my %params = @_;
-    return $self->{+ROW_DATA}       if $self->{+ROW_DATA};
     return $self->{+DETACHED_STATE} if $self->{+DETACHED_STATE};
 
-    my $connection = $self->{+CONNECTION};
+    my $connection = $self->connection;
     return undef if !$connection && $params{no_fatal};
     croak "This row's connection is no longer available" unless $connection;
-    return $connection->_row_state(row => $self, %params);
+    my $state = $connection->_row_state(row => $self, %params);
+    return undef if !$state && $params{no_fatal};
+    croak "This row has no state in the current connection epoch" unless $state;
+    return undef if !$state->valid && $params{no_fatal};
+    croak "This row is invalid (Reason: " . $state->invalid . ")" unless $state->valid;
+    return $state;
 }
 
 sub _state_data {
     my $self   = shift;
     my %params = @_;
-    my $state  = $self->_state(%params) or return undef;
-    return $state->active(%params) if $self->{+ROW_DATA};
-    return $state;
+    return $self->_state(%params);
+}
+
+sub _cas_state {
+    my $self = shift;
+    return $self->connection->_row_cas_state(row => $self);
 }
 
 sub _public_map {
@@ -745,20 +734,8 @@ sub _stored_handle {
 
 sub _check_stale {
     my $self = shift;
-
-    return $self unless $self->{+ROW_DATA};
-
-    return $self unless $self->connection->current_txn;
-    return $self if $self->row_data->{+TRANSACTION};
-
-    croak <<"    EOT";
-
-This row was fetched outside of the current transaction stack. The row has not
-been refreshed since the new transaction stack started, meaning the data is
-likely stale and unreliable. The row should be refreshed before making changes.
-You can do this with a call to ->refresh().
-
-    EOT
+    $self->_state;
+    return $self;
 }
 
 sub _field {
@@ -803,16 +780,11 @@ sub _field {
             my $data = $self->connection->handle($self->source, where => $self->primary_key_hashref, fields => [$field])->data_only->one;
 
             unless ($data) {
-                $self->connection->state_invalidate(source => $self->source, row => $self, reason => "row no longer exists in the database");
+                $self->connection->_row_invalidate(source => $self->source, row => $self, reason => "row no longer exists in the database");
                 croak "Cannot fetch field '$field': this row no longer exists in the database";
             }
 
-            if ($self->{+ROW_DATA}) {
-                $self->{+ROW_DATA}->change_state({TRANSACTION() => $self->connection->current_txn, STORED() => {$field => $data->{$field}}});
-            }
-            else {
-                $self->_state->observe(stored => {$field => $data->{$field}});
-            }
+            $self->_state->observe(stored => {$field => $data->{$field}});
             $row_data = $self->_state_data;
             $st       = $row_data->{+STORED};
         }
@@ -879,21 +851,12 @@ sub _stage_fields {
         }
     }
 
-    if ($self->{+ROW_DATA}) {
-        my $state = {TRANSACTION() => $self->connection->current_txn};
-        $state->{+PENDING_RAW}      = \%raw      if keys %raw;
-        $state->{+PENDING_INFLATED} = \%inflated if keys %inflated;
-        $state->{+PENDING_LITERAL}  = \%literal  if keys %literal;
-        $self->{+ROW_DATA}->change_state($state);
+    my $state = $self->_state;
+    for my $field (keys %raw) {
+        if (exists $inflated{$field}) { $state->stage_inflated($field, $raw{$field}, $inflated{$field}) }
+        else                          { $state->stage_raw($field, $raw{$field}) }
     }
-    else {
-        my $state = $self->_state;
-        for my $field (keys %raw) {
-            if (exists $inflated{$field}) { $state->stage_inflated($field, $raw{$field}, $inflated{$field}) }
-            else                          { $state->stage_raw($field, $raw{$field}) }
-        }
-        $state->stage_literal($_, $literal{$_}) for keys %literal;
-    }
+    $state->stage_literal($_, $literal{$_}) for keys %literal;
 
     return $self;
 }
@@ -973,7 +936,7 @@ sub _stored_inflated_field {
     my $val = $from->{$field};
 
     my $type = $self->source->field_type($field) or return $val;
-    my $data = $self->{+ROW_DATA} // $self->_state_data;
+    my $data = $self->_state_data;
 
     my $inflated = $data->{+INFLATED} //= {};
     return $inflated->{$field} if exists $inflated->{$field};

@@ -6,6 +6,7 @@ our $VERSION = '0.000029';
 
 use Carp qw/croak/;
 use Scalar::Util qw/blessed weaken/;
+use Storable qw/dclone/;
 
 use DBIx::QuickORM::Affinity ();
 
@@ -50,9 +51,10 @@ typed-value caches, pending write provenance, and pending-write basis for one
 row in one scope. Transaction nesting is represented by separate RowState
 objects rather than frames inside this object.
 
-Child state copies raw observations and pending proposals but starts with fresh
-typed caches. Replacing a parent from successful child state is exact: fields
-absent from the child are absent from the parent afterward.
+Child state copies raw observations and pending proposals but starts with a
+fresh stored-value cache. Cached pending typed values are copied because they
+are part of the proposal. Replacing a parent from successful child state is
+exact: fields absent from the child are absent from the parent afterward.
 
 =head1 SYNOPSIS
 
@@ -156,9 +158,9 @@ Return the corresponding internal view. Row-facing APIs return copies instead.
 
 =cut
 
-sub valid                 { defined($_[0]->{+INVALID})                                   ? 0 : 1 }
-sub invalid               { $_[0]->valid                                                 ? 0 : $_[0]->{+INVALID} }
-sub has_stored            { ref($_[0]->{+STORED}) eq 'HASH' && keys(%{$_[0]->{+STORED}}) ? 1 : 0 }
+sub valid                 { defined($_[0]->{+INVALID})                                   ? 0     : 1 }
+sub invalid               { $_[0]->valid                                                 ? undef : $_[0]->{+INVALID} }
+sub has_stored            { ref($_[0]->{+STORED}) eq 'HASH' && keys(%{$_[0]->{+STORED}}) ? 1     : 0 }
 sub connection            { $_[0]->{+CONNECTION} }
 sub source                { $_[0]->{+SOURCE} }
 sub stored_data           { $_[0]->{+STORED} }
@@ -197,7 +199,7 @@ sub init {
     weaken($self->{+SOURCE});
 
     for my $key (STORED, COMPLETE, INFLATED, PENDING_RAW, PENDING_INFLATED, PENDING_LITERAL, DESYNC) {
-        $self->{$key} = {%{$self->{$key}}} if $self->{$key};
+        $self->{$key} = $self->_copy_map($self->{$key}) if $self->{$key};
     }
 
     my $pending_raw      = $self->{+PENDING_RAW}      // {};
@@ -217,7 +219,8 @@ sub init {
 =item $child = $state->clone_for_child
 
 Builds independent child state with the same raw observation and pending
-proposal. Typed caches are deliberately empty.
+proposal. The stored typed-value cache starts empty; pending typed values are
+copied with the proposal.
 
 =cut
 
@@ -230,8 +233,34 @@ sub clone_for_child {
         source     => $self->{+SOURCE},
     );
 
-    for my $key (STORED, COMPLETE, PENDING_RAW, PENDING_LITERAL, DESYNC) {
-        $params{$key} = {%{$self->{$key}}} if $self->{$key};
+    for my $key (STORED, COMPLETE, PENDING_RAW, PENDING_INFLATED, PENDING_LITERAL, DESYNC) {
+        $params{$key} = $self->_copy_map($self->{$key}) if $self->{$key};
+    }
+
+    $params{+PENDING_BASIS} = $self->_copy_basis($self->{+PENDING_BASIS}) if $self->{+PENDING_BASIS};
+    return ref($self)->new(%params);
+}
+
+=pod
+
+=item $child = $state->clone_proposal_for_child
+
+Builds independent child state containing only the pending proposal, its
+basis, and desynchronization markers. Stored observations are not copied.
+
+=cut
+
+sub clone_proposal_for_child {
+    my $self = shift;
+    croak "Cannot copy invalid row state" unless $self->valid;
+
+    my %params = (
+        connection => $self->{+CONNECTION},
+        source     => $self->{+SOURCE},
+    );
+
+    for my $key (PENDING_RAW, PENDING_INFLATED, PENDING_LITERAL, DESYNC) {
+        $params{$key} = $self->_copy_map($self->{$key}) if $self->{$key};
     }
 
     $params{+PENDING_BASIS} = $self->_copy_basis($self->{+PENDING_BASIS}) if $self->{+PENDING_BASIS};
@@ -251,20 +280,54 @@ sub replace_from {
     my $self = shift;
     my ($child) = @_;
 
-    croak "Replacement must be a RowState"               unless blessed($child) && $child->isa(__PACKAGE__);
-    croak "Cannot replace state from another source"     unless $child->{+SOURCE} == $self->{+SOURCE};
-    croak "Cannot replace state from another connection" unless $child->{+CONNECTION} == $self->{+CONNECTION};
+    return $self->apply_replacement($self->prepare_replacement($child));
+}
+
+=pod
+
+=item $payload = $state->prepare_replacement($child)
+
+Validates and copies a child state into an independent replacement payload.
+
+=cut
+
+sub prepare_replacement {
+    my $self = shift;
+    my ($child) = @_;
+
+    croak "Replacement must be a RowState" unless blessed($child) && $child->isa(__PACKAGE__);
+    croak "Cannot replace state from another source"
+        unless $child->{+SOURCE} && $self->{+SOURCE} && $child->{+SOURCE} == $self->{+SOURCE};
+    croak "Cannot replace state from another connection"
+        unless $child->{+CONNECTION} && $self->{+CONNECTION} && $child->{+CONNECTION} == $self->{+CONNECTION};
+
+    my %payload;
 
     for my $key (STORED, COMPLETE, INFLATED, PENDING_RAW, PENDING_INFLATED, PENDING_LITERAL, DESYNC) {
-        if ($child->{$key}) { $self->{$key} = {%{$child->{$key}}} }
-        else                { delete $self->{$key} }
+        $payload{$key} = $self->_copy_map($child->{$key}) if $child->{$key};
     }
 
-    if ($child->{+PENDING_BASIS}) { $self->{+PENDING_BASIS} = $self->_copy_basis($child->{+PENDING_BASIS}) }
-    else                          { delete $self->{+PENDING_BASIS} }
+    $payload{+PENDING_BASIS} = $self->_copy_basis($child->{+PENDING_BASIS}) if $child->{+PENDING_BASIS};
+    $payload{+INVALID}       = $child->{+INVALID}                           if defined $child->{+INVALID};
+    return \%payload;
+}
 
-    if (defined $child->{+INVALID}) { $self->{+INVALID} = $child->{+INVALID} }
-    else                            { delete $self->{+INVALID} }
+=pod
+
+=item $state->apply_replacement($payload)
+
+Applies a prepared replacement using only hash assignments and deletions.
+
+=cut
+
+sub apply_replacement {
+    my $self = shift;
+    my ($payload) = @_;
+
+    for my $key (STORED, COMPLETE, INFLATED, PENDING_RAW, PENDING_INFLATED, PENDING_LITERAL, PENDING_BASIS, DESYNC, INVALID) {
+        if (exists $payload->{$key}) { $self->{$key} = $payload->{$key} }
+        else                         { delete $self->{$key} }
+    }
 
     return $self;
 }
@@ -287,9 +350,8 @@ sub observe {
     croak "Missing required parameter 'stored'" unless exists $params{stored};
     croak "'stored' must be a hashref or undef" if defined($params{stored}) && ref($params{stored}) ne 'HASH';
 
-    delete $self->{+INVALID};
-
     unless ($params{stored}) {
+        delete $self->{+INVALID} if $params{replace};
         $self->_check_pending_basis({}, 1);
         delete $self->{+STORED};
         delete $self->{+COMPLETE};
@@ -300,6 +362,19 @@ sub observe {
 
     my $stored  = $params{stored};
     my $replace = $params{replace} ? 1 : 0;
+    unless (keys %$stored) {
+        if ($replace) {
+            delete $self->{+INVALID};
+            $self->_check_pending_basis({}, 1);
+            delete $self->{+STORED};
+            delete $self->{+COMPLETE};
+            delete $self->{+INFLATED};
+        }
+        $self->clear_pending if $params{clear_pending};
+        return $self;
+    }
+
+    delete $self->{+INVALID};
     my $changed = $self->_changed_fields($stored, $replace);
     $self->_evict_inflated($changed);
     $self->_check_pending_basis($stored, $replace);
@@ -333,6 +408,7 @@ the current stored basis for later desync detection.
 sub stage_raw {
     my $self = shift;
     my ($field, $raw) = @_;
+    $self->_reset_proposal_field($field);
     $self->_capture_basis($field);
     $self->{+PENDING_RAW}->{$field} = $raw;
     delete $self->{+PENDING_INFLATED}->{$field} if $self->{+PENDING_INFLATED};
@@ -352,6 +428,7 @@ sub stage_inflated {
 sub stage_literal {
     my $self = shift;
     my ($field, $literal) = @_;
+    $self->_reset_proposal_field($field);
     $self->_capture_basis($field);
     $self->{+PENDING_LITERAL}->{$field} = $literal;
     delete $self->{+PENDING_RAW}->{$field}      if $self->{+PENDING_RAW};
@@ -479,7 +556,27 @@ Copies the nested pending-basis map.
 sub _copy_basis {
     my $self = shift;
     my ($basis) = @_;
-    return {map { $_ => {%{$basis->{$_}}} } keys %$basis};
+    return $self->_copy_map($basis);
+}
+
+=pod
+
+=item $copy = $state->_copy_map($map)
+
+Deep-copies a state map so mutable typed values cannot cross scope boundaries.
+
+=cut
+
+sub _copy_map {
+    my $self = shift;
+    my ($map) = @_;
+
+    local $@;
+    my $copy;
+    my $ok  = eval { $copy = dclone($map); 1 };
+    my $err = $@;
+    croak "Could not copy mutable row state across a scope boundary: $err" unless $ok;
+    return $copy;
 }
 
 =pod
@@ -501,6 +598,25 @@ sub _capture_basis {
         exists => $exists ? 1 : 0,
         ($exists ? (value => $self->{+STORED}->{$field}) : ()),
     };
+    return;
+}
+
+=pod
+
+=item $state->_reset_proposal_field($field)
+
+Clears every pending representation and marker for one field before a new
+proposal is staged.
+
+=cut
+
+sub _reset_proposal_field {
+    my $self = shift;
+    my ($field) = @_;
+    for my $key (PENDING_RAW, PENDING_INFLATED, PENDING_LITERAL, PENDING_BASIS, DESYNC) {
+        delete $self->{$key}->{$field} if $self->{$key};
+    }
+    $self->_clean_empty_maps;
     return;
 }
 

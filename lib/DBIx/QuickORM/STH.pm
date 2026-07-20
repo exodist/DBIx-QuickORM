@@ -5,6 +5,7 @@ use warnings;
 our $VERSION = '0.000029';
 
 use Carp qw/croak/;
+use Scalar::Util qw/weaken/;
 
 use Role::Tiny::With qw/with/;
 
@@ -28,6 +29,8 @@ use Object::HashBase qw{
 
     on_ready
     +fetch_cb
+    <row_scope
+    <row_epoch
 };
 
 =pod
@@ -116,6 +119,14 @@ True once iteration has finished and the handle has been finalized.
 Optional callback invoked with C<($dbh, $sth, $result, $sql)> to build the
 per-row fetch coderef.
 
+=item row_scope
+
+Weak reference to the Row scope in which results must be materialized.
+
+=item row_epoch
+
+Connection epoch captured when the statement was created.
+
 =back
 
 =cut
@@ -173,10 +184,12 @@ sub init {
     croak "'sth' is a required attribute"        unless $self->{+STH};
     croak "'dbh' is a required attribute"        unless $self->{+DBH};
     croak "'result' is a required attribute"     unless exists($self->{+RESULT}) || $self->deferred_result;
+    $self->{+ROW_EPOCH} //= $self->{+ROW_SCOPE}->epoch if $self->{+ROW_SCOPE};
 
     # The process that owns this handle. An inherited copy in a forked child
     # must not touch the shared pipe / driver socket during destruction.
     $self->{+OWNER_PID} //= $$;
+    weaken($self->{+ROW_SCOPE}) if $self->{+ROW_SCOPE};
 }
 
 sub in_owner_process { $_[0]->{+OWNER_PID} == $$ }

@@ -44,9 +44,15 @@ subtest field_accessor_guards => sub {
 
     is($jr->field('a.name'), 'A:name', "field() dispatches to a present sub-row");
     is($jr->field('c.name'), undef,    "field() on a known-but-absent (LEFT-JOIN-missed) sub-row returns undef");
+    is(
+        $jr->fields('a.name', 'c.name'),
+        {'a.name' => 'A:name', 'c.name' => undef},
+        "fields() preserves an absent outer-join component",
+    );
 
-    like(dies { $jr->field('zzz.x') }, qr/No subrow with alias 'zzz'/,  "field() on an unknown alias croaks cleanly");
-    like(dies { $jr->field('name') },  qr/No subrow with alias 'name'/, "a bare proto (no alias) croaks cleanly");
+    like(dies { $jr->field('zzz.x') },  qr/No subrow with alias 'zzz'/,  "field() on an unknown alias croaks cleanly");
+    like(dies { $jr->fields('zzz.x') }, qr/No subrow with alias 'zzz'/,  "fields() on an unknown alias croaks cleanly");
+    like(dies { $jr->field('name') },   qr/No subrow with alias 'name'/, "a bare proto (no alias) croaks cleanly");
 
     is($jr->field_is_desynced('c.name'), undef, "other accessors also guard the absent sub-row");
 };

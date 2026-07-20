@@ -6,8 +6,13 @@
     - Row identity now has a weak, binary-safe index that distinguishes collected entries from transaction tombstones.
     - RowScope now owns weak row state and identity per transaction level, with preflighted exact child-state merges and rollback-safe discard.
     - Rows now support stable scope-managed construction and immutable detached snapshots; public state-map readers return copies instead of mutable internal maps.
+    - Transactions, savepoints, and ORM-managed multi-statement writes now use connection-owned RowScopes, with joined logical nesting on DuckDB and confirmed-outcome state publication.
 
     Behavior Changes:
+    - quick() now configures row reuse and query caching with dedup/cache booleans; row_manager, manager, RowData frame APIs, for_txn, and per-handle internal-transaction switches have been removed.
+    - One managed Row facade now resolves base, root, savepoint, and joined state directly; rows without complete primary keys are immutable detached snapshots.
+    - Statements and iterators materialize into their birth RowScope; aside and forked queries are base-scoped and no longer block transaction start.
+    - Transaction callbacks now distinguish local on_* queues from root-durable after_* queues, reject relative parent/root callbacks, enforce LIFO close, and never publish state from an unknown outcome.
     - Raw stored-field readers now preserve the exact database bytes, including JSON formatting and key order.
     - Reading a typed field no longer mutates stored row state; inflations now live in a per-row view evicted field-by-field as raw values change.
     - Row assignments now keep pending raw, inflated, and SQL-literal values distinct; ambiguous typed values require raw_field, inflated_field, or literal_field to state their representation, and literal-shaped values passed through row setters or row update() require literal_field plus save() even though direct Handle write hashes continue to accept SQL literals.
@@ -15,6 +20,17 @@
     - Classes consuming Role::Row must now provide inflated_field and literal_field in addition to the existing field accessors.
 
     Bug Fixes:
+    - Row convenience cas() calls now use the closest stored transaction observation without first materializing pending data into a new guard scope.
+    - Transaction recovery now preserves earlier abandoned slots after facade-construction errors and still attempts root rollback after an unknown nested boundary.
+    - Primary-key-less query results no longer incur a redundant deep copy; explicit row snapshots remain deeply isolated.
+    - Synchronous insert/update operations that require a follow-up refresh now keep both statements in one managed internal transaction.
+    - Autorow generation now preserves inherited Row methods, detached relationships reject missing link fields, and snapshots reject unresolved SQL literal proposals.
+    - Removed manager and row_manager constructor parameters now croak clearly instead of being ignored.
+    - Deferred cache-off writes now update Row state only after database success, and exhausted iterators remain safely exhausted after their birth scope closes.
+    - Forked children can discard inherited transaction facades and reconnect without finalizing the parent's transaction; abandoned transaction slots no longer block recovery.
+    - auto_retry_txn now distinguishes committed post-commit callback failures and never reuses a stale transaction facade when deciding to retry.
+    - Bulk updates and winning compare-and-set operations now preserve unrelated pending row fields.
+    - Transaction row observations now respect the base boundary, preserve proposal-only state, preflight state copies before commit, and maintain deterministic identity invalidations.
     - insert_related() now requires a stored parent and rejects pending linking-field changes, preventing children from being wired to nonexistent or unsaved keys.
     - Conflicting upserts now discard unreturned volatile fields from retained cached rows instead of serving values from before the conflict update.
     - Updates and winning compare-and-set operations now clear distrusted volatile fields from cached row state so the next access fetches the database value.

@@ -7,7 +7,7 @@ our $VERSION = '0.000029';
 use Carp qw/confess croak carp/;
 use Sub::Util qw/set_subname/;
 use List::Util qw/mesh/;
-use Scalar::Util qw/blessed/;
+use Scalar::Util qw/blessed weaken/;
 use DBIx::QuickORM::Util qw{debug literal_write_value};
 
 use POSIX();
@@ -53,8 +53,6 @@ use Object::HashBase qw{
     +auto_refresh
 
     +data_only
-
-    +internal_transactions
 
     +target
 };
@@ -177,10 +175,6 @@ When true, inserts refresh the full row from the database afterward.
 
 When true, fetches return plain hashrefs instead of blessed row objects.
 
-=item internal_transactions
-
-Whether the handle may open its own transactions for multi-query operations.
-
 =item target
 
 The pending insert/update/upsert data or target for the next operation.
@@ -248,8 +242,6 @@ sub init {
     my $source = $self->{+SOURCE} or croak "No source provided";
     confess "Source '$source' does not implement the 'DBIx::QuickORM::Role::Source' role"
         unless blessed($source) && $source->DOES('DBIx::QuickORM::Role::Source');
-
-    $self->{+INTERNAL_TRANSACTIONS} //= $con->default_internal_txn // 1;
 
     if (my $builder = $self->{+SQL_BUILDER}) {
         confess "SQL Builder '$builder' does not implement the 'DBIx::QuickORM::Role::SQLBuilder' role"
@@ -626,11 +618,6 @@ off.
 
 You can use the C<data_only> key and a boolean to turn data_only on and off.
 
-=item internal_transactions => $BOOL
-
-You can use the C<internal_transactions> key and a boolean to turn
-internal_transactions on and off.
-
 =item -FLAG => sub { ... }
 
 This can be used to modify the behavior or error messages of the constructor.
@@ -772,21 +759,33 @@ sub new { my $proto = shift; $proto->handle(@_) }
 
 sub clone { my $self = shift; $self->handle(@_) }
 
-sub handle {
-    my $in = shift;
+=pod
 
-    my ($self, $class);
-    if ($class = blessed($in)) {
-        $self = $in;
-    }
-    else {
-        $class = $in;
-    }
+=head1 PRIVATE METHODS
 
-    my $clone = {$self ? %$self : ()};
+=over 4
 
-    delete $clone->{+WHERE} if $clone->{+ROW};
+=item $flags = $class->_handle_flags(\%clone)
 
+=item $class->_handle_object_arg(...)
+
+=item $class->_handle_ref_arg(...)
+
+=item $bool = $class->_handle_named_arg(...)
+
+=item $class->_handle_scalar_arg(...)
+
+=item $class->_resolve_handle_tables(...)
+
+Parse constructor arguments and resolve deferred table names for C<handle>.
+
+=back
+
+=cut
+
+sub _handle_flags {
+    my $class = shift;
+    my ($clone) = @_;
     my %flags;
     $flags{unknown_object} = sub { croak "Not sure what to do with '$_[1]'" };
     $flags{unknown_ref}    = sub { croak "Not sure what to do with '$_[1]'" };
@@ -798,6 +797,195 @@ sub handle {
         croak "Handle already has a '$key' set (" . join(', ' => map { defined($_) ? ((blessed($_) && $_->can('display')) ? $_->display : "'$_'") : 'undef' } @args) . ")";
     };
     $flags{allow_override} = 1;
+    return \%flags;
+}
+
+sub _handle_object_arg {
+    my $class = shift;
+    my ($clone, $arg, $flags, $set) = @_;
+
+    if ($arg->DOES('DBIx::QuickORM::Role::Source')) {
+        $flags->{bad_override}->($clone, SOURCE() => $clone->{+SOURCE}, $arg) if $clone->{+SOURCE} && !$flags->{allow_override};
+        if ($set->{+ROW}) {
+            $flags->{row_and_source}->($clone) unless $arg == $clone->{+ROW}->source;
+        }
+        else {
+            $clone->{+SOURCE} = $arg;
+        }
+        $set->{+SOURCE}++;
+        return;
+    }
+
+    if ($arg->DOES('DBIx::QuickORM::Role::SQLBuilder')) {
+        $flags->{bad_override}->($clone, SQL_BUILDER() => $clone->{+SQL_BUILDER}, $arg)
+            if $clone->{+SQL_BUILDER} && !$flags->{allow_override};
+        $set->{+SQL_BUILDER}++;
+        $clone->{+SQL_BUILDER} = $arg;
+        return;
+    }
+
+    if ($arg->isa('DBIx::QuickORM::Connection')) {
+        $flags->{bad_override}->($clone, CONNECTION() => $clone->{+CONNECTION}, $arg)
+            if $clone->{+CONNECTION} && !$flags->{allow_override};
+        $set->{+CONNECTION}++;
+        $clone->{+CONNECTION} = $arg;
+        return;
+    }
+
+    if ($arg->DOES('DBIx::QuickORM::Role::Row')) {
+        $flags->{bad_override}->($clone, ROW() => $clone->{+ROW}, $arg) if $clone->{+ROW} && !$flags->{allow_override};
+        $flags->{row_and_where}->($clone)                               if $set->{+WHERE};
+        if ($set->{+SOURCE}) {
+            $flags->{row_and_source}->($clone) unless $clone->{+SOURCE} == $arg->source;
+        }
+        else {
+            $clone->{+SOURCE} = $arg->source;
+        }
+        $set->{+ROW}++;
+        $clone->{+ROW} = $arg;
+        delete $clone->{+WHERE};
+        return;
+    }
+
+    $flags->{unknown_object}->($clone, $arg);
+    return;
+}
+
+sub _handle_ref_arg {
+    my $class = shift;
+    my ($clone, $arg, $flags, $set) = @_;
+
+    return $class->_handle_object_arg($clone, $arg, $flags, $set) if blessed($arg);
+
+    my $ref = ref($arg);
+    if ($ref eq 'ARRAY') {
+        return if $flags->{array} && $flags->{array}->($clone, $arg);
+        $flags->{bad_override}->($clone, ORDER_BY() => $clone->{+ORDER_BY}, $arg)
+            if $clone->{+ORDER_BY} && !$flags->{allow_override};
+        $clone->{+ORDER_BY} = $arg;
+        return;
+    }
+
+    if ($ref eq 'HASH') {
+        return if $flags->{hash} && $flags->{hash}->($clone, $arg);
+        $flags->{bad_override}->($clone, WHERE() => $clone->{+WHERE}, $arg)
+            if $clone->{+WHERE} && !$flags->{allow_override};
+        $flags->{row_and_where}->($clone) if $set->{+ROW};
+        $set->{+WHERE}++;
+        $clone->{+WHERE} = $arg;
+        delete $clone->{+ROW};
+        return;
+    }
+
+    $flags->{unknown_ref}->($clone, $arg);
+    return;
+}
+
+sub _handle_named_arg {
+    my $class = shift;
+    my ($clone, $arg, $args, $flags, $set) = @_;
+    my $const = $class->can(uc($arg)) or return 0;
+    my $val   = shift @$args;
+    my $key   = $const->();
+
+    $flags->{bad_override}->($clone, $key => $clone->{$key}, $val)
+        if defined($clone->{$key}) && !$flags->{allow_override};
+    unless (defined $val) {
+        delete $set->{$key};
+        delete $clone->{$key};
+        return 1;
+    }
+
+    $set->{$key}++;
+    $flags->{row_and_where}->($clone) if $set->{+ROW} && $set->{+WHERE};
+    $clone->{$key} = $val;
+    if ($key eq WHERE()) {
+        $flags->{bad_override}->($clone, ROW() => $clone->{+ROW}, undef) if $clone->{+ROW} && !$flags->{allow_override};
+        delete $clone->{+ROW};
+    }
+    elsif ($key eq ROW()) {
+        $flags->{bad_override}->($clone, WHERE() => $clone->{+WHERE}, undef) if $clone->{+WHERE} && !$flags->{allow_override};
+        delete $clone->{+WHERE};
+    }
+    return 1;
+}
+
+sub _handle_scalar_arg {
+    my $class = shift;
+    my ($clone, $arg, $args, $flags, $set, $deferred_tables) = @_;
+
+    if ($arg =~ m/^-(.+)$/) {
+        my $flag = $1;
+        croak "Unknown handle flag '-$flag'" unless $VALID_HANDLE_FLAG{$flag};
+        my $val = shift @$args;
+        $flags->{$flag} = $val;
+        $flags->{$_}    = $val for $flag eq 'unknown' ? qw/unknown_object unknown_ref unknown_arg/ : ();
+        return;
+    }
+
+    if ($arg =~ m/^\d+$/) {
+        return if $flags->{integer} && $flags->{integer}->($clone, $arg);
+        $flags->{bad_override}->($clone, LIMIT() => $clone->{+LIMIT}, $arg)
+            if defined($clone->{+LIMIT}) && !$flags->{allow_override};
+        $clone->{+LIMIT} = $arg;
+        return;
+    }
+
+    return if $flags->{scalar} && $flags->{scalar}->($clone, $arg, $args);
+    return if $class->_handle_named_arg($clone, $arg, $args, $flags, $set);
+    push @$deferred_tables => $arg;
+    return;
+}
+
+sub _resolve_handle_tables {
+    my $class = shift;
+    my ($clone, $tables, $flags, $set) = @_;
+
+    for my $arg (@$tables) {
+        my $con    = $clone->{+CONNECTION} or croak "Cannot resolve '$arg' as a table name without a connection";
+        my $source = $con->source($arg, no_fatal => 1);
+        unless ($source) {
+            $flags->{unknown_arg}->($clone, $arg);
+            next;
+        }
+
+        if ($set->{+ROW} && $clone->{+ROW}) {
+            $flags->{row_and_source}->($clone) unless $source == $clone->{+ROW}->source;
+        }
+        else {
+            $flags->{bad_override}->($clone, SOURCE() => $clone->{+SOURCE}, $source)
+                if $clone->{+SOURCE} && !$flags->{allow_override};
+            $clone->{+SOURCE} = $source;
+        }
+        $set->{+SOURCE}++;
+    }
+    return;
+}
+
+=pod
+
+=head1 PUBLIC METHODS
+
+=over 4
+
+=item $handle = $class->handle(@args)
+
+=item $handle = $handle->handle(@args)
+
+Construct or clone a handle using the argument forms described above.
+
+=back
+
+=cut
+
+sub handle {
+    my $in    = shift;
+    my $self  = blessed($in) ? $in            : undef;
+    my $class = $self        ? blessed($self) : $in;
+    my $clone = {$self ? %$self : ()};
+    delete $clone->{+WHERE} if $clone->{+ROW};
+
+    my $flags = $class->_handle_flags($clone);
 
     my %set;
     my @deferred_tables;
@@ -806,166 +994,14 @@ sub handle {
 
         croak "Received an undefined argument" unless defined $arg;
 
-        if (my $ref = ref($arg)) {
-            if (my $class = blessed($arg)) {
-                if ($arg->DOES('DBIx::QuickORM::Role::Source')) {
-                    $flags{bad_override}->($clone, SOURCE() => $clone->{+SOURCE}, $arg) if $clone->{+SOURCE} && !$flags{allow_override};
-
-                    if ($set{+ROW}) {
-                        my $s1 = $arg;
-                        my $s2 = $clone->{+ROW}->source;
-                        $flags{row_and_source}->($clone) unless $s1 == $s2;
-                    }
-                    else {
-                        $clone->{+SOURCE} = $arg;
-                    }
-
-                    $set{+SOURCE}++;
-
-                    next;
-                }
-
-                if ($arg->DOES('DBIx::QuickORM::Role::SQLBuilder')) {
-                    $flags{bad_override}->($clone, SQL_BUILDER() => $clone->{+SQL_BUILDER}, $arg) if $clone->{+SQL_BUILDER} && !$flags{allow_override};
-                    $set{+SQL_BUILDER}++;
-                    $clone->{+SQL_BUILDER} = $arg;
-                    next;
-                }
-
-                if ($arg->isa('DBIx::QuickORM::Connection')) {
-                    $flags{bad_override}->($clone, CONNECTION() => $clone->{+CONNECTION}, $arg) if $clone->{+CONNECTION} && !$flags{allow_override};
-                    $set{+CONNECTION}++;
-                    $clone->{+CONNECTION} = $arg;
-                    next;
-                }
-
-                if ($arg->DOES('DBIx::QuickORM::Role::Row')) {
-                    $flags{bad_override}->($clone, ROW() => $clone->{+ROW}, $arg) if $clone->{+ROW} && !$flags{allow_override};
-                    $flags{row_and_where}->($clone)                               if $set{+WHERE};
-
-                    if ($set{+SOURCE}) {
-                        my $s1 = $clone->{+SOURCE};
-                        my $s2 = $arg->source;
-                        $flags{row_and_source}->($clone) unless $s1 == $s2;
-                    }
-                    else {
-                        $clone->{+SOURCE} = $arg->source;
-                    }
-
-                    $set{+ROW}++;
-                    $clone->{+ROW} = $arg;
-                    delete $clone->{+WHERE};
-                    next;
-                }
-
-                $flags{unknown_object}->($clone, $arg);
-            }
-
-            if ($ref eq 'ARRAY') {
-                if (my $cb = $flags{array}) {
-                    $cb->($clone, $arg) and next;
-                }
-
-                $flags{bad_override}->($clone, ORDER_BY() => $clone->{+ORDER_BY}, $arg) if $clone->{+ORDER_BY} && !$flags{allow_override};
-                $clone->{+ORDER_BY} = $arg;
-                next;
-            }
-
-            if ($ref eq 'HASH') {
-                if (my $cb = $flags{hash}) {
-                    $cb->($clone, $arg) and next;
-                }
-
-                $flags{bad_override}->($clone, WHERE() => $clone->{+WHERE}, $arg) if $clone->{+WHERE} && !$flags{allow_override};
-                $flags{row_and_where}->($clone)                                   if $set{+ROW};
-                $set{+WHERE}++;
-                $clone->{+WHERE} = $arg;
-                delete $clone->{+ROW};
-                next;
-            }
-
-            $flags{unknown_ref}->($clone, $arg);
+        if (ref($arg)) {
+            $class->_handle_ref_arg($clone, $arg, $flags, \%set);
             next;
         }
-
-        if ($arg =~ m/^-(.+)$/) {
-            my $flag = $1;
-            croak "Unknown handle flag '-$flag'" unless $VALID_HANDLE_FLAG{$flag};
-            my $val = shift @_;
-            $flags{$flag} = $val;
-            if ($flag eq 'unknown') {
-                $flags{$_} = $val for qw/unknown_object unknown_ref unknown_arg/;
-            }
-            next;
-        }
-
-        if ($arg =~ m/^\d+$/) {
-            if (my $cb = $flags{integer}) {
-                $cb->($clone, $arg) and next;
-            }
-            $flags{bad_override}->($clone, LIMIT() => $clone->{+LIMIT}, $arg) if defined($clone->{+LIMIT}) && !$flags{allow_override};
-            $clone->{+LIMIT} = $arg;
-            next;
-        }
-
-        if (my $cb = $flags{scalar}) {
-            $cb->($clone, $arg, \@_) and next;
-        }
-
-        if (my $const = $class->can(uc($arg))) {
-            my $val = shift(@_);
-            my $key = $const->();
-
-            $flags{bad_override}->($clone, $key => $clone->{$key}, $val) if defined($clone->{$key}) && !$flags{allow_override};
-
-            unless (defined $val) {
-                delete $set{$key};
-                delete $clone->{$key};
-                next;
-            }
-
-            $set{$key}++;
-            $flags{row_and_where}->($clone) if $set{+ROW} && $set{+WHERE};
-            $clone->{$key} = $val;
-
-            if ($key eq WHERE()) {
-                $flags{bad_override}->($clone, ROW() => $clone->{+ROW}, undef) if $clone->{+ROW} && !$flags{allow_override};
-                delete $clone->{+ROW};
-            }
-            elsif ($key eq ROW()) {
-                $flags{bad_override}->($clone, WHERE() => $clone->{+WHERE}, undef) if $clone->{+WHERE} && !$flags{allow_override};
-                delete $clone->{+WHERE};
-            }
-
-            next;
-        }
-
-        # A bare string is a table name, which needs a connection to resolve.
-        # The connection may appear later in the argument list, so defer
-        # resolution until all arguments have been consumed.
-        push @deferred_tables => $arg;
+        $class->_handle_scalar_arg($clone, $arg, \@_, $flags, \%set, \@deferred_tables);
     }
 
-    for my $arg (@deferred_tables) {
-        my $con = $clone->{+CONNECTION} or croak "Cannot resolve '$arg' as a table name without a connection";
-
-        my $src = $con->source($arg, no_fatal => 1);
-        unless ($src) {
-            $flags{unknown_arg}->($clone, $arg);
-            next;
-        }
-
-        if ($set{+ROW} && $clone->{+ROW}) {
-            my $s2 = $clone->{+ROW}->source;
-            $flags{row_and_source}->($clone) unless $src == $s2;
-        }
-        else {
-            $flags{bad_override}->($clone, SOURCE() => $clone->{+SOURCE}, $src) if $clone->{+SOURCE} && !$flags{allow_override};
-            $clone->{+SOURCE} = $src;
-        }
-
-        $set{+SOURCE}++;
-    }
+    $class->_resolve_handle_tables($clone, \@deferred_tables, $flags, \%set);
 
     my $new = bless($clone, $class);
     $new->init();
@@ -1049,20 +1085,6 @@ Create a new handle that has a union of the original WHERE clause or the additio
 
     SELECT ... WHERE old_where OR new_where
 
-=item $new_h = $h->internal_txns()
-
-=item $new_h = $h->internal_transactions()
-
-Enable internal transactions. These are mainly used in cases where an operation
-needs multiple queries.
-
-=item $new_h = $h->no_internal_txns()
-
-=item $new_h = $h->no_internal_transactions()
-
-Disable internal transactions. These are mainly used in cases where an operation
-needs multiple queries.
-
 =back
 
 =cut
@@ -1141,23 +1163,6 @@ sub all_fields {
     my $self = shift;
     croak "Must not be called in void context" unless defined wantarray;
     return $self->clone(FIELDS() => $self->{+SOURCE}->fields_list_all, OMIT() => undef);
-}
-
-sub internal_txns    { my $self = shift; $self->internal_transactions(@_) }
-sub no_internal_txns { my $self = shift; $self->no_internal_transactions(@_) }
-
-sub internal_transactions {
-    my $self = shift;
-    croak "Must not be called in void context" unless defined wantarray;
-    my $val = @_ ? $_[0] // 1 : 1;
-    return $self->clone(INTERNAL_TRANSACTIONS() => $val ? 1 : 0);
-}
-
-sub no_internal_transactions {
-    my $self = shift;
-    croak "Must not be called in void context" unless defined wantarray;
-    my $val = (@_ && defined $_[0]) ? ($_[0] ? 0 : 1) : 0;
-    return $self->clone(INTERNAL_TRANSACTIONS() => $val);
 }
 
 # Do these last to avoid conflicts with the operators
@@ -1554,19 +1559,14 @@ connection).
 True if the handle uses 'forked' operations, (queries run in a child process on
 a second connection).
 
-=item $bool = $h->using_internal_transactions
-
-True if the handle is allowed to use internal transactions.
-
 =back
 
 =cut
 
-sub is_sync                     { !($_[0]->{+FORKED} || $_[0]->{+ASYNC} || $_[0]->{+ASIDE}) }
-sub is_async                    { $_[0]->{+ASYNC} }
-sub is_aside                    { $_[0]->{+ASIDE} }
-sub is_forked                   { $_[0]->{+FORKED} }
-sub using_internal_transactions { $_[0]->{+INTERNAL_TRANSACTIONS} ? 1 : 0 }
+sub is_sync   { !($_[0]->{+FORKED} || $_[0]->{+ASYNC} || $_[0]->{+ASIDE}) }
+sub is_async  { $_[0]->{+ASYNC} }
+sub is_aside  { $_[0]->{+ASIDE} }
+sub is_forked { $_[0]->{+FORKED} }
 
 #######################
 # }}} State Accessors #
@@ -1635,7 +1635,13 @@ sub _make_sth {
 
     croak "'on_ready' or 'no_rows' is required" unless $params{on_ready} || $params{no_rows};
 
-    $self->{+CONNECTION}->pid_and_async_check;
+    my $connection = $self->{+CONNECTION};
+    $connection->pid_and_async_check;
+    $connection->_assert_transaction_alignment;
+    my $scope = $connection->_row_scope_for_query($self);
+    $connection->_mark_row_scope_work($scope) unless $self->is_aside || $self->is_forked;
+    $params{row_scope} = $scope;
+    $params{row_epoch} = $scope->epoch;
 
     return $self->_make_async_sth($sql, %params)  if $self->{+ASYNC} || $self->{+ASIDE};
     return $self->_make_forked_sth($sql, %params) if $self->{+FORKED};
@@ -1818,7 +1824,27 @@ sub _make_forked_sth {
         return $fork;
     }
 
-    # Child
+    return $self->_run_forked_child($sql, \%params, $relay_sent_values, $rh, $wh);
+}
+
+=pod
+
+=head1 PRIVATE METHODS
+
+=over 4
+
+=item $h->_run_forked_child($sql, \%params, $relay_sent_values, $read_pipe, $write_pipe)
+
+Runs the child-side query protocol and exits the child process.
+
+=back
+
+=cut
+
+sub _run_forked_child {
+    my $self = shift;
+    my ($sql, $params, $relay_sent_values, $rh, $wh) = @_;
+
     my $guard = Scope::Guard->new(sub {
         my @caller = caller;
         print STDERR "Escaped Scope in forked query at $caller[1] line $caller[2].\n";
@@ -1828,12 +1854,8 @@ sub _make_forked_sth {
 
     my $json = Cpanel::JSON::XS->new->utf8(1)->convert_blessed(1)->allow_nonref(1);
 
-    # Every message is an envelope so the parent can tell rows apart from
-    # control frames: {result=>...} first, {row=>...} per row, then a terminal
-    # {done=>1} on success or {error=>...} on failure. A write result may also
-    # carry the database-format field values bound by the child.
     my $ok = eval {
-        my $dbh = $con->aside_dbh;
+        my $dbh = $self->{+CONNECTION}->aside_dbh;
 
         my ($sth, $res) = $self->_execute($dbh, $sql);
         my $result = {result => $res};
@@ -1843,7 +1865,7 @@ sub _make_forked_sth {
         }
         $wh->write_message($json->encode($result));
 
-        if (my $on_ready = $params{on_ready}) {
+        if (my $on_ready = $params->{on_ready}) {
             if (my $fetch = $on_ready->($dbh, $sth, $res, $sql)) {
                 while (my $row = $fetch->()) {
                     $wh->write_message($json->encode({row => $row}));
@@ -1857,10 +1879,6 @@ sub _make_forked_sth {
     my $err = $@;
 
     unless ($ok) {
-        # Best-effort terminal error frame so the parent surfaces the failure
-        # instead of treating the truncated stream as a clean end. If even this
-        # write dies the scope guard still _exits, and the parent sees EOF with
-        # no terminal frame and reports a truncated stream.
         eval { $wh->write_message($json->encode({error => "$err"})); 1 };
         undef $wh;
         $guard->dismiss();
@@ -1886,10 +1904,10 @@ sub _make_forked_sth {
 
 =over 4
 
-=item $result = $h->_internal_txn($cb, %params)
+=item $result = $h->_internal_txn($cb)
 
-Run the callback inside an internal transaction when allowed, otherwise warn or
-die per params, or run it without one.
+Run a dependent multi-statement operation in a full internal transaction
+scope.
 
 =back
 
@@ -1897,22 +1915,10 @@ die per params, or run it without one.
 
 sub _internal_txn {
     my $self = shift;
-    my ($cb, %params) = @_;
-
-    my $con = $self->{+CONNECTION};
-
-    # Already inside a txn
-    return $cb->() if $con->in_txn;
-
-    # Internal TXNs are allowed, use one
-    return $con->txn($cb) if $self->{+INTERNAL_TRANSACTIONS};
-
-    carp "Internal transactions are disabled: $params{warn}" if $params{warn};
-    croak "Internal transactions are disabled: $params{die}" if $params{die};
-
-    return undef if $params{noop};
-
-    return $cb->();
+    my ($cb) = @_;
+    my $out;
+    $self->{+CONNECTION}->txn(action => sub { $out = $cb->() }, internal => 1);
+    return $out;
 }
 
 ###########################
@@ -2001,7 +2007,7 @@ sub by_id {
 
     $self->{+CONNECTION}->pid_check;
 
-    my $row = $cacheable ? $self->{+CONNECTION}->state_cache_lookup($source, $id) : undef;
+    my $row = $cacheable ? $self->{+CONNECTION}->_row_cache_lookup($source, $id) : undef;
     return $row->raw_fields if $row && $self->{+DATA_ONLY};
     return $row //= $self->where($where)->one();
 }
@@ -2022,7 +2028,7 @@ sub vivify {
 
     $self->{+CONNECTION}->pid_check;
 
-    return $self->{+CONNECTION}->state_vivify_row(
+    return $self->{+CONNECTION}->_row_vivify(
         source  => $self->{+SOURCE},
         fetched => $data,
     );
@@ -2123,9 +2129,10 @@ generated column is still readable on the returned row.
 Insert the data into the database and return a proper row object. The row will
 be refreshed to contain the actual stored data, including data modified by
 triggers. If the database supports 'returning on insert' then that will be
-used, otherwise the insert and fetch operations are wrapped in a single
-transaction, unless internal transactions are disabled in which case an
-exception may be thrown.
+used. Otherwise a synchronous handle wraps the insert and fetch in one managed
+internal transaction. An async, aside, or forked handle refreshes when its row
+is materialized, after the insert completes, so those two statements do not
+share a transaction.
 
 Generated-column keys in C<%ROW_DATA> are dropped per C<insert>; the refreshed
 row's view of the generated column reflects the database-computed value.
@@ -2210,15 +2217,18 @@ sub _insert_and_refresh {
 
     return $self->handle(AUTO_REFRESH() => 1)->_insert(%params) if $self->dialect->supports_returning_insert;
 
-    my $row = $self->_insert(%params);
-
     if ($self->is_sync) {
-        $row->refresh();
-    }
-    else {
-        $row->{auto_refresh} = 1;
+        return $self->_internal_txn(
+            sub {
+                my $row = $self->_insert(%params);
+                $row->refresh;
+                return $row;
+            },
+        );
     }
 
+    my $row = $self->_insert(%params);
+    $row->{auto_refresh} = 1;
     return $row;
 }
 
@@ -2243,14 +2253,30 @@ sub _volatile_field_names {
     return map { $_->name } $self->_source_volatile_columns;
 }
 
-sub _insert {
-    my $self   = shift;
-    my %params = @_;
+=pod
 
-    my $upsert = $params{upsert};
+=head1 PRIVATE METHODS
 
+=over 4
+
+=item $data = $h->_prepare_insert_data($upsert)
+
+=item @fields = $h->_insert_stored_clear(...)
+
+=item @parts = $h->_prepare_insert_sql($data, $upsert)
+
+=item $callback = $h->_insert_fetcher(...)
+
+Prepare insert input, SQL, cache invalidation, and statement result handling.
+
+=back
+
+=cut
+
+sub _prepare_insert_data {
+    my $self = shift;
+    my ($upsert) = @_;
     croak "Cannot " . ($upsert ? 'upsert' : 'insert') . " through a derived-table (subquery) source" unless $self->{+SOURCE}->is_writable;
-
     croak "Cannot insert rows using a handle with data_only set"   if $self->{+DATA_ONLY};
     croak "Cannot insert rows using a handle with a limit set"     if defined $self->{+LIMIT};
     croak "Cannot insert rows using a handle with an offset set"   if defined $self->{+OFFSET};
@@ -2272,138 +2298,128 @@ sub _insert {
 
     croak "No data provided to insert"      unless $data;
     croak "Refusing to insert an empty row" unless keys %$data;
-
-    # Defaults are added and generated columns removed below; work on a copy
-    # so the caller's hashref (or the row's pending data) is never mutated.
     $data = {%$data};
 
-    my $source  = $self->{+SOURCE};
-    my $dialect = $self->dialect;
-
-    my $builder_args = $self->_builder_args;
-    my $fields       = $builder_args->{fields};
-
+    my $source = $self->{+SOURCE};
     for my $col ($source->columns) {
         my $def  = $col->perl_default or next;
         my $name = $col->name;
-
         $data->{$name} = $def->() unless exists $data->{$name};
     }
 
-    # Database-generated columns reject any write the ORM tries to send.
-    # Drop them silently so callers can pass a generic row hash without
-    # having to know which columns the database owns.
     delete $data->{$_} for grep { $source->field_is_generated($_) } keys %$data;
     croak "Refusing to insert an empty row" unless keys %$data;
+    return $data;
+}
+
+sub _insert_stored_clear {
+    my $self = shift;
+    my ($upsert, $data, $has_pk, $ret_trusted, $returning) = @_;
+    return () unless $upsert;
+
+    my %trusted = map { $_ => 1 } keys %$data;
+    $trusted{$_} = 1 for @{$ret_trusted ? ($returning // []) : []};
+    my %is_pk = map { $_ => 1 } @{$has_pk // []};
+    return grep { !$is_pk{$_} && !$trusted{$_} } $self->_volatile_field_names;
+}
+
+sub _prepare_insert_sql {
+    my $self = shift;
+    my ($data, $upsert) = @_;
+    my $source       = $self->{+SOURCE};
+    my $dialect      = $self->dialect;
+    my $builder_args = $self->_builder_args;
+    my $fields       = $builder_args->{fields};
 
     my $has_pk  = $self->_has_pk;
     my $has_ret = $dialect->supports_returning_insert;
-
     if ($has_pk && @$has_pk > 1 && !$has_ret) {
         croak "Database-Auto-Generated compound primary keys are not supported for databases that do not support 'returning on insert' functionality"
             if grep { !defined $data->{$_} } @$has_pk;
     }
 
     $builder_args->{insert} = $data;
-
-    # An omit+volatile column's sent value is cleared after the write (see the
-    # on_ready callback) so the next access lazily fetches the real stored value.
     my @omit_volatile = $self->_omitted_volatile_field_names;
-
-    # RETURNING is computed before AFTER triggers run, so for a table with
-    # triggers it does not reflect a column a trigger changed. When that is the
-    # case we still use RETURNING for the primary key (identity/compound keys),
-    # but an auto_refresh reads the rest back with a follow-up refresh instead,
-    # so the in-memory result matches dialects without RETURNING.
-    my $ret_trusted = $dialect->returning_reflects_write($source);
-
+    my $ret_trusted   = $dialect->returning_reflects_write($source);
     if ($has_ret && $has_pk) {
         my %seen;
-        # @fields might omit some fields specified in $data, so we want to include any that were in data
         $builder_args->{returning} = [
             grep { !$seen{$_}++ } @$has_pk,
             ($ret_trusted && $self->{+AUTO_REFRESH} ? (@$fields, keys %$data) : ()),
         ];
     }
 
-    # A conflict arm can change volatile fields absent from the partial result.
-    # Clear those fields on a retained row unless caller data or trusted
-    # RETURNING proves the value; primary keys always remain trusted.
-    my @stored_clear;
-    if ($upsert) {
-        my %trusted           = map { $_ => 1 } keys %$data;
-        my $trusted_returning = $ret_trusted ? ($builder_args->{returning} // []) : [];
-        $trusted{$_} = 1 for @$trusted_returning;
+    my @stored_clear = $self->_insert_stored_clear($upsert, $data, $has_pk, $ret_trusted, $builder_args->{returning});
+    my $meth         = $upsert ? 'qorm_upsert' : 'qorm_insert';
+    my $sql          = $self->sql_builder->$meth(%$builder_args);
+    return ($sql, $builder_args, $has_pk, $has_ret, $ret_trusted, \@omit_volatile, \@stored_clear);
+}
 
-        my %is_pk = map { $_ => 1 } @{$has_pk // []};
-        @stored_clear = grep { !$is_pk{$_} && !$trusted{$_} } $self->_volatile_field_names;
-    }
+sub _insert_fetcher {
+    my $self = shift;
+    my ($data, $builder_args, $source, $has_pk, $omit_volatile) = @_;
+    return sub {
+        my ($dbh, $sth, $res, $sql) = @_;
+        my $fetched  = {};
+        my $deflated = $self->_deflated_stored_values($sql, $source, [keys %$data]);
+        my $row_data;
 
-    my $meth = $upsert ? 'qorm_upsert' : 'qorm_insert';
-    my $sql  = $self->sql_builder->$meth(%$builder_args);
-    my $sth  = $self->_make_sth(
+        if ($builder_args->{returning}) {
+            $fetched  = $self->sql_builder->qorm_row_to_orm($self->{+SOURCE}, $sth->fetchrow_hashref);
+            $row_data = {%$data, %$deflated, %$fetched};
+        }
+        elsif ($has_pk) {
+            $row_data = {%$data, %$deflated};
+            $row_data->{$has_pk->[0]} = $dbh->last_insert_id(undef, undef, $self->{+SOURCE}->source_db_moniker)
+                unless defined $row_data->{$has_pk->[0]};
+        }
+        else {
+            $row_data = {%$data, %$deflated};
+        }
+
+        delete @{$row_data}{grep { literal_write_value($row_data->{$_}) } keys %$row_data};
+        delete @{$row_data}{@$omit_volatile};
+        my $sent = 0;
+        return sub { $sent++ ? () : $row_data };
+    };
+}
+
+sub _insert {
+    my $self   = shift;
+    my %params = @_;
+    my $upsert = $params{upsert};
+    my $data   = $self->_prepare_insert_data($upsert);
+    my ($sql, $builder_args, $has_pk, $has_ret, $ret_trusted, $omit_volatile, $stored_clear) = $self->_prepare_insert_sql($data, $upsert);
+    my $source        = $self->{+SOURCE};
+    my @pending_clear = keys %$data;
+    my @row_state_args =
+        $self->{+ROW}
+        ? (clear_pending => 1)
+        : (pending_clear => \@pending_clear);
+    my $sth = $self->_make_sth(
         $sql,
         only_one => 1,
-        on_ready => sub {
-            my ($dbh, $sth, $res, $sql) = @_;
-
-            my $row_data;
-            my $fetched  = {};
-            my $deflated = $self->_deflated_stored_values($sql, $source, [keys %$data]);
-
-            # Add generated PKs, mixed with insert values
-            if ($builder_args->{returning}) {
-                $fetched  = $self->sql_builder->qorm_row_to_orm($self->{+SOURCE}, $sth->fetchrow_hashref);
-                $row_data = {%$data, %$deflated, %$fetched};
-            }
-            elsif ($has_pk) {
-                $row_data = {%$data, %$deflated};
-                unless (defined $row_data->{$has_pk->[0]}) {
-                    my $kv = $dbh->last_insert_id(undef, undef, $self->{+SOURCE}->source_db_moniker);
-                    $row_data->{$has_pk->[0]} = $kv;
-                }
-            }
-            else {
-                $row_data = {%$data, %$deflated};
-            }
-
-            # RETURNING (above) fills literal write values with the
-            # database-computed result. Drop any literal not returned so a later
-            # read fetches it on demand.
-            delete @{$row_data}{grep { literal_write_value($row_data->{$_}) } keys %$row_data};
-
-            # An omit+volatile column: its sent value is neither trusted nor
-            # eagerly fetched. Drop it so the next access lazily fetches the real
-            # stored value. A non-omitted volatile value the caller sent is
-            # trusted (kept), and a non-omitted volatile column that was not sent
-            # is simply absent here and lazily fetches on access.
-            delete @{$row_data}{@omit_volatile};
-
-            my $sent = 0;
-            return sub { $sent++ ? () : $row_data };
-        },
+        on_ready => $self->_insert_fetcher($data, $builder_args, $source, $has_pk, $omit_volatile),
     );
 
     if ($sth->DOES('DBIx::QuickORM::Role::Async')) {
         return DBIx::QuickORM::Row::Async->new(
-            async        => $sth,
-            state_method => 'state_insert_row',
-            state_args   => [row => $self->{+ROW}, (@stored_clear ? (stored_clear => \@stored_clear) : ())],
+            async      => $sth,
+            row_method => '_row_insert',
+            row_args   => [row => $self->{+ROW}, @row_state_args, (@$stored_clear ? (stored_clear => $stored_clear) : ())],
         );
     }
 
-    my $row = $self->{+CONNECTION}->state_insert_row(
+    my $row = $self->{+CONNECTION}->_row_insert(
+        scope   => $sth->row_scope,
         source  => $source,
         fetched => $sth->next,
         row     => $self->{+ROW},
-        (@stored_clear ? (stored_clear => \@stored_clear) : ()),
+        @row_state_args,
+        (@$stored_clear ? (stored_clear => $stored_clear) : ()),
     );
 
-    # RETURNING carried only the primary key for a table whose triggers make it
-    # untrustworthy, so an auto_refresh row is not yet fully populated: read it
-    # back with a follow-up SELECT, exactly as on a dialect without RETURNING.
     $row->refresh if blessed($row) && $self->{+AUTO_REFRESH} && $has_ret && !$ret_trusted;
-
     return $row;
 }
 
@@ -2511,79 +2527,56 @@ reported as a loss.
 
 =cut
 
-sub delete {
-    my $self = shift->_row_or_hashref(WHERE() => @_);
+=pod
 
-    croak "Cannot delete through a derived-table (subquery) source" unless $self->{+SOURCE}->is_writable;
+=head1 PRIVATE METHODS
 
-    croak "Cannot delete rows using a handle with data_only set" if $self->{+DATA_ONLY};
+=over 4
 
-    # A bound row normally provides the WHERE clause via its primary key. With
-    # no primary key there is no WHERE at all and the delete would hit every
-    # row in the table.
-    croak "Cannot delete a row bound to a handle when its table has no primary key (no WHERE clause can be derived)"
-        if $self->{+ROW} && !$self->_has_pk;
+=item $callback = $h->_delete_finisher(...)
 
-    my $con = $self->{+CONNECTION};
-    $con->pid_and_async_check;
+=item $sth = $h->_delete_cached_sth(...)
 
-    my $sync         = $self->is_sync;
-    my $source       = $self->{+SOURCE};
-    my $dialect      = $self->dialect;
-    my $row          = $self->{+ROW};
-    my $has_pk       = $self->_has_pk;
-    my $builder_args = $self->_builder_args;
-    my $do_cache     = $has_pk && $con->state_does_cache;
-    my $has_ret      = $dialect->supports_returning_delete;
+Build and execute cache-aware delete result handling.
 
-    $builder_args->{returning} = $has_pk if $do_cache && $has_ret && $has_pk;
+=back
 
-    my $sql = $self->sql_builder->qorm_delete(%$builder_args);
+=cut
 
-    # No cache, just do the delete
-    unless ($do_cache) {
-        my $sth = $self->_make_sth($sql, no_rows => 1);
-        $con->state_delete_row(source => $source, row => $row) if $row;
-        return $sync ? () : $sth;
-    }
-
+sub _delete_finisher {
+    my $self = shift;
+    my ($con, $row_scope, $source, $row, $rows, $has_ret) = @_;
     my $done = 0;
-    my $rows;
-    my $finish = sub {
+    return sub {
         return if $done++;
-
         my ($dbh, $sth) = @_;
-        my $source = $self->{+SOURCE};
 
-        if ($rows) {
-            $con->state_delete_row(source => $source, fetched => $_) for @$rows;
+        if ($$rows) {
+            $con->_row_delete(scope => $$row_scope, source => $source, fetched => $_) for @{$$rows};
             return;
         }
-
         if ($row) {
-            $con->state_delete_row(source => $source, row => $row);
+            $con->_row_delete(scope => $$row_scope, source => $source, row => $row);
             return;
         }
-
         if ($has_ret) {
             while (my $r = $sth->fetchrow_hashref) {
-                $con->state_delete_row(source => $source, fetched => $r);
+                $con->_row_delete(scope => $$row_scope, source => $source, fetched => $r);
             }
-
             return;
         }
-
         confess "This error should be unreachable, please report it along with this dump:\n==== start ====\n" . debug($self) . "\n==== stop ====\n";
     };
+}
+
+sub _delete_cached_sth {
+    my $self = shift;
+    my ($sql, $finish, $row_scope, $rows, $row, $has_ret, $sync, $builder_args, $has_pk) = @_;
 
     my $sth;
     if ($has_ret || $row) {
-        # A forked write maintains the parent cache in the parent at reap (via
-        # on_finish) using the bound row's data; it cannot stream RETURNING rows
-        # back through this path, so a bulk forked delete needs a bound row.
         croak "Cannot do a forked delete without a specific row to delete"
             if $self->is_forked && !$row;
-
         $sth = $self->_make_sth(
             $sql,
             (($self->is_forked && $row) ? (on_finish => $finish) : (on_ready => $finish)),
@@ -2592,43 +2585,119 @@ sub delete {
     }
     else {
         croak "Cannot maintain the row cache for a bulk delete without a specific row on a non-synchronous handle: the deleted rows must be identified, and on a database without 'returning on delete' that needs a synchronous SELECT-then-DELETE in an internal transaction, which an async, aside, or forked handle cannot run. Bind the handle to a specific row, or use a synchronous handle." unless $sync;
-
         $self->_internal_txn(
             sub {
+                $$row_scope = $self->{+CONNECTION}->_current_row_scope;
+                weaken($$row_scope);
+                $self->{+CONNECTION}->_mark_row_scope_work($$row_scope);
                 my $row_sql = $self->sql_builder->qorm_select(%$builder_args, fields => $has_pk);
                 my ($row_sth, $row_res) = $self->_execute($self->{+CONNECTION}->dbh, $row_sql);
-                $rows = $row_sth->fetchall_arrayref({});
-                $sth  = $self->_make_sth($sql, on_ready => $finish, no_rows => 1);
+                $$rows = $row_sth->fetchall_arrayref({});
+                $sth   = $self->_make_sth($sql, on_ready => $finish, no_rows => 1);
+                $finish->($sth->dbh, $sth->sth);
             },
-            die => "Cannot delete without a specific row on a database that does not support 'returning on delete' when internal transactions are disabled",
         );
     }
-
-    return $sth unless $sync;
-
-    $finish->($sth->dbh, $sth->sth);
-
-    return undef;
+    return $sth;
 }
 
-sub update {
-    my $changes;
-    my $self = shift->_row_or_hashref(sub { $changes = pop; $_[0] }, @_);
+=pod
+
+=head1 PUBLIC METHODS
+
+=over 4
+
+=item $h->delete(...)
+
+Delete the bound or selected rows and publish the confirmed result to the
+statement's Row scope.
+
+=back
+
+=cut
+
+sub delete {
+    my $self = shift->_row_or_hashref(WHERE() => @_);
+    croak "Cannot delete through a derived-table (subquery) source" unless $self->{+SOURCE}->is_writable;
+    croak "Cannot delete rows using a handle with data_only set" if $self->{+DATA_ONLY};
+    croak "Cannot delete a row bound to a handle when its table has no primary key (no WHERE clause can be derived)"
+        if $self->{+ROW} && !$self->_has_pk;
 
     my $con = $self->{+CONNECTION};
     $con->pid_and_async_check;
+    my $row_scope = $con->_row_scope_for_query($self);
+    weaken($row_scope);
+
+    my $sync         = $self->is_sync;
+    my $source       = $self->{+SOURCE};
+    my $row          = $self->{+ROW};
+    my $has_pk       = $self->_has_pk;
+    my $builder_args = $self->_builder_args;
+    my $do_cache     = $has_pk && $con->_row_does_cache;
+    my $has_ret      = $self->dialect->supports_returning_delete;
+    $builder_args->{returning} = $has_pk if $do_cache && $has_ret;
+    my $sql = $self->sql_builder->qorm_delete(%$builder_args);
+
+    unless ($do_cache) {
+        my $finish =
+            $row
+            ? sub { $con->_row_delete(scope => $row_scope, source => $source, row => $row); return }
+            : undef;
+        my $sth = $self->_make_sth(
+            $sql,
+            ($finish ? ($self->is_forked ? (on_finish => $finish) : (on_ready => $finish)) : ()),
+            no_rows => 1,
+        );
+        $sth->set_done if $sync;
+        return $sync ? () : $sth;
+    }
+
+    my $rows;
+    my $finish = $self->_delete_finisher($con, \$row_scope, $source, $row, \$rows, $has_ret);
+    my $sth    = $self->_delete_cached_sth($sql, $finish, \$row_scope, \$rows, $row, $has_ret, $sync, $builder_args, $has_pk);
+
+    return $sth unless $sync;
+    $finish->($sth->dbh, $sth->sth);
+    return undef;
+}
+
+=pod
+
+=head1 PRIVATE METHODS
+
+=over 4
+
+=item $context = $h->_update_context(\%changes)
+
+=item $callback = $h->_update_row_handler($context)
+
+=item $result = $h->_update_without_cache($context, $callback)
+
+=item $callback = $h->_update_finisher($context, $row_callback, \$rows)
+
+=item $sth = $h->_update_cached_sth($context, $callback, \$rows)
+
+Prepare and execute update variants while keeping Row observations aligned
+with the statement's scope.
+
+=back
+
+=cut
+
+sub _update_context {
+    my $self      = shift;
+    my ($changes) = @_;
+    my $con       = $self->{+CONNECTION};
+    $con->pid_and_async_check;
+    my $row_scope = $con->_row_scope_for_query($self);
+    weaken($row_scope);
 
     croak "Cannot update through a derived-table (subquery) source" unless $self->{+SOURCE}->is_writable;
-
     croak "update() with data_only set is not currently supported"        if $self->{+DATA_ONLY};
     croak "update() with a 'limit' clause is not currently supported"     if defined $self->{+LIMIT};
     croak "update() with an 'offset' clause is not currently supported"   if defined $self->{+OFFSET};
     croak "update() with an 'order_by' clause is not currently supported" if $self->{+ORDER_BY};
     croak "update() with distinct set is not currently supported"         if $self->{+DISTINCT};
-
-    # A bound row normally provides the WHERE clause via its primary key. With
-    # no primary key there is no WHERE at all and the update would hit every
-    # row in the table.
     croak "Cannot update a row bound to a handle when its table has no primary key (no WHERE clause can be derived)"
         if $self->{+ROW} && !$self->_has_pk;
 
@@ -2643,43 +2712,21 @@ sub update {
 
     croak "No changes for update"                    unless $changes;
     croak "Changes must be a hashref (got $changes)" unless ref($changes) eq 'HASH';
-
-    my $sync         = $self->is_sync;
-    my $dialect      = $self->dialect;
-    my $pk_fields    = $self->_has_pk;
-    my $builder_args = $self->_builder_args;
-    my $source       = $self->{+SOURCE};
-
-    # Drop database-generated columns from the update set; the database will
-    # reject any explicit write, and they cannot end up as legitimate pending
-    # data (the row layer croaks if a setter targets one), so silently
-    # filtering keeps the contract symmetric with insert/upsert.
+    my $source = $self->{+SOURCE};
     $changes = {map { $_ => $changes->{$_} } grep { !$source->field_is_generated($_) } keys %$changes};
-
     croak "Changes may not be empty" unless keys %$changes;
-    my $do_cache          = $pk_fields && @$pk_fields && $con->state_does_cache;
+
+    my $sync              = $self->is_sync;
+    my $dialect           = $self->dialect;
+    my $pk_fields         = $self->_has_pk;
+    my $builder_args      = $self->_builder_args;
+    my $do_cache          = $pk_fields && @$pk_fields && $con->_row_does_cache;
     my $changes_pk_fields = $pk_fields ? (grep { exists $changes->{$_} } @$pk_fields) : ();
+    my @literal_fields    = grep { literal_write_value($changes->{$_}) } keys %$changes;
+    my @volatile_names    = $self->_volatile_field_names;
+    my @readback_fields   = @literal_fields;
+    my $db_returning      = @readback_fields && $row && $sync && $pk_fields && @$pk_fields && $dialect->supports_returning_update && $dialect->returning_reflects_write($source);
 
-    # Literal SQL write values (\'NOW()', [\'expr ?', @binds]) are computed by the
-    # database, so the cached row takes their value from the database: via
-    # UPDATE ... RETURNING when the dialect supports it (no extra round trip),
-    # otherwise via a refresh.
-    my @literal_fields = grep { literal_write_value($changes->{$_}) } keys %$changes;
-
-    # Volatile columns the database may set/change on this write (on-update
-    # columns, triggers). On update we do not trust their in-memory value: any
-    # not read back is dropped (in handle_row below) so the next access lazily
-    # fetches the real stored value.
-    my @volatile_names = $self->_volatile_field_names;
-
-    # Columns whose stored value must be recovered from the database within the
-    # write itself: literal (database-computed) writes.
-    my @readback_fields = @literal_fields;
-
-    # A table whose triggers may change a written column cannot trust RETURNING
-    # (it is computed before AFTER triggers), so fall back to the refresh path
-    # below, consistent with dialects that have no RETURNING.
-    my $db_returning = @readback_fields && $row && $sync && $pk_fields && @$pk_fields && $dialect->supports_returning_update && $dialect->returning_reflects_write($source);
     if ($db_returning) {
         my %seen;
         $builder_args->{returning} = [grep { !$seen{$_}++ } @$pk_fields, @readback_fields];
@@ -2688,147 +2735,207 @@ sub update {
     my $sql     = $self->sql_builder->qorm_update(%$builder_args, update => $changes);
     my %literal = map  { $_ => 1 } @literal_fields;
     my @plain   = grep { !$literal{$_} } keys %$changes;
+    my $ctx     = {
+        builder_args      => $builder_args,
+        changes           => $changes,
+        changes_pk_fields => $changes_pk_fields,
+        con               => $con,
+        db_returning      => $db_returning,
+        do_cache          => $do_cache,
+        literal_fields    => \@literal_fields,
+        pk_fields         => $pk_fields,
+        plain             => \@plain,
+        row               => $row,
+        row_scope         => $row_scope,
+        source            => $source,
+        sql               => $sql,
+        sync              => $sync,
+        volatile_names    => \@volatile_names,
+    };
+    weaken($ctx->{row_scope});
+    return $ctx;
+}
 
-    my $handle_row = sub {
+sub _update_row_handler {
+    my $self = shift;
+    my ($ctx) = @_;
+
+    return sub {
         my ($row, $db_row, $relayed) = @_;
-
         my ($old_pk, $new_pk, $fetched);
         if (blessed($row)) {
-            $old_pk  = $changes_pk_fields ? [$row->primary_key_value_list] : undef;
-            $fetched = {%{$row->stored_data}, %$changes};
+            $old_pk  = $ctx->{changes_pk_fields} ? [$row->primary_key_value_list] : undef;
+            $fetched = {%{$row->stored_data}, %{$ctx->{changes}}};
         }
         else {
-            $old_pk  = $changes_pk_fields ? [map { $row->{$_} } @$pk_fields] : undef;
-            $fetched = {%$row, %$changes};
+            $old_pk  = $ctx->{changes_pk_fields} ? [map { $row->{$_} } @{$ctx->{pk_fields}}] : undef;
+            $fetched = {%$row, %{$ctx->{changes}}};
         }
 
-        my $deflated = $self->_deflated_stored_values($sql, $source, \@plain, $relayed);
+        my $deflated = $self->_deflated_stored_values($ctx->{sql}, $ctx->{source}, $ctx->{plain}, $relayed);
         $fetched->{$_} = $deflated->{$_} for keys %$deflated;
+        my $got = $db_row ? $self->sql_builder->qorm_row_to_orm($ctx->{source}, $db_row) : {};
 
-        my $got = $db_row ? $self->sql_builder->qorm_row_to_orm($source, $db_row) : {};
-
-        # Take literal fields from the RETURNING row when we have it; the refresh
-        # fallback (below) covers dialects without RETURNING-on-update.
-        if (@literal_fields) {
-            delete @{$fetched}{@literal_fields};
-            $fetched->{$_} = $got->{$_} for grep { exists $got->{$_} } @literal_fields;
+        if (@{$ctx->{literal_fields}}) {
+            delete @{$fetched}{@{$ctx->{literal_fields}}};
+            $fetched->{$_} = $got->{$_} for grep { exists $got->{$_} } @{$ctx->{literal_fields}};
         }
 
-        # A volatile column's value after this write is untrusted: take it from
-        # the RETURNING row when we have it, otherwise drop it and explicitly
-        # clear any older stored value so the next access lazily re-fetches.
-        # Never clear a primary-key column.
         my @stored_clear;
-        if (@volatile_names) {
-            my %is_pk = map { $_ => 1 } @{$pk_fields || []};
-            for my $v (@volatile_names) {
+        if (@{$ctx->{volatile_names}}) {
+            my %is_pk = map { $_ => 1 } @{$ctx->{pk_fields} || []};
+            for my $v (@{$ctx->{volatile_names}}) {
                 next if $is_pk{$v};
                 if (exists $got->{$v}) { $fetched->{$v} = $got->{$v} }
                 else                   { delete $fetched->{$v}; push @stored_clear => $v }
             }
         }
 
-        $new_pk = $changes_pk_fields ? [map { $fetched->{$_} } @$pk_fields] : undef;
-
-        # Pass the row through so its own state is updated; without it only
-        # the cache layer (when present) would see the change and the
-        # caller's row object would keep its stale stored/pending data.
-        $con->state_update_row(
+        $new_pk = $ctx->{changes_pk_fields} ? [map { $fetched->{$_} } @{$ctx->{pk_fields}}] : undef;
+        $ctx->{con}->_row_update(
+            scope           => $ctx->{row_scope},
             old_primary_key => $old_pk,
             new_primary_key => $new_pk,
             fetched         => $fetched,
-            source          => $source,
+            pending_clear   => [keys %{$ctx->{changes}}],
+            source          => $ctx->{source},
             (blessed($row) ? (row          => $row)           : ()),
             (@stored_clear ? (stored_clear => \@stored_clear) : ()),
         );
     };
+}
 
-    # No cache, or not cachable, just do the update (but still sync the bound
-    # row's state when there is one).
-    unless ($do_cache) {
-        if ($row && $self->is_forked) {
-            my $on_finish = sub { $handle_row->($row, undef, $_[0]) };
-            return $self->_make_sth(
-                $sql,
-                on_finish         => $on_finish,
-                relay_sent_values => 1,
-                no_rows           => 1,
-            );
-        }
+sub _update_without_cache {
+    my $self = shift;
+    my ($ctx, $handle_row) = @_;
+    my $row = $ctx->{row};
 
-        my $sth = $self->_make_sth($sql, no_rows => 1);
-        if ($row) {
-            my $db_row = $db_returning ? $sth->sth->fetchrow_hashref : undef;
-            $handle_row->($row, $db_row);
-            $row->refresh if @literal_fields && $sync && !$db_returning;
-        }
-        return $sth unless $sync;
-        return;
+    if ($row && $self->is_forked) {
+        return $self->_make_sth(
+            $ctx->{sql},
+            on_finish         => sub { $handle_row->($row, undef, $_[0]) },
+            relay_sent_values => 1,
+            no_rows           => 1,
+        );
     }
 
+    if ($row && !$ctx->{sync}) {
+        return $self->_make_sth(
+            $ctx->{sql},
+            on_ready => sub { $handle_row->($row); return },
+            no_rows  => 1,
+        );
+    }
+
+    my $sth = $self->_make_sth($ctx->{sql}, no_rows => 1);
+    if ($row) {
+        my $db_row = $ctx->{db_returning} ? $sth->sth->fetchrow_hashref : undef;
+        $handle_row->($row, $db_row);
+        $row->refresh if @{$ctx->{literal_fields}} && $ctx->{sync} && !$ctx->{db_returning};
+    }
+    return $sth unless $ctx->{sync};
+    return;
+}
+
+sub _update_finisher {
+    my $self = shift;
+    my ($ctx, $handle_row, $rows) = @_;
     my $done = 0;
-    my $rows;
-    my $finish = sub {
+    return sub {
         return if $done++;
-
         my ($dbh, $sth, $relayed) = @_;
-        my $source = $self->{+SOURCE};
-
-        if ($rows) {
-            $handle_row->($_, undef, $relayed) for @$rows;
+        if ($$rows) {
+            $handle_row->($_, undef, $relayed) for @{$$rows};
             return;
         }
-
-        if ($row) {
-            my $db_row = $db_returning ? $sth->fetchrow_hashref : undef;
-            $handle_row->($row, $db_row, $relayed);
+        if ($ctx->{row}) {
+            my $db_row = $ctx->{db_returning} ? $sth->fetchrow_hashref : undef;
+            $handle_row->($ctx->{row}, $db_row, $relayed);
             return;
         }
-
         confess "This error should be unreachable, please report it along with this dump:\n==== start ====\n" . debug($self) . "\n==== stop ====\n";
     };
+}
+
+sub _update_cached_sth {
+    my $self = shift;
+    my ($ctx, $finish, $rows) = @_;
 
     my $sth;
-    if ($row) {
-        # For a forked write the cache maintenance must run in the parent at
-        # reap, not in the child (whose updated cache is discarded), so pass it
-        # as on_finish; sync/async run it in-process via on_ready.
+    if ($ctx->{row}) {
         if ($self->is_forked) {
-            my $on_finish = sub { $finish->(undef, undef, $_[0]) };
             $sth = $self->_make_sth(
-                $sql,
-                on_finish         => $on_finish,
+                $ctx->{sql},
+                on_finish         => sub { $finish->(undef, undef, $_[0]) },
                 relay_sent_values => 1,
                 no_rows           => 1,
             );
         }
         else {
-            $sth = $self->_make_sth($sql, on_ready => $finish, no_rows => 1);
+            $sth = $self->_make_sth($ctx->{sql}, on_ready => $finish, no_rows => 1);
         }
     }
     else {
-        croak "Cannot maintain the row cache for a bulk update without a specific row on a non-synchronous handle: the updated rows must be identified with a synchronous SELECT-then-UPDATE in an internal transaction, which an async, aside, or forked handle cannot run. Bind the handle to a specific row, or use a synchronous handle." unless $sync;
-
+        croak "Cannot maintain the row cache for a bulk update without a specific row on a non-synchronous handle: the updated rows must be identified with a synchronous SELECT-then-UPDATE in an internal transaction, which an async, aside, or forked handle cannot run. Bind the handle to a specific row, or use a synchronous handle." unless $ctx->{sync};
         $self->_internal_txn(
             sub {
-                my $row_sql = $self->sql_builder->qorm_select(%$builder_args, fields => $pk_fields);
+                $ctx->{row_scope} = $ctx->{con}->_current_row_scope;
+                weaken($ctx->{row_scope});
+                $ctx->{con}->_mark_row_scope_work($ctx->{row_scope});
+                my $row_sql = $self->sql_builder->qorm_select(%{$ctx->{builder_args}}, fields => $ctx->{pk_fields});
                 my ($row_sth, $row_res) = $self->_execute($self->{+CONNECTION}->dbh, $row_sql);
-                $rows = [map { $self->sql_builder->qorm_row_to_orm($source, $_) } @{$row_sth->fetchall_arrayref({})}];
-                $sth  = $self->_make_sth($sql, on_ready => $finish, no_rows => 1);
+                $$rows = [map { $self->sql_builder->qorm_row_to_orm($ctx->{source}, $_) } @{$row_sth->fetchall_arrayref({})}];
+                $sth   = $self->_make_sth($ctx->{sql}, on_ready => $finish, no_rows => 1);
+                $finish->($sth->dbh, $sth->sth);
             },
-            die => "Cannot update without a specific row when internal transactions are disabled",
+        );
+    }
+    return $sth;
+}
+
+=pod
+
+=head1 PUBLIC METHODS
+
+=over 4
+
+=item $h->update(...)
+
+Update the bound or selected rows and publish confirmed values to the
+statement's Row scope.
+
+=back
+
+=cut
+
+sub update {
+    my $changes;
+    my $self       = shift->_row_or_hashref(sub { $changes = pop; $_[0] }, @_);
+    my $ctx        = $self->_update_context($changes);
+    my $handle_row = $self->_update_row_handler($ctx);
+    my $execute    = sub {
+        return $self->_update_without_cache($ctx, $handle_row) unless $ctx->{do_cache};
+
+        my $rows;
+        my $finish = $self->_update_finisher($ctx, $handle_row, \$rows);
+        my $sth    = $self->_update_cached_sth($ctx, $finish, \$rows);
+        return $sth unless $ctx->{sync};
+        $finish->($sth->dbh, $sth->sth);
+        $ctx->{row}->refresh if $ctx->{row} && @{$ctx->{literal_fields}} && !$ctx->{db_returning};
+        return undef;
+    };
+
+    if ($ctx->{row} && $ctx->{sync} && @{$ctx->{literal_fields}} && !$ctx->{db_returning}) {
+        return $self->_internal_txn(
+            sub {
+                $ctx->{row_scope} = $ctx->{con}->_current_row_scope;
+                weaken($ctx->{row_scope});
+                return $execute->();
+            },
         );
     }
 
-    return $sth unless $sync;
-
-    $finish->($sth->dbh, $sth->sth);
-
-    # A literal write on a dialect without RETURNING-on-update leaves the
-    # computed columns unknown to the cache; re-read them.
-    $row->refresh if $row && @literal_fields && $sync && !$db_returning;
-
-    return undef;
+    return $execute->();
 }
 
 sub cas {
@@ -2875,7 +2982,7 @@ sub cas {
 
     $self->_cas_warn_found_rows;
 
-    my $resolver = $self->_cas_resolver($row, \%clean, $pk_fields, $sql, $raw_fields);
+    my $resolver = $self->_cas_resolver($row, \%clean, $pk_fields, $sql, $raw_fields, \@guard_fields, $guard_where);
     my $sth      = $self->_make_sth($sql, no_rows => 1);
 
     require DBIx::QuickORM::CAS::Result;
@@ -2898,6 +3005,12 @@ sub cas {
 =head1 PRIVATE METHODS
 
 =over 4
+
+=item $result = $h->_cas_for_row($row, $input, \%changes)
+
+Bind a row only for one C<cas> call. Unlike a general row-bound handle, this
+does not materialize current-scope state while deriving an ordinary write
+where clause, so CAS may use its sanctioned closest stored ancestor.
 
 =item ($row, $guard_where, $raw_fields) = $h->_cas_inputs($input)
 
@@ -2942,13 +3055,13 @@ being deflated a second time.
 Return a field-list guard's stored raw value, croaking if the row has not
 fetched that field.
 
-=item $resolver = $h->_cas_resolver($row, \%changes, $pk_fields, $sql, $raw_guard_fields)
+=item $resolver = $h->_cas_resolver($row, \%changes, $pk_fields, $sql, $raw_guard_fields, $guard_fields, $guard_where)
 
 Return a coderef that reads the affected-row count from a finished statement
 handle, applying the row update on a win and croaking if more than one row
 matched.
 
-=item $h->_cas_sync_row($row, \%changes, $pk_fields, $sql, $raw_guard_fields)
+=item $h->_cas_sync_row($row, \%changes, $pk_fields, $sql, $raw_guard_fields, $scope, $guard_fields, $guard_where)
 
 Apply a winning compare-and-set's database-format changes to the row object and
 the cache. Volatile values that the write cannot trust are cleared for lazy
@@ -2963,6 +3076,18 @@ found-rows client flag is off), which can turn a no-net-change win into a loss.
 =back
 
 =cut
+
+sub _cas_for_row {
+    my $self = shift;
+    my ($row, $input, $changes) = @_;
+    $self->_check_row($row);
+    croak "CAS row is from a different source than this handle"
+        unless $row->source == $self->{+SOURCE};
+    croak "The internal CAS handle must not already carry a row or where clause"
+        if $self->{+ROW} || $self->{+WHERE};
+    local $self->{+ROW} = $row;
+    return $self->cas($input, $changes);
+}
 
 sub _cas_inputs {
     my $self = shift;
@@ -3073,7 +3198,7 @@ sub _cas_guard_advances {
 
     my $source     = $self->{+SOURCE};
     my $con        = $self->{+CONNECTION};
-    my $data       = $row->row_data_obj;
+    my $data       = $row->_cas_state;
     my $hash_guard = ref($guard_where) eq 'HASH';
 
     for my $field (@$guard_fields) {
@@ -3092,7 +3217,7 @@ sub _cas_guard_advances {
 
         # compare_field is true when the values are equal; any difference advances
         # the guard and protects against a concurrent writer.
-        return 1 unless $data->compare_field($field, {$field => $old}, {$field => $new}, $source, $con);
+        return 1 unless $data->compare_field($field, {$field => $old}, {$field => $new});
     }
 
     return 0;
@@ -3103,7 +3228,9 @@ sub _cas_where {
     my ($row, $guard_where, $raw_fields) = @_;
 
     my $source   = $self->{+SOURCE};
-    my $pk_where = $row->primary_key_hashref;
+    my $stored   = $row->_cas_state->stored_data;
+    my %primary  = map { $_ => $stored->{$_} } @{$source->primary_key // []};
+    my $pk_where = \%primary;
 
     return $self->sql_builder->qorm_and($pk_where, $guard_where)
         if defined $guard_where;
@@ -3129,16 +3256,16 @@ sub _cas_raw_stored_guard {
     my $self = shift;
     my ($row, $field) = @_;
 
-    my $stored = $row->stored_data;
+    my $stored = $row->_cas_state->stored_data;
     croak "cas() guard field '$field' was not fetched for this row"
         unless $stored && exists $stored->{$field};
 
-    return $row->raw_stored_field($field);
+    return $stored->{$field};
 }
 
 sub _cas_resolver {
     my $self = shift;
-    my ($row, $changes, $pk_fields, $sql, $raw_guard_fields) = @_;
+    my ($row, $changes, $pk_fields, $sql, $raw_guard_fields, $guard_fields, $guard_where) = @_;
 
     return sub {
         my ($sth) = @_;
@@ -3158,7 +3285,16 @@ sub _cas_resolver {
         }
         croak "cas() matched more than one row; the guard does not identify a single row" if $count > 1;
 
-        $self->_cas_sync_row($row, $changes, $pk_fields, $sql, $raw_guard_fields) if $count == 1;
+        if ($count == 1) {
+            $self->_cas_sync_row($row, $changes, $pk_fields, $sql, $raw_guard_fields, $sth->row_scope, $guard_fields, $guard_where);
+        }
+        elsif ($count == 0) {
+            $self->{+CONNECTION}->_row_cas_lost(
+                scope  => $sth->row_scope,
+                row    => $row,
+                fields => $guard_fields,
+            );
+        }
 
         return $count;
     };
@@ -3166,15 +3302,23 @@ sub _cas_resolver {
 
 sub _cas_sync_row {
     my $self = shift;
-    my ($row, $changes, $pk_fields, $sql, $raw_guard_fields) = @_;
+    my ($row, $changes, $pk_fields, $sql, $raw_guard_fields, $scope, $guard_fields, $guard_where) = @_;
+    $self->{+CONNECTION}->_assert_row_scope($scope, $scope ? $scope->epoch : undef);
 
     # Literal SQL write values are computed by the database. cas() recovers them
     # with a refresh, not RETURNING: RETURNING moves the affected-row count into
     # the result set, which would break cas()'s win/loss detection.
     my @literal = grep { literal_write_value($changes->{$_}) } keys %$changes;
 
+    my $observed = $row->_cas_state->stored_data;
+    my @proven_guards =
+          $raw_guard_fields
+        ? @$guard_fields
+        : grep { !ref($self->_cas_guard_value($guard_where, $_)) } @$guard_fields;
+    my %proven     = map  { $_ => 1 } @$pk_fields, @proven_guards;
     my $changes_pk = grep { exists $changes->{$_} } @$pk_fields;
-    my $fetched    = {%{$row->stored_data}, %$changes};
+    my $fetched    = {map { $_ => $observed->{$_} } grep { exists $observed->{$_} } keys %proven};
+    @{$fetched}{keys %$changes} = values %$changes;
 
     my %literal  = map  { $_ => 1 } @literal;
     my @plain    = grep { !$literal{$_} } keys %$changes;
@@ -3194,13 +3338,15 @@ sub _cas_sync_row {
         push @stored_clear => $field;
     }
 
-    my $old_pk = $changes_pk ? [$row->primary_key_value_list]       : undef;
-    my $new_pk = $changes_pk ? [map { $fetched->{$_} } @$pk_fields] : undef;
+    my $old_pk = $changes_pk ? [map { $observed->{$_} } @$pk_fields] : undef;
+    my $new_pk = $changes_pk ? [map { $fetched->{$_} } @$pk_fields]  : undef;
 
-    $self->{+CONNECTION}->state_update_row(
+    $self->{+CONNECTION}->_row_update(
+        scope           => $scope,
         old_primary_key => $old_pk,
         new_primary_key => $new_pk,
         fetched         => $fetched,
+        pending_clear   => [keys %$changes],
         source          => $self->{+SOURCE},
         row             => $row,
         (@stored_clear ? (stored_clear => \@stored_clear) : ()),
@@ -3344,9 +3490,9 @@ sub one {
 
     if ($sth->DOES('DBIx::QuickORM::Role::Async')) {
         return DBIx::QuickORM::Row::Async->new(
-            async        => $sth,
-            state_method => 'state_select_row',
-            state_args   => [row => $self->{+ROW}],
+            async      => $sth,
+            row_method => '_row_select',
+            row_args   => [row => $self->{+ROW}],
         );
     }
 
@@ -3354,7 +3500,8 @@ sub one {
 
     return $fetched if $self->{+DATA_ONLY};
 
-    return $self->{+CONNECTION}->state_select_row(
+    return $self->{+CONNECTION}->_row_select(
+        scope   => $sth->row_scope,
         source  => $self->{+SOURCE},
         fetched => $fetched,
         row     => $self->{+ROW},
@@ -3370,9 +3517,9 @@ sub first {
 
     if ($sth->DOES('DBIx::QuickORM::Role::Async')) {
         return DBIx::QuickORM::Row::Async->new(
-            async        => $sth,
-            state_method => 'state_select_row',
-            state_args   => [row => $self->{+ROW}],
+            async      => $sth,
+            row_method => '_row_select',
+            row_args   => [row => $self->{+ROW}],
         );
     }
 
@@ -3380,7 +3527,8 @@ sub first {
 
     return $fetched if $self->{+DATA_ONLY};
 
-    return $self->{+CONNECTION}->state_select_row(
+    return $self->{+CONNECTION}->_row_select(
+        scope   => $sth->row_scope,
         fetched => $fetched,
         source  => $self->{+SOURCE},
         row     => $self->{+ROW},
@@ -3402,7 +3550,8 @@ sub all {
 
     my @out;
     while (my $fetched = $sth->next) {
-        push @out => $self->{+CONNECTION}->state_select_row(
+        push @out => $self->{+CONNECTION}->_row_select(
+            scope   => $sth->row_scope,
             fetched => $fetched,
             source  => $self->{+SOURCE},
             row     => $self->{+ROW},
@@ -3426,7 +3575,8 @@ sub iterator {
         sub {
             my $fetched = $sth->next or return;
 
-            return $self->{+CONNECTION}->state_select_row(
+            return $self->{+CONNECTION}->_row_select(
+                scope   => $sth->row_scope,
                 fetched => $fetched,
                 source  => $self->{+SOURCE},
                 row     => $self->{+ROW},
@@ -3511,7 +3661,8 @@ sub iterate {
             $cb->($fetched);
         }
         else {
-            my $row = $self->{+CONNECTION}->state_select_row(
+            my $row = $self->{+CONNECTION}->_row_select(
+                scope   => $sth->row_scope,
                 fetched => $fetched,
                 source  => $self->{+SOURCE},
                 row     => $self->{+ROW},

@@ -16,7 +16,8 @@ use Object::HashBase qw{
     <created
     <compiled
     <default_handle_class
-    <row_manager
+    <dedup
+    <cache
 
     +connection
 };
@@ -76,11 +77,13 @@ Provenance metadata describing where this ORM came from.
 
 Optional default handle class passed through to new connections.
 
-=item row_manager
+=item dedup
 
-Optional row manager class (or instance) passed through to new connections
-as their C<manager>. When unset the connection uses its own default
-(L<DBIx::QuickORM::RowManager::Cached>).
+Whether a connection reuses a live Row facade for the same database identity.
+
+=item cache
+
+Whether an adequate scoped Row observation may satisfy a lookup without SQL.
 
 =item connection
 
@@ -101,6 +104,9 @@ schema or autofill was provided. Not called directly.
 
 sub init {
     my $self = shift;
+
+    croak "The 'manager' and 'row_manager' constructor parameters have been removed"
+        if exists($self->{manager}) || exists($self->{row_manager});
 
     delete $self->{+NAME} unless defined $self->{+NAME};
 
@@ -149,7 +155,8 @@ sub connect {
 
     $params{+DEFAULT_HANDLE_CLASS} = $self->{+DEFAULT_HANDLE_CLASS};
 
-    $params{manager} = $self->{+ROW_MANAGER} if $self->{+ROW_MANAGER};
+    $params{dedup} = $self->{+DEDUP};
+    $params{cache} = $self->{+CACHE};
 
     return DBIx::QuickORM::Connection->new(%params);
 }

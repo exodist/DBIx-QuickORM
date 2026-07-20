@@ -206,11 +206,18 @@ sub quick {
     my $connect     = delete $params{connect};
     my $types       = delete $params{auto_types} // [];
     my $dialect     = delete $params{dialect};
-    my $autorow     = delete $params{autorow};                                               # 0 = off (default), 1 = generated namespace, or a class-name prefix
-    my $row_manager = delete $params{row_manager} // 'DBIx::QuickORM::RowManager::Cached';
-    my $no_volatile = delete $params{no_volatile};                                           # 1 = every table, or an arrayref of table names
+    my $autorow     = delete $params{autorow};            # 0 = off (default), 1 = generated namespace, or a class-name prefix
+    my $dedup_set   = exists $params{dedup};
+    my $cache_set   = exists $params{cache};
+    my $dedup       = delete $params{dedup};
+    my $cache       = delete $params{cache};
+    my $no_volatile = delete $params{no_volatile};        # 1 = every table, or an arrayref of table names
 
     croak "Unknown parameter(s) to quick(): " . join(', ', sort keys %params) if keys %params;
+
+    $dedup = 1              unless $dedup_set;
+    $cache = $dedup ? 1 : 0 unless $cache_set;
+    croak "Row caching requires deduplication" if $cache && !$dedup;
 
     croak "'no_volatile' must be a true scalar (every table) or an arrayref of table names"
         if defined($no_volatile) && ref($no_volatile) && ref($no_volatile) ne 'ARRAY';
@@ -255,11 +262,8 @@ sub quick {
     }
     my $autofill = DBIx::QuickORM::Schema::Autofill->new(%autofill_args);
 
-    load_class($row_manager) or croak "Could not load row_manager '$row_manager': $@"
-        unless ref $row_manager;
-
     require DBIx::QuickORM::ORM;
-    my $orm = DBIx::QuickORM::ORM->new(db => $db, autofill => $autofill, row_manager => $row_manager);
+    my $orm = DBIx::QuickORM::ORM->new(db => $db, autofill => $autofill, dedup => $dedup, cache => $cache);
 
     return $orm->connection;
 }
@@ -1512,19 +1516,31 @@ sub _merge {
     croak "Not sure how to merge $a and $b";
 }
 
-sub _build {
+=pod
+
+=head1 PRIVATE METHODS
+
+=over 4
+
+=item @parts = $builder->_build_parse_args(\@args)
+
+Separates a builder call's name, callback, metadata, and extra arguments.
+
+=item $builder->_store_build_frame($into, $type, $name, $frame)
+
+Stores a completed frame in its destination after duplicate validation.
+
+=item $result = $builder->_build($type, %params)
+
+Shared constructor and fetch implementation for named DSL objects.
+
+=back
+
+=cut
+
+sub _build_parse_args {
     my $self = shift;
-    my ($type, %params) = @_;
-
-    my $into        = $params{into};
-    my $frame       = $params{frame};
-    my $args        = $params{args};
-    my $extra_cb    = $params{extra_cb};
-    my $force_build = $params{force_build};
-
-    croak "Not enough arguments" unless $args && @$args;
-
-    my $caller = $self->_caller;
+    my ($args) = @_;
 
     my ($name, $builder, $meta_arg, @extra);
     for my $arg (@$args) {
@@ -1546,13 +1562,52 @@ sub _build {
         else                   { push @extra => $arg }
     }
 
-    $force_build = 1 if @extra;
-    my $alt = $name && $name =~ s/:(\S+)$// ? $1 : undef;
+    return ($name, $builder, $meta_arg, \@extra);
+}
+
+sub _store_build_frame {
+    my $self = shift;
+    my ($into, $type, $name, $frame) = @_;
+
+    return unless $into;
+
+    my $ref = ref($into);
+    if ($ref eq 'HASH') {
+        if ($name) {
+            croak "$type '$name' has already been defined"
+                if $into->{$name} && $into->{$name} != $frame;
+
+            $into->{$name} = $frame;
+        }
+    }
+    elsif ($ref eq 'SCALAR') {
+        ${$into} = $frame;
+    }
+    else {
+        croak "Invalid 'into': $into";
+    }
+
+    return;
+}
+
+sub _build {
+    my $self = shift;
+    my ($type, %params) = @_;
+
+    my $into  = $params{into};
+    my $frame = $params{frame};
+    my $args  = $params{args};
+    croak "Not enough arguments" unless $args && @$args;
+
+    my ($name, $builder, $meta_arg, $extra) = $self->_build_parse_args($args);
+    my $force_build = $params{force_build} || @$extra;
+    my $alt         = $name && $name =~ s/:(\S+)$// ? $1 : undef;
     $name = undef if defined($name) && !length($name);
 
-    my $meta = $meta_arg // {};
-    $self->$extra_cb(%params, type => $type, extra => \@extra, meta => $meta, name => $name, frame => $frame) if $extra_cb;
-    croak "Multiple names provided: " . join(', ' => $name, @extra)                                           if @extra;
+    my $meta     = $meta_arg // {};
+    my $extra_cb = $params{extra_cb};
+    $self->$extra_cb(%params, type => $type, extra => $extra, meta => $meta, name => $name, frame => $frame) if $extra_cb;
+    croak "Multiple names provided: " . join(', ' => $name, @$extra)                                         if @$extra;
 
     # Simple fetch
     if ($name && !$builder && !$meta_arg && !$force_build) {
@@ -1562,6 +1617,7 @@ sub _build {
         return $into->{$name};
     }
 
+    my $caller  = $self->_caller;
     my $created = "$caller->[3]() at $caller->[1] line $caller->[2]";
     %$frame = (
         %$frame,
@@ -1590,26 +1646,7 @@ sub _build {
 
     die $err unless $ok;
 
-    if ($into) {
-        my $ref = ref($into);
-        if ($ref eq 'HASH') {
-            if ($name) {
-                # A re-opened alt frame is the same reference we were handed, so
-                # only a genuinely new definition landing on an existing name is
-                # a conflict.
-                croak "$type '$name' has already been defined"
-                    if $into->{$name} && $into->{$name} != $frame;
-
-                $into->{$name} = $frame;
-            }
-        }
-        elsif ($ref eq 'SCALAR') {
-            ${$into} = $frame;
-        }
-        else {
-            croak "Invalid 'into': $into";
-        }
-    }
+    $self->_store_build_frame($into, $type, $name, $frame);
 
     return if $params{void};
 

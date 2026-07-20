@@ -6,7 +6,7 @@ our $VERSION = '0.000029';
 
 use Carp qw/croak/;
 use Hash::Util::FieldHash qw/fieldhash/;
-use Scalar::Util qw/blessed weaken/;
+use Scalar::Util qw/blessed refaddr weaken/;
 
 use DBIx::QuickORM::IdentityMap;
 use DBIx::QuickORM::RowState;
@@ -27,6 +27,11 @@ use Object::HashBase qw{
     +effects
     +rollback_only
     +work_started
+    +savepoint
+    +invalidations
+    +invalidated_sources
+    +invalidated_keys
+    +invalidated_all
 };
 
 fieldhash my %ROW_STATES;
@@ -126,6 +131,26 @@ Reason the scope can no longer commit.
 
 True after database work occurs inside the scope.
 
+=item savepoint
+
+Database savepoint name for a real savepoint scope.
+
+=item invalidations
+
+Ordered source, identity, and global invalidations to publish on commit.
+
+=item invalidated_sources
+
+Scope-local index of wholly invalidated sources.
+
+=item invalidated_keys
+
+Scope-local index of invalidated primary-key identities.
+
+=item invalidated_all
+
+True when this scope invalidates every managed identity.
+
 =back
 
 =head1 PUBLIC METHODS
@@ -163,11 +188,14 @@ sub init {
     croak "A non-base RowScope requires a parent"  if $self->{+KIND} ne 'base' && !$parent;
     $self->_validate_parent($parent)               if $parent;
 
-    $self->{+STATUS}         = 'active';
-    $self->{+IDENTITY_MAP}   = DBIx::QuickORM::IdentityMap->new(epoch => $self->{+EPOCH});
-    $self->{+ROWS}           = {};
-    $self->{+ROW_OPERATIONS} = 0;
-    $self->{+EFFECTS}        = [];
+    $self->{+STATUS}              = 'active';
+    $self->{+IDENTITY_MAP}        = DBIx::QuickORM::IdentityMap->new(epoch => $self->{+EPOCH});
+    $self->{+ROWS}                = {};
+    $self->{+ROW_OPERATIONS}      = 0;
+    $self->{+EFFECTS}             = [];
+    $self->{+INVALIDATIONS}       = [];
+    $self->{+INVALIDATED_SOURCES} = {};
+    $self->{+INVALIDATED_KEYS}    = {};
     weaken($self->{+CONNECTION});
     weaken($self->{+PARENT}) if $parent;
     return;
@@ -197,23 +225,32 @@ sub init {
 
 =item $status = $scope->status
 
+=item $reason = $scope->rollback_only
+
+=item $bool = $scope->work_started
+
+=item $name = $scope->savepoint
+
 =item $scope->assert_active
 
 Report or require an active scope.
 
 =cut
 
-sub active     { $_[0]->{+STATUS} eq 'active' ? 1 : 0 }
-sub closed     { $_[0]->active                ? 0 : 1 }
-sub connection { $_[0]->{+CONNECTION} }
-sub parent     { $_[0]->{+PARENT} }
-sub id         { $_[0]->{+ID} }
-sub kind       { $_[0]->{+KIND} }
-sub epoch      { $_[0]->{+EPOCH} }
-sub dedup      { $_[0]->{+DEDUP} }
-sub cache      { $_[0]->{+CACHE} }
-sub internal   { $_[0]->{+INTERNAL} }
-sub status     { $_[0]->{+STATUS} }
+sub active        { $_[0]->{+STATUS} eq 'active' ? 1 : 0 }
+sub closed        { $_[0]->active                ? 0 : 1 }
+sub connection    { $_[0]->{+CONNECTION} }
+sub parent        { $_[0]->{+PARENT} }
+sub id            { $_[0]->{+ID} }
+sub kind          { $_[0]->{+KIND} }
+sub epoch         { $_[0]->{+EPOCH} }
+sub dedup         { $_[0]->{+DEDUP} }
+sub cache         { $_[0]->{+CACHE} }
+sub internal      { $_[0]->{+INTERNAL} }
+sub status        { $_[0]->{+STATUS} }
+sub rollback_only { $_[0]->{+ROLLBACK_ONLY} }
+sub work_started  { $_[0]->{+WORK_STARTED} ? 1 : 0 }
+sub savepoint     { $_[0]->{+SAVEPOINT} }
 
 sub assert_active {
     my $self = shift;
@@ -280,7 +317,8 @@ sub lookup_identity {
         return undef                                                  if $status eq 'tombstone';
         return $scope->{+IDENTITY_MAP}->lookup($source, $primary_key) if $status eq 'live';
         # A lookup removes the collected weak slot before ancestry continues.
-        $scope->{+IDENTITY_MAP}->lookup($source, $primary_key)        if $status eq 'dead';
+        $scope->{+IDENTITY_MAP}->lookup($source, $primary_key) if $status eq 'dead';
+        return undef                                           if $scope->_invalidates_identity($source, $primary_key);
     }
     return undef;
 }
@@ -300,7 +338,12 @@ sub register_identity {
     $self->assert_active;
     return $row unless $self->{+DEDUP};
 
-    $self->{+IDENTITY_MAP}->install($source, $primary_key, $row, revive => 1);
+    my $map = $self->{+IDENTITY_MAP};
+    return $row
+        if $map->entry_status($source, $primary_key) eq 'live'
+        && $map->lookup($source, $primary_key) == $row;
+
+    $map->install($source, $primary_key, $row, revive => 1);
     $self->_record_effect('install', $source, $primary_key, undef, $row) if $self->{+PARENT};
     return $row;
 }
@@ -318,6 +361,8 @@ sub tombstone_identity {
     my ($source, $primary_key, $row) = @_;
     $self->assert_active;
     return 1 unless $self->{+DEDUP};
+
+    return 1 if $self->{+IDENTITY_MAP}->entry_status($source, $primary_key) eq 'tombstone';
 
     my $done = $self->_hide_identity($source, $primary_key, $row);
     $self->_record_effect('tombstone', $source, $primary_key, undef, $row) if $done && $self->{+PARENT};
@@ -415,9 +460,15 @@ sub inherit_state {
     $self->assert_active;
     my $parent = $self->{+PARENT} or croak "The base RowScope cannot inherit state";
     my $state;
-    for (my $scope = $parent; $scope; $scope = $scope->{+PARENT}) {
+    for (my $scope = $parent; $scope && $scope->{+KIND} ne 'base'; $scope = $scope->{+PARENT}) {
         $state = $scope->state_for($row);
-        last if $state;
+        next         unless $state;
+        return undef unless $state->valid;
+
+        for (my $barrier = $self; $barrier && $barrier != $scope; $barrier = $barrier->{+PARENT}) {
+            return undef if $barrier->_invalidates_state($state);
+        }
+        last;
     }
     return undef unless $state;
     return $self->install_state($row, $lineage, $state->clone_for_child);
@@ -425,20 +476,88 @@ sub inherit_state {
 
 =pod
 
-=item $state = $scope->closest_ancestor_state($row)
+=item $state = $scope->closest_ancestor_state($row, valid => $bool)
 
-Returns the nearest materialized state below this scope.
+Returns the nearest materialized state below this scope. C<valid> skips
+invalidated states.
 
 =cut
 
 sub closest_ancestor_state {
     my $self = shift;
-    my ($row) = @_;
+    my ($row, %params) = @_;
     for (my $scope = $self->{+PARENT}; $scope; $scope = $scope->{+PARENT}) {
         my $state = $scope->state_for($row);
+        next          if $state && $params{valid} && !$state->valid;
         return $state if $state;
     }
     return undef;
+}
+
+=pod
+
+=item $scope->invalidate_source($source, $reason)
+
+=item $scope->invalidate_key($source, \@raw_primary_key, $reason, $row)
+
+=item $scope->invalidate_all($reason)
+
+Invalidate cached state at source, key, or scope-wide granularity. Child
+invalidations shadow ancestors and reach the parent only after commit.
+
+=cut
+
+sub invalidate_source {
+    my $self = shift;
+    my ($source, $reason) = @_;
+    $self->assert_active;
+    $reason //= 'source cache invalidated';
+
+    $self->{+INVALIDATED_SOURCES}->{refaddr($source)} = $source;
+    $self->_invalidate_local_rows($reason, sub { $_[0]->source == $source });
+    $self->_record_invalidation({kind => 'source', source => $source, reason => $reason});
+    return;
+}
+
+sub invalidate_key {
+    my $self = shift;
+    my ($source, $primary_key, $reason, $row) = @_;
+    $self->assert_active;
+    $reason //= 'row cache invalidated';
+
+    if ($self->{+PARENT}) {
+        my $key = $self->{+IDENTITY_MAP}->identity_key($source, $primary_key);
+        $self->{+INVALIDATED_KEYS}->{$key} = 1;
+    }
+
+    my $effect = {kind => 'key', source => $source, primary_key => $primary_key};
+    $self->_invalidate_local_rows(
+        $reason,
+        sub {
+            my $state     = shift;
+            my $state_key = $self->_state_primary_key($state) or return 0;
+            return $self->_invalidation_matches($effect, $state->source, $state_key);
+        },
+    );
+
+    $row //= $self->{+IDENTITY_MAP}->lookup($source, $primary_key);
+    my $state = $row ? $self->state_for($row) : undef;
+    $state->invalidate($reason) if $state;
+    $self->tombstone_identity($source, $primary_key, $row);
+    $self->_record_invalidation({kind => 'key', source => $source, primary_key => [@$primary_key], reason => $reason});
+    return;
+}
+
+sub invalidate_all {
+    my $self = shift;
+    my ($reason) = @_;
+    $self->assert_active;
+    $reason //= 'row cache cleared';
+
+    $self->{+INVALIDATED_ALL} = 1;
+    $self->_invalidate_local_rows($reason, sub { 1 });
+    $self->_record_invalidation({kind => 'all', reason => $reason});
+    return;
 }
 
 =pod
@@ -458,27 +577,39 @@ sub prepare_merge {
 
     my @states;
     for my $lineage (keys %{$self->{+ROWS}}) {
-        my $row   = $self->{+ROWS}->{$lineage} or next;
-        my $state = $self->state_for($row)     or next;
-        croak "Cannot merge invalid row state for lineage '$lineage'" unless $state->valid;
+        my $row        = $self->{+ROWS}->{$lineage} or next;
+        my $state      = $self->state_for($row)     or next;
         my $parent_row = $parent->{+ROWS}->{$lineage};
         croak "Parent lineage '$lineage' belongs to another live facade"
             if $parent_row && $parent_row != $row;
         my $parent_state = $parent->state_for($row);
         croak "Child state source differs from its parent state"
-            if $parent_state && $parent_state->source != $state->source;
+            if $parent_state && (!$parent_state->source || !$state->source || $parent_state->source != $state->source);
         croak "Child state connection differs from its parent state"
-            if $parent_state && $parent_state->connection != $state->connection;
-        push @states => {lineage => $lineage, row => $row, state => $state, parent_state => $parent_state};
+            if $parent_state && (!$parent_state->connection || !$state->connection || $parent_state->connection != $state->connection);
+        my $target = $parent_state // DBIx::QuickORM::RowState->new(
+            connection => $self->{+CONNECTION},
+            source     => $state->source,
+        );
+        push @states => {
+            lineage     => $lineage,
+            row         => $row,
+            target      => $target,
+            install     => $parent_state ? 0 : 1,
+            replacement => $target->prepare_replacement($state),
+        };
     }
 
-    my $identity_copy = $parent->{+IDENTITY_MAP}->_copy_for_preflight;
-    my @effects       = map { $self->_preflight_effect($identity_copy, $_) } @{$self->{+EFFECTS}};
+    my @effects       = map { $self->_copy_effect($_) } @{$self->{+EFFECTS}};
+    my @invalidations = map { $self->_copy_invalidation($_) } @{$self->{+INVALIDATIONS}};
+    my $identity      = $self->_prepare_identity_plan($parent, \@effects, \@invalidations);
     return {
-        scope_id => $self->{+ID},
-        parent   => $parent,
-        states   => \@states,
-        effects  => \@effects,
+        scope_id      => $self->{+ID},
+        parent        => $parent,
+        states        => \@states,
+        effects       => \@effects,
+        invalidations => \@invalidations,
+        identity      => $identity,
     };
 }
 
@@ -499,19 +630,31 @@ sub finish_commit {
         unless ref($plan) eq 'HASH' && ($plan->{scope_id} // 0) == $self->{+ID};
 
     my $parent = $plan->{parent};
+    $self->_apply_invalidations($parent, $plan->{invalidations});
+    $self->_apply_identity_plan($parent, $plan->{identity});
+
     for my $action (@{$plan->{states}}) {
-        my $target = $action->{parent_state};
-        unless ($target) {
-            $target = DBIx::QuickORM::RowState->new(
-                connection => $self->{+CONNECTION},
-                source     => $action->{state}->source,
-            );
-            $parent->install_state($action->{row}, $action->{lineage}, $target);
-        }
-        $target->replace_from($action->{state});
+        my $target = $action->{target};
+        $parent->install_state($action->{row}, $action->{lineage}, $target) if $action->{install};
+        $target->apply_replacement($action->{replacement});
     }
 
-    $self->_apply_effect($parent, $_) for @{$plan->{effects}};
+    if ($parent->{+PARENT}) {
+        for my $effect (@{$plan->{effects}}) {
+            # Invalidation replay may record the same key first. Keep this
+            # ordered facade-specific effect so a later install is not revived.
+            $parent->_record_effect(
+                $effect->{operation},
+                $effect->{source},
+                $effect->{old_primary_key},
+                $effect->{new_primary_key},
+                $effect->{row},
+            );
+        }
+    }
+
+    $parent->mark_work_started if $self->{+WORK_STARTED} && $parent->{+KIND} ne 'base';
+
     $self->{+STATUS} = 'committed';
     $self->_release;
     return;
@@ -615,75 +758,269 @@ sub _record_effect {
 
 =pod
 
-=item $effect = $scope->_preflight_effect($identity_map, $effect)
+=item $scope->_record_invalidation($effect)
 
-Simulates one identity effect against a private map and returns a close-time
-copy. Applying effects in order detects conflicts within the complete plan.
+Keeps a compact invalidation effect when this scope has a parent.
 
 =cut
 
-sub _preflight_effect {
+sub _record_invalidation {
     my $self = shift;
-    my ($identity_map, $effect) = @_;
-    my $row  = $effect->{row};
-    my $copy = {
+    my ($effect) = @_;
+    push @{$self->{+INVALIDATIONS}} => $effect if $self->{+PARENT};
+    return;
+}
+
+=pod
+
+=item $copy = $scope->_copy_invalidation($effect)
+
+Copies one invalidation for merge preflight.
+
+=cut
+
+sub _copy_invalidation {
+    my $self = shift;
+    my ($effect) = @_;
+    return {
+        %$effect,
+        ($effect->{primary_key} ? (primary_key => [@{$effect->{primary_key}}]) : ()),
+    };
+}
+
+=pod
+
+=item $bool = $scope->_invalidates_identity($source, \@primary_key)
+
+=item $bool = $scope->_invalidates_state($state)
+
+Report whether a local invalidation shadows the identity or state.
+
+=cut
+
+sub _invalidates_identity {
+    my $self = shift;
+    my ($source, $primary_key) = @_;
+    return 1 if $self->{+INVALIDATED_ALL};
+    return 1 if $self->{+INVALIDATED_SOURCES}->{refaddr($source)};
+    my $key = $self->{+IDENTITY_MAP}->identity_key($source, $primary_key);
+    return $self->{+INVALIDATED_KEYS}->{$key} ? 1 : 0;
+}
+
+sub _invalidates_state {
+    my $self = shift;
+    my ($state) = @_;
+    return 1 if $self->{+INVALIDATED_ALL};
+
+    my $source = $state->source;
+    return 1 if $self->{+INVALIDATED_SOURCES}->{refaddr($source)};
+    my $primary_key = $self->_state_primary_key($state) or return 0;
+    return $self->_invalidates_identity($source, $primary_key);
+}
+
+=pod
+
+=item $scope->_invalidate_local_rows($reason, $predicate)
+
+Invalidates matching live local states and tombstones their current keys.
+
+=cut
+
+sub _invalidate_local_rows {
+    my $self = shift;
+    my ($reason, $predicate) = @_;
+
+    for my $row (values %{$self->{+ROWS}}) {
+        next unless $row;
+        my $state = $self->state_for($row) or next;
+        next unless $predicate->($state);
+        my $primary_key = $self->_state_primary_key($state);
+        $state->invalidate($reason);
+        $self->tombstone_identity($state->source, $primary_key, $row) if $primary_key;
+    }
+    return;
+}
+
+sub _state_primary_key {
+    my $self    = shift;
+    my ($state) = @_;
+    my $source  = $state->source;
+    my $fields  = $source->primary_key or return undef;
+    return undef unless @$fields;
+    my $stored = $state->stored_data // {};
+
+    my @primary_key;
+    for my $field (@$fields) {
+        return undef unless exists($stored->{$field}) && defined($stored->{$field}) && !ref($stored->{$field});
+        push @primary_key => $stored->{$field};
+    }
+    return \@primary_key;
+}
+
+=pod
+
+=item $effect = $scope->_copy_effect($effect)
+
+Copies an identity effect and pins its still-live facade through merge.
+
+=cut
+
+sub _copy_effect {
+    my $self     = shift;
+    my ($effect) = @_;
+    my $row      = $effect->{row};
+    return {
         %$effect,
         old_primary_key => [@{$effect->{old_primary_key}}],
         ($effect->{new_primary_key} ? (new_primary_key => [@{$effect->{new_primary_key}}]) : ()),
         ($row                       ? (row             => $row)                            : ()),
     };
-
-    if ($effect->{operation} eq 'install') {
-        $identity_map->install($effect->{source}, $effect->{old_primary_key}, $row, revive => 1) if $row;
-    }
-    elsif ($effect->{operation} eq 'tombstone') {
-        $identity_map->tombstone($effect->{source}, $effect->{old_primary_key}, $row);
-    }
-    elsif ($effect->{operation} eq 'move') {
-        if ($row) {
-            $identity_map->move($effect->{source}, $effect->{old_primary_key}, $effect->{new_primary_key}, $row);
-        }
-        else {
-            $identity_map->tombstone($effect->{source}, $effect->{old_primary_key});
-        }
-    }
-    else {
-        die "Unknown identity effect '$effect->{operation}'";
-    }
-    return $copy;
 }
 
 =pod
 
-=item $scope->_apply_effect($parent, $effect)
+=item $plan = $scope->_prepare_identity_plan($parent, \@effects, \@invalidations)
 
-Applies one preflighted identity effect.
+Builds a deterministic detach, tombstone, and final-install plan. Deferring
+collision checks until all vacated keys are detached permits key swaps and
+repeated rekeys while still rejecting duplicate final identities.
 
 =cut
 
-sub _apply_effect {
+sub _prepare_identity_plan {
     my $self = shift;
-    my ($parent, $effect) = @_;
+    my ($parent, $effects, $invalidations) = @_;
     my $map = $parent->{+IDENTITY_MAP};
-    my $row = $effect->{row};
+    my (%vacated, %final_by_row);
 
-    if ($effect->{operation} eq 'install') {
-        $map->install($effect->{source}, $effect->{old_primary_key}, $row, revive => 1) if $row;
-    }
-    elsif ($effect->{operation} eq 'tombstone') {
-        $map->tombstone($effect->{source}, $effect->{old_primary_key}, $row);
-    }
-    elsif ($effect->{operation} eq 'move') {
-        if ($row) {
-            $map->move($effect->{source}, $effect->{old_primary_key}, $effect->{new_primary_key}, $row);
+    for my $effect (@$effects) {
+        my $operation = $effect->{operation};
+        my $source    = $effect->{source};
+        my $old_key   = $effect->{old_primary_key};
+        my $old_id    = $map->identity_key($source, $old_key);
+        my $row       = $effect->{row};
+        my $row_id    = $row ? refaddr($row) : undef;
+
+        if ($operation eq 'install') {
+            $final_by_row{$row_id} = {id => $old_id, source => $source, primary_key => $old_key, row => $row}
+                if $row;
+        }
+        elsif ($operation eq 'tombstone') {
+            $vacated{$old_id} = {id => $old_id, source => $source, primary_key => $old_key};
+            delete $final_by_row{$row_id} if $row;
+        }
+        elsif ($operation eq 'move') {
+            my $new_key = $effect->{new_primary_key};
+            my $new_id  = $map->identity_key($source, $new_key);
+            $vacated{$old_id}      = {id => $old_id, source => $source, primary_key => $old_key};
+            $final_by_row{$row_id} = {id => $new_id, source => $source, primary_key => $new_key, row => $row}
+                if $row;
         }
         else {
-            $map->tombstone($effect->{source}, $effect->{old_primary_key});
+            die "Unknown identity effect '$operation'";
         }
     }
-    else {
-        die "Unknown identity effect '$effect->{operation}'";
+
+    my %claims;
+    for my $claim (values %final_by_row) {
+        my $current = $claims{$claim->{id}};
+        croak "Different live row facades would have the same database identity after commit"
+            if $current && $current->{row} != $claim->{row};
+        $claims{$claim->{id}} = $claim;
     }
+
+    my @vacated            = map { $vacated{$_} } sort keys %vacated;
+    my @claims             = map { $claims{$_} } sort keys %claims;
+    my @invalidated_claims = grep {
+        my $claim = $_;
+        grep { $self->_invalidation_matches($_, $claim->{source}, $claim->{primary_key}) } @$invalidations;
+    } @claims;
+
+    my $copy = $map->_copy_for_preflight;
+    $copy->remove($_->{source}, $_->{primary_key}) for @vacated;
+    $copy->remove($_->{source}, $_->{primary_key}) for @invalidated_claims;
+    $copy->tombstone($_->{source}, $_->{primary_key})
+        for grep { !$claims{$_->{id}} } @vacated;
+    $copy->install($_->{source}, $_->{primary_key}, $_->{row}, revive => 1)
+        for @claims;
+
+    return {
+        vacated            => \@vacated,
+        invalidated_claims => \@invalidated_claims,
+        tombstone          => [grep { !$claims{$_->{id}} } @vacated],
+        claims             => \@claims,
+    };
+}
+
+=pod
+
+=item $bool = $scope->_invalidation_matches($effect, $source, \@primary_key)
+
+Matches one compact invalidation against an identity.
+
+=cut
+
+sub _invalidation_matches {
+    my $self = shift;
+    my ($effect, $source, $primary_key) = @_;
+    return 1 if $effect->{kind} eq 'all';
+    return 0 unless $effect->{source} == $source;
+    return 1 if $effect->{kind} eq 'source';
+    return 0 unless $effect->{kind} eq 'key';
+    return 0 unless @{$effect->{primary_key}} == @$primary_key;
+    for my $idx (0 .. $#$primary_key) {
+        return 0 if $effect->{primary_key}->[$idx] ne $primary_key->[$idx];
+    }
+    return 1;
+}
+
+=pod
+
+=item $scope->_apply_invalidations($parent, \@effects)
+
+Applies invalidations to the parent before fresh child state and identities.
+
+=cut
+
+sub _apply_invalidations {
+    my $self = shift;
+    my ($parent, $effects) = @_;
+
+    for my $effect (@$effects) {
+        if ($effect->{kind} eq 'all') {
+            $parent->invalidate_all($effect->{reason});
+        }
+        elsif ($effect->{kind} eq 'source') {
+            $parent->invalidate_source($effect->{source}, $effect->{reason});
+        }
+        elsif ($effect->{kind} eq 'key') {
+            $parent->invalidate_key($effect->{source}, $effect->{primary_key}, $effect->{reason});
+        }
+        else {
+            die "Unknown row invalidation '$effect->{kind}'";
+        }
+    }
+    return;
+}
+
+=pod
+
+=item $scope->_apply_identity_plan($parent, $plan)
+
+Applies a preflighted identity plan in collision-safe phases.
+
+=cut
+
+sub _apply_identity_plan {
+    my $self = shift;
+    my ($parent, $plan) = @_;
+    my $map = $parent->{+IDENTITY_MAP};
+
+    # Keep this phase order identical to the preflight simulation above.
+    $map->remove($_->{source}, $_->{primary_key})                          for @{$plan->{vacated}};
+    $map->remove($_->{source}, $_->{primary_key})                          for @{$plan->{invalidated_claims}};
+    $parent->_hide_identity($_->{source}, $_->{primary_key})               for @{$plan->{tombstone}};
+    $map->install($_->{source}, $_->{primary_key}, $_->{row}, revive => 1) for @{$plan->{claims}};
     return;
 }
 
@@ -705,7 +1042,7 @@ sub _row_tick {
     # collected weak slots, so skipped slots are safe to revisit later.
     for (1 .. 64) {
         my ($lineage, $row) = each %$rows;
-        last                         unless defined $lineage;
+        last                     unless defined $lineage;
         delete $rows->{$lineage} unless $row;
     }
     return;
@@ -726,9 +1063,13 @@ sub _release {
         delete $ROW_STATES{$row}->{$self->{+ID}};
         delete $ROW_STATES{$row} unless keys %{$ROW_STATES{$row}};
     }
-    $self->{+ROWS}           = {};
-    $self->{+ROW_OPERATIONS} = 0;
-    $self->{+EFFECTS}        = [];
+    $self->{+ROWS}                = {};
+    $self->{+ROW_OPERATIONS}      = 0;
+    $self->{+EFFECTS}             = [];
+    $self->{+INVALIDATIONS}       = [];
+    $self->{+INVALIDATED_SOURCES} = {};
+    $self->{+INVALIDATED_KEYS}    = {};
+    delete $self->{+INVALIDATED_ALL};
     $self->{+IDENTITY_MAP}->clear;
     return;
 }
@@ -752,16 +1093,18 @@ sub _diagnostic_summary {
     my $states = 0;
     $states++ for grep { $_ && $self->state_for($_) } values %{$self->{+ROWS}};
     return {
-        id            => $self->{+ID},
-        kind          => $self->{+KIND},
-        epoch         => $self->{+EPOCH},
-        status        => $self->{+STATUS},
-        states        => $states,
-        row_slots     => scalar(keys %{$self->{+ROWS}}),
-        effects       => scalar(@{$self->{+EFFECTS}}),
-        rollback_only => $self->{+ROLLBACK_ONLY},
-        work_started  => $self->{+WORK_STARTED} ? 1 : 0,
-        identity      => $self->{+IDENTITY_MAP}->_diagnostic_summary,
+        id               => $self->{+ID},
+        kind             => $self->{+KIND},
+        epoch            => $self->{+EPOCH},
+        status           => $self->{+STATUS},
+        states           => $states,
+        row_slots        => scalar(keys %{$self->{+ROWS}}),
+        effects          => scalar(@{$self->{+EFFECTS}}),
+        invalidations    => scalar(@{$self->{+INVALIDATIONS}}),
+        invalidated_keys => scalar(keys %{$self->{+INVALIDATED_KEYS}}),
+        rollback_only    => $self->{+ROLLBACK_ONLY},
+        work_started     => $self->{+WORK_STARTED} ? 1 : 0,
+        identity         => $self->{+IDENTITY_MAP}->_diagnostic_summary,
     };
 }
 
