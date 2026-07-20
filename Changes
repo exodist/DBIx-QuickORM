@@ -2,6 +2,7 @@
 
     Features:
     - Database dialects now report whether nested transactions use savepoints, a parent-dooming logical boundary, or are unsupported; DuckDB reports the logical-boundary fallback.
+    - Row state now has a flat per-scope representation with exact completeness, independent pending proposals, and pending-basis desync detection.
 
     Behavior Changes:
     - Raw stored-field readers now preserve the exact database bytes, including JSON formatting and key order.
