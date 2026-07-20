@@ -1,5 +1,8 @@
 {{$NEXT}}
 
+    Features:
+    - Database dialects now report whether nested transactions use savepoints, a parent-dooming logical boundary, or are unsupported; DuckDB reports the logical-boundary fallback.
+
     Behavior Changes:
     - Raw stored-field readers now preserve the exact database bytes, including JSON formatting and key order.
     - Reading a typed field no longer mutates stored row state; inflations now live in a per-row view evicted field-by-field as raw values change.
