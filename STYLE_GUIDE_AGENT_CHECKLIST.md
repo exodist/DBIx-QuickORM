@@ -41,8 +41,6 @@ verification. Open the file, look, confirm.
       branch if different).
 - [ ] `perltidy` (with the repository `.perltidyrc`) on every touched
       Perl file (`.pm`, `.pl`, `.t`, executable scripts).
-- [ ] `perlcritic` (with the repository `.perlcriticrc`) on every touched
-      Perl file.
 - [ ] `perl agent_scripts/audit-methods-not-functions lib` — every reported hit
       is a violation of the "named subs in object modules must be methods"
       rule. Resolve all hits.

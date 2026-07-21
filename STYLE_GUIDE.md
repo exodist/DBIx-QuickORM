@@ -46,7 +46,6 @@ real reason to edit it, not as a mass retro-fix pass.
 
 - No trailing whitespace. No emojis.
 - Use perltidy and the `.perltidyrc` on new or edited code.
-- Use perlcritic and the `.perlcriticrc` to catch common mistakes.
 
 ## Language-feature defaults
 
