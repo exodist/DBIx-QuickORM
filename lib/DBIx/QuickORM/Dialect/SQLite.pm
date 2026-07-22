@@ -62,6 +62,12 @@ and savepoints via the SQLite driver, and reports SQLite's feature set
 Feature flags and constants describing the SQLite dialect. SQLite does not
 support async queries.
 
+=item $attributes = $dialect->default_dbi_attributes
+
+Returns C<sqlite_extended_result_codes =E<gt> 1> so constraint failures retain
+their specific native codes. An explicit connection attribute overrides this
+default.
+
 =item $stype = $dialect->supports_type($type)
 
 Returns SQLite's native storage type name for a supported logical type, or
@@ -89,6 +95,8 @@ version).
 
 sub dbi_driver   { 'DBD::SQLite' }
 sub dialect_name { 'SQLite' }
+
+sub default_dbi_attributes { return {sqlite_extended_result_codes => 1} }
 
 sub datetime_formatter { 'DateTime::Format::SQLite' }
 

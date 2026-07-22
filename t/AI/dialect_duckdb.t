@@ -150,4 +150,45 @@ subtest joined_nested_transactions => sub {
     is($users->count, $before + 2, 'doomed root rolls back all of its writes');
 };
 
+subtest classified_joined_failures => sub {
+    my $users  = $con->handle('users');
+    my $before = $users->count;
+
+    my $error = dies {
+        $con->txn(
+            sub {
+                $con->txn(
+                    sub {
+                        $users->insert({email => 'changed@b.com'});
+                    },
+                );
+            },
+        );
+    };
+    isa_ok($error, ['DBIx::QuickORM::Exception::DB']);
+    ok($error->is_unique_violation, 'a DuckDB statement error in a joined child is classified');
+    like($error->message, qr/(?:duplicate|unique)/i, 'the live driver failure retains its constraint message');
+    is($users->count, $before, 'the joined statement failure rolls back the root');
+
+    my $inner_error;
+    my $outer_error = dies {
+        $con->txn(
+            sub {
+                $inner_error = dies {
+                    $con->txn(
+                        sub {
+                            my $txn = shift;
+                            $txn->dbh_call(quote => 'value');
+                            die "joined child failed after dbh_call\n";
+                        },
+                    );
+                };
+                $users->count;
+            },
+        );
+    };
+    like($inner_error, qr/joined child failed after dbh_call/, 'the joined child reports its action failure');
+    like($outer_error, qr/rollback-only|joined nested transaction failed/, 'a pure-looking dbh_call marks joined work and dooms the root');
+};
+
 done_testing;

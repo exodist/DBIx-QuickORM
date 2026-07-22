@@ -1283,3 +1283,117 @@ through the same connection and query birth scope as the join result. Missing
 outer-join components remain absent. Component Rows retain their normal source
 subclasses and all save/delete ordering rules operate on those managed
 components.
+
+## Addendum: Classified database errors and retry provenance
+
+This addendum supersedes the unqualified `auto_retry` reconnect-and-repeat
+description in section 5 and the plain-string child-error behavior in the
+fork-protocol addendum. It extends the RowScope transaction outcome and retry
+contract above without changing which component owns transaction state.
+
+### Native exception values
+
+QuickORM has one native exception hierarchy. `DBIx::QuickORM::Exception` owns
+the readable message, optional Perl location, retry count, and append-only retry
+context. `DBIx::QuickORM::Exception::DB` represents all classified database
+failures. `DBIx::QuickORM::Exception::Aggregate` is a sibling that preserves two
+or more independent failures; it is not itself a database exception or
+transient condition. No public exception role is part of the contract.
+
+Database exceptions use one of these portable categories:
+
+- `unique_violation`, `foreign_key_violation`, `not_null_violation`, and
+  `check_violation`;
+- `deadlock`, `serialization_failure`, `connection_lost`, and `lock_timeout`;
+- `unknown` when a database operation failed but its kind was not recognized.
+
+Only the middle group is transient. Classification and transaction outcome are
+independent: a transient condition does not prove replay safe, and a database
+category of `unknown` does not mean that durability is unknown.
+
+The database value may also carry captured SQLSTATE and native error code,
+stable QuickORM operation, explicit DBI method, SQL statement, and source name.
+Bind values are never retained. Driver messages and literal SQL may still
+contain sensitive values and are not promised to be safe to log.
+
+Category constants and one-true-selector construction are supported, but
+predicates such as `is_unique_violation` are the preferred inspection API.
+Unknown fields and categories, competing true selectors, and a category
+combined with a true selector are rejected at construction.
+
+### Classification boundaries
+
+Only a plain exception caught directly around an actual database call is
+eligible for promotion. Driver metadata is copied immediately, before tracing,
+cleanup, rollback, callbacks, pings, or any other DBI call can replace it. A
+reference exception is always rethrown unchanged. If dialect classification
+itself fails, QuickORM warns and preserves the original database error.
+
+The classified surface includes runtime prepare, execute, and fetch; async and
+aside completion and cancellation; managed begin, savepoint, release, commit,
+and rollback operations; and the explicit `dbh_call` escape hatch. SQL
+construction, type conversion, row inflation, validation, and callbacks remain
+outside those boundaries. Connection establishment, schema introspection, and
+operations invoked directly through the public raw `dbh` are not promised to
+be classified.
+
+The runtime boundary stores SQL but not binds and gives each operation a stable
+name. Deferred fetches classify when data is collected rather than only when a
+statement starts. Aside handles follow the same rule on their own connection.
+Forked queries use a versioned JSON envelope to reconstruct only a native
+database exception from scalar fields; ordinary child exceptions, malformed or
+unknown versions, and truncated streams remain generic errors.
+
+`Connection->dbh_call($method, @args)` invokes exactly one method on the primary
+DBI handle while retaining PID, async, managed-transaction-alignment, and
+rollback-only guards. It rejects lifecycle methods and recognizable
+transaction-control SQL. An active innermost transaction facade delegates to
+the same boundary. Every accepted call conservatively marks transaction work,
+even if the requested method appears local, because arbitrary driver methods
+cannot be categorized safely. A statement handle returned by the method is raw
+and its later operations are outside the classified boundary. Raw writes still
+require explicit Row, identity, source, or connection-wide invalidation.
+
+### Transaction propagation
+
+The transaction finalizer records each caught value with its phase and
+operation internally. Public `errors` projects the exact values in
+chronological order, while `exception` remains the original action error that
+forced rollback. One failure is rethrown unchanged. Two or more independent
+failures produce an aggregate whose `primary` is selected from the recorded
+provenance, not inferred from message text or list position. Outcome and primary
+operation are included when known.
+
+Failures that occur before a transaction facade exists, including begin and
+pre-facade RowScope cleanup faults, use the same aggregate rule. Recovery that
+fails after a database boundary likewise preserves both errors. Exact reference
+identity is kept whenever the process boundary permits; forked transport
+necessarily constructs a new database-exception value in the parent.
+
+### Retry policy and recovery
+
+`auto_retry` may replay only a callback the caller knows is replay-safe. By
+default it accepts native deadlock, serialization-failure, and lock-timeout
+errors. It excludes connection loss because the failed operation may already
+have completed. A `retry_if` callback may replace that category policy.
+
+`auto_retry_txn` first requires the transaction controller to confirm that the
+action body failed and the entire boundary rolled back without another error.
+Only then does it test the original value in `Transaction->exception` against
+the policy. Its default accepts every native transient category. `retry_if` may
+replace the category test but cannot bypass provenance. Commit, rollback,
+callback, recovery, joined-boundary, external-alignment, aggregate, and unknown
+outcome failures are not replayed.
+
+Neither retry helper may start inside an open transaction. Retry `count` is the
+number of repeats, so zero means one attempt. Recovery occurs only after policy
+approval and while another attempt remains. Approved native connection loss
+reconnects directly; other approved errors use a throw-safe health check and
+reconnect only when needed. A recovery failure combines the trigger and
+recovery errors instead of replacing either.
+
+The final propagated value is rethrown exactly. Before a native QuickORM
+exception escapes, retry code increments its actual retry count and appends
+readable context in place. Policy callbacks therefore inspect the untouched
+failure, while any other holder of the same reference observes later retry
+enrichment. Non-native values are never wrapped merely to attach retry data.

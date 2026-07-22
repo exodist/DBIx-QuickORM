@@ -1,6 +1,15 @@
 {{$NEXT}}
 
+    Documentation:
+    - Add a classified-errors guide covering portable catches, exact DBI calls, multi-error propagation, and safe retry policy.
+
     Features:
+    - Automatic retry now uses transient database categories plus confirmed transaction provenance, supports retry_if overrides, and rethrows exact final errors with native retry context.
+    - Managed transaction and savepoint failures are classified, exact single errors retain identity, and independent body, boundary, recovery, or callback failures propagate as structured aggregates.
+    - Deferred async and aside failures are classified, and forked queries transport native database exceptions back to the parent without promoting other child errors.
+    - Runtime prepare, execute, and fetch failures now become classified database exceptions; dbh_call provides the same boundary for one explicit DBI call.
+    - Database dialects now classify captured SQLSTATE, SQLite, and MySQL-family failures into portable exception categories, with SQLite extended result codes enabled by default.
+    - Native QuickORM exceptions now provide classified database categories, safe construction constants and selectors, append-only retry context, and structured multi-error aggregation.
     - Database dialects now report whether nested transactions use savepoints, a parent-dooming logical boundary, or are unsupported; DuckDB reports the logical-boundary fallback.
     - Row state now has a flat per-scope representation with exact completeness, independent pending proposals, and pending-basis desync detection.
     - Row identity now has a weak, binary-safe index that distinguishes collected entries from transaction tombstones.
@@ -20,6 +29,12 @@
     - Classes consuming Role::Row must now provide inflated_field and literal_field in addition to the existing field accessors.
 
     Bug Fixes:
+    - Transaction setup recovery preserves facade-construction and rollback exceptions structurally instead of stringifying them.
+    - dbh_call rejects PostgreSQL SET SESSION CHARACTERISTICS transaction control alongside the other transaction-management statements.
+    - Retry context now says when a transaction committed and replay is inapplicable instead of implying that rollback provenance failed.
+    - Database error classification recognizes SQLite ROWID conflicts, MySQL duplicate keys, and MySQL-family shutdown or killed-connection codes.
+    - Aggregate exception text marks only the first matching scalar error as primary when duplicate errors are present.
+    - Classified database boundaries always preserve the actual driver error text, even if conflicting message metadata is supplied.
     - Row convenience cas() calls now use the closest stored transaction observation without first materializing pending data into a new guard scope.
     - Transaction recovery now preserves earlier abandoned slots after facade-construction errors and still attempts root rollback after an unknown nested boundary.
     - Primary-key-less query results no longer incur a redundant deep copy; explicit row snapshots remain deeply isolated.

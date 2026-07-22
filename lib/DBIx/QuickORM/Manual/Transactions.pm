@@ -38,6 +38,9 @@ C<txn()> on the connection:
 
 If the callback returns normally the transaction is committed. If it throws an
 exception, the transaction is rolled back and the exception propagates.
+When that is the only failure, the exact thrown value propagates unchanged.
+Independent rollback or callback failures are preserved with it as a
+L<DBIx::QuickORM::Exception::Aggregate>.
 
 C<transaction()> is a full alias for C<txn()>; use whichever reads better.
 
@@ -190,6 +193,11 @@ The exception that forced a rollback, if any. Set when the transaction body
 threw or the object fell out of scope; undef for a normal commit or an explicit
 C<rollback>.
 
+=item $txn->errors
+
+Arrayref of exact error values captured from the body, database boundary,
+recovery, and callbacks in chronological order, or undef when none occurred.
+
 =item $txn->is_savepoint
 
 True when this transaction is a savepoint (i.e. it was nested inside another
@@ -202,6 +210,20 @@ Undef while active or unknown; C<1> after commit and C<0> after rollback.
 =back
 
 See L<DBIx::QuickORM::Connection::Transaction> for the full interface.
+
+=head1 ERROR PROPAGATION
+
+A transaction with one failure rethrows that exact value. If finalization also
+encounters an independent boundary, recovery, or callback failure, QuickORM
+throws a L<DBIx::QuickORM::Exception::Aggregate>. Its C<errors> list preserves
+the exact values in chronological order, while C<primary> identifies the error
+most responsible for the unresolved requested operation.
+
+C<< $txn->exception >> remains the original action error that forced rollback,
+even when the final propagated value is an aggregate. This distinction lets
+retry policy inspect the action failure while transaction provenance decides
+whether replay is safe. See L<DBIx::QuickORM::Manual::Errors> for classified
+database exceptions and aggregates.
 
 =head1 INSPECTING THE CURRENT TRANSACTION
 
@@ -227,36 +249,39 @@ C<in_txn> for that. C<current_transaction> is an alias.
 
 =head1 AUTOMATIC RETRY
 
-Some failures (notably a dropped connection) are worth retrying. Two helpers on
-the connection handle this.
-
-C<auto_retry> runs a callback, retrying it until it succeeds or a retry count
-is exhausted. If the connection appears to be down between attempts it
-reconnects before retrying. The default count is C<1> (so up to two attempts
-total). It returns whatever the callback returns (in scalar context).
+C<auto_retry> runs a callback the caller knows is replay-safe. Its default
+policy retries native deadlock, serialization-failure, and lock-timeout
+exceptions. Connection loss requires an explicit C<retry_if> because the failed
+operation may already have completed.
 
     my $result = $con->auto_retry(sub { ... });
     my $result = $con->auto_retry($count, sub { ... });
+    my $result = $con->auto_retry(
+        {count => 3, retry_if => sub { my $error = shift; ... }},
+        sub { ... },
+    );
 
-C<auto_retry_txn> is the transaction-aware form. It retries only when the
-previous attempt is confirmed rolled back and the failure came from the action
-body. A commit failure, rollback failure, callback failure, or unknown outcome
-is not replayed.
-
-Usage:
+C<auto_retry_txn> starts a fresh managed transaction for each attempt. The
+default policy accepts any native transient database exception, but only when
+the original action failed and the transaction controller proves that the
+complete boundary rolled back without an additional error. Commit, rollback,
+callback, joined-boundary, external-alignment, and unknown outcome failures are
+not replayed.
 
     $con->auto_retry_txn(sub { my $txn = shift; ... });
     $con->auto_retry_txn(\%params, sub { my $txn = shift; ... });
     $con->auto_retry_txn(%params, action => sub { my $txn = shift; ... });
 
-Use C<< count => $NUM >> to set the maximum number of retries (default C<1>);
-all other parameters are passed through to C<txn()>.
+Use C<< count => $NUM >> to set the maximum number of retries (default C<1>).
+C<< count => 0 >> means one attempt. C<retry_if> replaces the category policy,
+but cannot override unsafe transaction provenance. Other parameters are passed
+through to C<txn()>.
 
-B<Important:> C<auto_retry> cannot be used inside an open transaction, and will
-croak if you try. Retrying only makes sense around a whole transaction, not in
-the middle of one, because a half-applied transaction cannot be safely
-replayed. Reach for C<auto_retry_txn> when you want the retry to wrap the
-transaction itself.
+Neither helper can be used inside an open transaction. On final failure the
+exact propagated value is rethrown. A native QuickORM exception is enriched in
+place with the actual retry count and append-only context; any other reference
+to the exception observes that enrichment. See
+L<DBIx::QuickORM::Manual::Errors> for the complete error and retry contract.
 
 =head1 TRANSACTIONS AND ROW STATE
 
@@ -331,6 +356,10 @@ The connection object, where transactions are controlled.
 =item L<DBIx::QuickORM::Connection::Transaction>
 
 The transaction / savepoint object.
+
+=item L<DBIx::QuickORM::Manual::Errors>
+
+Classified database exceptions, aggregates, and retry policy.
 
 =item L<DBIx::QuickORM::Manual::Async>
 

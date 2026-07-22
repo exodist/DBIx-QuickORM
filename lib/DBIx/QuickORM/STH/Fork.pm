@@ -13,6 +13,8 @@ use POSIX qw/WNOHANG/;
 use Cpanel::JSON::XS qw/decode_json/;
 use Scalar::Util qw/weaken/;
 
+use DBIx::QuickORM::Exception::DB();
+
 use Object::HashBase qw{
     <connection
     <source
@@ -49,7 +51,9 @@ An asynchronous statement-handle variant whose query runs in a forked child
 process that streams JSON-encoded messages back over a pipe. Every message is
 an envelope: C<result> (always first, the driver result, optionally accompanied
 by C<sent_values> for a write), C<row> (one row), then a terminal C<done> on
-success or C<error> on failure.
+success or C<error> on failure. A native database error also carries a
+versioned scalar record so the parent can reconstruct it; other child errors
+remain generic fork failures.
 The terminal frame lets the parent tell a clean end from a child that died
 mid-stream: end-of-file with no terminal frame is reported as a truncated
 result rather than silently looking like the last row. C<ready> peeks the pipe
@@ -375,7 +379,9 @@ sub _next {
     $self->_fail_stream(message => "Forked query ended before the child signalled completion (result was truncated)")
         unless defined $msg;
 
-    my $frame = decode_json($msg);
+    my ($frame, $decode_error) = $self->_decode_message($msg);
+    $self->_fail_stream(message => "Forked query sent an invalid message: $decode_error")
+        unless $frame;
 
     if ($frame->{done}) {    # clean end of stream
         $self->{+TERMINATED} = 1;
@@ -384,7 +390,7 @@ sub _next {
         return;
     }
 
-    $self->_fail_stream(error => $frame->{error}) if exists $frame->{error};
+    $self->_fail_stream(error_frame => $frame) if exists $frame->{error};
 
     return $frame->{row} if exists $frame->{row};
 
@@ -426,7 +432,7 @@ sub _decode_result {
     my $self = shift;
     my ($msg) = @_;
 
-    my $data = defined($msg) ? decode_json($msg) : undef;
+    my ($data, $decode_error) = $self->_decode_message($msg);
     if ($data && exists $data->{result}) {
         $self->{+SENT_VALUES} = $data->{sent_values} if exists $data->{sent_values};
         return $data->{result};
@@ -435,7 +441,9 @@ sub _decode_result {
     # An error frame or EOF arrived where the result frame was expected.
     # Finalize so the child is reaped and the fork slot released, then surface
     # the failure rather than hanging or returning bad data.
-    $self->_fail_stream(error   => $data->{error}) if $data && exists $data->{error};
+    $self->_fail_stream(error_frame => $data) if $data && exists $data->{error};
+    $self->_fail_stream(message     => "Forked query sent an invalid result message: $decode_error")
+        if defined $decode_error;
     $self->_fail_stream(message => "Forked query produced no result before the child exited");
 }
 
@@ -443,11 +451,11 @@ sub _decode_result {
 
 =item $sth->_fail_stream(message => $str)
 
-=item $sth->_fail_stream(error => $child_error)
+=item $sth->_fail_stream(error_frame => \%frame)
 
 Mark the stream terminated without a clean completion, finalize the handle
-(reaping the child and releasing the fork slot), then croak: with C<error>
-reporting the child's error message, otherwise with the given C<message>.
+(reaping the child and releasing the fork slot), then throw a reconstructed
+native database exception or report the generic child failure.
 
 =cut
 
@@ -459,22 +467,39 @@ sub _fail_stream {
     $self->{+CLEAN}      = 0;
     $self->set_done;
 
-    $self->_croak_child_error($params{error}) if exists $params{error};
+    $self->_croak_child_error($params{error_frame}) if exists $params{error_frame};
     croak $params{message};
 }
 
 =pod
 
-=item $sth->_croak_child_error($message)
+=item $sth->_croak_child_error(\%frame)
 
-Croak reporting an error the forked child sent back over the pipe.
+Reconstruct and throw a valid native database exception. Invalid structured
+records and all other child failures retain the generic fork-error behavior.
 
 =cut
 
 sub _croak_child_error {
     my $self = shift;
-    my ($err) = @_;
-    $err = 'unknown error' unless defined($err) && length($err);
+    my ($frame) = @_;
+
+    my $err = ref($frame) eq 'HASH' ? $frame->{error} : undef;
+    if (ref($frame) eq 'HASH' && exists $frame->{qorm_db_exception}) {
+        my $exception;
+        local $@;
+        my $ok = eval {
+            $exception = DBIx::QuickORM::Exception::DB->_from_fork_record($frame->{qorm_db_exception});
+            1;
+        };
+        my $record_error = $@;
+        die $exception if $ok;
+
+        $err = 'unknown error' if !defined($err) || ref($err) || !length($err);
+        $err .= "\nForked database exception metadata was invalid: $record_error";
+    }
+
+    $err = 'unknown error' if !defined($err) || ref($err) || !length($err);
     croak "Forked query failed in the child process: $err";
 }
 
@@ -494,8 +519,8 @@ sub _drive_to_terminal {
     return if $self->{+TERMINATED};
 
     unless (exists $self->{+GOT_RESULT}) {
-        my $msg  = $self->_read_message(1);
-        my $data = defined($msg) ? decode_json($msg) : undef;
+        my $msg = $self->_read_message(1);
+        my ($data, $decode_error) = $self->_decode_message($msg);
 
         if ($data && exists $data->{result}) {
             $self->{+GOT_RESULT}  = $data->{result};
@@ -503,6 +528,9 @@ sub _drive_to_terminal {
         }
         elsif ($data && exists $data->{error}) {
             return $self->_terminate_unclean($data->{error});
+        }
+        elsif (defined $decode_error) {
+            return $self->_terminate_unclean("invalid result message: $decode_error");
         }
         else {
             return $self->_terminate_unclean();
@@ -513,7 +541,8 @@ sub _drive_to_terminal {
         my $msg = $self->_read_message(1);
         return $self->_terminate_unclean() unless defined $msg;
 
-        my $frame = decode_json($msg);
+        my ($frame, $decode_error) = $self->_decode_message($msg);
+        return $self->_terminate_unclean("invalid message: $decode_error") unless $frame;
 
         if ($frame->{done}) {
             $self->{+TERMINATED} = 1;
@@ -526,6 +555,33 @@ sub _drive_to_terminal {
         # Any stray row frames are discarded: a write streams none, and a
         # select abandoned here no longer has a consumer.
     }
+}
+
+=pod
+
+=item ($frame, $error) = $sth->_decode_message($message)
+
+Decode one JSON object. Invalid JSON and non-object values return a plain
+transport error for the caller to report or warn about.
+
+=cut
+
+sub _decode_message {
+    my $self = shift;
+    my ($message) = @_;
+
+    return (undef, undef) unless defined $message;
+
+    my $frame;
+    local $@;
+    my $ok = eval {
+        $frame = decode_json($message);
+        1;
+    };
+    my $error = $@;
+
+    return ($frame, undef) if $ok && ref($frame) eq 'HASH';
+    return (undef,  $ok ? 'expected a JSON object' : $error);
 }
 
 =pod

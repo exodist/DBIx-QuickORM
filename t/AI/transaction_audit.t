@@ -41,7 +41,7 @@ subtest auto_retry_txn_forms => sub {
 
     $calls = 0;
     my $warnings = warns {
-        $txn = $con->auto_retry_txn({count => 2}, sub { die "boom\n" unless ++$calls > 2 });
+        $txn = $con->auto_retry_txn({count => 2, retry_if => sub { 1 }}, sub { die "boom\n" unless ++$calls > 2 });
     };
     is($calls,    3, "(\\\%params, sub) form respected count from the params hashref");
     is($warnings, 2, "warned once per retry");
@@ -69,7 +69,7 @@ subtest auto_retry_txn_forms => sub {
     # ($count='action', $cb) which numifies to 0 and never retries.
     $calls = 0;
     my $flat_warns = warns {
-        $txn = $con->auto_retry_txn(action => sub { die "boom\n" unless ++$calls > 1 });
+        $txn = $con->auto_retry_txn(retry_if => sub { 1 }, action => sub { die "boom\n" unless ++$calls > 1 });
     };
     is($calls,      2, "(action => sub) flat form retried instead of running once");
     is($flat_warns, 1, "(action => sub) flat form warned once on the retry");
@@ -77,15 +77,16 @@ subtest auto_retry_txn_forms => sub {
 };
 
 subtest auto_retry_reports_committed_callback_failure => sub {
-    my $con = connect_orm();
+    my $con            = connect_orm();
+    my $callback_error = bless {} => 'Local::CommittedCallbackError';
     my $err = dies {
         $con->auto_retry_txn(
-            after_commit => sub { die "callback boom\n" },
+            after_commit => sub { die $callback_error },
             action       => sub { $con->handle('things')->insert({name => 'callback committed'}) },
         );
     };
 
-    like($err, qr/committed, but a post-commit callback failed.*callback boom/s, 'the error says the transaction committed');
+    ref_is($err, $callback_error, 'the exact post-commit callback failure propagates');
     is($con->handle('things')->where({name => 'callback committed'})->count, 1, 'callback failure does not hide the committed write');
 };
 

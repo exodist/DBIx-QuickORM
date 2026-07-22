@@ -5,7 +5,7 @@ use warnings;
 our $VERSION = '0.000029';
 
 use Carp qw/croak/;
-use Scalar::Util qw/weaken/;
+use Scalar::Util qw/blessed weaken/;
 
 use Role::Tiny::With qw/with/;
 
@@ -206,6 +206,10 @@ sub in_owner_process { $_[0]->{+OWNER_PID} == $$ }
 
 Build (and cache) the per-row fetch coderef, running C<on_ready> once if set.
 
+=item %metadata = $sth->_db_error_context
+
+Extract scalar statement and source context for a deferred database failure.
+
 =cut
 
 sub _fetch {
@@ -213,12 +217,39 @@ sub _fetch {
     return $self->{+FETCH_CB} if exists $self->{+FETCH_CB};
 
     if (my $on_ready = $self->{+ON_READY}) {
-        return $self->{+FETCH_CB} = $on_ready->($self->{+DBH}, $self->{+STH}, $self->result, $self->{+SQL});
+        my $fetch;
+        local $@;
+        my $ok = eval {
+            $fetch = $on_ready->($self->{+DBH}, $self->{+STH}, $self->result, $self->{+SQL});
+            1;
+        };
+        my $error = $@;
+        unless ($ok) {
+            $self->{+FETCH_CB} = undef;
+            die $error;
+        }
+        return $self->{+FETCH_CB} = $fetch;
     }
 
     $self->result;
     $self->{+FETCH_CB} = undef;
     return;
+}
+
+sub _db_error_context {
+    my $self = shift;
+
+    my $sql    = $self->{+SQL};
+    my $source = $self->{+SOURCE};
+    my $source_name =
+        blessed($source) && $source->can('source_orm_name')
+        ? $source->source_orm_name
+        : undef;
+
+    return (
+        statement   => ref($sql) eq 'HASH' ? $sql->{statement} : undef,
+        source_name => $source_name,
+    );
 }
 
 =pod

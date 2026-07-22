@@ -279,6 +279,10 @@ Define links (foreign keys), follow them, and join across them.
 
 Nested transactions, savepoints, callbacks, and automatic retry.
 
+=item L<DBIx::QuickORM::Manual::Errors>
+
+Catch portable database failures and understand retry policy.
+
 =item L<DBIx::QuickORM::Manual>
 
 The documentation hub, linking every tutorial, guide, and reference.

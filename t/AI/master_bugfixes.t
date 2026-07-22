@@ -31,8 +31,8 @@ subtest retry_count_validation => sub {
     my $err      = dies {
         $con->auto_retry(0, sub { $attempts++; die "always fails\n" });
     };
-    is($attempts, 1, 'count 0 means a single attempt with no retries');
-    like($err, qr/attempted 1 times/, 'the failure message reports one attempt');
+    is($attempts, 1,                'count 0 means a single attempt with no retries');
+    is($err,      "always fails\n", 'count 0 rethrows the original failure unchanged');
 
     for my $bad (-1, 'banana', 1.5) {
         my $ran = 0;
@@ -91,10 +91,10 @@ subtest retry_count_validation => sub {
 
     $attempts = 0;
     my $err3 = dies {
-        $con->auto_retry(2, sub { $attempts++; die "always fails\n" })
+        $con->auto_retry({count => 2, retry_if => sub { 1 }}, sub { $attempts++; die "always fails\n" })
     };
-    is($attempts, 3, 'count 2 still allows two retries (three attempts)');
-    like($err3, qr/attempted 3 times/, 'the failure message reports three attempts');
+    is($attempts, 3,                'count 2 still allows two retries (three attempts)');
+    is($err3,     "always fails\n", 'retry exhaustion rethrows the original failure unchanged');
 };
 
 subtest retry_recovery_ping_is_throw_safe => sub {
@@ -108,7 +108,7 @@ subtest retry_recovery_ping_is_throw_safe => sub {
 
     my $attempts = 0;
     my $out      = $con->auto_retry(
-        1,
+        {count => 1, retry_if => sub { 1 }},
         sub {
             $attempts++;
             die "transient failure\n" if $attempts == 1;
@@ -147,7 +147,7 @@ subtest handle_fields_copy_from_source_memo => sub {
     $h1->count;    # force init
 
     # Mutate the array the handle exposes; the source memo must not change.
-    push @{$h1->fields}, 'corrupted';
+    push @{$h1->fields} => 'corrupted';
 
     is([@{$source->fields_to_fetch}], $memo_before, 'the source fields_to_fetch memo is unchanged');
 

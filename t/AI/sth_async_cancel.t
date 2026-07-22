@@ -7,6 +7,7 @@ use Test2::V0;
 # never completed. cancel() now marks the fetch spent, mirroring Fork::cancel.
 
 require DBIx::QuickORM::STH::Async;
+require DBIx::QuickORM::Dialect;
 
 # A Pg-shaped dialect: the query is never "ready", cancel succeeds, and
 # async_result (pg_result) croaks if called after a cancel -- exactly the
@@ -14,6 +15,7 @@ require DBIx::QuickORM::STH::Async;
 {
 
     package t::AsyncDialect;
+    our @ISA = ('DBIx::QuickORM::Dialect');
     sub new                    { bless {}, shift }
     sub async_cancel_supported { 1 }
     sub async_ready            { 0 }

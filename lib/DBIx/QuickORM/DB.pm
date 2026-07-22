@@ -68,7 +68,7 @@ of building one from the DSN.
 
 Hashref of DBI connection attributes. Sensible defaults (C<RaiseError>,
 C<PrintError>, C<AutoCommit>, C<AutoInactiveDestroy>) are filled in at
-construction.
+construction, followed by any dialect defaults. Explicit values win.
 
 =item db_name
 
@@ -142,6 +142,9 @@ sub init {
     $self->{+ATTRIBUTES}->{PrintError}          //= 1;
     $self->{+ATTRIBUTES}->{AutoCommit}          //= 1;
     $self->{+ATTRIBUTES}->{AutoInactiveDestroy} //= 1;
+
+    my $dialect_attributes = $self->{+DIALECT}->default_dbi_attributes;
+    $self->{+ATTRIBUTES}->{$_} //= $dialect_attributes->{$_} for keys %$dialect_attributes;
 
     croak "Cannot provide both a socket and a host" if $self->{+SOCKET} && $self->{+HOST};
 }
