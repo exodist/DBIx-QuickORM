@@ -40,7 +40,7 @@ subtest round_trip_and_bind_order => sub {
 
     my $sql = $outer->sql_builder->qorm_select(%{$outer->_builder_args});
     like(
-        $sql->{statement}, qr/FROM \( SELECT .* FROM "events" WHERE "ts" > \? \) AS recent/,
+        $sql->{statement}, qr/FROM \( SELECT .* FROM "events" WHERE "ts" > \? \) AS "recent"/,
         "inner query is spliced in as a derived table"
     );
     is(
@@ -83,12 +83,16 @@ subtest limit_inside_subquery => sub {
 };
 
 subtest default_vs_explicit_alias => sub {
-    my $def = $con->handle('events')->where({kind => 'view'});
-    like(${$def->source_db_moniker}->[0], qr/\) AS subquery$/, "alias defaults to 'subquery'");
+    my $def       = $con->handle('events')->where({kind => 'view'});
+    my $def_outer = $con->handle($def);
+    my $def_sql   = $def_outer->sql_builder->qorm_select(%{$def_outer->_builder_args});
+    like($def_sql->{statement}, qr/\) AS "subquery"$/, "alias defaults to 'subquery'");
     is($def->subquery_alias, undef, "an unset subquery_alias reads back as undef");
 
-    my $named = $con->handle('events')->where({kind => 'view'})->subquery_alias('vee');
-    like(${$named->source_db_moniker}->[0], qr/\) AS vee$/, "explicit alias is used");
+    my $named       = $con->handle('events')->where({kind => 'view'})->subquery_alias('vee');
+    my $named_outer = $con->handle($named);
+    my $named_sql   = $named_outer->sql_builder->qorm_select(%{$named_outer->_builder_args});
+    like($named_sql->{statement}, qr/\) AS "vee"$/, "explicit alias is used");
     is($named->subquery_alias, 'vee', "subquery_alias() reads back the explicit alias");
 };
 
@@ -109,7 +113,7 @@ subtest plain_handle_is_used_as_source => sub {
 
     my $sql = $outer->sql_builder->qorm_select(%{$outer->_builder_args});
     like(
-        $sql->{statement}, qr/FROM \( SELECT .* FROM "events" WHERE "kind" = \? \) AS subquery/,
+        $sql->{statement}, qr/FROM \( SELECT .* FROM "events" WHERE "kind" = \? \) AS "subquery"/,
         "an unmarked handle is wrapped as a derived table aliased 'subquery'"
     );
 

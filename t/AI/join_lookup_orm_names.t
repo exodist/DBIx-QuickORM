@@ -8,6 +8,7 @@ use DBIx::QuickORM::Schema::Table;
 use DBIx::QuickORM::Schema::Table::Column;
 use DBIx::QuickORM::Link;
 use DBIx::QuickORM::Join;
+use DBIx::QuickORM::SQLBuilder::SQLAbstractPlus;
 
 # Join's table->aliases LOOKUP must be keyed by ORM table name everywhere.
 # The primary source used to be keyed by its db moniker while joined
@@ -64,9 +65,10 @@ subtest lookup_keying => sub {
     ref_is($join->from('pets'),   $pets,   "from() resolves a joined component by ORM name");
     like(dies { $join->from('folk') }, qr/Unable to resolve 'folk'/, "from() does not resolve the primary source's db name");
 
-    my $moniker = ${$join->source_db_moniker};
-    like($moniker, qr/^folk AS "a"/,              "the moniker still uses the primary table's db name");
-    like($moniker, qr/LEFT JOIN critters AS "b"/, "the moniker still uses the joined table's db name");
+    my $builder = DBIx::QuickORM::SQLBuilder::SQLAbstractPlus->new(quote_char => '"', name_sep => '.');
+    my $moniker = $builder->qorm_select(source => $join, fields => ['a.id'])->{statement};
+    like($moniker, qr/FROM "folk" AS "a"/,          "the producer uses the primary table's db name");
+    like($moniker, qr/LEFT JOIN "critters" AS "b"/, "the producer uses the joined table's db name");
 };
 
 subtest chained_join_from_primary => sub {

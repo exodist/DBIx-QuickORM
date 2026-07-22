@@ -91,6 +91,14 @@ DBI bind type/attribute used to quote binary data. The return value is
 whatever is valid as C<bind_param>'s third argument — a DBI type constant
 (e.g. C<DBI::SQL_BINARY>) or a C<\%attrs> hashref — or C<undef> for none.
 
+=item $char = $dialect->identifier_quote_char
+
+=item $separator = $dialect->identifier_name_separator
+
+Return the active driver's identifier quote character and the separator used
+between qualified identifier components. A missing or unusable driver quote
+character falls back to a double quote; the default separator is a period.
+
 =item $bool = $dialect->supports_returning_update
 
 =item $bool = $dialect->supports_returning_insert
@@ -139,9 +147,21 @@ sub dsn_socket_field { 'host' }
 sub dsn_dbname_field { 'dbname' }
 
 sub quote_binary_data         { my $self = shift; DBI::SQL_BINARY() }
+sub identifier_name_separator { '.' }
 sub supports_returning_update { 0 }
 sub supports_returning_insert { 0 }
 sub supports_returning_delete { 0 }
+
+sub identifier_quote_char {
+    my $self = shift;
+
+    my $quote;
+    my $ok = eval { $quote = $self->dbh->get_info(29); 1 };
+    return '"' unless $ok;
+    return '"' unless defined $quote;
+    return '"' unless $quote =~ m/\S/;
+    return $quote;
+}
 
 sub returning_reflects_write {
     my $self = shift;

@@ -7,6 +7,7 @@ use DBIx::QuickORM::Schema::Table;
 use DBIx::QuickORM::Schema::Table::Column;
 use DBIx::QuickORM::Link;
 use DBIx::QuickORM::Join;
+use DBIx::QuickORM::SQLBuilder::SQLAbstractPlus;
 
 # A join link between tables with ASYMMETRIC column names (users.id ->
 # posts.user_id) must pair the joined table's alias with the OTHER columns
@@ -53,7 +54,8 @@ my $link = DBIx::QuickORM::Link->new(
 
 subtest on_clause_sides => sub {
     my $join    = DBIx::QuickORM::Join->new(schema => $schema, primary_source => $users)->left_join($link);
-    my $moniker = ${$join->source_db_moniker};
+    my $builder = DBIx::QuickORM::SQLBuilder::SQLAbstractPlus->new(quote_char => '"', name_sep => '.');
+    my $moniker = $builder->qorm_select(source => $join, fields => ['a.id'])->{statement};
 
     like($moniker, qr/\bON \("b"\."user_id" = "a"\."id"\)/, "ON clause pairs the joined alias with the other columns");
     unlike($moniker, qr/"b"\."id"|"a"\."user_id"/, "no swapped alias/column pairings appear");

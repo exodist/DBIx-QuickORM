@@ -1,7 +1,29 @@
 {{$NEXT}}
 
+    SQL Producer Features:
+    - Add configurable partial SQL producers, deterministic Handle selection, semantic capability reporting, structured execution envelopes, and opt-in strict producer validation.
+    - Add native-only SQLAbstract, extended SQLAbstractPlus, and trusted-fragment LiteralSQL producers.
+    - Join, LiteralSource, and exact same-producer derived Handle sources now retain structure for their selected producer to render.
+    - Row identity, relationships, lazy reads, and recovery use immutable producer-independent criteria outside caller conditions.
+    - count(), upsert(), producer-owned literal writes, pagination, and distinct selection delegate their SQL to capable producers.
+    - Add default_sql_builder configuration; ORM-level instances are isolated per-connection prototypes while direct instances have exact single-connection ownership.
+
+    SQL Producer Behavior Changes:
+    - SQLBuilder roles no longer supply constructors; concrete producers use Object::HashBase or another constructor-bearing base.
+    - Remove qorm_where_for_row; builders must render mandatory criteria or reject the operation.
+    - by_id() and by_ids() consistently replace an existing condition or bound row, while extra by_id() hash keys remain in the selected producer's condition language.
+    - LiteralSource aliases are retained as structural data and quoted by capable producers instead of being limited to unquoted identifier syntax.
+    - Derived Handles require the exact same connection-owned producer instance, preventing implicit cross-language or cross-connection translation.
+    - Pure SQLAbstract rejects QuickORM extensions; SQLAbstractPlus and LiteralSQL preserve them explicitly.
+    - Handles returned by follow() can insert related rows from frozen stored link values; insert_related() uses the same path without mutating caller data.
+    - Insert and upsert reject ordinary WHERE state or unrelated mandatory criteria instead of silently broadening the write.
+    - Standalone qorm_where() rejects pagination instead of silently discarding it.
+    - Add ORM debug and qorm_debug configuration for observational producer validation, defaulting on only in active, non-automated author tests; producers own fresh execution-envelope containers.
+    - ORM connect() accepts only the debug override and rejects unknown options.
+
     Documentation:
     - Add a classified-errors guide covering portable catches, exact DBI calls, multi-error propagation, and safe retry policy.
+    - Add a SQL-builder manual covering producer selection, reusable extensions, literal writes, Internal JSON, and custom partial builders.
 
     Features:
     - Automatic retry now uses transient database categories plus confirmed transaction provenance, supports retry_if overrides, and rethrows exact final errors with native retry context.

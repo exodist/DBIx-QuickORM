@@ -7,8 +7,6 @@ our $VERSION = '0.000029';
 use Carp qw/croak/;
 use List::Util qw/zip/;
 
-use DBIx::QuickORM::Raw;
-
 use Role::Tiny;
 
 =pod
@@ -49,7 +47,8 @@ C<has_pending>), the sync check (C<check_sync>), the manipulation primitives
 C<raw_fields>, C<stored_field>,
 C<pending_field>, C<raw_stored_field>, C<raw_pending_field>,
 C<stored_fields>, C<pending_fields>, C<raw_stored_fields>,
-C<raw_pending_fields>, C<field_is_desynced>).
+C<raw_pending_fields>, C<field_is_desynced>), and the private current-state
+accessor C<_state>.
 
 =cut
 
@@ -302,6 +301,7 @@ requires qw{
     raw_stored_fields
     raw_pending_fields
     field_is_desynced
+    _state
 };
 
 #####################
@@ -318,7 +318,9 @@ requires qw{
 
 =item $handle = $row->follow($link)
 
-Return a handle for the rows reached by following C<$link> from this row.
+Return a handle for the rows reached by following C<$link> from this row. The
+handle freezes the relationship values and may insert a related row when the
+source row is stored and its linking fields remain unchanged and unmodified.
 
 =item $row = $row->obtain($link)
 
@@ -327,7 +329,8 @@ Like C<follow>, but for a unique link: returns the single related row.
 =item $row->insert_related($link, \%row_data)
 
 Insert a related row across C<$link>, filling in the linking columns from
-this row's confirmed stored values. Croaks when this row is not stored or a
+this row's confirmed stored values. This delegates to C<< follow($link)->insert
+>> and does not modify C<%row_data>. Croaks when this row is not stored or a
 local linking field has a pending raw value or SQL literal; insert the row
 directly or through C<insert_or_save> first, or save/discard the pending
 linking-field change.
@@ -347,14 +350,38 @@ sub follow {
 
     $link = $self->source->resolve_link($link);
 
-    my $where = {};
+    my @pairs;
+    my $pending = $self->raw_pending_fields;
+    my $write_error =
+        $self->in_storage
+        ? undef
+        : "the source row is not in storage; insert it or call insert_or_save() before linking";
     for my $set (zip($link->local_columns, $link->other_columns)) {
         my ($local, $other) = @$set;
         $self->_require_detached_field($local);
-        $where->{$other} = $self->field($local);
+        my $read = $self->raw_field($local);
+        my %pair = (
+            local  => $local,
+            target => $other,
+            read   => $read,
+        );
+        unless ($write_error) {
+            if (exists $pending->{$local}) {
+                $write_error = "there was a pending raw value or SQL literal for link field '$local' when follow() was called; save or discard it before linking";
+            }
+            else {
+                $pair{raw} = $self->raw_stored_field($local);
+            }
+        }
+        push @pairs => \%pair;
     }
 
-    return $self->connection->handle($link->other_table, where => $where);
+    return $self->connection->handle($link->other_table)->_with_relationship_scope(
+        row         => $self,
+        link        => $link,
+        pairs       => \@pairs,
+        write_error => $write_error,
+    );
 }
 
 sub obtain {
@@ -371,18 +398,9 @@ sub insert_related {
     my $self = shift;
     my ($link, $row_data) = @_;
 
-    $link = $self->source->resolve_link($link);
-
-    my %link_data;
-    my $pending = $self->raw_pending_fields;
-    for my $set (zip($link->local_columns, $link->other_columns)) {
-        my ($local, $other) = @$set;
-        croak "field '$other' already exists in provided row data" if exists $row_data->{$other};
-        $link_data{$other} = $self->_stored_link_value($local, $pending);
-    }
-
-    $row_data->{$_} = $link_data{$_} for keys %link_data;
-    return $self->connection->insert($link->other_table() => $row_data);
+    croak "insert_related() row data must be a hashref"
+        unless ref($row_data) eq 'HASH';
+    return $self->follow($link)->insert($row_data);
 }
 
 sub siblings {    # This includes the original
@@ -402,7 +420,7 @@ sub siblings {    # This includes the original
 
     $self->_require_detached_field($_) for @$fields;
     my $where = +{map { $_ => $self->field($_) } @$fields};
-    return $self->handle(where => $where);
+    return $self->connection->handle($self->source)->_with_equality_criteria($where);
 }
 
 =pod
@@ -410,35 +428,6 @@ sub siblings {    # This includes the original
 =head1 PRIVATE METHODS
 
 =over 4
-
-=item $value = $row->_stored_link_value($field, $pending)
-
-Return a relationship writer's linking value from confirmed stored state,
-lazily fetching it in raw database format when absent. Croaks for an unstored
-row or a pending raw/literal change to the field. Defined values are wrapped
-as L<DBIx::QuickORM::Raw>; undef remains SQL NULL. C<$pending> may supply a
-shared raw-pending snapshot when validating a composite link.
-
-=cut
-
-sub _stored_link_value {
-    my $self = shift;
-    my ($field, $pending) = @_;
-
-    my $source_name = $self->source->source_orm_name;
-    croak "Cannot write the relationship: the row from '$source_name' is not in storage, so its link field '$field' has no confirmed database value; insert it or call insert_or_save() before linking"
-        unless $self->in_storage;
-
-    $pending //= $self->raw_pending_fields;
-    croak "Cannot write the relationship: the row from '$source_name' has a pending raw value or SQL literal for link field '$field'; save or discard it before linking"
-        if exists $pending->{$field};
-
-    $self->_require_detached_field($field);
-    my $value = $self->raw_field($field);
-    return defined($value) ? DBIx::QuickORM::Raw->new($value) : undef;
-}
-
-=pod
 
 =item $row->_require_detached_field($field)
 

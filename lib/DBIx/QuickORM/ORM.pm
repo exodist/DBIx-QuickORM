@@ -5,8 +5,10 @@ use warnings;
 our $VERSION = '0.000029';
 
 use Carp qw/croak/;
+use Scalar::Util qw/blessed/;
 
 use DBIx::QuickORM::Connection;
+use DBIx::QuickORM::Util qw/normalize_bool/;
 
 use Object::HashBase qw{
     <name
@@ -16,8 +18,10 @@ use Object::HashBase qw{
     <created
     <compiled
     <default_handle_class
+    <default_sql_builder
     <dedup
     <cache
+    <debug
 
     +connection
 };
@@ -77,6 +81,11 @@ Provenance metadata describing where this ORM came from.
 
 Optional default handle class passed through to new connections.
 
+=item default_sql_builder
+
+Optional default SQL builder class, or an instance used as the configuration
+prototype for a fresh connection-owned copy on each connection.
+
 =item dedup
 
 Whether a connection reuses a live Row facade for the same database identity.
@@ -84,6 +93,11 @@ Whether a connection reuses a live Row facade for the same database identity.
 =item cache
 
 Whether an adequate scoped Row observation may satisfy a lookup without SQL.
+
+=item debug
+
+Whether additional extension-contract and invariant validation is enabled.
+When omitted it defaults on only in an active, non-automated author test.
 
 =item connection
 
@@ -109,6 +123,16 @@ sub init {
         if exists($self->{manager}) || exists($self->{row_manager});
 
     delete $self->{+NAME} unless defined $self->{+NAME};
+
+    if (exists $self->{+DEBUG}) {
+        $self->{+DEBUG} = normalize_bool($self->{+DEBUG}, "ORM 'debug'");
+    }
+    else {
+        $self->{+DEBUG} =
+            $ENV{AUTHOR_TESTING} && $ENV{TEST_ACTIVE} && !$ENV{AUTOMATED_TESTING}
+            ? 1
+            : 0;
+    }
 
     croak "You must either provide the 'schema' attribute or enable 'autofill'"
         unless $self->{+SCHEMA} || $self->{+AUTOFILL};
@@ -141,19 +165,41 @@ sub db {
 
 =item $con = $orm->connect
 
-Builds and returns a new L<DBIx::QuickORM::Connection> for this ORM. Croaks
-when no database has been set.
+=item $con = $orm->connect(debug => 0|1)
+
+Builds and returns a new unmanaged L<DBIx::QuickORM::Connection> for this ORM.
+The optional setting overrides this ORM's debug default for that connection
+only. The ORM does not retain this connection, so the ORM's own C<disconnect>
+and C<reconnect> methods do not affect it. Croaks when no database has been
+set or an unknown option is supplied.
 
 =cut
 
 sub connect {
     my $self = shift;
+    croak "connect() arguments must be key/value pairs" if @_ % 2;
+    my %options   = @_;
+    my $debug_set = exists $options{debug};
+    my $debug     = delete $options{debug};
+    croak "Unknown parameter(s) to connect(): " . join(', ' => sort keys %options)
+        if keys %options;
+    $debug = normalize_bool($debug, "connect() 'debug'") if $debug_set;
 
     croak "'db' has not been set" unless $self->{+DB};
 
-    my %params = (orm => $self);
+    my %params = (
+        orm   => $self,
+        debug => $debug_set ? $debug : $self->{+DEBUG},
+    );
 
     $params{+DEFAULT_HANDLE_CLASS} = $self->{+DEFAULT_HANDLE_CLASS};
+    my $builder = $self->{+DEFAULT_SQL_BUILDER};
+    if (blessed($builder)) {
+        croak "Default SQL Builder '$builder' does not implement the 'DBIx::QuickORM::Role::SQLBuilder' role"
+            unless $builder->DOES('DBIx::QuickORM::Role::SQLBuilder');
+        $builder = $builder->_qorm_connection_copy;
+    }
+    $params{+DEFAULT_SQL_BUILDER} = $builder;
 
     $params{dedup} = $self->{+DEDUP};
     $params{cache} = $self->{+CACHE};

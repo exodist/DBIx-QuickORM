@@ -1,6 +1,7 @@
 use Test2::V0 '!meta', '!pass';
 use DBI ();
 use File::Temp qw/tempdir/;
+use Scalar::Util qw/weaken/;
 
 BEGIN {
     skip_all "DBD::SQLite is required for these tests"
@@ -13,11 +14,13 @@ BEGIN {
     use Role::Tiny::With qw/with/;
     with 'DBIx::QuickORM::Role::Type';
 
-    our $DEFLATIONS = 0;
+    our $DEFLATIONS   = 0;
+    our $FAIL_INFLATE = 0;
 
     sub qorm_inflate {
         my $class  = shift;
         my %params = @_;
+        die "inflation was not expected" if $FAIL_INFLATE;
         return defined($params{value}) ? "inflated:$params{value}" : undef;
     }
 
@@ -123,12 +126,167 @@ subtest stored_parent_wires_normally => sub {
     is($child_handle->where({parent_id => 1})->count, 1, "the related row was inserted");
 };
 
+subtest follow_handle_and_convenience_share_insert_path => sub {
+    my $parent       = $con->by_id(parents => 1);
+    my $direct_input = {id => 5, name => 'direct follow'};
+    my $direct       = $parent->follow($children)->insert($direct_input);
+    is($direct->raw_stored_field('parent_id'), 1,                                  'a follow Handle materializes its frozen relationship');
+    is($direct_input,                          {id => 5, name => 'direct follow'}, 'follow Handle insertion does not mutate caller data');
+
+    my $convenience_input = {id => 6, name => 'convenience'};
+    my $convenience       = $parent->insert_related($children, $convenience_input);
+    is($convenience->raw_stored_field('parent_id'), 1,                                'insert_related uses the same relationship insert path');
+    is($convenience_input,                          {id => 6, name => 'convenience'}, 'insert_related does not mutate caller data');
+
+    like(
+        dies { $parent->follow($children)->vivify({id => 60, name => 'unlinked'}) },
+        qr/Cannot vivify through a relationship Handle/,
+        'vivify rejects relationship scope instead of silently creating an unlinked row',
+    );
+    is($child_handle->by_id(60), undef, 'relationship-scoped vivify creates no row');
+};
+
+subtest frozen_scope_checks_current_local_state => sub {
+    my $parent = $con->by_id(parents => 1);
+    my $scope  = $parent->follow($children);
+    $parent->raw_field(id => 101);
+    like(
+        dies { $scope->insert({id => 7, name => 'pending after follow'}) },
+        qr/source link field 'id' now has a pending value/,
+        'a pending link change made after follow prevents insertion',
+    );
+    $parent->discard;
+    is(
+        $scope->insert({id => 7, name => 'restored'})->raw_stored_field('parent_id'),
+        1,
+        'discarding a later pending change restores insertability when the stored snapshot still agrees',
+    );
+
+    $parent->raw_field(id => 102);
+    my $ambiguous = $parent->follow($children);
+    $parent->discard;
+    like(
+        dies { $ambiguous->insert({id => 8, name => 'ambiguous'}) },
+        qr/pending raw value or SQL literal.*when follow\(\) was called/,
+        'a scope created from pending relationship state remains conservatively non-insertable',
+    );
+};
+
+subtest relationship_definition_and_precedence_are_frozen => sub {
+    my $parent  = $con->by_id(parents => 1);
+    my $scope   = $parent->follow($children);
+    my $targets = $children->other_columns;
+    {
+        local $targets->[0] = 'name';
+        is(
+            $scope->insert({id => 9, name => 'frozen mapping'})->raw_stored_field('parent_id'),
+            1,
+            'later Link-array mutation does not retarget an existing relationship scope',
+        );
+    }
+
+    my $target_column = $con->schema->table('children')->column('parent_id');
+    {
+        local $target_column->{perl_default} = sub { 999 };
+        is(
+            $parent->follow($children)->insert({id => 10, name => 'default precedence'})->raw_stored_field('parent_id'),
+            1,
+            'a Perl default cannot replace a relationship-derived target value',
+        );
+    }
+    {
+        local $target_column->{generated} = 1;
+        like(
+            dies { $parent->follow($children)->insert({id => 11, name => 'generated target'}) },
+            qr/target link field 'parent_id' is database-generated/,
+            'a generated relationship target is rejected before generic generated-field removal',
+        );
+    }
+    is($child_handle->by_id(11), undef, 'the generated-target rejection writes no row');
+};
+
+subtest relationship_scope_lifetime_and_transformations => sub {
+    my $parent      = $con->by_id(parents => 1);
+    my $weak_parent = $parent;
+    weaken($weak_parent);
+    my $scope = $parent->follow($children);
+    undef $parent;
+    ok($weak_parent, 'a relationship Handle intentionally keeps its source Row state alive');
+    is(
+        $scope->insert({id => 12, name => 'strong scope'})->raw_stored_field('parent_id'),
+        1,
+        'the retained source state remains available for its safety comparison',
+    );
+
+    my $target = $con->handle('children')->vivify({id => 13, name => 'bound target'});
+    my $bound  = $weak_parent->follow($children)->row($target)->insert;
+    is($bound,                                $target, 'a compatible unstored target Row preserves relationship scope');
+    is($bound->raw_stored_field('parent_id'), 1,       'the relationship populates the bound target Row');
+
+    like(
+        dies { my $moved = $scope->source($parents) },
+        qr/unrelated source/,
+        'moving relationship scope to an unrelated source is rejected',
+    );
+
+    my $other = orm('related_orm')->connect;
+    like(
+        dies { my $moved = $scope->connection($other) },
+        qr/another connection/,
+        'moving relationship scope to another connection is rejected',
+    );
+    $other->disconnect;
+};
+
+subtest rollback_restores_snapshot_compatibility => sub {
+    my $parent = $con->by_id(parents => 2);
+    my $scope  = $parent->follow($typed_child);
+    my $txn    = $con->txn;
+    $parent->update({code => 'changed-in-transaction'});
+    like(
+        dies { $scope->insert({id => 3, name => 'stale transaction'}) },
+        qr/changed after follow/,
+        'a conflicting stored observation in the current transaction rejects insertion',
+    );
+    $txn->rollback;
+    is(
+        $scope->insert({id => 3, name => 'after rollback'})->raw_stored_field('parent_code'),
+        'raw-key',
+        'rollback restores insertability when RowState again matches the frozen raw snapshot',
+    );
+};
+
+subtest savepoint_rollback_restores_snapshot_compatibility => sub {
+    my $outer     = $con->txn;
+    my $parent    = $con->by_id(parents => 2);
+    my $scope     = $parent->follow($typed_child);
+    my $savepoint = $con->txn;
+    $parent->update({code => 'changed-in-savepoint'});
+    like(
+        dies { $scope->insert({id => 4, name => 'stale savepoint'}) },
+        qr/changed after follow/,
+        'a conflicting stored observation inside a savepoint rejects insertion',
+    );
+    $savepoint->rollback;
+    is(
+        $scope->insert({id => 4, name => 'after savepoint'})->raw_stored_field('parent_code'),
+        'raw-key',
+        'savepoint rollback restores insertability against the outer RowState',
+    );
+    $outer->rollback;
+    is($con->handle('typed_children')->by_id(4), undef, 'rolling back the outer transaction removes the test child');
+};
+
 subtest typed_link_transfers_database_format => sub {
     my $parent = $con->handle('parents')->fields(['id'])->by_id(2);
     ok(!exists($parent->stored_data->{code}), "the stored link field starts unfetched");
 
     $My::LinkValue::DEFLATIONS = 0;
-    my $child = $parent->insert_related($typed_child, {id => 1, name => 'typed'});
+    my $child;
+    {
+        local $My::LinkValue::FAIL_INFLATE = 1;
+        $child = $parent->insert_related($typed_child, {id => 1, name => 'typed'});
+    }
 
     is($My::LinkValue::DEFLATIONS,              0,                  "the stored link value was not deflated again");
     is($parent->field('code'),                  'inflated:raw-key', "the lazily fetched raw link retains a distinct inflated view");

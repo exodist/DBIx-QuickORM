@@ -519,7 +519,11 @@ sub _query_scope_state {
     croak "This database identity now belongs to another live row facade"
         if $identity_row && $identity_row != $row;
 
-    my $fetched = $self->{+CONNECTION}->handle($source, where => \%where)->data_only->one;
+    my $fetched = $self->{+CONNECTION}->handle($source)->_with_equality_criteria(
+        \%where,
+        fields         => \@fields,
+        representation => 'raw',
+    )->data_only->one;
 
     unless ($fetched) {
         my $state = DBIx::QuickORM::RowState->new(connection => $self->{+CONNECTION}, source => $source);

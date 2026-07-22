@@ -193,6 +193,12 @@ Tests run via:
 prove -Ilib -j16 -r t/
 ```
 
+The stricter author suite also enables observational ORM contract checks:
+
+```
+AUTHOR_TESTING=1 AUTOMATED_TESTING=0 prove -Ilib -j16 -r t/
+```
+
 Test layout:
 
 - `t/` — human-authored tests.

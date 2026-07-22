@@ -455,13 +455,16 @@ date data.
 
 =item $row->literal_field($name => $sql, @binds)
 
+=item $row->literal_field($name => $builder->literal(...))
+
 Get (or, with a value, set) a single field. C<field> classifies a typed input
 before staging it and returns the inflated value. C<inflated_field> and
 C<raw_field> explicitly state the representation being set. C<literal_field>
 marks its plain string or scalar-reference argument as SQL to be emitted by
 the database; optional bind values produce the usual C<[\'sql ?', @binds]>
-literal form. Reading C<literal_field> returns only a currently pending
-literal.
+literal form. Builders with the structured-literal extension can instead
+provide their immutable literal-expression value, which already contains its
+binds. Reading C<literal_field> returns only a currently pending literal.
 
 Blessed typed values are treated as inflated. Other typed values are
 classified by the type's C<qorm_value_type> method. If the type cannot tell
@@ -527,6 +530,11 @@ sub literal_field {
 
     croak "Must specify a field name and SQL literal" unless @_ >= 2;
     my ($field, $sql, @binds) = @_;
+    if (blessed($sql) && $sql->isa('DBIx::QuickORM::SQLBuilder::LiteralExpression')) {
+        croak "A structured SQL literal expression already contains its binds"
+            if @binds;
+        return $self->_field(literal => literal => $field => $sql);
+    }
     croak "SQL literal for field '$field' must be a string or scalar reference"
         unless defined $sql;
 
@@ -777,7 +785,11 @@ sub _field {
         unless (exists $st->{$field}) {
             return undef if $self->_detached;
 
-            my $data = $self->connection->handle($self->source, where => $self->primary_key_hashref, fields => [$field])->data_only->one;
+            my $data = $self->connection->handle($self->source, fields => [$field])->_with_equality_criteria(
+                $self->primary_key_hashref,
+                fields         => [$self->primary_key_field_list],
+                representation => 'raw',
+            )->data_only->one;
 
             unless ($data) {
                 $self->connection->_row_invalidate(source => $self->source, row => $self, reason => "row no longer exists in the database");

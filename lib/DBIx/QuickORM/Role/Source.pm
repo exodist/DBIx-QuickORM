@@ -25,10 +25,6 @@ L<DBIx::QuickORM::Join>, and L<DBIx::QuickORM::LiteralSource>.
 
 =over 4
 
-=item $sql = $source->source_db_moniker
-
-The SQL naming the source: a table name, C<"table AS alias">, or literal SQL.
-
 =item $name = $source->source_orm_name
 
 The abstract source kind: C<TABLE>, C<VIEW>, C<JOIN>, or C<LITERAL>.
@@ -72,6 +68,35 @@ nothing to translate.
 =item $fields = $source->fields_to_omit
 
 =item $fields = $source->fields_list_all
+
+=back
+
+=head1 SOURCE SHAPES
+
+The role does not require one rendered SQL moniker. Producers distinguish the
+supported structural source shapes:
+
+=over 4
+
+=item Table or view
+
+C<source_db_moniker> returns the database identifier. This is metadata, not a
+pre-rendered composite fragment.
+
+=item L<DBIx::QuickORM::Join>
+
+C<order> and C<components> expose ordered tables, aliases, join kinds, and link
+metadata. The producer renders the JOIN and ON clauses.
+
+=item L<DBIx::QuickORM::LiteralSource>
+
+C<sql>, C<complete_statement>, and C<alias> expose trusted caller text and its
+structural placement facts. The producer wraps and quotes it.
+
+=item L<DBIx::QuickORM::Handle>
+
+The handle exposes its inner builder arguments and C<subquery_alias>. A capable
+producer recursively builds and embeds it as a derived source.
 
 =back
 

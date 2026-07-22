@@ -22,8 +22,6 @@ use Object::HashBase qw{
     <order
     <lookup
     <components
-
-    <connection
 };
 
 =pod
@@ -42,9 +40,10 @@ source is the first component, and additional tables are added with the
 C<join> / C<left_join> / C<right_join> / C<inner_join> methods, each of which
 returns a clone of the join with the new component added.
 
-The join produces aliased SQL via C<source_db_moniker> and aliased fetch
-fields via C<fields_to_fetch>, and can fracture a flat fetched row back into
-per-alias data with C<fracture>. Joins have no primary key and are not
+The join retains ordered component tables, aliases, join kinds, and link
+metadata. The selected SQL builder renders that structure. C<fields_to_fetch>
+returns structural qualified field names, and C<fracture> splits a flat
+fetched row back into per-alias data. Joins have no primary key and are not
 directly cachable.
 
 =head1 SYNOPSIS
@@ -87,12 +86,6 @@ Hashref mapping a table's ORM name to the aliases it has been joined as.
 =item components
 
 Hashref mapping each alias to its component spec (table, link, from, type).
-
-=item connection
-
-The L<DBIx::QuickORM::Connection> the join will be queried through, when
-known. Used to quote identifiers with the active driver's quoting rules;
-without one, standard double quotes are used.
 
 =back
 
@@ -233,60 +226,6 @@ sub clone {
 
 =pod
 
-=item $ref = $join->source_db_moniker
-
-Return a scalar reference to the SQL C<FROM> fragment for the join, including
-each aliased table and its C<ON> conditions.
-
-=cut
-
-sub source_db_moniker {
-    my $self = shift;
-
-    my $lookup = $self->{+LOOKUP};
-    my $comps  = $self->{+COMPONENTS};
-
-    my $out;
-    for my $as (@{$self->{+ORDER}}) {
-        my $comp  = $comps->{$as} or die "No alias '$as'";
-        my $link  = $comp->{link};
-        my $from  = $comp->{from};
-        my $table = $comp->{table};
-        my $type  = $comp->{type} // "";
-
-        # Quote the alias and ON-clause column references so a caller-supplied
-        # alias (or a reserved-word/mixed-case column) cannot break out into
-        # raw SQL. Each side of an "alias.column" pair is quoted separately so
-        # it becomes "alias"."column", not the wrong "alias.column".
-        my $qas = $self->_quote_identifier($as);
-
-        if ($type =~ m/^CROSS$/i) {
-            # CROSS JOIN takes no ON clause (PostgreSQL rejects one).
-            $out .= " CROSS JOIN " . $table->source_db_moniker . " AS $qas";
-        }
-        elsif ($link) {
-            my $lc = $link->local_columns;
-            my $oc = $link->other_columns;
-
-            my $qfrom = $self->_quote_identifier($from);
-            my @cols;
-            for (my $i = 0; $i < @$lc; $i++) {
-                push @cols => $qas . '.' . $self->_quote_identifier($oc->[$i]) . ' = ' . $qfrom . '.' . $self->_quote_identifier($lc->[$i]);
-            }
-
-            $out .= $type =~ m/join/i ? " $type " : " $type JOIN ";
-            $out .= $table->source_db_moniker . " AS $qas ON (" . join(' AND ' => @cols) . ")";
-        }
-        else {
-            $out = $table->source_db_moniker . " AS $qas";
-        }
-    }
-
-    return \$out;
-}
-
-=pod
-
 =item ($from, $table, $field) = $join->_field_source($proto, %params)
 
 Resolve a C<alias.field> (or bare C<field>) proto into its alias, table, and
@@ -370,9 +309,9 @@ sub has_field {
 
 =item $fields = $join->fields_to_fetch
 
-Return an arrayref of aliased select expressions (literal-SQL scalar refs)
-covering every component table's fetch fields, each aliased as
-C<"alias.field">.
+Return an arrayref of structural C<alias.field> ORM names covering every
+component table's fetch fields. A capable SQL builder renders and aliases the
+corresponding output expressions.
 
 =cut
 
@@ -384,34 +323,10 @@ sub fields_to_fetch {
     for my $as (@{$self->{+ORDER}}) {
         my $c = $self->{+COMPONENTS}->{$as};
         my $t = $c->{table};
-        # Quote the "alias"."column" reference (each part separately) so it
-        # matches the quoted alias the FROM clause defines; the AS label keeps
-        # its "alias.field" form since that is the result-set column key.
-        push @fields => map {
-            my $db  = $t->field_db_name($_);
-            my $ref = $self->_quote_identifier($as) . '.' . $self->_quote_identifier($db);
-            \("$ref AS " . $self->_quote_identifier("$as.$db"));
-        } @{$t->fields_to_fetch};
+        push @fields => map { "$as.$_" } @{$t->fields_to_fetch};
     }
 
     return \@fields;
-}
-
-=pod
-
-=item $quoted = $join->_quote_identifier($name)
-
-Quote an identifier using the connection's driver rules when a connection is
-available, falling back to standard double quotes.
-
-=cut
-
-sub _quote_identifier {
-    my $self = shift;
-    my ($name) = @_;
-
-    my $con = $self->{+CONNECTION} or return qq{"$name"};
-    return $con->dbh->quote_identifier($name);
 }
 
 =pod
@@ -533,6 +448,27 @@ sub _join_params {
 
 =pod
 
+=item $type = $join->_join_type($input)
+
+Normalize and validate a join type.
+
+=item $alias = $join->_join_alias($requested)
+
+Validate or allocate an unused component alias.
+
+=item ($table, $from) = $join->_join_target($link, $from, $type, $table)
+
+Resolve the table and existing component joined by a linked or link-less CROSS
+component.
+
+=item ($table, $from) = $join->_linked_join_target($link, $from)
+
+Resolve both sides of a linked component.
+
+=item $table = $join->_cross_join_target($table)
+
+Resolve and validate a link-less CROSS component's table.
+
 =item $copy = $join->_join(%params)
 
 Clone the join and add a new component for the given link, resolving its
@@ -542,23 +478,22 @@ and pass C<< table => $name >> instead; it joins without an C<ON> clause.
 
 =cut
 
-sub _join {
-    my $self   = shift;
-    my %params = @_;
+sub _join_type {
+    my $self = shift;
+    my ($input) = @_;
 
-    $self = $self->clone;
+    my $type = uc($input // '');
+    $type =~ s/\s+JOIN\z//;
+    $type =~ s/\s+OUTER\z//;
+    croak "Unsupported join type '$input'"
+        unless grep { $type eq $_ } ('', qw/LEFT RIGHT INNER FULL CROSS/);
+    return $type;
+}
 
-    croak "$params{meth}() should not be called in void context" unless defined wantarray;
+sub _join_alias {
+    my $self = shift;
+    my ($as) = @_;
 
-    my $as   = $params{as};
-    my $link = $params{link};
-    my $from = $params{from};
-    my $type = $params{type};
-
-    # A caller-supplied alias is quoted as a SQL identifier (so spaces etc. are
-    # fine), but it is also the prefix in alias.field protos and fracture's
-    # row splitting, both of which split on a dot -- so a dot in the alias would
-    # resolve inconsistently. Reject only that.
     croak "Join alias '$as' may not contain a '.' (it delimits alias.field references)"
         if defined($as) && index($as, '.') >= 0;
 
@@ -568,53 +503,76 @@ sub _join {
         $as = $try;
     }
 
-    croak "A join has already been made using the identifier '$as'" if $self->{+COMPONENTS}->{$as};
+    croak "A join has already been made using the identifier '$as'"
+        if $self->{+COMPONENTS}->{$as};
+    return $as;
+}
 
-    my $is_cross = ($type // '') =~ m/^CROSS$/i;
-    croak "A 'link' is required (only CROSS joins may omit it)" unless $link || $is_cross;
+sub _join_target {
+    my $self = shift;
+    my ($link, $from, $type, $table) = @_;
 
-    my $joined;
-    if ($link) {
-        if ($from && !$self->{+COMPONENTS}->{$from}) {
-            my $check = $self->{+LOOKUP}->{$from};
-            croak "'$from' is not defined" unless $check && @$check;
-            croak "'$from' source has multiple aliases: " . join(', ' => @$check) if @$check > 1;
-            ($from) = @$check;
-        }
+    croak "A 'link' is required (only CROSS joins may omit it)"
+        unless $link || $type eq 'CROSS';
+    return $self->_linked_join_target($link, $from) if $link;
+    return ($self->_cross_join_target($table), undef);
+}
 
-        unless ($from) {
-            my $lt = $link->local_table;
-            my $n  = $self->{+LOOKUP}->{$lt};
+sub _linked_join_target {
+    my $self = shift;
+    my ($link, $from) = @_;
 
-            # Consult the alias lookup first so an ambiguous table (e.g. the
-            # primary joined to itself) is caught even when it is the primary
-            # source; the primary shortcut only applies when the table has a
-            # single alias.
-            if ($n && @$n > 1) {
-                croak "Table '$lt' has been joined multiple times, you must specify which name to use in the join";
-            }
-            elsif ($n && @$n == 1) {
-                $from = $n->[0];
-            }
-            elsif ($lt eq $self->{+PRIMARY_SOURCE}->name) {
-                $from = $self->{+ORDER}->[0];
-            }
-            else {
-                croak "Table '$lt' is not yet in the join";
-            }
-        }
-
-        $joined = $self->schema->table($link->other_table);
+    if ($from && !$self->{+COMPONENTS}->{$from}) {
+        my $check = $self->{+LOOKUP}->{$from};
+        croak "'$from' is not defined" unless $check && @$check;
+        croak "'$from' source has multiple aliases: " . join(', ' => @$check)
+            if @$check > 1;
+        ($from) = @$check;
     }
-    else {
-        # Link-less CROSS join: no ON clause is emitted, so no 'from' side is
-        # needed either, only the table being joined.
-        my $table = $params{table} or croak "A 'table' is required for a link-less CROSS join";
-        $joined = blessed($table) ? $table : $self->schema->table($table);
-        croak "A CROSS join table must be a table source, got a " . (blessed($joined) || ref($joined) || 'non-object')
-            unless blessed($joined) && $joined->isa('DBIx::QuickORM::Schema::Table');
-        $from = undef;
+
+    unless ($from) {
+        my $local_table = $link->local_table;
+        my $aliases     = $self->{+LOOKUP}->{$local_table};
+
+        croak "Table '$local_table' has been joined multiple times, you must specify which name to use in the join"
+            if $aliases && @$aliases > 1;
+        if ($aliases && @$aliases == 1) {
+            $from = $aliases->[0];
+        }
+        elsif ($local_table eq $self->{+PRIMARY_SOURCE}->name) {
+            $from = $self->{+ORDER}->[0];
+        }
+        else {
+            croak "Table '$local_table' is not yet in the join";
+        }
     }
+
+    return ($self->schema->table($link->other_table), $from);
+}
+
+sub _cross_join_target {
+    my $self = shift;
+    my ($table) = @_;
+
+    croak "A 'table' is required for a link-less CROSS join" unless $table;
+    my $joined = blessed($table) ? $table : $self->schema->table($table);
+    croak "A CROSS join table must be a table source, got a " . (blessed($joined) || ref($joined) || 'non-object')
+        unless blessed($joined) && $joined->isa('DBIx::QuickORM::Schema::Table');
+    return $joined;
+}
+
+sub _join {
+    my $self   = shift;
+    my %params = @_;
+
+    $self = $self->clone;
+
+    croak "$params{meth}() should not be called in void context" unless defined wantarray;
+
+    my $as   = $self->_join_alias($params{as});
+    my $link = $params{link};
+    my $type = $self->_join_type($params{type});
+    my ($joined, $from) = $self->_join_target($link, $params{from}, $type, $params{table});
 
     push @{$self->{+ORDER}} => $as;
 

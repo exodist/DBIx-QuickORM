@@ -138,7 +138,7 @@ subtest count_distinct_reserved_pk => sub {
 # must be quoted. An alias that requires quoting (contains a space) proves it.
 subtest join_alias_is_quoted => sub {
     my $h       = $con->handle('users')->cross_join('tags', as => 'odd alias');
-    my $moniker = ${$h->source->source_db_moniker};
+    my $moniker = $h->sql_builder->qorm_select(%{$h->_builder_args})->{statement};
     like($moniker, qr/AS "odd alias"/, "join alias is quoted in the FROM clause");
 
     my @rows;
@@ -161,18 +161,17 @@ subtest literal_source_subquery_through_connection => sub {
     is([map { $_->{name} } @rows], ['admin'], "subquery returned the expected row");
 };
 
-# The literal-source subquery alias has no dbh to quote it, so a non-identifier
-# alias is rejected rather than allowed to break out into the SQL.
-subtest literal_source_bad_alias_croaks => sub {
-    like(
-        dies { DBIx::QuickORM::LiteralSource->new("SELECT 1", subquery => 'bad) AS x; DROP') },
-        qr/is not a valid identifier/,
-        "a non-identifier subquery alias croaks",
+# LiteralSource retains aliases as data; the selected builder must quote them
+# instead of requiring the source object to interpolate or validate SQL.
+subtest literal_source_alias_is_quoted => sub {
+    my $source = DBIx::QuickORM::LiteralSource->new(
+        'SELECT 1 AS value',
+        subquery => 'bad) AS x; DROP',
     );
-    ok(
-        lives { DBIx::QuickORM::LiteralSource->new("SELECT 1", subquery => 'good_alias') },
-        "a plain-identifier subquery alias is accepted"
-    );
+    my $handle = $con->handle($source);
+    my $sql    = $handle->sql_builder->qorm_select(%{$handle->_builder_args});
+    like($sql->{statement}, qr/AS "bad\) AS x; DROP"/, 'a hostile-looking alias is one quoted identifier');
+    is($handle->data_only->one->{value}, 1, 'the quoted alias executes without changing the statement');
 };
 
 done_testing;
