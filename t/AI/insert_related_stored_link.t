@@ -39,6 +39,7 @@ BEGIN {
 }
 
 use DBIx::QuickORM;
+use DBIx::QuickORM::Connection::Rows;
 
 my $dir = tempdir(CLEANUP => 1);
 my $dsn = "dbi:SQLite:dbname=$dir/insert-related.sqlite";
@@ -145,6 +146,21 @@ subtest null_link_remains_sql_null => sub {
 
     is($child->raw_stored_field('parent_code'),                                           undef, "an undef stored link remains SQL NULL");
     is($con->dbh->selectrow_array('SELECT parent_code FROM typed_children WHERE id = 2'), undef, "the database stored NULL");
+};
+
+subtest detached_link_requires_fetched_field => sub {
+    my $rows     = DBIx::QuickORM::Connection::Rows->new(connection => $con);
+    my $detached = $rows->select(
+        scope   => $con->_current_row_scope,
+        source  => $parents,
+        fetched => {code => 'one'},
+    );
+
+    like(
+        dies { $detached->insert_related($children, {id => 4, name => 'missing key'}) },
+        qr/field 'id'.*detached row snapshot did not fetch/s,
+        'a missing detached relationship field croaks instead of becoming NULL',
+    );
 };
 
 done_testing;

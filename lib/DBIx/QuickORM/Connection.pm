@@ -6,10 +6,10 @@ our $VERSION = '0.000029';
 
 use Carp qw/confess croak carp/;
 use Scalar::Util qw/blessed weaken/;
-use DBIx::QuickORM::Util qw/load_class/;
-
 use DBIx::QuickORM::Handle;
 use DBIx::QuickORM::Connection::Transaction;
+use DBIx::QuickORM::Connection::Rows;
+use DBIx::QuickORM::RowScope;
 
 use Object::HashBase qw{
     <orm
@@ -20,13 +20,18 @@ use Object::HashBase qw{
     <transactions
     +_savepoint_counter
     +_txn_counter
-    <manager
+    <dedup
+    <cache
     <in_async
     <asides
     <forks
     <default_sql_builder
-    <default_internal_txn
     <default_handle_class
+    +_lineage_counter
+    +row_epoch
+    +row_scope_counter
+    +row_scopes
+    +rows
 };
 
 =pod
@@ -114,9 +119,13 @@ The connection-local L<DBIx::QuickORM::Schema> (a clone of the ORM's schema).
 
 Arrayref forming the active transaction/savepoint stack. Internal use only.
 
-=item manager
+=item dedup
 
-The L<DBIx::QuickORM::RowManager> instance managing row cache and state.
+Whether this connection reuses live Row facades by database identity.
+
+=item cache
+
+Whether adequate scoped Row state may satisfy a lookup without querying.
 
 =item in_async
 
@@ -134,10 +143,6 @@ Hashref of active "forked" queries.
 
 Default SQL builder, normally L<DBIx::QuickORM::SQLBuilder::SQLAbstract>.
 
-=item default_internal_txn
-
-Boolean default for whether handles may use internal transactions.
-
 =item default_handle_class
 
 Default handle class, normally L<DBIx::QuickORM::Handle>.
@@ -151,12 +156,15 @@ Default handle class, normally L<DBIx::QuickORM::Handle>.
 =item $con->init
 
 Object construction hook invoked by L<Object::HashBase>. Establishes the
-database handle, dialect, schema, and row manager. Not called directly.
+database handle, dialect, schema, and base RowScope. Not called directly.
 
 =cut
 
 sub init {
     my $self = shift;
+
+    croak "The 'manager' and 'row_manager' constructor parameters have been removed"
+        if exists($self->{manager}) || exists($self->{row_manager});
 
     my $orm = $self->{+ORM} or croak "An orm is required";
     my $db  = $orm->db;
@@ -170,87 +178,21 @@ sub init {
 
     $self->{+DIALECT} = $self->_build_dialect;
 
-    $self->{+DEFAULT_INTERNAL_TXN} //= 1;
-
     $self->{+ASIDES} = {};
     $self->{+FORKS}  = {};
 
     $self->{+DEFAULT_HANDLE_CLASS} //= $orm->default_handle_class // 'DBIx::QuickORM::Handle';
 
-    $self->{+DEFAULT_SQL_BUILDER} //= do {
-        require DBIx::QuickORM::SQLBuilder::SQLAbstract;
-        # Quote identifiers so attacker-influenceable names (order_by, where
-        # keys, field and returning lists) cannot break out of their identifier
-        # slot into raw SQL. Without quote_char SQL::Abstract emits identifiers
-        # verbatim, and field_db_name() passes unknown names through unchanged,
-        # which together allow SQL injection at any identifier position. The
-        # quote char comes from the live driver (SQL_IDENTIFIER_QUOTE_CHAR) so
-        # it is correct per-dialect (double-quote for SQLite/Postgres, backtick
-        # for MySQL); fall back to the ANSI double-quote when the driver reports
-        # nothing usable (a single space means quoting is unsupported).
-        my $qc = eval { $self->dbh->get_info(29) };
-        $qc = '"' unless defined($qc) && $qc =~ /\S/;
-        DBIx::QuickORM::SQLBuilder::SQLAbstract->new(quote_char => $qc, name_sep => '.');
-    };
+    $self->{+DEFAULT_SQL_BUILDER} //= $self->_build_sql_builder;
 
-    my $txns    = $self->{+TRANSACTIONS} = [];
-    my $manager = $self->{+MANAGER} // 'DBIx::QuickORM::RowManager::Cached';
-    if (blessed($manager)) {
-        croak "Manager '$manager' does not subclass 'DBIx::QuickORM::RowManager'"
-            unless $manager->DOES('DBIx::QuickORM::RowManager');
+    $self->{+TRANSACTIONS} = [];
+    $self->{+SCHEMA}       = $self->_build_schema;
 
-        # A blessed manager instance carries per-connection state (its connection
-        # and transaction stack). If it is still the live manager of a different,
-        # still-connected connection, rebinding it here would silently repoint
-        # that connection's row cache and transaction stack at us, so refuse. A
-        # manager whose previous connection has been disconnected is free to
-        # rebind: disconnecting the old connection first is the supported way to
-        # move a blessed manager to a new connection.
-        if (my $other = $manager->connection) {
-            croak "This row_manager instance is already in use by another live connection; one row_manager cannot be shared across connections. Pass a class name (each connection builds its own manager), pass a fresh instance per connection, or disconnect the other connection first."
-                if $other != $self && $other->manager && $other->manager == $manager && $other->connected;
-        }
+    $self->{+DEDUP} = 1                       unless defined $self->{+DEDUP};
+    $self->{+CACHE} = $self->{+DEDUP} ? 1 : 0 unless defined $self->{+CACHE};
+    croak "Row caching requires deduplication" if $self->{+CACHE} && !$self->{+DEDUP};
 
-        $manager->set_connection($self);
-
-        # The HashBase setter stores a strong reference, which would create a
-        # connection <-> manager cycle; the manager holds its connection weakly.
-        weaken($manager->{DBIx::QuickORM::RowManager::CONNECTION()});
-
-        $manager->set_transactions($txns);
-    }
-    else {
-        my $class = load_class($manager) or die $@;
-        $self->{+MANAGER} = $class->new(transactions => $txns, connection => $self);
-    }
-
-    if (my $autofill = $orm->autofill) {
-        # Tables asserted to have no volatile columns (so the introspection
-        # trigger warning is silenced): the autofill/quick assertion plus any
-        # table the declared schema marked no_volatile.
-        my %no_volatile;
-        if (my $nv = $autofill->no_volatile) {
-            if (ref($nv) eq 'ARRAY') { $no_volatile{$_} = 1 for @$nv }
-            else                     { $no_volatile{'*'} = 1 }
-        }
-        if (my $schema2 = $orm->schema) {
-            for my $tbl ($schema2->tables) {
-                $no_volatile{$tbl->name} = 1 if $tbl->can('no_volatile') && $tbl->no_volatile;
-            }
-        }
-
-        my $schema = $self->{+DIALECT}->build_schema_from_db(autofill => $autofill, no_volatile => \%no_volatile);
-
-        if (my $schema2 = $orm->schema) {
-            $self->{+SCHEMA} = $schema->merge($schema2);
-        }
-        else {
-            $self->{+SCHEMA} = $schema->clone;
-        }
-    }
-    else {
-        $self->{+SCHEMA} = $orm->schema->clone;
-    }
+    $self->_initialize_rows;
 }
 
 ########################
@@ -331,6 +273,7 @@ sub clear_async {
     return unless $async == $current;
 
     delete $self->{+IN_ASYNC};
+    $self->_unwind_abandoned_scopes;
 }
 
 sub clear_aside {
@@ -476,8 +419,9 @@ disconnected.
 Disconnect the current dbh (if any) without establishing a new one. Croaks if
 any ORM-managed transactions are open. Any in-progress async query is abandoned
 and the aside/forked query registries are cleared, exactly as for C<reconnect>.
-After this the connection reports C<< connected >> false, and a blessed
-C<row_manager> it held can be rebound to a new connection.
+After this the connection reports C<< connected >> false. Disconnecting also
+ends the current Row epoch, so retained Rows cannot observe data through a
+later database handle.
 
 =item $con->reconnect
 
@@ -533,9 +477,11 @@ sub disconnect {
     my $self = shift;
 
     croak "Cannot disconnect while there are active ORM-managed transactions"
-        if @{$self->{+TRANSACTIONS} // []};
+        if $self->{+PID} == $$ && grep { defined } @{$self->{+TRANSACTIONS} // []};
 
+    $self->{+TRANSACTIONS} = [];
     $self->_release_dbh;
+    $self->_advance_row_epoch;
 
     return;
 }
@@ -544,9 +490,11 @@ sub reconnect {
     my $self = shift;
 
     croak "Cannot reconnect while there are active ORM-managed transactions"
-        if @{$self->{+TRANSACTIONS} // []};
+        if $self->{+PID} == $$ && grep { defined } @{$self->{+TRANSACTIONS} // []};
 
+    $self->{+TRANSACTIONS} = [];
     $self->_release_dbh;
+    $self->_advance_row_epoch;
 
     $self->{+PID} = $$;
     $self->{+DBH} = $self->{+ORM}->db->new_dbh;
@@ -575,28 +523,28 @@ sub reconnect {
 
 =item $txn = $con->txn(%params)
 
-This will start a transaction or create a savepoint to emulate nested
-transactions. Calls to this method can be nested.
+Start a managed transaction and return its
+L<DBIx::QuickORM::Connection::Transaction> object. Calls may be nested.
 
     $con->txn(sub {
         $con->txn(sub { ... }); # Nested! uses savepoints
     });
 
-If an action sub is provided then the transaction will be started, and the
-action sub will be executed. If the action sub returns then the transaction
-will be committed. If the action sub throws an exception the transaction will be
-rolled back.
+The outer boundary is a database transaction. Nested boundaries use savepoints
+when supported. A dialect without savepoints may reject nesting or use a
+C<joined> child whose failure after database work makes the root rollback-only.
+
+If an action is provided, a normal return commits and an exception rolls back.
+The transaction object is passed as the action's only argument.
 
 You can also manually commit/rollback which will exit the action subroutine.
 
     $txn->commit;
     $txn->rollback;
 
-If you need to start a transaction that is not limited to a single subroutine,
-you can call this method without an action sub, it will return an
-L<DBIx::QuickORM::Connection::Transaction> instance that can be used to commit
-or rollback the transaction when you are ready. If the object falls completely
-out of scope and is destroyed then the transaction will be rolled back.
+Without an action, the returned object remains active until C<commit> or
+C<rollback>. Boundaries must close in last-in, first-out order. Destruction of
+an active object attempts rollback and warns.
 
 All possible arguments:
 
@@ -604,33 +552,31 @@ All possible arguments:
         # Action sub for this transaction, transaction ends when sub does.
         action => sub { my $txn = shift; ... },
 
-        # Used to force a transaction even if there are aside or forked queries running.
-        force        => $BOOL, # Basically a combination of the next 2 options
-        ignore_aside => $BOOL, # Allow a transaction even if an aside query is active
-        ignore_forks => $BOOL, # Allow a transaction even if a forked query is active
+        # Local callbacks run after this boundary resolves.
+        on_failure    => sub { my $txn = shift; ... },
+        on_success    => sub { my $txn = shift; ... },
+        on_completion => sub { my $txn = shift; ... },
 
-        # Things to run at the end of the transaction.
-        on_fail       => sub { ... }, # Only runs if the txn is rolled back
-        on_success    => sub { ... }, # Only runs if the txn is committed
-        on_completion => sub { ... }, # Runs when the txn is done regardless of status.
+        # Durable callbacks wait for the root outcome.
+        after_commit     => sub { my $root = shift; ... },
+        after_rollback   => sub { my $root = shift; ... },
+        after_completion => sub { my $root = shift; ... },
 
-        # Same as above, except you are adding them to a direct parent txn (if one exists, otherwise they are no-ops)
-        on_parent_fail       => sub { ... },
-        on_parent_success    => sub { ... },
-        on_parent_completion => sub { ... },
+        # Reserved for ORM-managed multi-statement operations.
+        internal => $BOOL,
 
-        # Same as above, except they are applied to the root transaction, no
-        # matter how deeply nested it is.
-        on_root_fail       => sub { ... },
-        on_root_success    => sub { ... },
-        on_root_completion => sub { ... },
+        verbose => $BOOL_OR_NAME,
     );
 
-An L<DBIx::QuickORM::Connection::Transaction> instance is always returned. If
-an action callback was provided then the instance will already be complete, but
-you can check and see what the status was. If you did not provide an action
-callback then the txn will be "live" and you can use the instance to commit it
-or roll it back.
+Local callbacks run after the database outcome is confirmed and scoped Row
+state is merged or discarded. Successful children promote durable callbacks;
+the root runs them after its confirmed outcome. Unknown outcomes never merge
+Row state or run success/failure-specific callbacks.
+
+An active primary-connection async query blocks transaction start and close.
+Aside and forked queries do not. Externally managed DBI transactions are
+rejected. See L<DBIx::QuickORM::Manual::Transactions> for nesting, Row state,
+retry, and uncertain-outcome behavior.
 
 =cut
 
@@ -645,32 +591,31 @@ sub txn {
 
     my @caller = caller;
 
-    my $cb     = (@_ && ref($_[0]) eq 'CODE') ? shift : undef;
+    my $cb = (@_ && ref($_[0]) eq 'CODE') ? shift : undef;
+    croak "Transaction parameters must be key/value pairs" if @_ % 2;
     my %params = @_;
     $cb //= $params{action};
 
+    my %allowed = map { $_ => 1 } qw{
+        action internal verbose
+        on_success on_failure on_completion
+        after_commit after_rollback after_completion
+    };
+    my @unknown = grep { !$allowed{$_} } keys %params;
+    croak "Unknown transaction parameter(s): " . join(', ', sort @unknown) if @unknown;
+    croak "Transaction action must be a coderef"                           if defined($cb) && ref($cb) ne 'CODE';
+
     $self->_txn_guards(\%params);
 
-    my $txns = $self->{+TRANSACTIONS};
+    my ($boundary, $scope) = $self->_start_txn_scope(%params);
+    my $txn_depth = @{$self->{+TRANSACTIONS}};
+    my $txn;
+    local $@;
+    my $facade_ok    = eval { $txn = $self->_new_txn_facade($boundary, $scope, \@caller, \%params); 1 };
+    my $facade_error = $@;
+    $self->_recover_txn_facade_failure($boundary, $scope, $txn_depth, $facade_error) unless $facade_ok;
 
-    my $sp = $self->_txn_begin;
-
-    my $txn = DBIx::QuickORM::Connection::Transaction->new(
-        id            => $self->{+_TXN_COUNTER}++,
-        connection    => $self,
-        savepoint     => $sp,
-        trace         => \@caller,
-        on_fail       => $params{on_fail},
-        on_success    => $params{on_success},
-        on_completion => $params{on_completion},
-    );
-
-    $self->_txn_attach_relative_callbacks($txn, \%params);
-
-    push @{$txns} => $txn;
-    weaken($txns->[-1]);
-
-    my $finalize = $self->_txn_finalizer($sp);
+    my $finalize = DBIx::QuickORM::Connection::Transaction->_build_finalizer($self, $boundary, $scope);
 
     unless ($cb) {
         $txn->set_no_last(1);
@@ -775,50 +720,40 @@ sub auto_retry_txn {
     $self->pid_check;
     $self->async_check;
 
-    my $count;
-    my %params;
-
-    if (!@_) {
-        croak "Not enough arguments";
-    }
-    elsif (@_ == 1 && ref($_[0]) eq 'CODE') {
-        $params{action} = $_[0];
-    }
-    elsif (@_ == 2 && ref($_[0]) eq 'HASH' && ref($_[1]) eq 'CODE') {
-        %params         = %{$_[0]};
-        $params{action} = $_[1];
-        $count          = delete $params{count};
-    }
-    elsif (@_ == 2 && !ref($_[0]) && defined($_[0]) && $_[0] eq 'action' && ref($_[1]) eq 'CODE') {
-        # The one documented flat two-element form: (action => sub { ... }).
-        $params{action} = $_[1];
-    }
-    elsif (@_ == 2 && (ref($_[1]) eq 'CODE' || ref($_[1]) eq 'HASH')) {
-        # Positional ($count, $cb) and ($count, \%params). The first argument
-        # is the count, valid or not -- an invalid count of any spelling
-        # ('banana', -1, 1.5, a reference) reaches the normalizer and croaks
-        # there instead of being silently reinterpreted as flat parameters.
-        $count = $_[0];
-        if   (ref($_[1]) eq 'CODE') { $params{action} = $_[1] }
-        else                        { %params         = %{$_[1]} }
-    }
-    else {
-        # Flat key => value parameters; txn() owns this vocabulary.
-        %params = @_;
-        $count  = delete $params{count};
-    }
-
+    my ($count, $params) = $self->_auto_retry_txn_params(@_);
     $count = $self->_normalize_retry_count($count);
+    croak "Cannot use auto_retry_txn inside a transaction" if $self->in_txn;
+    croak "auto_retry_txn requires an 'action' coderef (got " . (defined($params->{action}) ? "'$params->{action}'" : 'none') . ")"
+        unless ref($params->{action}) eq 'CODE';
 
-    # Every documented auto_retry_txn form supplies an action; without one the
-    # underlying txn() call would deliberately return a live manual
-    # transaction, silently discarding whatever the caller thought they
-    # passed. Malformed input (or a future parser mistake) must croak here
-    # instead of degrading into the manual form of txn().
-    croak "auto_retry_txn requires an 'action' coderef (got " . (defined($params{action}) ? "'$params{action}'" : 'none') . ")"
-        unless ref($params{action}) eq 'CODE';
+    my $action = delete $params->{action};
+    my ($txn, $err);
+    for my $attempt (0 .. $count) {
+        undef $txn;
+        local $@;
+        my $ok = eval {
+            $txn = $self->txn(
+                %$params,
+                action => sub {
+                    $txn = $_[0];
+                    return $action->(@_);
+                },
+            );
+            1;
+        };
+        $err = $@;
+        return $txn if $ok;
+        last        if $attempt == $count || !$txn || !$txn->_retryable;
 
-    $self->auto_retry($count => sub { $self->txn(%params) });
+        warn "Error encountered in auto-retry transaction, will retry...\n Exception was: $err\n";
+        local $@;
+        my $alive = eval { $self->{+DBH} && $self->{+DBH}->ping ? 1 : 0 };
+        $self->reconnect unless $alive;
+    }
+
+    croak "auto_retry_txn committed, but a post-commit callback failed: $err"
+        if $txn && $txn->committed;
+    croak "auto_retry_txn did not succeed (attempted " . ($count + 1) . " times). Last exception: $err";
 }
 
 ###########################
@@ -1087,59 +1022,78 @@ sub by_ids {
     return $handle->by_ids(@ids);
 }
 
-#########################
-# }}} HANDLE OPERATIONS #
-#########################
-
-########################
-# {{{ STATE OPERATIONS #
-########################
-
 =pod
 
-=item $bool = $con->state_does_cache
+=item $con->invalidate_rows($source)
 
-Check if the current row manager handles caching of rows.
+=item $con->invalidate_rows($source, $primary_key)
 
-=item $row = $con->state_cache_lookup($source, $pk)
+Invalidate cached rows for a source, or one complete primary key. The change
+belongs to the current transaction scope and is discarded on rollback.
 
-Find an in-cache row by source and primary key. Source can be a table name or
-object that implements L<DBIx::QuickORM::Role::Source>. The primary key should
-be a hashref:
+=item $con->clear_row_cache
 
-    {pk_field1 => $pk_val1, pk_field2 => $pk_val2, ... }
-
-=item $con->state_delete_row(...)
-
-=item $con->state_insert_row(...)
-
-=item $con->state_select_row(...)
-
-=item $con->state_update_row(...)
-
-=item $con->state_vivify_row(...)
-
-=item $con->state_invalidate(...)
-
-These are shortcuts for:
-
-    $self->manager->METHOD(connection => $self, ...);
+Invalidate every currently cached Row. Retained old facades become invalid;
+later queries build fresh facades from the database.
 
 =back
 
 =cut
 
-sub state_does_cache { $_[0]->{+MANAGER}->does_cache }
-sub state_delete_row { my $self = shift; $self->{+MANAGER}->delete(connection => $self, @_) }
-sub state_insert_row { my $self = shift; $self->{+MANAGER}->insert(connection => $self, @_) }
-sub state_select_row { my $self = shift; $self->{+MANAGER}->select(connection => $self, @_) }
-sub state_update_row { my $self = shift; $self->{+MANAGER}->update(connection => $self, @_) }
-sub state_vivify_row { my $self = shift; $self->{+MANAGER}->vivify(connection => $self, @_) }
-sub state_invalidate { my $self = shift; $self->{+MANAGER}->invalidate(connection => $self, @_) }
+sub invalidate_rows {
+    my $self = shift;
+    my ($source, $primary_key) = @_;
+    croak "invalidate_rows requires a source" unless defined $source;
+    $self->_assert_transaction_alignment;
+    $source = $self->source($source);
 
-sub state_cache_lookup {
+    unless (defined $primary_key) {
+        $self->_current_row_scope->invalidate_source($source);
+        return;
+    }
+
+    my $fields = $source->primary_key // [];
+    my $ref    = ref($primary_key);
+    if ($ref eq 'HASH') {
+        croak "Missing primary key field '$_'" for grep { !exists $primary_key->{$_} } @$fields;
+        $primary_key = [map { $primary_key->{$_} } @$fields];
+    }
+    elsif ($ref ne 'ARRAY') {
+        croak "Scalar primary keys require a single-column primary key" unless @$fields == 1;
+        $primary_key = [$primary_key];
+    }
+    croak "Incorrect primary key field count" unless @$primary_key == @$fields;
+    croak "Undefined primary key value" if grep { !defined($_) || ref($_) } @$primary_key;
+    $self->_current_row_scope->invalidate_key($source, $primary_key);
+    return;
+}
+
+sub clear_row_cache {
+    my $self = shift;
+    $self->_assert_transaction_alignment;
+    $self->_current_row_scope->invalidate_all;
+    return;
+}
+
+#########################
+# }}} HANDLE OPERATIONS #
+#########################
+
+sub _row_does_cache { $_[0]->{+ROWS}->does_cache }
+sub _row_delete     { my $self = shift; $self->{+ROWS}->delete(@_) }
+sub _row_insert     { my $self = shift; $self->{+ROWS}->insert(@_) }
+sub _row_select     { my $self = shift; $self->{+ROWS}->select(@_) }
+sub _row_update     { my $self = shift; $self->{+ROWS}->update(@_) }
+sub _row_vivify     { my $self = shift; $self->{+ROWS}->vivify(@_) }
+sub _row_invalidate { my $self = shift; $self->{+ROWS}->invalidate(@_) }
+sub _row_cas_state  { my $self = shift; $self->{+ROWS}->cas_state_for(@_) }
+sub _row_cas_lost   { my $self = shift; $self->{+ROWS}->cas_lost(@_) }
+
+sub _row_cache_lookup {
     my $self = shift;
     my ($in, $pk) = @_;
+
+    $self->_assert_transaction_alignment;
 
     my $source = $self->source($in);
 
@@ -1148,12 +1102,8 @@ sub state_cache_lookup {
         $pk = [map { $pk->{$_} } @$fields];
     }
 
-    return $self->{+MANAGER}->do_cache_lookup($source, undef, undef, $pk);
+    return $self->{+ROWS}->cache_lookup($source, $pk);
 }
-
-########################
-# }}} STATE OPERATIONS #
-########################
 
 #######################
 # {{{ PRIVATE METHODS #
@@ -1164,6 +1114,113 @@ sub state_cache_lookup {
 =head1 PRIVATE METHODS
 
 =over 4
+
+=item $lineage = $con->_next_lineage
+
+Returns the next immutable row-lineage identifier for this connection.
+
+=cut
+
+sub _next_lineage {
+    my $self = shift;
+    $self->{+_LINEAGE_COUNTER} //= 0;
+    return ++$self->{+_LINEAGE_COUNTER};
+}
+
+=pod
+
+=item $scope = $con->_current_row_scope
+
+Returns the active top RowScope.
+
+=item $arrayref = $con->_transaction_stack
+
+=item $arrayref = $con->_row_scope_stack
+
+Return the live controller stacks.
+
+=item $async = $con->_active_async
+
+Returns the primary-connection async statement, if any.
+
+=item $state = $con->_row_state(%params)
+
+Resolves a stable facade through the active RowScope.
+
+=item $detached = $con->_snapshot_row($row)
+
+Builds an immutable detached snapshot.
+
+=cut
+
+sub _current_row_scope { $_[0]->{+ROW_SCOPES}->[-1] }
+
+sub _base_row_scope    { $_[0]->{+ROW_SCOPES}->[0] }
+sub _transaction_stack { $_[0]->{+TRANSACTIONS} }
+sub _row_scope_stack   { $_[0]->{+ROW_SCOPES} }
+sub _active_async      { $_[0]->{+IN_ASYNC} }
+
+sub _row_scope_for_query {
+    my $self = shift;
+    my ($handle) = @_;
+    return $self->_base_row_scope if $handle->is_aside || $handle->is_forked;
+    return $self->_current_row_scope;
+}
+
+sub _assert_row_scope {
+    my $self = shift;
+    my ($scope, $epoch) = @_;
+    croak "The query's RowScope is no longer active" unless $scope && $scope->active;
+    croak "The query belongs to an obsolete connection epoch"
+        unless $scope->epoch == $self->{+ROW_EPOCH} && (!defined($epoch) || $epoch == $self->{+ROW_EPOCH});
+    $self->_assert_transaction_alignment;
+
+    my $current = $self->_current_row_scope;
+    croak "The query's RowScope is not in the active scope chain"
+        unless $scope == $current || $scope->is_ancestor_of($current);
+    croak "The query's RowScope is rollback-only: " . $scope->rollback_only if $scope->rollback_only;
+    return $scope;
+}
+
+sub _assert_transaction_alignment {
+    my $self     = shift;
+    my %params   = @_;
+    my $managed  = @{$self->{+ROW_SCOPES}} > 1 ? 1 : 0;
+    my $database = $self->dialect->in_txn      ? 1 : 0;
+
+    croak "The database has an external transaction that DBIx::QuickORM does not manage"
+        if $database && !$managed;
+    if ($managed && !$database) {
+        $self->_doom_managed_root('database transaction state changed outside DBIx::QuickORM');
+        croak "The managed transaction no longer matches the database transaction state";
+    }
+
+    my $root = $self->{+ROW_SCOPES}->[1];
+    croak "The managed transaction is rollback-only: " . $root->rollback_only
+        if $root && $root->rollback_only && !$params{allow_rollback};
+    return 1;
+}
+
+sub _mark_row_scope_work {
+    my $self = shift;
+    my ($scope) = @_;
+    $self->_assert_transaction_alignment;
+    $self->_assert_row_scope($scope, $scope->epoch);
+    $scope->mark_work_started unless $scope->kind eq 'base';
+    return;
+}
+
+sub _row_state {
+    my $self = shift;
+    return $self->{+ROWS}->state_for(scope => $self->_current_row_scope, @_);
+}
+
+sub _snapshot_row {
+    my $self = shift;
+    return $self->{+ROWS}->snapshot(@_);
+}
+
+=pod
 
 =item $count = $con->_normalize_retry_count($count)
 
@@ -1188,6 +1245,110 @@ sub _normalize_retry_count {
 
 =pod
 
+=item ($count, \%params) = $con->_auto_retry_txn_params(@args)
+
+Normalizes the supported C<auto_retry_txn> calling forms without validating
+the retry count or action.
+
+=cut
+
+sub _auto_retry_txn_params {
+    my $self = shift;
+    croak "Not enough arguments" unless @_;
+
+    my ($count, %params);
+    if (@_ == 1 && ref($_[0]) eq 'CODE') {
+        $params{action} = $_[0];
+    }
+    elsif (@_ == 2 && ref($_[0]) eq 'HASH' && ref($_[1]) eq 'CODE') {
+        %params         = %{$_[0]};
+        $params{action} = $_[1];
+        $count          = delete $params{count};
+    }
+    elsif (@_ == 2 && !ref($_[0]) && defined($_[0]) && $_[0] eq 'action' && ref($_[1]) eq 'CODE') {
+        $params{action} = $_[1];
+    }
+    elsif (@_ == 2 && (ref($_[1]) eq 'CODE' || ref($_[1]) eq 'HASH')) {
+        # Preserve invalid positional counts for the normal validator.
+        $count = $_[0];
+        if   (ref($_[1]) eq 'CODE') { $params{action} = $_[1] }
+        else                        { %params         = %{$_[1]} }
+    }
+    else {
+        %params = @_;
+        $count  = delete $params{count};
+    }
+
+    return ($count, \%params);
+}
+
+=pod
+
+=item $builder = $con->_build_sql_builder
+
+Builds the default SQL builder using the driver's identifier quote character.
+
+=item $schema = $con->_build_schema
+
+Introspects and merges the connection-local schema when autofill is enabled.
+
+=item $con->_initialize_rows
+
+Creates the first connection epoch, base RowScope, and row materializer.
+
+=cut
+
+sub _build_sql_builder {
+    my $self = shift;
+    require DBIx::QuickORM::SQLBuilder::SQLAbstract;
+
+    my $quote_char;
+    my $ok = eval { $quote_char = $self->dbh->get_info(29); 1 };
+    $quote_char = '"' unless $ok && defined($quote_char) && $quote_char =~ /\S/;
+    return DBIx::QuickORM::SQLBuilder::SQLAbstract->new(quote_char => $quote_char, name_sep => '.');
+}
+
+sub _build_schema {
+    my $self     = shift;
+    my $orm      = $self->{+ORM};
+    my $autofill = $orm->autofill or return $orm->schema->clone;
+
+    my %no_volatile;
+    if (my $configured = $autofill->no_volatile) {
+        if (ref($configured) eq 'ARRAY') { $no_volatile{$_} = 1 for @$configured }
+        else                             { $no_volatile{'*'} = 1 }
+    }
+
+    my $declared = $orm->schema;
+    if ($declared) {
+        for my $table ($declared->tables) {
+            $no_volatile{$table->name} = 1 if $table->can('no_volatile') && $table->no_volatile;
+        }
+    }
+
+    my $schema = $self->{+DIALECT}->build_schema_from_db(autofill => $autofill, no_volatile => \%no_volatile);
+    return $declared ? $schema->merge($declared) : $schema->clone;
+}
+
+sub _initialize_rows {
+    my $self = shift;
+    $self->{+ROW_EPOCH}         = 1;
+    $self->{+ROW_SCOPE_COUNTER} = 1;
+    my $base_scope = DBIx::QuickORM::RowScope->new(
+        connection => $self,
+        id         => $self->{+ROW_SCOPE_COUNTER},
+        kind       => 'base',
+        epoch      => $self->{+ROW_EPOCH},
+        dedup      => $self->{+DEDUP},
+        cache      => $self->{+CACHE},
+    );
+    $self->{+ROW_SCOPES} = [$base_scope];
+    $self->{+ROWS}       = DBIx::QuickORM::Connection::Rows->new(connection => $self);
+    return;
+}
+
+=pod
+
 =item $dialect = $con->_build_dialect
 
 Construct a fresh dialect instance bound to the current C<dbh>. Used at init
@@ -1206,9 +1367,8 @@ sub _build_dialect {
 
 =item $con->_txn_guards(\%params)
 
-Croaks when starting a transaction is not currently allowed (active async,
-aside, or forked queries). C<force>, C<ignore_aside>, and C<ignore_forks>
-params relax the aside/fork checks.
+Croaks when an active primary-connection async query or transaction-state
+mismatch makes a new boundary unsafe.
 
 =cut
 
@@ -1217,29 +1377,128 @@ sub _txn_guards {
     my ($params) = @_;
 
     croak "Cannot start a transaction while there is an active async query" if $self->{+IN_ASYNC} && !$self->{+IN_ASYNC}->done;
-
-    return if $params->{force};
-
-    unless ($params->{ignore_aside}) {
-        my $count = grep { $_ && !$_->done } values %{$self->{+ASIDES} // {}};
-        croak "Cannot start a transaction while there is an active aside query (unless you use ignore_aside => 1, or force => 1)" if $count;
-    }
-
-    unless ($params->{ignore_forks}) {
-        my $count = grep { $_ && !$_->done } values %{$self->{+FORKS} // {}};
-        croak "Cannot start a transaction while there is an active forked query (unless you use ignore_forks => 1, or force => 1)" if $count;
-    }
-
-    return;
+    return $self->_assert_transaction_alignment;
 }
 
 =pod
 
-=item $savepoint_or_undef = $con->_txn_begin
+=item ($boundary, $scope) = $con->_start_txn_scope(%params)
 
-Issues the database-side transaction start: a savepoint (returning its name)
-when a managed transaction is already open, otherwise a real C<BEGIN>
-(returning undef). Croaks when an unmanaged transaction is already open.
+Starts the database boundary and pushes its RowScope, recovering if scope
+construction fails.
+
+=item $txn = $con->_new_txn_facade($boundary, $scope, $trace, $params)
+
+Constructs and pushes the public transaction facade.
+
+=item $con->_recover_txn_facade_failure($boundary, $scope, $transaction_depth, $error)
+
+Rolls back a boundary whose public facade could not be constructed.
+
+=cut
+
+sub _start_txn_scope {
+    my $self     = shift;
+    my %params   = @_;
+    my $boundary = $self->_txn_begin;
+    my $scope;
+
+    local $@;
+    my $scope_ok    = eval { $scope = $self->_push_row_scope($boundary, internal => $params{internal}); 1 };
+    my $scope_error = $@;
+    unless ($scope_ok) {
+        my ($outcome, $recovery_errors) = $self->_txn_resolve_boundary($boundary, 'rolled_back');
+        if ($outcome eq 'unknown') {
+            $self->_doom_managed_root('new transaction scope could not be constructed or recovered')
+                unless $boundary->{mode} eq 'root';
+            $self->_quarantine_row_epoch if $boundary->{mode} eq 'root';
+        }
+        croak join "\n" => grep { defined($_) && length($_) } $scope_error, @{$recovery_errors // []};
+    }
+
+    return ($boundary, $scope);
+}
+
+sub _new_txn_facade {
+    my $self = shift;
+    my ($boundary, $scope, $trace, $params) = @_;
+    my $txn = DBIx::QuickORM::Connection::Transaction->new(
+        id               => $self->{+_TXN_COUNTER}++,
+        connection       => $self,
+        savepoint        => $boundary->{savepoint},
+        boundary         => $boundary->{mode},
+        scope            => $scope,
+        trace            => $trace,
+        on_failure       => $params->{on_failure},
+        on_success       => $params->{on_success},
+        on_completion    => $params->{on_completion},
+        verbose          => $params->{verbose},
+        after_commit     => $params->{after_commit},
+        after_rollback   => $params->{after_rollback},
+        after_completion => $params->{after_completion},
+    );
+
+    my $txns = $self->{+TRANSACTIONS};
+    push @$txns => $txn;
+    weaken($txns->[-1]);
+    return $txn;
+}
+
+sub _recover_txn_facade_failure {
+    my $self = shift;
+    my ($boundary, $scope, $transaction_depth, $error) = @_;
+
+    my $txns = $self->{+TRANSACTIONS};
+    splice @$txns, $transaction_depth if @$txns > $transaction_depth;
+
+    my ($outcome, $recovery_errors) = $self->_txn_resolve_boundary($boundary, 'rolled_back');
+    $outcome eq 'rolled_back' ? $scope->finish_rollback : $scope->finish_unknown;
+    pop @{$self->{+ROW_SCOPES}} if $self->{+ROW_SCOPES}->[-1] == $scope;
+
+    if ($outcome eq 'unknown') {
+        $self->_doom_managed_root('new transaction facade could not be constructed or recovered')
+            unless $boundary->{mode} eq 'root';
+        $self->_quarantine_row_epoch if $boundary->{mode} eq 'root';
+    }
+
+    croak join "\n" => grep { defined($_) && length($_) } $error, @{$recovery_errors // []};
+}
+
+=pod
+
+=item $scope = $con->_push_row_scope($boundary, %params)
+
+Constructs and pushes the RowScope corresponding to a started database or
+logical boundary.
+
+=cut
+
+sub _push_row_scope {
+    my $self = shift;
+    my ($boundary, %params) = @_;
+    my $parent = $self->_current_row_scope;
+    my $scope  = DBIx::QuickORM::RowScope->new(
+        connection => $self,
+        parent     => $parent,
+        id         => ++$self->{+ROW_SCOPE_COUNTER},
+        kind       => $boundary->{mode},
+        epoch      => $self->{+ROW_EPOCH},
+        dedup      => $parent->dedup,
+        cache      => $parent->cache,
+        internal   => $params{internal},
+        savepoint  => $boundary->{savepoint},
+    );
+    push @{$self->{+ROW_SCOPES}} => $scope;
+    return $scope;
+}
+
+=pod
+
+=item $boundary = $con->_txn_begin
+
+Issues the database-side transaction start and returns a root, savepoint, or
+joined boundary descriptor. Croaks before SQL when nesting is unsupported or
+when an unmanaged transaction is already open.
 
 =cut
 
@@ -1249,150 +1508,181 @@ sub _txn_begin {
     my $dialect = $self->dialect;
 
     if (@{$self->{+TRANSACTIONS}}) {
-        my $sp = "SAVEPOINT_${$}_" . $self->{+_SAVEPOINT_COUNTER}++;
-        $dialect->create_savepoint(savepoint => $sp);
-        return $sp;
+        my $mode = $dialect->nested_txn_mode;
+        if ($mode eq 'savepoint') {
+            my $savepoint = "SAVEPOINT_${$}_" . $self->{+_SAVEPOINT_COUNTER}++;
+            $dialect->create_savepoint(savepoint => $savepoint);
+            return {mode => 'savepoint', savepoint => $savepoint};
+        }
+        return {mode => 'joined'} if $mode eq 'join_doom_parent';
+        croak "Dialect '" . $dialect->dialect_name . "' does not support nested transactions";
     }
 
     croak "A transaction is already open, but it is not controlled by DBIx::QuickORM" if $dialect->in_txn;
 
     $dialect->start_txn;
-    return undef;
+    return {mode => 'root'};
 }
 
 =pod
 
-=item $con->_txn_attach_relative_callbacks($txn, \%params)
+=item ($outcome, $errors) = $con->_txn_resolve_boundary($boundary, $wanted)
 
-Attaches C<on_parent_*> callbacks to the current innermost transaction and
-C<on_root_*> callbacks to the outermost one. Called before C<$txn> is pushed
-onto the stack.
+Resolves one database boundary and classifies failures without changing Row
+state.
 
 =cut
 
-sub _txn_attach_relative_callbacks {
+sub _txn_resolve_boundary {
     my $self = shift;
-    my ($txn, $params) = @_;
+    my ($boundary, $wanted) = @_;
+    return ($wanted, undef) if $boundary->{mode} eq 'joined';
 
-    my $txns = $self->{+TRANSACTIONS};
+    my $dialect = $self->dialect;
+    my @errors;
+    local $@;
+    my $ok = eval {
+        if ($boundary->{mode} eq 'savepoint') {
+            my $method = $wanted eq 'committed' ? 'commit_savepoint' : 'rollback_savepoint';
+            $dialect->$method(savepoint => $boundary->{savepoint});
+        }
+        else {
+            my $method = $wanted eq 'committed' ? 'commit_txn' : 'rollback_txn';
+            $dialect->$method;
+        }
+        1;
+    };
+    my $err = $@;
+    return ($wanted, undef) if $ok;
+    push @errors => $err;
 
-    # With an empty stack the new txn is its own root, but it has no parent;
-    # on_parent_* callbacks are documented as no-ops in that case. Stack
-    # entries are weak references, so check definedness before using them.
-    my $parent = @$txns ? $txns->[-1] : undef;
-    my $root   = @$txns ? $txns->[0]  : $txn;
+    return ('unknown', \@errors) unless $boundary->{mode} eq 'root' && $wanted eq 'committed';
 
-    if ($parent) {
-        $parent->add_fail_callback($params->{'on_parent_fail'})             if $params->{on_parent_fail};
-        $parent->add_success_callback($params->{'on_parent_success'})       if $params->{on_parent_success};
-        $parent->add_completion_callback($params->{'on_parent_completion'}) if $params->{on_parent_completion};
-    }
+    local $@;
+    my $recovered      = eval { $dialect->rollback_txn; 1 };
+    my $recovery_error = $@;
+    push @errors => $recovery_error unless $recovered;
+    return ($recovered ? 'rolled_back' : 'unknown', \@errors);
+}
 
-    if ($root) {
-        $root->add_fail_callback($params->{'on_root_fail'})             if $params->{on_root_fail};
-        $root->add_success_callback($params->{'on_root_success'})       if $params->{on_root_success};
-        $root->add_completion_callback($params->{'on_root_completion'}) if $params->{on_root_completion};
-    }
+=pod
 
+=item $con->_doom_managed_root($reason)
+
+Makes the active root scope rollback-only.
+
+=cut
+
+sub _doom_managed_root {
+    my $self     = shift;
+    my ($reason) = @_;
+    my $root     = $self->{+ROW_SCOPES}->[1] or return;
+    $root->doom($reason) if $root->active;
     return;
 }
 
 =pod
 
-=item $cb = $con->_txn_finalizer($savepoint_or_undef)
+=item $con->_quarantine_row_epoch
 
-Builds the one-shot finalize callback that pops the transaction off the
-stack, commits or rolls back (savepoint or real transaction), and fires the
-transaction's callbacks via C<terminate>.
+Replaces the base RowScope, advances the epoch, and releases the uncertain
+database handle.
 
 =cut
 
-sub _txn_finalizer {
+sub _quarantine_row_epoch {
     my $self = shift;
-    my ($sp) = @_;
+    $self->_advance_row_epoch;
+    $self->_release_dbh;
+    return;
+}
 
-    my $txns    = $self->{+TRANSACTIONS};
-    my $dialect = $self->dialect;
+sub _advance_row_epoch {
+    my $self = shift;
+    my $old  = $self->{+ROW_SCOPES}->[0];
+    $old->finish_unknown if $old && $old->active;
+    return $self->_replace_base_row_scope;
+}
 
-    my $ran = 0;
-    return sub {
-        my ($txnx, $ok, @errors) = @_;
+=pod
 
-        return if $ran;
+=item $con->_replace_base_row_scope
 
-        # Guards must run before the one-shot state is consumed so a failed
-        # commit/rollback (e.g. during an active async query) leaves the
-        # transaction recoverable by a later commit/rollback.
-        $txnx->throw("Cannot stop a transaction while there is an active async query")
-            if $self->{+IN_ASYNC} && !$self->{+IN_ASYNC}->done;
+Creates a fresh base scope with the connection's immutable policy.
 
-        $ran++;
+=cut
 
-        my $aborted = $txnx->aborted;
-        my $res     = $ok && !$aborted;
+sub _replace_base_row_scope {
+    my $self  = shift;
+    my $old   = $self->{+ROW_SCOPES}->[0];
+    my $scope = DBIx::QuickORM::RowScope->new(
+        connection => $self,
+        id         => ++$self->{+ROW_SCOPE_COUNTER},
+        kind       => 'base',
+        epoch      => ++$self->{+ROW_EPOCH},
+        dedup      => $old->dedup,
+        cache      => $old->cache,
+    );
+    $self->{+ROW_SCOPES} = [$scope];
+    return $scope;
+}
 
-        # Find our own entry by identity rather than assuming we are top of the
-        # stack. Perl does not guarantee the destruction order of lexicals, so a
-        # parent transaction can be destroyed while a child savepoint is still
-        # live on the stack; a blind pop there would remove the child and leave
-        # the root BEGIN open forever, wedging the connection. Weak entries
-        # anywhere may already be dead, so skip them.
-        my $idx;
-        for (my $i = $#$txns; $i >= 0; $i--) {
-            my $e = $txns->[$i];
-            next unless defined($e) && $e == $txnx;
-            $idx = $i;
-            last;
+=pod
+
+=item $con->_unwind_abandoned_scopes
+
+Rolls back dead transaction facades after their live descendants finish.
+
+=cut
+
+sub _unwind_abandoned_scopes {
+    my $self   = shift;
+    my $txns   = $self->{+TRANSACTIONS};
+    my $scopes = $self->{+ROW_SCOPES};
+
+    my $nested_unknown = 0;
+    while (@$txns && !$txns->[-1]) {
+        my $scope    = $scopes->[-1];
+        my $boundary = {mode => $scope->kind, savepoint => $scope->savepoint};
+        my $outcome;
+        if ($nested_unknown && $boundary->{mode} ne 'root') {
+            $outcome = 'unknown';
         }
-
-        if (defined $idx) {
-            # Live entries above us are inner transactions orphaned by our
-            # resolution (their enclosing transaction is closing). Resolving us
-            # at the dialect level already discards their work in the database,
-            # so neuter and roll back their objects here — their own DESTROY then
-            # becomes a no-op.
-            my @orphans = grep { defined } @{$txns}[$idx + 1 .. $#$txns];
-            splice(@$txns, $idx);
-
-            if ($sp) {
-                if ($res) { $dialect->commit_savepoint(savepoint => $sp) }
-                else      { $dialect->rollback_savepoint(savepoint => $sp) }
+        else {
+            ($outcome) = $self->_txn_resolve_boundary($boundary, 'rolled_back');
+        }
+        $outcome eq 'rolled_back' ? $scope->finish_rollback : $scope->finish_unknown;
+        pop @$txns;
+        pop @$scopes;
+        if ($outcome eq 'unknown') {
+            $self->_doom_managed_root('abandoned transaction rollback has an unknown outcome')
+                unless $boundary->{mode} eq 'root';
+            if ($boundary->{mode} eq 'root') {
+                $self->_quarantine_row_epoch;
+                last;
             }
-            else {
-                if   ($res) { $dialect->commit_txn }
-                else        { $dialect->rollback_txn }
-            }
-
-            for my $orphan (reverse @orphans) {
-                $orphan->set_finalize(undef);
-                $orphan->terminate(0, ["Enclosing transaction was resolved"]);
-            }
+            $nested_unknown = 1;
         }
-        # else: an enclosing transaction's finalizer already resolved and removed
-        # us; skip the dialect (avoid a double rollback) and just run our own
-        # termination bookkeeping below.
+    }
+    return;
+}
 
-        my ($ok2, $err2) = $txnx->terminate($res, \@errors);
-        unless ($ok2) {
-            $ok = 0;
-            push @errors => @$err2;
-        }
+=pod
 
-        return if $ok;
+=item $con->_warn_abandoned_transaction($txn)
 
-        # When the transaction fell out of scope, DESTROY runs this as a safety
-        # net and has already rolled it back. We cannot propagate an exception
-        # from a destructor (Perl turns it into a noisy "(in cleanup)" stack
-        # trace), so warn concisely instead of confessing.
-        if ($txnx->in_destroy) {
-            my $trace = $txnx->trace // [];
-            carp "Transaction started at $trace->[1] line $trace->[2] fell out of scope and was rolled back"
-                if @$trace > 2;
-            return;
-        }
+Warns when destructor cleanup resolves or dooms an unfinished transaction.
 
-        $txnx->throw(join "\n" => @errors);
-    };
+=cut
+
+sub _warn_abandoned_transaction {
+    my $self = shift;
+    my ($txn, $resolution) = @_;
+    my $trace = $txn->trace // [];
+    $resolution //= 'was rolled back';
+    carp "Transaction started at $trace->[1] line $trace->[2] fell out of scope and $resolution"
+        if @$trace > 2;
+    return;
 }
 
 =pod

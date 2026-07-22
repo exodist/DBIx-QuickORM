@@ -42,7 +42,6 @@ BEGIN {
 }
 
 use DBIx::QuickORM;
-use DBIx::QuickORM::Connection::RowData qw/STORED/;
 
 my $dir      = tempdir(CLEANUP => 1);
 my $dsn      = "dbi:SQLite:dbname=$dir/field-stability.sqlite";
@@ -75,19 +74,6 @@ orm field_stability_orm => sub {
 
 my $con = orm('field_stability_orm')->connect;
 my $row = $con->by_id(items => 1);
-
-subtest base_merge_compares_only_observed_fields => sub {
-    my $fresh = orm('field_stability_orm')->connect->by_id(items => 1);
-
-    $My::StableTenX::COMPARES = 0;
-    $fresh->row_data_obj->change_state({STORED() => {id => 1, rating => 60, meta => $raw_json}});
-    is($My::StableTenX::COMPARES, 0, 'an unobserved base merge performs no typed comparisons');
-
-    $fresh->field('rating');
-    $My::StableTenX::COMPARES = 0;
-    $fresh->row_data_obj->change_state({STORED() => {id => 1, rating => 60, meta => $raw_json}});
-    is($My::StableTenX::COMPARES, 1, 'a base merge compares the field with a cached inflation');
-};
 
 subtest repeated_stored_reads_are_stable => sub {
     is($row->field('rating'),            6,  'the first read inflates the database value');

@@ -60,18 +60,19 @@ subtest explicit_dialect => sub {
     isa_ok($con->dialect, ['DBIx::QuickORM::Dialect::SQLite'], "explicit dialect honored");
 };
 
-subtest row_manager => sub {
+subtest row_policy => sub {
     my $def = DBIx::QuickORM->quick(credentials => {dsn => $dsn});
-    isa_ok($def->manager, ['DBIx::QuickORM::RowManager::Cached'], "default row manager is Cached");
+    ok($def->dedup, 'deduplication defaults on');
+    ok($def->cache, 'caching defaults on');
 
-    my $plain = DBIx::QuickORM->quick(credentials => {dsn => $dsn}, row_manager => 'DBIx::QuickORM::RowManager');
-    isa_ok($plain->manager, ['DBIx::QuickORM::RowManager'], "row_manager override honored");
-    ok(!$plain->manager->does_cache, "the plain RowManager does not cache");
+    my $uncached = DBIx::QuickORM->quick(credentials => {dsn => $dsn}, dedup => 1, cache => 0);
+    ok($uncached->dedup,  'dedup can remain enabled without caching');
+    ok(!$uncached->cache, 'cache can be disabled');
 
     like(
-        dies { DBIx::QuickORM->quick(credentials => {dsn => $dsn}, row_manager => 'No::Such::Manager::XYZ') },
-        qr/Could not load row_manager/,
-        "bad row_manager class is reported",
+        dies { DBIx::QuickORM->quick(credentials => {dsn => $dsn}, dedup => 0, cache => 1) },
+        qr/caching requires deduplication/,
+        'cache without dedup is rejected',
     );
 };
 

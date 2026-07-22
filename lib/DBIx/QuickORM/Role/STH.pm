@@ -33,7 +33,7 @@ C<only_one> policing iteration built on the required C<_next>/C<set_done>).
 =head1 REQUIRED METHODS
 
 C<connection>, C<source>, C<only_one>, C<got_result>, C<result>, C<ready>,
-C<done>, C<set_done>, C<clear>, C<_next>.
+C<done>, C<set_done>, C<clear>, C<_next>, C<row_scope>, C<row_epoch>.
 
 =head1 PUBLIC METHODS
 
@@ -72,7 +72,10 @@ sub dialect { $_[0]->{dialect} //= $_[0]->connection->dialect }
 
 sub next {
     my $self = shift;
-    my $row  = $self->_next;
+    return undef if $self->done;
+    $self->connection->_assert_row_scope($self->row_scope, $self->row_epoch)
+        if defined $self->row_epoch;
+    my $row = $self->_next;
 
     if ($self->only_one) {
         # Finalize before throwing so the statement is released (child reaped,

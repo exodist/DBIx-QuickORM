@@ -2,9 +2,8 @@ use Test2::V0;
 use DBI;
 use File::Temp qw/tempdir/;
 
-# Exercises row invalidation: RowManager->invalidate given only a row, and
-# the refresh / lazy field fetch paths that invalidate a row whose database
-# record no longer exists.
+# Exercises explicit row invalidation and the refresh / lazy field-fetch paths
+# that invalidate a row whose database record no longer exists.
 
 BEGIN {
     skip_all "DBD::SQLite is required for these tests"
@@ -40,14 +39,34 @@ subtest invalidate_with_only_a_row => sub {
     ok($row->is_valid, "row starts valid");
 
     ok(
-        lives { $con->state_invalidate(source => $con->source('things'), row => $row, reason => 'test invalidation') },
+        lives { $row->invalidate('test invalidation') },
         "invalidate works when given only a row",
     );
 
     ok(!$row->is_valid, "row is invalid");
     like(dies { $row->field('name') }, qr/test invalidation/, "invalidation reason is reported");
 
-    ok(!$con->state_cache_lookup('things', {thing_id => $pk}), "row was removed from the cache");
+    my $fresh = $h->by_id($pk);
+    ref_is_not($fresh, $row, "the invalid facade is not reused by a later query");
+    is($fresh->field('name'), 'goner', "the later query observes the database");
+};
+
+subtest invalidate_after_raw_transaction_delete => sub {
+    my $row = $h->insert({name => 'raw txn delete'});
+    my $pk  = $row->field('thing_id');
+
+    ok(
+        lives {
+            $con->txn(sub {
+                $con->dbh->do('DELETE FROM things WHERE thing_id = ?', undef, $pk);
+                $row->invalidate('deleted with raw SQL');
+            });
+        },
+        'invalidation does not query a row removed by raw SQL',
+    );
+
+    ok(!$row->is_valid, 'the retained facade is invalid after commit');
+    is($h->by_id($pk), undef, 'the deleted identity is absent');
 };
 
 subtest refresh_of_deleted_row_invalidates => sub {

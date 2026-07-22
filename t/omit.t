@@ -36,7 +36,7 @@ do_for_all_dbs {
     ok($orm->schema->{tables}->{example}->{columns}->{data}->{omit}, "omit was merged into the autofill schema");
     $row = undef;
     $row = $orm->handle('example')->one(name => 'a');
-    ok(!exists($row->row_data->{stored}->{data}), "did not fetch data");
+    ok(!exists($row->stored_data->{data}), "did not fetch data");
 
     is($row->field('data'), {foo => 'bar'}, "Can fetch data");
     my $weak = $row;
@@ -45,13 +45,13 @@ do_for_all_dbs {
     ok(!defined($weak), "Previous row expired once all references were cleared");
     $row = $orm->handle('example')->one({name => 'a'});
 
-    ok($row,                                      "got row");
-    ok(!exists($row->row_data->{stored}->{data}), "did not fetch data");
+    ok($row,                               "got row");
+    ok(!exists($row->stored_data->{data}), "did not fetch data");
 
     $row = undef;
 
     $row = $orm->handle('example')->omit(['name'])->one({name => 'a'});
-    ok(!exists($row->row_data->{stored}->{name}), "Did not fetch name (query-level omit via omit())");
+    ok(!exists($row->stored_data->{name}), "Did not fetch name (query-level omit via omit())");
 
     like(
         dies { $orm->handle('example')->omit(['id'])->one({name => 'a'}) },

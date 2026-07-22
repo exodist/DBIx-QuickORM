@@ -215,15 +215,17 @@ subtest forked_update_without_cache => sub {
 
     require DBIx::QuickORM::ORM;
     my $plain_orm = DBIx::QuickORM::ORM->new(
-        db          => $definition->db,
-        schema      => $definition->schema,
-        autofill    => $definition->autofill,
-        row_manager => 'DBIx::QuickORM::RowManager',
+        db       => $definition->db,
+        schema   => $definition->schema,
+        autofill => $definition->autofill,
+        dedup    => 0,
+        cache    => 0,
     );
     my $con = $plain_orm->connect;
     my $row = $con->by_id(tracks => 1);
 
-    ok(!$con->state_does_cache, 'the connection uses the base row manager');
+    ok(!$con->dedup, 'deduplication is disabled');
+    ok(!$con->cache, 'caching is disabled');
     {
         my $sth = $con->handle('tracks')->row($row)->forked->update({rating => 9});
         ok($sth->DOES('DBIx::QuickORM::Role::Async'), 'the uncached forked update is asynchronous');

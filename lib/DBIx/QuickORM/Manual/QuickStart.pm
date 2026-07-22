@@ -55,9 +55,9 @@ handle, use C<connect> instead of C<credentials>:
         connect => sub { DBI->connect($dsn, $user, $pass) },
     );
 
-C<$con> is a L<DBIx::QuickORM::Connection>. It self-heals: it can reconnect in
-place and retry work, preserving its row cache. That is the only object you
-need to keep around.
+C<$con> is a L<DBIx::QuickORM::Connection>. It can reconnect in place and
+retry work; reconnecting starts a fresh Row epoch. That is the only connection
+object you need to keep around.
 
 =head2 OPTIONS
 
@@ -82,11 +82,16 @@ objects). Pass B<1> to enable it under a generated namespace, or pass a
 namespace prefix string (e.g. C<'My::Row'>) to generate classes like
 C<My::Row::Users>. See L<DBIx::QuickORM::Manual::Schema>.
 
-=item row_manager => $class_or_instance
+=item dedup => 0 | 1
 
-The row manager that provides per-connection row caching/identity. Defaults
-to B<C<'DBIx::QuickORM::RowManager::Cached'>>. See
-L<DBIx::QuickORM::Manual::Caching>.
+Reuse a live Row facade when the same database identity is fetched again.
+Defaults to B<1>.
+
+=item cache => 0 | 1
+
+Allow an adequate scoped Row observation to satisfy a lookup without SQL.
+Defaults to B<1> when C<dedup> is enabled and B<0> otherwise. C<cache> cannot
+be enabled when C<dedup> is disabled. See L<DBIx::QuickORM::Manual::Caching>.
 
 =back
 

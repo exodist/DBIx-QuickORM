@@ -26,10 +26,10 @@ do_for_all_dbs {
 
     ok($row1->in_storage, "Is in storage");
 
-    like(dies { $row1->delete },              qr/Operation not allowed: the table this row is from does not have a primary key/, "Cannot delete without a pk");
-    like(dies { $row1->update },              qr/Operation not allowed: the table this row is from does not have a primary key/, "Cannot update without a pk");
-    like(dies { $row1->field(name => 'b') },  qr/Operation not allowed: the table this row is from does not have a primary key/, "Cannot alter without a pk");
-    like(dies { $row1->save },                qr/Operation not allowed: the table this row is from does not have a primary key/, "Cannot save without a pk");
+    like(dies { $row1->delete },              qr/Detached row snapshots are immutable/,                                          "Cannot delete without a pk");
+    like(dies { $row1->update },              qr/Detached row snapshots are immutable/,                                          "Cannot update without a pk");
+    like(dies { $row1->field(name => 'b') },  qr/Detached row snapshots are immutable/,                                          "Cannot alter without a pk");
+    like(dies { $row1->save },                qr/Detached row snapshots are immutable/,                                          "Cannot save without a pk");
     like(dies { $row1->primary_key_hashref }, qr/Operation not allowed: the table this row is from does not have a primary key/, "No primary key");
 
     is($orm->count('example'), 2, "both rows are in the db");

@@ -5,7 +5,7 @@ use warnings;
 our $VERSION = '0.000029';
 
 use Carp qw/croak confess/;
-use Scalar::Util qw/weaken/;
+use Scalar::Util qw/blessed weaken/;
 
 use Object::HashBase qw{
     <id
@@ -13,7 +13,7 @@ use Object::HashBase qw{
     +savepoint
 
     +on_success
-    +on_fail
+    +on_failure
     +on_completion
 
     verbose
@@ -29,6 +29,16 @@ use Object::HashBase qw{
     +finalize
 
     no_last
+
+    +scope
+    +boundary
+    +status
+    +after_commit
+    +after_rollback
+    +after_completion
+    +retryable
+    <pid
+    <rollback_reason
 };
 
 =pod
@@ -42,21 +52,20 @@ DBIx::QuickORM connection.
 
 =head1 DESCRIPTION
 
-Represents a single transaction (or savepoint) and the callbacks queued
-against it. C<commit> and C<rollback> record the outcome and break out of the
-enclosing C<QORM_TRANSACTION> loop; C<terminate> records the final result and
-fires the queued success / fail / completion callbacks. An optional finalize
-callback runs when the transaction completes or, as a safety net, when the
-object is destroyed while still pending.
+Represents one root, savepoint, or joined transaction boundary. It records the
+confirmed database outcome, exposes manual commit and rollback, and owns local
+and root-durable callbacks. Row state is published only after the database
+boundary succeeds.
 
 =head1 SYNOPSIS
 
-    QORM_TRANSACTION: {
-        my $txn = DBIx::QuickORM::Connection::Transaction->new(id => $id);
-        $txn->add_success_callback(sub { ... });
-        ...
-        $txn->commit;
-    }
+    my $txn = $connection->txn(
+        on_success => sub { ... },
+        action     => sub {
+            my $txn = shift;
+            ...
+        },
+    );
 
 =head1 ATTRIBUTES
 
@@ -66,6 +75,10 @@ object is destroyed while still pending.
 
 The transaction identifier (required).
 
+=item connection
+
+Weak reference to the owning L<DBIx::QuickORM::Connection>.
+
 =item savepoint
 
 The savepoint name when this transaction is implemented as a savepoint, undef
@@ -73,13 +86,12 @@ for a top-level transaction. Use C<is_savepoint> for a boolean check.
 
 =item on_success
 
-=item on_fail
+=item on_failure
 
 =item on_completion
 
-Callback queues (arrayrefs, or a single coderef normalized to one) fired by
-C<terminate>. Success or fail callbacks run depending on the outcome,
-followed by completion callbacks in both cases.
+Local callback queues. Success or failure callbacks run for the matching
+confirmed outcome, followed by completion callbacks.
 
 =item verbose
 
@@ -88,7 +100,7 @@ one character is used as the transaction name in that warning.
 
 =item result
 
-Undef while open; 1 on success, 0 on failure once terminated.
+Undef while active or unknown; 1 after commit and 0 after rollback.
 
 =item errors
 
@@ -116,19 +128,63 @@ The finalize callback, if set.
 
 When true, C<commit> / C<rollback> skip the C<last QORM_TRANSACTION> jump.
 
+=item scope
+
+The internal RowScope controlled by this facade.
+
+=item boundary
+
+C<root>, C<savepoint>, or C<joined>.
+
+=item status
+
+C<active>, C<committed>, C<rolled_back>, or C<unknown>.
+
+=item after_commit
+
+=item after_rollback
+
+=item after_completion
+
+Durable callback queues promoted through successful nested boundaries and run
+only at the root outcome.
+
+=item retryable
+
+Internal flag indicating that an action failure ended in a confirmed rollback
+without additional errors.
+
+=item pid
+
+Process that created this transaction facade.
+
+=item rollback_reason
+
+Reason supplied to an explicit C<rollback>, if any.
+
 =back
 
 =head1 PUBLIC METHODS
 
 =over 4
 
+=item $kind = $txn->boundary
+
+Returns C<root>, C<savepoint>, or C<joined>.
+
 =item $bool = $txn->is_savepoint
 
 True when this is a savepoint.
 
+=item $bool = $txn->unknown
+
+True when the database outcome could not be confirmed.
+
 =cut
 
-sub is_savepoint { $_[0]->{+SAVEPOINT} ? 1 : 0 }
+sub boundary     { $_[0]->{+BOUNDARY} }
+sub is_savepoint { $_[0]->{+BOUNDARY}            ? ($_[0]->{+BOUNDARY} eq 'savepoint' ? 1 : 0) : ($_[0]->{+SAVEPOINT} ? 1 : 0) }
+sub unknown      { $_[0]->{+STATUS} eq 'unknown' ? 1                                           : 0 }
 
 =pod
 
@@ -149,12 +205,19 @@ sub init {
     # keeps a transaction from pinning its connection alive and from dragging the
     # whole connection into a dump or deep comparison of the txn.
     weaken($self->{+CONNECTION}) if $self->{+CONNECTION};
+    weaken($self->{+SCOPE})      if $self->{+SCOPE};
 
-    $self->{+RESULT} = undef;
+    $self->{+RESULT}    = undef;
+    $self->{+STATUS}    = 'active';
+    $self->{+RETRYABLE} = 0;
+    $self->{+PID}       = $$;
 
-    $self->{+ON_SUCCESS}    = [$self->{+ON_SUCCESS}]    if 'CODE' eq ref($self->{+ON_SUCCESS});
-    $self->{+ON_FAIL}       = [$self->{+ON_FAIL}]       if 'CODE' eq ref($self->{+ON_FAIL});
-    $self->{+ON_COMPLETION} = [$self->{+ON_COMPLETION}] if 'CODE' eq ref($self->{+ON_COMPLETION});
+    $self->{+ON_SUCCESS}       = [$self->{+ON_SUCCESS}]       if 'CODE' eq ref($self->{+ON_SUCCESS});
+    $self->{+ON_FAILURE}       = [$self->{+ON_FAILURE}]       if 'CODE' eq ref($self->{+ON_FAILURE});
+    $self->{+ON_COMPLETION}    = [$self->{+ON_COMPLETION}]    if 'CODE' eq ref($self->{+ON_COMPLETION});
+    $self->{+AFTER_COMMIT}     = [$self->{+AFTER_COMMIT}]     if 'CODE' eq ref($self->{+AFTER_COMMIT});
+    $self->{+AFTER_ROLLBACK}   = [$self->{+AFTER_ROLLBACK}]   if 'CODE' eq ref($self->{+AFTER_ROLLBACK});
+    $self->{+AFTER_COMPLETION} = [$self->{+AFTER_COMPLETION}] if 'CODE' eq ref($self->{+AFTER_COMPLETION});
 }
 
 =pod
@@ -165,24 +228,23 @@ True once a result has been recorded.
 
 =cut
 
-sub complete { defined $_[0]->{+RESULT} }
+sub complete { $_[0]->{+STATUS} ne 'active' }
 
 =pod
 
 =item $str = $txn->state
 
-Returns C<active> while the transaction is open, then C<committed> or
-C<rolled_back> once it finishes. Derived from C<result>.
+Returns C<active>, C<committed>, C<rolled_back>, or C<unknown>.
 
 =item $bool = $txn->committed
 
-True if the transaction committed, false if it rolled back, undef while still
-open. Derived from C<result>.
+True if the transaction committed, false for another completed outcome, and
+undef while active.
 
 =item $bool = $txn->rolled_back
 
-The inverse of C<committed>: true if it rolled back, false if it committed,
-undef while still open.
+True if the transaction rolled back, false for another completed outcome, and
+undef while active.
 
 =item $bool = $txn->aborted
 
@@ -191,15 +253,13 @@ True if an explicit C<rollback> was requested on this transaction.
 =cut
 
 sub committed {
-    my $r = $_[0]->{+RESULT};
-    return undef unless defined $r;
-    return $r ? 1 : 0;
+    return undef if $_[0]->{+STATUS} eq 'active';
+    return $_[0]->{+STATUS} eq 'committed' ? 1 : 0;
 }
 
 sub rolled_back {
-    my $r = $_[0]->{+RESULT};
-    return undef unless defined $r;
-    return $r ? 0 : 1;
+    return undef if $_[0]->{+STATUS} eq 'active';
+    return $_[0]->{+STATUS} eq 'rolled_back' ? 1 : 0;
 }
 
 # True if an explicit rollback was requested (drives the commit/rollback
@@ -233,9 +293,7 @@ sub _assert_innermost {
 
 sub state {
     my $self = shift;
-    my $r    = $self->{+RESULT};
-    return 'active' unless defined $r;
-    return $r ? 'committed' : 'rolled_back';
+    return $self->{+STATUS};
 }
 
 =pod
@@ -264,6 +322,7 @@ sub rollback {
     my ($why) = @_;
 
     croak "Transaction is already complete" if $self->complete;
+    $self->_assert_innermost('roll back');
 
     if ($self->{+VERBOSE} || !$why) {
         my @caller = caller;
@@ -282,13 +341,12 @@ sub rollback {
         }
     }
 
-    $self->{+ABORTED} = 1;
+    $self->{+ABORTED}         = 1;
+    $self->{+ROLLBACK_REASON} = $why if defined $why;
 
     $self->finalize(1, $why) if $self->{+FINALIZE};
 
     return if $self->{+NO_LAST};
-
-    $self->_assert_innermost('roll back');
 
     no warnings 'exiting';
     last QORM_TRANSACTION;
@@ -310,6 +368,7 @@ sub commit {
     my ($why) = @_;
 
     croak "Transaction is already complete" if $self->complete;
+    $self->_assert_innermost('commit');
 
     # rollback() sets ABORTED before running finalize; if that finalize was
     # refused by a guard (e.g. an in-flight async query) the transaction stays
@@ -339,49 +398,45 @@ sub commit {
 
     return if $self->{+NO_LAST};
 
-    $self->_assert_innermost('commit');
-
     no warnings 'exiting';
     last QORM_TRANSACTION;
 }
 
 =pod
 
-=item ($ok, $errors) = $txn->terminate($res, $err)
+=item ($ok, $errors) = $txn->terminate($outcome, $err)
 
-Records the final result, clears the callback queues, then runs the
-success-or-fail callbacks followed by the completion callbacks. Returns a
-list: a boolean for whether all callbacks succeeded, and an arrayref of any
-callback errors (undef when none). The savepoint name is retained so
-post-completion callbacks can still see C<is_savepoint>.
+Records C<committed>, C<rolled_back>, or C<unknown>, clears the local callback
+queues, then runs callbacks appropriate to the confirmed outcome. Returns a
+boolean and an arrayref of callback errors. Boolean outcomes remain accepted
+for compatibility with internal callers.
 
 =cut
 
 sub terminate {
     my $self = shift;
-    my ($res, $err) = @_;
+    my ($outcome, $err) = @_;
+    $outcome = $outcome ? 'committed' : 'rolled_back'
+        unless defined($outcome) && !ref($outcome) && $outcome =~ m{^(?:committed|rolled_back|unknown)$};
 
-    $self->{+RESULT} = $res ? 1     : 0;
-    $self->{+ERRORS} = $res ? undef : $err;
+    $self->{+STATUS} = $outcome;
+    $self->{+RESULT} =
+          $outcome eq 'committed'   ? 1
+        : $outcome eq 'rolled_back' ? 0
+        :                             undef;
+    $self->{+ERRORS} = $outcome eq 'committed' ? undef : $err;
 
-    my $todo = $res ? $self->{+ON_SUCCESS} : $self->{+ON_FAIL};
+    my $todo =
+          $outcome eq 'committed'   ? $self->{+ON_SUCCESS}
+        : $outcome eq 'rolled_back' ? $self->{+ON_FAILURE}
+        :                             [];
     $todo = [@{$todo // []}, @{$self->{+ON_COMPLETION} // []}];
 
     delete $self->{+ON_SUCCESS};
-    delete $self->{+ON_FAIL};
+    delete $self->{+ON_FAILURE};
     delete $self->{+ON_COMPLETION};
 
-    return (1, undef) unless $todo && @$todo;
-
-    my ($out, $out_err) = (1, undef);
-    for my $cb (@$todo) {
-        local $@;
-        eval { $cb->($self); 1 } and next;
-        push @{$out_err //= []} => $@;
-        $out = 0;
-    }
-
-    return ($out, $out_err);
+    return $self->_run_callbacks($todo, $self);
 }
 
 =pod
@@ -392,27 +447,94 @@ sub terminate {
 
 =item $txn->add_completion_callback($cb)
 
+=item $txn->on_success($cb)
+
+=item $txn->on_failure($cb)
+
+=item $txn->on_completion($cb)
+
 Queue a callback to run from C<terminate> on success, on failure, or in both
-cases respectively.
+cases respectively. The C<add_*> names are compatibility aliases for the local
+C<on_*> queues.
+
+=item $txn->after_commit($cb)
+
+=item $txn->after_rollback($cb)
+
+=item $txn->after_completion($cb)
+
+Queue a durable callback. Child queues are promoted only when the child
+commits; root queues run after the confirmed root outcome.
 
 =cut
 
 sub add_success_callback {
     my $self = shift;
-    my ($cb) = @_;
-    push @{$self->{+ON_SUCCESS} //= []} => $cb;
+    return $self->on_success(@_);
 }
 
 sub add_fail_callback {
     my $self = shift;
-    my ($cb) = @_;
-    push @{$self->{+ON_FAIL} //= []} => $cb;
+    return $self->on_failure(@_);
 }
 
 sub add_completion_callback {
     my $self = shift;
+    return $self->on_completion(@_);
+}
+
+sub on_success {
+    my $self = shift;
     my ($cb) = @_;
+    croak "Transaction is already complete" if $self->complete;
+    croak "on_success requires a coderef" unless ref($cb) eq 'CODE';
+    push @{$self->{+ON_SUCCESS} //= []} => $cb;
+    return $self;
+}
+
+sub on_failure {
+    my $self = shift;
+    my ($cb) = @_;
+    croak "Transaction is already complete" if $self->complete;
+    croak "on_failure requires a coderef" unless ref($cb) eq 'CODE';
+    push @{$self->{+ON_FAILURE} //= []} => $cb;
+    return $self;
+}
+
+sub on_completion {
+    my $self = shift;
+    my ($cb) = @_;
+    croak "Transaction is already complete" if $self->complete;
+    croak "on_completion requires a coderef" unless ref($cb) eq 'CODE';
     push @{$self->{+ON_COMPLETION} //= []} => $cb;
+    return $self;
+}
+
+sub after_commit {
+    my $self = shift;
+    my ($cb) = @_;
+    croak "Transaction is already complete" if $self->complete;
+    croak "after_commit requires a coderef" unless ref($cb) eq 'CODE';
+    push @{$self->{+AFTER_COMMIT} //= []} => $cb;
+    return $self;
+}
+
+sub after_rollback {
+    my $self = shift;
+    my ($cb) = @_;
+    croak "Transaction is already complete" if $self->complete;
+    croak "after_rollback requires a coderef" unless ref($cb) eq 'CODE';
+    push @{$self->{+AFTER_ROLLBACK} //= []} => $cb;
+    return $self;
+}
+
+sub after_completion {
+    my $self = shift;
+    my ($cb) = @_;
+    croak "Transaction is already complete" if $self->complete;
+    croak "after_completion requires a coderef" unless ref($cb) eq 'CODE';
+    push @{$self->{+AFTER_COMPLETION} //= []} => $cb;
+    return $self;
 }
 
 =pod
@@ -471,6 +593,293 @@ sub finalize {
     delete $self->{+FINALIZE};
     return $ok;
 }
+
+=pod
+
+=head1 PRIVATE METHODS
+
+=over 4
+
+=item $cb = $class->_build_finalizer($connection, $boundary, $scope)
+
+Builds the one-shot connection-bound finalizer used by callback and manual
+transactions.
+
+=item $bool = $class->_claim_finalization($connection, $txn, $scope, \$ran)
+
+Enforces async and LIFO guards, including abandoned outer-facade handling.
+
+=item ($outcome, $plan) = $class->_classify_outcome(...)
+
+Classifies database alignment, preflights a commit, and resolves the database
+boundary.
+
+=item $class->_apply_scope_outcome(...)
+
+Applies confirmed scoped state or discards uncertain/rolled-back state.
+
+=item $parent = $class->_pop_boundary(...)
+
+Pops matching transaction and RowScope entries.
+
+=item $class->_run_outcome_callbacks(...)
+
+Promotes or discards durable queues and runs local and root callbacks.
+
+=cut
+
+sub _build_finalizer {
+    my $class = shift;
+    my ($connection, $boundary, $scope) = @_;
+
+    my $ran = 0;
+    return sub {
+        my ($txn, $body_ok, @errors) = @_;
+        @errors = grep { defined($_) && length($_) } @errors unless $body_ok;
+        @errors = () if $body_ok;
+        my $body_error_count = @errors;
+
+        return unless $class->_claim_finalization($connection, $txn, $scope, \$ran);
+        my ($outcome, $plan) = $class->_classify_outcome($connection, $boundary, $scope, $txn, $body_ok, \@errors);
+        $class->_apply_scope_outcome($connection, $boundary, $scope, $outcome, $plan);
+        my $parent = $class->_pop_boundary($connection, $txn, $scope);
+        $class->_run_outcome_callbacks($boundary, $txn, $parent, $outcome, \@errors);
+
+        $txn->_set_retryable(!$txn->in_destroy && !$body_ok && $outcome eq 'rolled_back' && @errors == $body_error_count);
+        $connection->_quarantine_row_epoch if $outcome eq 'unknown' && $boundary->{mode} eq 'root';
+        $connection->_unwind_abandoned_scopes;
+
+        if ($txn->in_destroy) {
+            $connection->_warn_abandoned_transaction($txn);
+            return;
+        }
+
+        return if $body_ok && $outcome ne 'unknown' && !@errors;
+        $txn->throw(join "\n" => grep { defined($_) && length($_) } @errors);
+    };
+}
+
+sub _claim_finalization {
+    my $class = shift;
+    my ($connection, $txn, $scope, $ran) = @_;
+    return 0 if $$ran;
+
+    if ($txn->pid != $$) {
+        $$ran = 1;
+        return 0 if $txn->in_destroy;
+        $txn->throw("A transaction cannot be finalized from a process other than the one that created it");
+    }
+
+    my $async = $connection->_active_async;
+    if ($async && !$async->done) {
+        unless ($txn->in_destroy) {
+            $txn->throw("Cannot stop a transaction while there is an active async query");
+        }
+
+        $$ran = 1;
+        $scope->doom('transaction facade fell out of scope during an active async query');
+        $connection->_doom_managed_root('a transaction facade fell out of scope during an active async query');
+        $connection->_warn_abandoned_transaction(
+            $txn,
+            'will be rolled back after the active async query finishes',
+        );
+        return 0;
+    }
+
+    my $txns = $connection->_transaction_stack;
+    unless (@$txns && $txns->[-1] && $txns->[-1] == $txn) {
+        if ($txn->in_destroy && $scope->active && $scope->is_ancestor_of($connection->_current_row_scope)) {
+            $$ran = 1;
+            $scope->doom('transaction facade fell out of scope');
+            $connection->_doom_managed_root('an enclosing transaction facade fell out of scope');
+            $connection->_warn_abandoned_transaction(
+                $txn,
+                'will be rolled back after its nested transaction finishes',
+            );
+            return 0;
+        }
+        $txn->throw("Cannot resolve an outer transaction while a nested transaction is active");
+    }
+
+    $$ran = 1;
+    return 1;
+}
+
+sub _classify_outcome {
+    my $class = shift;
+    my ($connection, $boundary, $scope, $txn, $body_ok, $errors) = @_;
+    my $outcome = $body_ok && !$txn->aborted ? 'committed' : 'rolled_back';
+
+    my $database_active;
+    local $@;
+    my $alignment_ok    = eval { $database_active = $connection->dialect->in_txn ? 1 : 0; 1 };
+    my $alignment_error = $@;
+    unless ($alignment_ok && $database_active) {
+        $outcome = 'unknown';
+        push @$errors => $alignment_ok
+            ? 'The database transaction ended outside DBIx::QuickORM'
+            : $alignment_error;
+    }
+
+    my $rollback_only = $scope->rollback_only;
+    my $root          = $connection->_row_scope_stack->[1];
+    $rollback_only = $root->rollback_only if !defined($rollback_only) && $root;
+    if ($outcome eq 'committed' && defined $rollback_only) {
+        $outcome = 'rolled_back';
+        push @$errors => "Transaction is rollback-only: $rollback_only";
+    }
+
+    my $plan;
+    if ($outcome eq 'committed') {
+        local $@;
+        my $ok  = eval { $plan = $scope->prepare_merge; 1 };
+        my $err = $@;
+        unless ($ok) {
+            $outcome = 'rolled_back';
+            push @$errors => $err;
+        }
+    }
+
+    if ($outcome ne 'unknown') {
+        my ($confirmed, $db_errors) = $connection->_txn_resolve_boundary($boundary, $outcome);
+        push @$errors => @$db_errors if $db_errors;
+        $outcome = $confirmed;
+    }
+
+    return ($outcome, $plan);
+}
+
+sub _apply_scope_outcome {
+    my $class = shift;
+    my ($connection, $boundary, $scope, $outcome, $plan) = @_;
+
+    if ($outcome eq 'committed') {
+        $scope->finish_commit($plan);
+    }
+    elsif ($outcome eq 'rolled_back') {
+        $scope->finish_rollback;
+    }
+    else {
+        $scope->finish_unknown;
+        $connection->_doom_managed_root('a nested transaction boundary has an unknown outcome')
+            unless $boundary->{mode} eq 'root';
+    }
+
+    $connection->_doom_managed_root('a joined nested transaction failed after database work')
+        if $boundary->{mode} eq 'joined' && $outcome ne 'committed' && $scope->work_started;
+    return;
+}
+
+sub _pop_boundary {
+    my $class = shift;
+    my ($connection, $txn, $scope) = @_;
+
+    my $txns = $connection->_transaction_stack;
+    pop @$txns;
+    my $scopes = $connection->_row_scope_stack;
+    $txn->throw('Transaction and RowScope stacks do not agree')
+        unless @$scopes > 1 && $scopes->[-1] == $scope;
+    pop @$scopes;
+    return @$txns ? $txns->[-1] : undef;
+}
+
+sub _run_outcome_callbacks {
+    my $class = shift;
+    my ($boundary, $txn, $parent, $outcome, $errors) = @_;
+
+    if    ($outcome eq 'committed' && $parent) { $txn->_promote_durable_to($parent) }
+    elsif ($boundary->{mode} ne 'root')        { $txn->_discard_durable }
+
+    my ($callbacks_ok, $callback_errors) = $txn->terminate($outcome, $errors);
+    push @$errors => @$callback_errors unless $callbacks_ok;
+
+    if ($boundary->{mode} eq 'root') {
+        my ($durable_ok, $durable_errors) = $txn->_run_durable($outcome, $txn);
+        push @$errors => @$durable_errors unless $durable_ok;
+    }
+    return;
+}
+
+=pod
+
+=item $txn->_promote_durable_to($parent)
+
+Moves durable queues to a successfully reached parent boundary.
+
+=item $txn->_discard_durable
+
+Discards durable queues after a child rollback or unknown outcome.
+
+=cut
+
+sub _promote_durable_to {
+    my $self = shift;
+    my ($parent) = @_;
+    croak "A parent transaction is required for durable callback promotion"
+        unless blessed($parent) && $parent->isa(__PACKAGE__);
+
+    for my $key (AFTER_COMMIT, AFTER_ROLLBACK, AFTER_COMPLETION) {
+        push @{$parent->{$key} //= []} => @{$self->{$key} // []};
+        delete $self->{$key};
+    }
+    return;
+}
+
+sub _discard_durable {
+    my $self = shift;
+    delete @{$self}{AFTER_COMMIT(), AFTER_ROLLBACK(), AFTER_COMPLETION()};
+    return;
+}
+
+=pod
+
+=item ($ok, $errors) = $txn->_run_durable($outcome, $root)
+
+Runs root durable callbacks appropriate to the final outcome.
+
+=cut
+
+sub _run_durable {
+    my $self = shift;
+    my ($outcome, $root) = @_;
+    $root //= $self;
+
+    my $todo =
+          $outcome eq 'committed'   ? $self->{+AFTER_COMMIT}
+        : $outcome eq 'rolled_back' ? $self->{+AFTER_ROLLBACK}
+        :                             [];
+    $todo = [@{$todo // []}, @{$self->{+AFTER_COMPLETION} // []}];
+    $self->_discard_durable;
+    return $self->_run_callbacks($todo, $root);
+}
+
+=pod
+
+=item ($ok, $errors) = $txn->_run_callbacks($callbacks, $argument)
+
+Runs every callback in FIFO order and collects exceptions.
+
+=back
+
+=cut
+
+sub _run_callbacks {
+    my $self = shift;
+    my ($callbacks, $argument) = @_;
+    return (1, undef) unless $callbacks && @$callbacks;
+
+    my @errors;
+    for my $callback (@$callbacks) {
+        local $@;
+        my $ok  = eval { $callback->($argument); 1 };
+        my $err = $@;
+        push @errors => $err unless $ok;
+    }
+    return @errors ? (0, \@errors) : (1, undef);
+}
+
+sub _set_retryable { $_[0]->{+RETRYABLE} = $_[1] ? 1 : 0; return }
+sub _retryable     { $_[0]->{+RETRYABLE}         ? 1 : 0 }
 
 sub DESTROY {
     my $self     = shift;

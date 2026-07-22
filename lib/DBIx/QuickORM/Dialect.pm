@@ -118,6 +118,12 @@ count that compare-and-set needs (rows matched, not rows changed). The base is
 always true; the MySQL family returns false when the found-rows flag was turned
 off.
 
+=item $mode = $dialect->nested_txn_mode
+
+Describes how the dialect can implement a nested ORM transaction. The result is
+C<savepoint>, C<join_doom_parent>, or C<unsupported>. The base implementation
+reports C<savepoint>.
+
 =cut
 
 # {{{ Feature flags and simple accessors
@@ -152,6 +158,8 @@ sub returning_reflects_write {
 sub supports_type { my $self = shift; return undef }
 
 sub cas_count_reliable { return 1 }
+
+sub nested_txn_mode { 'savepoint' }
 
 sub datetime_formatter { my $self = shift; croak "No datetime formatter is defined for the '" . $self->dialect_name . "' dialect" }
 

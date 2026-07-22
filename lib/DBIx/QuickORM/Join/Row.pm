@@ -7,8 +7,6 @@ our $VERSION = '0.000029';
 use Carp qw/croak/;
 use List::Util qw/first/;
 
-use constant ROW_DATA => 'row_data';
-
 use Role::Tiny::With qw/with/;
 with 'DBIx::QuickORM::Role::Row';
 
@@ -17,12 +15,8 @@ use Object::HashBase qw{
     +connection
     +by_alias
     +by_source
-};
-
-use DBIx::QuickORM::Connection::RowData qw{
-    STORED
-    DESYNC
-    TRANSACTION
+    +fetched
+    +scope
 };
 
 =pod
@@ -47,7 +41,7 @@ implemented for join rows and croak if called.
 
 =head1 SYNOPSIS
 
-    my $row = $connection->manager->select(source => $join, fetched => \%data);
+    my $row = $connection->handle($join)->one;
 
     my $sub  = $row->by_alias('b');
     my @subs = $row->by_source('users');
@@ -60,11 +54,11 @@ implemented for join rows and croak if called.
 
 =item source
 
-Coderef returning the join source this row came from.
+The join source this row came from.
 
 =item connection
 
-Coderef returning the owning connection.
+The owning connection.
 
 =item by_alias
 
@@ -81,16 +75,16 @@ Hashref mapping each source name to an arrayref of its sub-rows.
 sub init {
     my $self = shift;
 
-    my $row_data = delete $self->{+ROW_DATA} or croak "No row data";
-    $self->{+SOURCE}     = $row_data->{+SOURCE};
-    $self->{+CONNECTION} = $row_data->{+CONNECTION};
-
-    my $join = $self->source;
-    my $con  = $self->connection;
-
-    for my $item (@{$join->fracture($row_data->active->{+STORED})}) {
+    my $join    = $self->{+SOURCE}     or croak "No source";
+    my $con     = $self->{+CONNECTION} or croak "No connection";
+    my $fetched = delete $self->{+FETCHED};
+    my $scope   = delete $self->{+SCOPE};
+    croak "No fetched data" unless ref($fetched) eq 'HASH';
+    $self->{+SOURCE}     = sub { $join };
+    $self->{+CONNECTION} = sub { $con };
+    for my $item (@{$join->fracture($fetched)}) {
         my $source = $item->{+SOURCE};
-        my $row    = $con->manager->select(source => $source, fetched => $item->{data});
+        my $row    = $con->_row_select(scope => $scope, source => $source, fetched => $item->{data});
         $self->{+BY_ALIAS}->{$item->{as}} = $row;
         push @{$self->{+BY_SOURCE}->{$source->source_orm_name} //= []} => $row;
     }
@@ -112,20 +106,10 @@ The join source this row came from.
 
 The owning connection.
 
-=item $row->row_data
-
-Not implemented for join rows; croaks. A join row has no single row-data
-object of its own.
-
 =cut
 
 sub source     { $_[0]->{+SOURCE}->() }
 sub connection { $_[0]->{+CONNECTION}->() }
-
-sub row_data {
-    my $self = shift;
-    croak "Not Implemented";
-}
 
 =pod
 
@@ -183,6 +167,19 @@ True if the callback returns true for any sub-row.
 =item $bool = $row->_row_all(\&cb)
 
 True if the callback returns true for every sub-row.
+
+=item ($alias, $field) = $row->_split_field($proto)
+
+Split a qualified joined field name on its first dot.
+
+=item $value = $row->_subrow_field($method, $proto, @args)
+
+Delegate one field operation to a present sub-row. A known alias omitted by
+an outer join returns undef.
+
+=item $data = $row->_subrow_fields($method, @protos)
+
+Build a qualified field map through C<_subrow_field>.
 
 =back
 
@@ -419,13 +416,18 @@ pulled from the relevant sub-rows.
 
 =cut
 
-sub _split_field { split(/\./, (@_ ? $_[0] : $_), 2) }
+sub _split_field {
+    my $self = shift;
+    my ($proto) = @_;
+    croak "Must specify a joined field" unless defined($proto) && length($proto);
+    return split(/\./, $proto, 2);
+}
 
 sub _subrow_field {
     my $self = shift;
     my ($method, $proto, @args) = @_;
 
-    my ($as, $f) = _split_field($proto);
+    my ($as, $f) = $self->_split_field($proto);
 
     # Unknown alias (typo or a bare proto with no alias) is a caller error;
     # a known alias whose sub-row was dropped by fracture (a LEFT-JOIN miss
@@ -434,6 +436,18 @@ sub _subrow_field {
     my $sub = $self->{+BY_ALIAS}->{$as} or return undef;
 
     return $sub->$method($f, @args);
+}
+
+sub _subrow_fields {
+    my $self = shift;
+    my ($method, @protos) = @_;
+
+    my %out;
+    for my $proto (@protos) {
+        my ($as, $field) = $self->_split_field($proto);
+        $out{"$as.$field"} = $self->_subrow_field($method, $proto);
+    }
+    return \%out;
 }
 
 #<<<
@@ -449,12 +463,12 @@ sub field_is_desynced { my $self = shift; $self->_subrow_field(field_is_desynced
 #>>>
 
 #<<<
-sub fields             { my $self = shift; +{ map { my ($as, $f) = _split_field($_); ("$as.$f" => $self->{+BY_ALIAS}->{$as}->field($f)) } @_ }}
-sub raw_fields         { my $self = shift; +{ map { my ($as, $f) = _split_field($_); ("$as.$f" => $self->{+BY_ALIAS}->{$as}->raw_field($f)) } @_ }}
-sub stored_fields      { my $self = shift; +{ map { my ($as, $f) = _split_field($_); ("$as.$f" => $self->{+BY_ALIAS}->{$as}->stored_field($f)) } @_ }}
-sub pending_fields     { my $self = shift; +{ map { my ($as, $f) = _split_field($_); ("$as.$f" => $self->{+BY_ALIAS}->{$as}->pending_field($f)) } @_ }}
-sub raw_stored_fields  { my $self = shift; +{ map { my ($as, $f) = _split_field($_); ("$as.$f" => $self->{+BY_ALIAS}->{$as}->raw_stored_field($f)) } @_ }}
-sub raw_pending_fields { my $self = shift; +{ map { my ($as, $f) = _split_field($_); ("$as.$f" => $self->{+BY_ALIAS}->{$as}->raw_pending_field($f)) } @_ }}
+sub fields             { my $self = shift; $self->_subrow_fields(field             => @_) }
+sub raw_fields         { my $self = shift; $self->_subrow_fields(raw_field         => @_) }
+sub stored_fields      { my $self = shift; $self->_subrow_fields(stored_field      => @_) }
+sub pending_fields     { my $self = shift; $self->_subrow_fields(pending_field     => @_) }
+sub raw_stored_fields  { my $self = shift; $self->_subrow_fields(raw_stored_field  => @_) }
+sub raw_pending_fields { my $self = shift; $self->_subrow_fields(raw_pending_field => @_) }
 #>>>
 
 #####################

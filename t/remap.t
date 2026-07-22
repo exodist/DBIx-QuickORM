@@ -37,15 +37,15 @@ do_for_all_dbs {
     $row = $s->one(my_name => 'a');
 
     subtest uuid => sub {
-        is($row->row_data->{stored}->{my_uuid}, $uuid_bin, "Stored as binary");
-        isnt($row->row_data->{stored}->{my_uuid}, $uuid, "Sanity check that original uuid and binary do not match");
+        is($row->stored_data->{my_uuid}, $uuid_bin, "Stored as binary");
+        isnt($row->stored_data->{my_uuid}, $uuid, "Sanity check that original uuid and binary do not match");
         is($row->field('my_uuid'), $uuid, "Round trip returned the original UUID, no loss");
         ref_is($s->one({my_uuid => $uuid}),     $row, "Found a by UUID string");
         ref_is($s->one({my_uuid => $uuid_bin}), $row, "Found a by UUID binary");
     };
 
     subtest json => sub {
-        like($row->row_data->{stored}->{my_json}, qr/{"name":\s*"a"}/, "Stored the json as json");
+        like($row->stored_data->{my_json}, qr/{"name":\s*"a"}/, "Stored the json as json");
         is($row->field('my_json'), {name => 'a'}, "Round trip returned the correct data structure");
 
         # PostgreSQL's plain `json` type has no equality operator, so searching
@@ -71,15 +71,14 @@ do_for_all_dbs {
         my $oldid = $row->field('my_id');
         my $newid = $oldid + 1000;
 
-        ref_is($orm->state_cache_lookup($s->source, [$oldid]), $row, "row is cached under its current (aliased) primary key");
+        ref_is($s->by_id($oldid), $row, "row resolves under its current aliased primary key");
 
         $s->where({my_id => $oldid})->update({my_id => $newid});
 
-        ok(!$orm->state_cache_lookup($s->source, [$oldid]), "old primary key is no longer cached after a rowless pk change");
-        ref_is($orm->state_cache_lookup($s->source, [$newid]), $row, "the same row moved to the new primary key in the cache");
+        is($s->by_id($oldid), undef, "old primary key is absent after a rowless pk change");
+        ref_is($s->by_id($newid), $row, "the same row resolves under the new primary key");
         is($row->field('my_id'), $newid, "row identity reflects the new primary key");
     };
 };
 
 done_testing;
-

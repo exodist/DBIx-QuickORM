@@ -2,12 +2,8 @@ use Test2::V0;
 use DBI;
 use File::Temp qw/tempdir/;
 
-# Exercises the row-state frame model in
-# DBIx::QuickORM::Connection::RowData: a frame committed by a savepoint must
-# merge only into the frame immediately below it, so it is still discarded
-# when an enclosing transaction rolls back. Also covers carrier-frame fill
-# (the stack mirrors transaction nesting) and row invalidation when a row
-# inserted inside a savepoint loses its enclosing transaction.
+# Exercises nested row-state isolation, including savepoint merge, enclosing
+# rollback, lazy fetches, pending edits, and inserted-row invalidation.
 
 BEGIN {
     skip_all "DBD::SQLite is required for these tests"
@@ -94,7 +90,7 @@ subtest insert_during_savepoint_outer_rollback_invalidates => sub {
         $outer->rollback;
 
         ok(!$row->is_valid, "row invalid after outer rollback ($label)");
-        like(dies { $row->field('name') }, qr/This row is invalid/, "row access dies ($label)");
+        like(dies { $row->field('name') }, qr/invalid|no state/i, "row access dies ($label)");
     }
 };
 

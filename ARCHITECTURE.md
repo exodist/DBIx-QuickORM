@@ -14,12 +14,10 @@ covers structure and behavior only.
 - **The database is canonical.** Table/column/index/key metadata is
   introspected from the live database. User-provided declarations fill
   gaps and win on conflict, but introspection is the source of truth.
-- **One row per identity per connection.** A `RowManager` keeps at most
-  one in-memory `Row` object per `(source, primary key)` within a single
-  connection, via a weak-reference cache.
-- **Transaction-aware row state.** Each row carries a stack of state
-  layers keyed to transaction/savepoint nesting. Reads always see the
-  "active" layer; commits merge layers downward, rollbacks discard them.
+- **Stable rows, scoped state.** With deduplication enabled, one connection
+  epoch reuses a live `Row` facade for each `(source, primary key)`. Each
+  transaction boundary owns independent `RowState`; confirmed commit replaces
+  parent state and rollback discards child state.
 - **Hand-written SQL on `DBI`.** No `DBIx::Class`. SQL generation goes
   through a pluggable SQL builder (default backed by `SQL::Abstract`).
 - **Dialect-isolated DB differences.** All flavor-specific SQL and
@@ -40,8 +38,8 @@ covers structure and behavior only.
         v
   live connection          Connection ── dbh ── Dialect (instance)
                               |       \
-                              |        \__ RowManager (dedup/cache)
-                              |        \__ Transaction stack
+                              |        \__ RowScope stack (identity/state)
+                              |        \__ Transaction facade stack
                               v
   schema model             Schema ── Table/View ── Column        (+ Autofill)
                               |
@@ -50,7 +48,7 @@ covers structure and behavior only.
   query layer              Handle (immutable builder) ── SQLBuilder ── STH (sync/Async/Aside/Fork)
                               |                                          |
                               v                                          v
-  rows                     Row ── RowData (raw/inflated/literal state + DESYNC)
+  rows                     Row facade ── scoped RowState (raw/pending/inflated)
                                                                          Iterator / Row::Async
                               |
   value conversion         Affinity + Role::Type (JSON, UUID, ...)
@@ -1072,3 +1070,216 @@ Keeping inflation out of raw state has a deliberate memory cost: a typed
 reference may retain both its database string and expanded value. The caches
 are evicted as soon as their raw source changes, but no mode discards the
 authoritative raw value because raw fidelity must not depend on access order.
+
+## Addendum: Connection-owned RowScope transaction model
+
+This addendum supersedes the RowManager, RowData frame-stack, transaction, and
+iterator-transaction portions of sections 5 and 10–13, as well as earlier
+addenda that describe RowData frames or preserving row cache state across a
+reconnect. The representation and provenance rules above still apply, but each
+flat `RowState` now belongs to one `RowScope` instead of containing transaction
+frames.
+
+### Policy and public surface
+
+Every ORM and connection has two boolean policies:
+
+- `dedup => 1, cache => 1` is the default. A complete database identity reuses
+  its live facade, and an adequate scoped observation may avoid SQL.
+- `dedup => 1, cache => 0` reuses facades but never skips a lookup because state
+  is present.
+- `dedup => 0, cache => 0` constructs a facade for each result and always runs
+  lookups.
+- `dedup => 0, cache => 1` is invalid because cache hits require stable
+  identity.
+
+`row_manager`, connection `manager`, mutable `row_data`, RowData frame APIs,
+and `for_txn` are removed. There is one concrete internal RowScope
+implementation. Per-table Row subclasses remain supported for domain methods,
+but do not replace state, identity, or scope mechanics.
+
+### Connection epochs and scope ownership
+
+A connection epoch owns a permanent base RowScope. A root transaction,
+savepoint, joined nested transaction, or ORM internal transaction pushes a
+child RowScope. The connection strongly owns the active scope stack. Parent
+links, identity entries, scope row indexes, and statement birth-scope links are
+weak.
+
+Reconnect and disconnect end the epoch. A reconnect preserves the connection
+and schema objects but creates a fresh base scope; old Rows and statements
+cannot observe data through the new database handle.
+
+The identity map key includes the epoch, source identity, and a length-prefixed
+encoding of every raw primary-key value. It distinguishes live, collected,
+tombstoned, and absent entries. Transaction merge plans validate all identity
+changes before database commit so composite keys, binary values, rekeys, and
+identity swaps cannot partially corrupt the parent map.
+
+### Row facades and detached snapshots
+
+A managed Row is a stable, thin facade containing its connection, source, and
+lineage. Its accessors resolve the appropriate RowState at call time. The same
+facade therefore works before, during, and after a transaction. A Row subclass
+uses the same mechanism.
+
+A result without a complete primary key cannot be tracked coherently. It is an
+immutable detached snapshot that owns one RowState directly. It may be read and
+cloned for insertion, but cannot refresh, stage changes, update, delete, save,
+CAS, or participate in deduplication.
+
+Top-level RowState remains alive only while a facade references its lineage.
+Active child scopes retain the compact merge and invalidation information
+needed to resolve their boundary, but weak identity indexes do not retain
+otherwise unused Rows.
+
+### RowState and first use
+
+One RowState contains pristine raw `STORED`, exact fetched completeness,
+sparse `INFLATED`, independent pending raw/inflated/literal proposals, the
+proposal's stored basis, DESYNC, and validity information. It has no transaction
+stack or lazy transaction finalizer. Public Row map readers return copies.
+
+The first ordinary use of a pre-existing lineage in a root transaction queries
+the database by primary key. Base data is only a locator and comparison basis;
+it is not promoted as a root observation. This rule applies even when base has
+pending data. The child receives an independently owned copy of the proposal;
+the original remains in the parent, while a changed fetched basis marks the
+child DESYNC as appropriate. A proposal still pending after a successful child
+close remains pending when that exact child state replaces its parent state.
+
+The first use in a savepoint or joined child copies the nearest safe ancestor
+state. Mutable maps and inflated references are independently owned. A child
+query can replace that copy with a more complete observation.
+
+Field-list CAS is the deliberate exception: it uses the closest already
+materialized trusted raw observation and does not query solely because a scope
+boundary was crossed. CAS never guards from pending values. A successful CAS
+retains only values proven by the statement or read back from the database; a
+loss does not relabel stale ancestor fields as current-scope observations.
+
+### Query birth scopes
+
+Every statement and iterator records a weak birth RowScope and its epoch.
+Results always materialize into that scope, not whichever scope is current when
+they are consumed. Consumption fails if the birth scope has closed or the epoch
+has changed.
+
+Ordinary synchronous and primary-connection async queries are born in the
+current scope. Aside and forked queries are born in the base scope and may be
+active while a transaction runs. A base-born iterator carried into a root
+transaction still materializes into base; later ordinary use of each returned
+Row performs the required root-first-use query. Building the iterator inside
+the transaction avoids those extra per-lineage queries.
+
+Result consumption requires any active managed root to remain committable. A
+rollback-only root rejects every statement and iterator, including base-born
+aside, forked, and carried results. The caller must roll back the root before
+consuming more results; the surviving base scope then resumes normally.
+
+A primary-connection async query blocks transaction start and close because it
+shares the database session. Aside and forked queries do not require force or
+ignore flags.
+
+### Relationships across scopes
+
+`follow`, `obtain`, and `siblings` resolve Row values through the scope current
+when they are called. A Handle built from a Row captures its predicate at
+construction; carrying that Handle across a boundary does not rebuild the
+predicate from another scope. Relationship writes use confirmed stored link
+values and reject a linking field with a pending proposal or DESYNC marker.
+Detached snapshots may participate only when every required linking field was
+fetched.
+
+### Transaction boundaries
+
+The outer `txn` call checks database/managed alignment, starts a database
+transaction through the dialect, pushes a root RowScope, and creates a public
+transaction facade. Nested behavior is selected by the dialect's explicit
+`nested_txn_mode` capability:
+
+- `savepoint` creates and later releases or rolls back a real savepoint;
+- `join_doom_parent` creates an isolated logical child without a database
+  boundary;
+- `unsupported` rejects nesting before SQL.
+
+DuckDB uses `join_doom_parent`. A joined child that fails before database work
+may be discarded. Failure or explicit rollback after work starts makes the
+root rollback-only because the child work cannot be undone independently.
+Joined work propagates through joined ancestors for this determination.
+
+Manual and callback transactions use the same stacks and must close strictly
+last-in, first-out. Destroying an active innermost facade attempts rollback and
+warns. Destroying an outer facade while a child remains active dooms the root;
+the child and root must still be resolved in order.
+
+ORM multi-statement update/delete maintenance always uses a normal managed
+internal boundary: a root when outside a transaction, a savepoint when
+available, or the dialect's joined policy. Internal results materialize and
+finish inside that child before it closes.
+
+### Outcome ordering and merge
+
+Before requesting commit, a child builds an immutable merge plan and validates
+state and identity collisions without mutating its parent. Boundary close then
+follows this order:
+
+1. validate stack and database alignment;
+2. decide commit or rollback, including rollback-only state;
+3. preflight the merge when committing;
+4. ask the dialect to resolve the database boundary;
+5. apply the exact child-to-parent replacement only after confirmed success,
+   or discard child state after confirmed rollback;
+6. pop both stacks and run callbacks.
+
+Successful child state replaces the corresponding parent state exactly. Parent
+fields absent from the child are cleared; child fields not formerly present in
+the parent are added. Read-only observations merge as well. This may leave the
+base observation stale relative to a later external write, but it publishes the
+latest observation made by this connection without creating a mixed-freshness
+state.
+
+An unclassifiable database result is `unknown`. Unknown child state never
+merges. An unknown nested boundary dooms the root. An unknown root quarantines
+and advances the connection epoch. A failed root commit may be classified as a
+confirmed rollback only if recovery rollback succeeds.
+
+`auto_retry_txn` retries only an action-body failure whose complete boundary is
+confirmed rolled back and has no additional boundary or callback error. Commit,
+rollback, callback, and unknown-outcome failures are not replayed.
+
+### Callbacks
+
+Local `on_success`, `on_failure`, and `on_completion` queues belong to one
+facade and run after that boundary's outcome and RowScope resolution.
+`on_completion` also runs for unknown. The `add_*_callback` names remain aliases
+for these local queues.
+
+Durable `after_commit`, `after_rollback`, and `after_completion` queues are
+promoted only through successful child boundaries. A failed or unknown child
+discards them. The root runs the outcome-specific queue and then completion
+after its confirmed database outcome. Relative `on_parent_*` and `on_root_*`
+parameters are removed.
+
+### External SQL and invalidation
+
+Raw DBI transaction control is unsupported. Before managed boundaries and at
+database-operation/materialization points, the connection compares the dialect
+transaction state with the managed stack. An unmanaged database transaction is
+rejected. If external control changes a managed transaction, the root is made
+rollback-only. Already-local Row inspection may continue because it performs no
+database operation.
+
+Raw writes cannot be detected automatically. `Row::invalidate`, connection
+source/key invalidation, and connection-wide `clear_row_cache` are retained.
+Invalidation is a scoped effect: commit publishes it and rollback discards it.
+Source and global invalidation reach existing local and ancestor identities,
+including identities for which the child had not yet created state.
+
+### Joins
+
+`Join::Row` remains a composite facade. Each present component is resolved
+through the same connection and query birth scope as the join result. Missing
+outer-join components remain absent. Component Rows retain their normal source
+subclasses and all save/delete ordering rules operate on those managed
+components.

@@ -75,8 +75,11 @@ DuckDB has no async query support; the C<async_*> methods C<croak>.
 
 =item $bool = $dialect->async_cancel_supported
 
+=item $mode = $dialect->nested_txn_mode
+
 Feature flags and constants describing the DuckDB dialect. DuckDB does not
-support async queries.
+support async queries or savepoints. Nested ORM transactions use a logical
+boundary that dooms the enclosing transaction if inner work fails.
 
 =item $dialect->async_prepare_args
 
@@ -104,6 +107,7 @@ sub datetime_formatter { 'DateTime::Format::SQLite' }
 sub supports_returning_update { 1 }
 sub supports_returning_insert { 1 }
 sub supports_returning_delete { 1 }
+sub nested_txn_mode           { 'join_doom_parent' }
 
 # DuckDB binds binary data as BLOB; SQL_BINARY (the base default) makes
 # DBD::DuckDB try duckdb_bind_varchar, which fails on binary bytes.

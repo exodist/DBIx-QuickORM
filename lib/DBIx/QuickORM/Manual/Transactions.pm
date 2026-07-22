@@ -15,10 +15,8 @@ L<DBIx::QuickORM>.
 
 =head1 DESCRIPTION
 
-This guide covers transactions in L<DBIx::QuickORM>: starting a transaction,
-nesting transactions as savepoints, queuing success / fail / completion
-callbacks, controlling a transaction by hand, and automatically retrying work
-when a connection is lost.
+This guide covers transaction boundaries, nested behavior, Row state,
+callbacks, manual control, and safe retries.
 
 Transactions are controlled through the connection
 (L<DBIx::QuickORM::Connection>). Each transaction or savepoint is represented
@@ -64,12 +62,12 @@ breaks out of the action callback:
 C<abort> is an alias for C<rollback>. Both C<commit> and C<rollback> accept an
 optional reason string.
 
-=head1 NESTED TRANSACTIONS AND SAVEPOINTS
+=head1 NESTED TRANSACTIONS
 
 Calls to C<txn()> may be nested. The outermost call starts a real database
-transaction; each nested call creates a savepoint instead. Committing an inner
-transaction releases its savepoint; rolling one back rolls back to its
-savepoint without disturbing the outer transaction.
+transaction. A nested call uses a savepoint when the dialect supports one.
+Committing a savepoint publishes its Row state to the parent; rolling it back
+discards that state without disturbing the outer transaction.
 
     $con->txn(sub {            # real transaction
         $foo->insert(...);
@@ -82,12 +80,24 @@ savepoint without disturbing the outer transaction.
         $baz->insert(...);
     });                        # commit happens here
 
-Use C<is_savepoint> on a transaction object to tell which kind it is.
+Use C<boundary> to inspect C<root>, C<savepoint>, or C<joined> behavior.
+C<is_savepoint> is true only for a real savepoint.
+
+Some database engines cannot create savepoints. A dialect may reject nesting,
+or may report C<joined> behavior. A joined child shares its parent's database
+transaction while keeping independent Row state. A child failure before any
+database work can be discarded safely. A failure after database work makes the
+root rollback-only because the child work cannot be undone independently.
 
 =head1 CALLBACKS
 
-You can queue callbacks to run when a transaction finishes. They are fired
-after the underlying commit or rollback has been issued.
+Callbacks fall into local and durable groups. All callbacks run in FIFO order
+and receive a L<DBIx::QuickORM::Connection::Transaction> object.
+
+=head2 LOCAL CALLBACKS
+
+Local callbacks run after that boundary has a confirmed outcome and its Row
+state has been merged or discarded.
 
 =over 4
 
@@ -95,7 +105,7 @@ after the underlying commit or rollback has been issued.
 
 Runs only if the transaction commits.
 
-=item on_fail
+=item on_failure
 
 Runs only if the transaction is rolled back.
 
@@ -109,39 +119,32 @@ Pass them as parameters to C<txn()>:
 
     $con->txn(
         on_success    => sub { my $txn = shift; ... },
-        on_fail       => sub { my $txn = shift; ... },
+        on_failure    => sub { my $txn = shift; ... },
         on_completion => sub { my $txn = shift; ... },
         action        => sub { my $txn = shift; ... },
     );
 
-You can also queue callbacks against an existing transaction object directly
-with C<add_success_callback>, C<add_fail_callback>, and
-C<add_completion_callback>.
+The transaction object provides C<on_success>, C<on_failure>, and
+C<on_completion> methods. The older C<add_success_callback>,
+C<add_fail_callback>, and C<add_completion_callback> names are aliases for
+those local queues.
 
-=head2 PARENT AND ROOT CALLBACKS
+=head2 DURABLE CALLBACKS
 
-When you are inside a nested transaction you can attach callbacks to an outer
-transaction instead of the current one. This is useful when a savepoint wants
-to defer work until the enclosing transaction actually commits.
-
-The C<on_parent_*> variants attach to the immediate parent transaction; the
-C<on_root_*> variants attach to the outermost (root) transaction no matter how
-deeply nested you are:
+Durable callbacks wait for the root database outcome:
 
     $con->txn(
-        on_parent_success    => sub { ... },
-        on_parent_fail       => sub { ... },
-        on_parent_completion => sub { ... },
-
-        on_root_success    => sub { ... },
-        on_root_fail       => sub { ... },
-        on_root_completion => sub { ... },
-
-        action => sub { ... },
+        after_commit     => sub { my $root = shift; ... },
+        after_rollback   => sub { my $root = shift; ... },
+        after_completion => sub { my $root = shift; ... },
+        action           => sub { ... },
     );
 
-When there is no parent or root transaction above the current one, the
-corresponding parent / root callbacks are simply no-ops.
+A successful child promotes its durable queues to its parent. A rolled-back or
+unknown child discards them. At the root, C<after_commit> or
+C<after_rollback> runs after the confirmed outcome, followed by
+C<after_completion>. The transaction object offers methods with the same
+names.
 
 =head1 LONG-LIVED TRANSACTIONS
 
@@ -153,9 +156,11 @@ object that you control by hand:
     ...
     $txn->commit;    # or $txn->rollback;
 
-If the transaction object falls completely out of scope and is destroyed while
-still open, it is rolled back automatically as a safety net. Never rely on this
-for normal flow; commit or roll back explicitly.
+Transactions must close in last-in, first-out order. Attempting to resolve an
+outer transaction while a child is active croaks. If a live transaction object
+falls out of scope, cleanup attempts rollback and warns. If an abandoned outer
+facade cannot close because a child remains active, the root becomes
+rollback-only.
 
 =head1 THE TRANSACTION OBJECT
 
@@ -165,16 +170,19 @@ A L<DBIx::QuickORM::Connection::Transaction> exposes its state:
 
 =item $txn->state
 
-Returns one of C<active>, C<committed>, or C<rolled_back>. Derived from
-C<result>.
+Returns C<active>, C<committed>, C<rolled_back>, or C<unknown>.
 
 =item $txn->committed
 
 =item $txn->rolled_back
 
-True/false/undef booleans derived from C<result>: C<committed> is true after a
-successful commit, C<rolled_back> is its inverse, and both return undef while
-the transaction is still open.
+Each returns true only for its named outcome. Both return undef while active
+and false for other completed outcomes.
+
+=item $txn->unknown
+
+True when the database outcome could not be confirmed. Unknown Row state is
+never merged.
 
 =item $txn->exception
 
@@ -189,8 +197,7 @@ transaction).
 
 =item $txn->result
 
-Undef while the transaction is still open; C<1> after a successful commit, C<0>
-after a rollback.
+Undef while active or unknown; C<1> after commit and C<0> after rollback.
 
 =back
 
@@ -231,11 +238,10 @@ total). It returns whatever the callback returns (in scalar context).
     my $result = $con->auto_retry(sub { ... });
     my $result = $con->auto_retry($count, sub { ... });
 
-C<auto_retry_txn> is the transaction-aware convenience form. It runs the action
-inside a transaction and retries the whole transaction on failure. It is
-roughly equivalent to:
-
-    $con->auto_retry(sub { $con->txn(sub { ... }) });
+C<auto_retry_txn> is the transaction-aware form. It retries only when the
+previous attempt is confirmed rolled back and the failure came from the action
+body. A commit failure, rollback failure, callback failure, or unknown outcome
+is not replayed.
 
 Usage:
 
@@ -254,21 +260,61 @@ transaction itself.
 
 =head1 TRANSACTIONS AND ROW STATE
 
-Row objects are transaction-aware: a row tracks its data through the
-transaction / savepoint stack, so changes made inside a transaction are unwound
-correctly when that transaction (or savepoint) rolls back. The mechanics of
-this are described elsewhere rather than repeated here; see
-L<DBIx::QuickORM::Row> for how a row stages and unwinds pending changes, and
-L<DBIx::QuickORM::Connection> for the connection-level details.
+One Row facade may be used before, during, and after a transaction. Each
+transaction boundary has a separate Row scope containing raw observations,
+pending proposals, and inflated values.
+
+The first ordinary use of a pre-existing Row in a root transaction queries the
+database. This prevents the transaction from trusting an observation made
+before it began. A savepoint or joined child copies the nearest safe ancestor
+state. A successful child replaces corresponding parent state exactly after
+the database boundary succeeds. Rollback and unknown outcomes discard child
+state.
+
+A Row with pending changes outside a transaction remains usable for local
+inspection. Using it in a new root transaction fetches current database state
+and gives the child an independent copy of the pending proposal. Changes to
+that child copy do not alter the parent proposal unless the transaction
+commits.
+See L<DBIx::QuickORM::Row> and L<DBIx::QuickORM::Manual::Caching>.
 
 =head1 TRANSACTIONS AND ASYNC QUERIES
 
-Transactions and out-of-band queries interact. You cannot start a transaction
-while an async query is active, and by default an active aside or forked query
-also blocks a new transaction (the C<force>, C<ignore_aside>, and
-C<ignore_forks> parameters to C<txn()> relax this). For the full picture of
-async, aside, and forked queries and how they relate to transactions, see
-L<DBIx::QuickORM::Manual::Async>.
+You cannot start or close a transaction while a primary-connection async query
+is active. Aside and forked queries do not block transactions. They are born in
+the base Row scope, so their results remain base observations even if consumed
+while a transaction is active.
+
+Every statement and iterator retains its birth scope weakly. Its results are
+materialized into that scope, not whichever scope happens to be current later.
+Consumption croaks if the birth scope has closed or its connection epoch has
+ended. This also makes a synchronous iterator created before a transaction safe
+to carry into that transaction.
+
+Once an active root becomes rollback-only, all result consumption croaks,
+including consumption from base-born aside, forked, and carried iterators. Roll
+back the root before consuming more results. The base scope survives a normal
+rollback, so its streams can then resume.
+
+See L<DBIx::QuickORM::Manual::Async> for query execution modes.
+
+=head1 EXTERNAL TRANSACTION CONTROL
+
+Do not issue C<begin_work>, C<commit>, C<rollback>, or savepoint control through
+the raw DBI handle. If the database transaction state differs from the managed
+stack, DBIx::QuickORM rejects new managed boundaries and database operations.
+Existing Row data that is already local may still be inspected, but a fetch,
+refresh, write, or iterator materialization is rejected until alignment is
+restored. If external control changes a managed transaction, the managed root
+becomes rollback-only.
+
+=head1 UNCERTAIN DATABASE OUTCOMES
+
+Row state is merged only after the database confirms success. If commit or
+rollback cannot be classified, the boundary becomes C<unknown> and its child
+state is discarded. An unknown nested boundary dooms the root. An unknown root
+also quarantines the connection epoch so old Rows and iterators cannot be
+treated as authoritative after reconnect.
 
 =head1 SEE ALSO
 

@@ -2,12 +2,8 @@ use Test2::V0;
 use DBI;
 use File::Temp qw/tempdir/;
 
-# Extra transaction coverage on plain SQLite, exercising documented behavior in
-# DBIx::QuickORM::Manual::Transactions that t/transactions.t does not assert on
-# the SQLite path: real persistence (verified via an independent DBI handle),
-# savepoint nesting/isolation, callback firing rules, the transaction object's
-# state() transitions, DESTROY-time rollback of an abandoned transaction, and
-# auto_retry's return value and in-transaction guard.
+# Extra SQLite coverage for persistence, savepoint isolation, callbacks,
+# transaction status, destructor rollback, and retry behavior.
 
 BEGIN {
     skip_all "DBD::SQLite is required for these tests"
@@ -112,7 +108,7 @@ subtest callbacks_on_commit => sub {
     $con->txn(
         action        => sub { $seen{action}++ },
         on_success    => sub { $seen{success}++ },
-        on_fail       => sub { $seen{fail}++ },
+        on_failure    => sub { $seen{fail}++ },
         on_completion => sub { $seen{completion}++ },
     );
     is(\%seen, {action => 1, success => 1, completion => 1}, "commit fires success+completion, not fail");
@@ -123,7 +119,7 @@ subtest callbacks_on_rollback => sub {
     $con->txn(
         action        => sub { $seen{action}++; $_[0]->rollback },
         on_success    => sub { $seen{success}++ },
-        on_fail       => sub { $seen{fail}++ },
+        on_failure    => sub { $seen{fail}++ },
         on_completion => sub { $seen{completion}++ },
     );
     is(\%seen, {action => 1, fail => 1, completion => 1}, "rollback fires fail+completion, not success");
@@ -157,6 +153,7 @@ subtest state_rolled_back => sub {
     is($txn->state,  'rolled_back', "state transitioned to rolled_back");
     is($txn->result, 0,             "result is 0 after rollback");
     ok($txn->complete, "complete is true after rollback");
+    like($txn->rollback_reason, qr/^nope\b/, "the explicit rollback reason is retained");
 };
 
 subtest destroy_rolls_back => sub {

@@ -37,7 +37,7 @@ and method calls croak.
 
 Construction requires an C<async> handle implementing
 L<DBIx::QuickORM::Role::Async>. Optional C<auto_refresh> refreshes the row once
-materialized; C<state_method> (default C<state_select_row>) and C<state_args>
+materialized; C<row_method> (default C<_row_select>) and C<row_args>
 control how the connection builds the row.
 
 =head1 SYNOPSIS
@@ -137,7 +137,7 @@ sub DOES {
 =item $row = DBIx::QuickORM::Row::Async->new(async => $async, ...)
 
 Construct a placeholder around an async handle. Requires C<async>; accepts
-C<auto_refresh>, C<state_method>, and C<state_args>.
+C<auto_refresh>, C<row_method>, and C<row_args>.
 
 =cut
 
@@ -150,8 +150,8 @@ sub new {
     Carp::croak("'$self->{async}' does not implement the 'DBIx::QuickORM::Role::Async' role")
         unless $self->{async}->DOES('DBIx::QuickORM::Role::Async');
 
-    $self->{state_method} //= 'state_select_row';
-    $self->{state_args}   //= [];
+    $self->{row_method} //= '_row_select';
+    $self->{row_args}   //= [];
 
     return $self;
 }
@@ -249,8 +249,17 @@ sub row {
 
     my $auto_refresh = $self->{auto_refresh};
 
-    my $meth = $self->{state_method};
-    my $row  = $self->{row} = $async->connection->$meth(@{$self->{state_args}}, source => $async->source, fetched => $data);
+    my @scope;
+    @scope = (scope => $async->row_scope)
+        if $async->can('row_scope');
+
+    my $meth = $self->{row_method};
+    my $row  = $self->{row} = $async->connection->$meth(
+        @{$self->{row_args}},
+        @scope,
+        source  => $async->source,
+        fetched => $data,
+    );
 
     $row->refresh if $auto_refresh;
 

@@ -2,11 +2,8 @@ use Test2::V0;
 use DBI;
 use File::Temp qw/tempdir/;
 
-# Exercises the row state model documented in DBIx::QuickORM::Row,
-# DBIx::QuickORM::Role::Row, and DBIx::QuickORM::Connection::RowData:
-# stored vs pending vs inflated/raw views, save/discard/update/refresh,
-# delete, the storage/validity predicates, the field-hash views, clone,
-# and the primary-key helpers.
+# Exercises stored, pending, inflated, and raw views together with writes,
+# refresh, validity, cloning, and primary-key helpers.
 
 BEGIN {
     skip_all "DBD::SQLite is required for these tests"

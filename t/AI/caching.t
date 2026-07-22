@@ -2,13 +2,8 @@ use Test2::V0;
 use DBI;
 use File::Temp qw/tempdir/;
 
-# Verify the per-connection row identity cache documented in
-# DBIx::QuickORM::Manual::Caching: one row object per primary key per
-# connection, identity preserved across update, cache entry moved on PK
-# change, uncached on delete, and sources without a primary key never cached.
-#
-# Each mutating subtest gets its own database file so subtest ordering and
-# row mutations cannot bleed across tests.
+# Verify public deduplication and cache behavior. Each mutating subtest gets a
+# separate database so row changes cannot bleed across tests.
 
 BEGIN {
     skip_all "DBD::SQLite is required for these tests"
@@ -40,14 +35,41 @@ sub fresh_db {
 
 sub connect_orm {
     my $dsn = shift // fresh_db();
-    return DBIx::QuickORM->quick(credentials => {dsn => $dsn});
+    return DBIx::QuickORM->quick(credentials => {dsn => $dsn}, @_);
 }
 
-subtest default_manager_is_cached => sub {
+subtest default_policy => sub {
     my $con = connect_orm();
-    isa_ok($con->manager, ['DBIx::QuickORM::RowManager::Cached'], "default manager is Cached");
-    ok($con->manager->does_cache, "does_cache is true for the default manager");
-    ok($con->state_does_cache,    "connection reports caching is on");
+    ok($con->dedup, 'deduplication defaults on');
+    ok($con->cache, 'caching defaults on');
+};
+
+subtest supported_policies => sub {
+    for my $case (
+        [1, 1, 1, 'dedup and cache reuse one facade without a second query'],
+        [1, 0, 2, 'dedup without cache reuses one facade after a second query'],
+        [0, 0, 2, 'no dedup and no cache queries and constructs each time'],
+        )
+    {
+        my ($dedup, $cache, $queries, $name) = @$case;
+        my $con = connect_orm(undef, dedup => $dedup, cache => $cache);
+        my @sql;
+        $con->dbh->sqlite_trace(sub { push @sql => $_[0] });
+        my $first  = $con->handle('users')->by_id(1);
+        my $second = $con->handle('users')->by_id(1);
+
+        if ($dedup) { ref_is($second, $first, $name) }
+        else        { ref_is_not($second, $first, $name) }
+        is(scalar(grep { m/^SELECT\b/i } @sql), $queries, 'query count follows cache policy');
+    }
+
+    my $no_dedup = connect_orm(undef, dedup => 0);
+    ok(!$no_dedup->cache, 'disabling dedup defaults cache off');
+    like(
+        dies { connect_orm(undef, dedup => 0, cache => 1) },
+        qr/caching requires deduplication/,
+        'cache without dedup is rejected',
+    );
 };
 
 subtest identity_same_object => sub {
@@ -89,12 +111,7 @@ subtest cache_entry_moves_on_pk_change => sub {
     my $by_old = $con->handle('users')->one(user_id => 2);
     ok(!$by_old, "no row remains under the old primary key in the database");
 
-    # The stale key should not resolve to the moved object via the cache either.
-    my $cached_old = $con->state_cache_lookup('users', {user_id => 2});
-    ok(!$cached_old, "old primary key no longer resolves in the cache");
-
-    my $cached_new = $con->state_cache_lookup('users', {user_id => 200});
-    ref_is($cached_new, $a, "new primary key resolves to the row in the cache");
+    ref_is($con->handle('users')->by_id(200), $a, 'new primary key resolves to the retained facade');
 };
 
 subtest delete_uncaches => sub {
@@ -103,13 +120,9 @@ subtest delete_uncaches => sub {
     my $a = $con->handle('users')->one(user_id => 1);
     ok($a, "fetched row");
 
-    my $cached_before = $con->state_cache_lookup('users', {user_id => 1});
-    ref_is($cached_before, $a, "row is in the cache before delete");
-
     $a->delete;
-
-    my $cached_after = $con->state_cache_lookup('users', {user_id => 1});
-    ok(!$cached_after, "deleted row is removed from the cache");
+    ok(!$a->is_valid, 'the deleted facade is invalid');
+    is($con->handle('users')->by_id(1), undef, 'deleted identity no longer resolves');
 };
 
 subtest no_pk_not_cached => sub {
@@ -118,7 +131,6 @@ subtest no_pk_not_cached => sub {
     my @logs = $con->handle('logs')->all;
     is(scalar(@logs), 2, "fetched the pk-less rows");
 
-    # A pk-less source has no identity, so a fresh fetch yields fresh objects.
     my @again = $con->handle('logs')->all;
     is(scalar(@again), 2, "fetched again");
 
@@ -128,9 +140,7 @@ subtest no_pk_not_cached => sub {
     } @logs;
     is($same, 0, "pk-less rows are never deduplicated into the same object");
 
-    # A pk-less source can never resolve through the identity cache.
-    my $cached = $con->state_cache_lookup('logs', {});
-    ok(!$cached, "pk-less source never resolves a cached row");
+    ok($_->_detached, 'primary-key-less results are detached') for @logs, @again;
 };
 
 subtest per_connection_caches_are_independent => sub {

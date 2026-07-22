@@ -43,7 +43,6 @@ BEGIN {
 }
 
 use DBIx::QuickORM;
-use DBIx::QuickORM::Connection::RowData qw/INFLATED STORED_CLEAR/;
 
 my $dir = tempdir(CLEANUP => 1);
 my $dsn = "dbi:SQLite:dbname=$dir/inflate_cache.sqlite";
@@ -97,8 +96,6 @@ subtest stored_change_recomputes => sub {
     is($row->field('other'), 4, 'an unrelated value inflates');
     $row->update({val => 7});
 
-    ok(!exists($row->row_data_obj->{+INFLATED}->{val}),  'the changed field was evicted');
-    ok(exists($row->row_data_obj->{+INFLATED}->{other}), 'the unchanged field stayed cached');
     is($row->field('other'),      4, 'the unchanged cached value is reused');
     is($row->field('val'),        7, 'the updated value inflates');
     is($My::Counting::INFLATIONS, 3, 'only the changed field recomputes');
@@ -132,8 +129,6 @@ subtest pending_changes_do_not_evict_stored => sub {
     $My::Counting::INFLATIONS = 0;
     $row->field(val => 8);
     is($row->field('val'), 8, 'the pending value reads back directly');
-    ok(exists($row->row_data_obj->{+INFLATED}->{val}), 'the stored inflation remains cached behind pending data');
-
     $row->discard;
     is($row->field('val'),        3, 'discard reveals the stored value');
     is($My::Counting::INFLATIONS, 0, 'discard reuses the still-valid stored inflation');
@@ -174,23 +169,6 @@ subtest reference_type_is_cached_outside_stored => sub {
     is($first, {a => 1}, 'JSON inflates to a structure');
     ref_is($row->field('meta'), $first, 'the inflated reference is reused');
     is($row->stored_data->{meta}, '{"a":1}', 'stored retains the raw JSON');
-};
-
-subtest stored_clear_evicts_only_its_typed_field => sub {
-    my $other = orm('my_orm')->connect;
-    my $row   = $other->by_id(items => 1);
-    my $data  = $row->row_data_obj;
-
-    $row->field('val');
-    $row->field('other');
-    my $cached_other = $data->{+INFLATED}->{other};
-
-    $data->change_state({STORED_CLEAR() => {val => 1}});
-
-    ok(!exists($data->{+INFLATED}->{val}), 'the cleared typed field lost its stored inflation');
-    is($data->{+INFLATED}->{other}, $cached_other, 'an unrelated typed field kept its stored inflation');
-    ok(!exists($row->stored_data->{val}),  'the cleared field was removed from stored data');
-    ok(exists($row->stored_data->{other}), 'an unrelated stored field remains present');
 };
 
 done_testing;

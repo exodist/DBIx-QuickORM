@@ -2,10 +2,8 @@ use Test2::V0;
 use DBI;
 use File::Temp qw/tempdir/;
 
-# Regression tests for transaction fixes: auto_retry_txn argument parsing,
-# finalize recovery after a failed commit, on_parent_* with no parent,
-# double-finalization of cb-managed transactions, and savepoint metadata
-# surviving completion.
+# Regression tests for retry parsing, recoverable close guards, callback
+# validation, repeated completion, and savepoint metadata.
 
 BEGIN {
     skip_all "DBD::SQLite is required for these tests"
@@ -78,6 +76,119 @@ subtest auto_retry_txn_forms => sub {
     ok($txn->committed, "(action => sub) flat form eventually committed");
 };
 
+subtest auto_retry_reports_committed_callback_failure => sub {
+    my $con = connect_orm();
+    my $err = dies {
+        $con->auto_retry_txn(
+            after_commit => sub { die "callback boom\n" },
+            action       => sub { $con->handle('things')->insert({name => 'callback committed'}) },
+        );
+    };
+
+    like($err, qr/committed, but a post-commit callback failed.*callback boom/s, 'the error says the transaction committed');
+    is($con->handle('things')->where({name => 'callback committed'})->count, 1, 'callback failure does not hide the committed write');
+};
+
+subtest facade_construction_failure_recovers_boundary => sub {
+    my $con = connect_orm();
+    my $err;
+    {
+        no warnings qw/redefine once/;
+        local *DBIx::QuickORM::Connection::_new_txn_facade = sub { die "facade construction failed\n" };
+        $err = dies { $con->txn };
+    }
+
+    like($err, qr/facade construction failed/, 'the construction failure is reported');
+    ok(!$con->dialect->in_txn, 'the database boundary is rolled back');
+    is(scalar(@{$con->_row_scope_stack}), 1, 'the failed transaction scope is removed');
+};
+
+subtest facade_construction_failure_preserves_earlier_dead_slot => sub {
+    my $con   = connect_orm();
+    my $root  = $con->txn;
+    my $child = $con->txn;
+
+    $child->set_finalize(undef);
+    undef $child;
+
+    my $err;
+    {
+        no warnings qw/redefine once/;
+        local *DBIx::QuickORM::Connection::_new_txn_facade = sub { die "facade construction failed\n" };
+        $err = dies { $con->txn };
+    }
+
+    like($err, qr/facade construction failed/, 'the later construction failure is reported');
+    is(scalar(@{$con->transactions}),     2, 'the earlier dead facade slot remains paired with its scope');
+    is(scalar(@{$con->_row_scope_stack}), 3, 'only the newly-started scope is recovered');
+
+    $con->_unwind_abandoned_scopes;
+    is(scalar(@{$con->transactions}), 1, 'the preserved dead child can be unwound normally');
+    ok(lives { $root->rollback }, 'the live root remains recoverable');
+};
+
+subtest nested_unknown_unwinds_all_dead_children => sub {
+    my $con   = connect_orm();
+    my $root  = $con->txn;
+    my $outer = $con->txn;
+    my $inner = $con->txn;
+
+    $inner->set_finalize(undef);
+    $outer->set_finalize(undef);
+    undef $inner;
+    undef $outer;
+
+    {
+        no warnings qw/redefine once/;
+        local *DBIx::QuickORM::Connection::_txn_resolve_boundary = sub { return ('unknown', undef) };
+        $con->_unwind_abandoned_scopes;
+    }
+
+    is(scalar(@{$con->transactions}), 1, 'every dead nested facade slot is removed');
+    like($con->_row_scope_stack->[1]->rollback_only, qr/unknown outcome/, 'the live root is rollback-only');
+    ok(lives { $root->rollback }, 'the live root remains available for recovery');
+};
+
+subtest nested_unknown_still_attempts_dead_root_rollback => sub {
+    my $con   = connect_orm();
+    my $epoch = $con->_current_row_scope->epoch;
+    my $root  = $con->txn;
+    my $outer = $con->txn;
+    my $inner = $con->txn;
+
+    $_->set_finalize(undef) for $root, $outer, $inner;
+    undef $inner;
+    undef $outer;
+    undef $root;
+
+    my $resolve = DBIx::QuickORM::Connection->can('_txn_resolve_boundary');
+    my @attempted;
+    {
+        no warnings qw/redefine once/;
+        local *DBIx::QuickORM::Connection::_txn_resolve_boundary = sub {
+            my $self = shift;
+            my ($boundary, $wanted) = @_;
+            push @attempted => $boundary->{mode};
+            return ('unknown', undef) unless $boundary->{mode} eq 'root';
+            return $resolve->($self, $boundary, $wanted);
+        };
+        $con->_unwind_abandoned_scopes;
+    }
+
+    is(\@attempted,                       ['savepoint', 'root'], 'an unknown savepoint skips dead children but still reaches root rollback');
+    is($con->transactions,                [],                    'all dead transaction slots are removed');
+    is(scalar(@{$con->_row_scope_stack}), 1,                     'all abandoned transaction scopes are removed');
+    ok(!$con->dialect->in_txn, 'root rollback resolves the database transaction');
+    is($con->_current_row_scope->epoch, $epoch, 'confirmed root rollback does not quarantine the row epoch');
+};
+
+subtest dead_transaction_slots_do_not_block_reconnect => sub {
+    my $con = connect_orm();
+    $con->{transactions} = [undef];
+    ok(lives { $con->reconnect }, 'a collected facade slot is not treated as an active transaction');
+    is($con->transactions, [], 'reconnect clears dead transaction slots');
+};
+
 {
 
     package My::Test::FakeAsync;
@@ -115,6 +226,89 @@ subtest failed_commit_is_recoverable => sub {
     is($count, 0, "the insert really was rolled back");
 };
 
+subtest active_async_blocks_transaction_start => sub {
+    my $con  = connect_orm();
+    my $fake = My::Test::FakeAsync->new(done => 0);
+    $con->{in_async} = $fake;
+
+    like(
+        dies {
+            $con->txn(sub { })
+        },
+        qr/Cannot start a transaction while there is an active async query/,
+        'primary-connection async work blocks transaction start',
+    );
+
+    $fake->set_done(1);
+    $con->clear_async($fake);
+};
+
+subtest root_commit_failure_recovery => sub {
+    my $con = connect_orm();
+    my $txn;
+    my $err;
+    {
+        no warnings qw/redefine once/;
+        local *DBIx::QuickORM::Dialect::SQLite::commit_txn = sub { die "commit failed\n" };
+        $err = dies {
+            $con->txn(sub {
+                $txn = shift;
+                $con->handle('things')->insert({name => 'recovered rollback'});
+            });
+        };
+    }
+
+    like($err, qr/commit failed/, 'commit failure is reported');
+    ok($txn->rolled_back, 'successful recovery rollback confirms rolled_back state');
+    ok($con->connected,   'confirmed rollback keeps the connection usable');
+    is($con->handle('things')->where({name => 'recovered rollback'})->count, 0, 'recovery rollback removes the write');
+
+    $con = connect_orm();
+    my %seen;
+    {
+        no warnings qw/redefine once/;
+        local *DBIx::QuickORM::Dialect::SQLite::commit_txn   = sub { die "commit failed\n" };
+        local *DBIx::QuickORM::Dialect::SQLite::rollback_txn = sub { die "rollback failed\n" };
+        $err = dies {
+            $con->txn(
+                on_success       => sub { $seen{success}++ },
+                on_failure       => sub { $seen{failure}++ },
+                on_completion    => sub { $seen{completion}++ },
+                after_commit     => sub { $seen{after_commit}++ },
+                after_rollback   => sub { $seen{after_rollback}++ },
+                after_completion => sub { $seen{after_completion}++ },
+                action           => sub { $txn = shift },
+            );
+        };
+    }
+
+    like($err, qr/commit failed.*rollback failed/s, 'failed recovery reports both boundary errors');
+    ok($txn->unknown, 'failed recovery records an unknown outcome');
+    is(\%seen, {completion => 1, after_completion => 1}, 'unknown outcome runs completion callbacks only');
+    ok(!$con->connected, 'unknown root outcome quarantines the connection');
+};
+
+subtest unsupported_nested_mode_rejects_before_sql => sub {
+    my $con  = connect_orm();
+    my $root = $con->txn;
+    my @sql;
+    $con->dbh->sqlite_trace(sub { push @sql => $_[0] });
+
+    my $err;
+    {
+        no warnings qw/redefine once/;
+        local *DBIx::QuickORM::Dialect::SQLite::nested_txn_mode = sub { 'unsupported' };
+        $err = dies {
+            $con->txn(sub { })
+        };
+    }
+
+    like($err, qr/does not support nested transactions/, 'unsupported nesting croaks clearly');
+    is([grep { m/^SAVEPOINT\b/i } @sql], [], 'unsupported nesting issues no savepoint SQL');
+    $con->dbh->sqlite_trace(undef);
+    $root->rollback;
+};
+
 subtest failed_rollback_does_not_leak_a_silent_commit => sub {
     my $con = connect_orm();
 
@@ -142,33 +336,86 @@ subtest failed_rollback_does_not_leak_a_silent_commit => sub {
     is(scalar(@{$con->transactions}), 0, "transaction stack is clean");
 };
 
-subtest on_parent_callbacks => sub {
+subtest destroy_during_async_defers_rollback => sub {
     my $con = connect_orm();
+    my $txn = $con->txn();
+    $con->handle('things')->insert({name => 'async-abandoned'});
 
-    my %fired;
-    my $ok = eval {
-        $con->txn(
-            on_parent_fail       => sub { $fired{parent_fail}++ },
-            on_parent_completion => sub { $fired{parent_completion}++ },
-            on_root_fail         => sub { $fired{root_fail}++ },
-            on_root_completion   => sub { $fired{root_completion}++ },
-            action               => sub { die "boom\n" },
-        );
-        1;
-    };
-    ok(!$ok, "root transaction failed");
-    is(\%fired, {root_fail => 1, root_completion => 1}, "on_parent_* are no-ops without a parent, on_root_* fire on self");
+    my $fake = My::Test::FakeAsync->new(done => 0);
+    $con->{in_async} = $fake;
 
-    %fired = ();
-    $con->txn(sub {
-        $con->txn(
-            on_parent_success    => sub { $fired{parent_success}++ },
-            on_parent_completion => sub { $fired{parent_completion}++ },
-            action               => sub { 1 },
-        );
-        is(\%fired, {}, "parent callbacks have not fired before the parent completes");
-    });
-    is(\%fired, {parent_success => 1, parent_completion => 1}, "on_parent_* attach to the real parent when nested");
+    my $warnings = warnings { undef $txn };
+    ok($con->dialect->in_txn, 'database transaction stays open while the async query is active');
+    like(
+        $warnings->[0],
+        qr/will be rolled back after the active async query finishes/,
+        'destructor warns without throwing while rollback is deferred',
+    );
+
+    $fake->set_done(1);
+    $con->clear_async($fake);
+
+    ok(!$con->dialect->in_txn, 'finishing the async query unwinds the abandoned transaction');
+    is(scalar(@{$con->transactions}), 0, 'deferred destructor rollback clears the transaction stack');
+
+    my $dbh = DBI->connect($dsn, '', '', {RaiseError => 1, PrintError => 0});
+    my ($count) = $dbh->selectrow_array("SELECT COUNT(*) FROM things WHERE name = 'async-abandoned'");
+    $dbh->disconnect;
+    is($count, 0, 'deferred destructor rollback does not persist transaction work');
+};
+
+subtest doomed_root_rolls_back_savepoint => sub {
+    my $con  = connect_orm();
+    my $root = $con->txn();
+    my %seen;
+    my $inner = $con->txn(
+        on_success => sub { $seen{success}++ },
+        on_failure => sub { $seen{failure}++ },
+    );
+
+    $con->_doom_managed_root('nested work made the root unsafe');
+    my $error = dies { $inner->commit };
+    like($error, qr/rollback-only: nested work made the root unsafe/, 'savepoint close reports the doomed root');
+    ok($inner->rolled_back, 'savepoint is rolled back under a doomed root');
+    is(\%seen, {failure => 1}, 'savepoint runs failure callbacks instead of success callbacks');
+
+    ok(lives { $root->rollback }, 'the doomed root remains recoverable by rollback');
+};
+
+subtest rollback_only_blocks_base_born_results => sub {
+    my $con = connect_orm();
+    $con->handle('things')->insert({name => 'base-born'});
+
+    my $stream = $con->handle('things', where => {name => 'base-born'})->data_only->iterator;
+    my $root   = $con->txn();
+    $con->_doom_managed_root('nested work made the root unsafe');
+
+    like(
+        dies { $stream->next },
+        qr/managed transaction is rollback-only: nested work made the root unsafe/,
+        'a rollback-only root blocks base-born result consumption',
+    );
+
+    $root->rollback;
+    is($stream->next->{name}, 'base-born', 'the base-born stream resumes after rollback');
+};
+
+subtest relative_callbacks_are_rejected => sub {
+    my $con = connect_orm();
+    like(
+        dies {
+            $con->txn(on_parent_success => sub { }, action => sub { })
+        },
+        qr/Unknown transaction parameter.*on_parent_success/,
+        'relative parent callbacks are not part of the transaction API',
+    );
+    like(
+        dies {
+            $con->txn(on_root_success => sub { }, action => sub { })
+        },
+        qr/Unknown transaction parameter.*on_root_success/,
+        'relative root callbacks are not part of the transaction API',
+    );
 };
 
 subtest already_complete_croaks => sub {

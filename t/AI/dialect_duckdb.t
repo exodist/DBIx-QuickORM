@@ -3,8 +3,7 @@ use lib 't/lib';
 
 # End-to-end coverage for DBIx::QuickORM::Dialect::DuckDB: dialect selection,
 # schema introspection (columns, primary key, unique keys, foreign-key links),
-# CRUD via the RETURNING path, upsert, top-level transactions, and the
-# documented savepoint/nested-transaction limitation.
+# CRUD via the RETURNING path, upsert, and transaction fallback behavior.
 #
 # DuckDB is embedded; this uses DBIx::QuickDB's DuckDB driver to provision a
 # throwaway database, then drives it through DBIx::QuickORM->quick.
@@ -112,18 +111,43 @@ subtest transactions => sub {
     is(scalar($con->handle('users')->all), $after_commit, "rolled-back transaction did not persist");
 };
 
-subtest no_savepoints => sub {
-    # DuckDB has no savepoints, so a nested transaction (implemented as a
-    # savepoint) must croak rather than silently misbehave.
-    like(
-        dies {
-            $con->txn(sub {
-                $con->txn(sub { 1 });
-            });
-        },
-        qr/does not support savepoints/,
-        "nested transaction croaks: DuckDB has no savepoints",
-    );
+subtest joined_nested_transactions => sub {
+    my $users  = $con->handle('users');
+    my $before = $users->count;
+
+    $con->txn(sub {
+        $con->txn(sub {
+            my $inner = shift;
+            is($inner->boundary, 'joined', 'nested DuckDB transaction uses a joined boundary');
+            $users->insert({email => 'joined@b.com'});
+        });
+    });
+    is($users->count, $before + 1, 'successful joined work commits with its root');
+
+    $con->txn(sub {
+        my $error = dies {
+            $con->txn(sub { die "validation failed\n" })
+        };
+        like($error, qr/validation failed/, 'pre-work child failure is reported');
+        $users->insert({email => 'after-validation@b.com'});
+    });
+    is($users->count, $before + 2, 'pre-work child failure does not doom the root');
+
+    my $doomed = dies {
+        $con->txn(sub {
+            $users->insert({email => 'doomed@b.com'});
+            my $inner_error = dies {
+                $con->txn(sub {
+                    $users->count;
+                    die "failed after work\n";
+                });
+            };
+            like($inner_error, qr/failed after work/, 'post-work child failure is reported');
+            $users->count;
+        });
+    };
+    like($doomed, qr/rollback-only|joined nested transaction failed/, 'post-work failure dooms the root');
+    is($users->count, $before + 2, 'doomed root rolls back all of its writes');
 };
 
 done_testing;

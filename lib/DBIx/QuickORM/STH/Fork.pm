@@ -11,6 +11,7 @@ with 'DBIx::QuickORM::Role::Async';
 use Carp qw/croak/;
 use POSIX qw/WNOHANG/;
 use Cpanel::JSON::XS qw/decode_json/;
+use Scalar::Util qw/weaken/;
 
 use Object::HashBase qw{
     <connection
@@ -30,6 +31,8 @@ use Object::HashBase qw{
     +terminated
     +clean
     <sent_values
+    <row_scope
+    <row_epoch
 };
 
 =pod
@@ -120,6 +123,14 @@ cache). It is skipped if the child errored or its stream was truncated.
 
 The pipe object messages are read from.
 
+=item row_scope
+
+Weak reference to the base Row scope in which results are materialized.
+
+=item row_epoch
+
+Connection epoch captured when the forked statement was created.
+
 =back
 
 =head1 PUBLIC METHODS
@@ -159,12 +170,14 @@ sub init {
     croak "'pipe' is a required attribute"       unless $self->{+PIPE};
     croak "'connection' is a required attribute" unless $self->{+CONNECTION};
     croak "'source' is a required attribute"     unless $self->{+SOURCE};
+    $self->{+ROW_EPOCH} //= $self->{+ROW_SCOPE}->epoch if $self->{+ROW_SCOPE};
 
     # The process that owns this handle. If the owner forks again, the child
     # inherits this object; its destructor must not reap the child process,
     # signal it, or release the parent's fork slot. Guarded operations no-op
     # unless they run in the owning process.
     $self->{+OWNER_PID} //= $$;
+    weaken($self->{+ROW_SCOPE}) if $self->{+ROW_SCOPE};
 }
 
 =pod
@@ -266,7 +279,10 @@ set, a second row is an error.
 
 sub next {
     my $self = shift;
-    my $row  = $self->_next;
+    return undef if $self->done;
+    $self->connection->_assert_row_scope($self->row_scope, $self->row_epoch)
+        if defined $self->row_epoch;
+    my $row = $self->_next;
 
     if ($self->{+ONLY_ONE}) {
         # Finalize before throwing so the child is reaped and the connection's

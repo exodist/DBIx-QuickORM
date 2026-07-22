@@ -232,6 +232,7 @@ Delete the row from storage (requires a primary key).
 
 sub insert_or_save {
     my $self = shift;
+    $self->_assert_mutable;
 
     return $self->save(@_)   if $self->is_stored;
     return $self->insert(@_) if $self->has_pending;
@@ -241,6 +242,7 @@ sub insert_or_save {
 
 sub insert {
     my $self = shift;
+    $self->_assert_mutable;
 
     croak "This row is already in the database" if $self->is_stored;
     croak "This row has no data to write" unless $self->has_pending;
@@ -252,6 +254,7 @@ sub insert {
 
 sub save {
     my $self = shift;
+    $self->_assert_mutable;
 
     $self->check_pk;
     $self->check_sync;
@@ -347,6 +350,7 @@ sub follow {
     my $where = {};
     for my $set (zip($link->local_columns, $link->other_columns)) {
         my ($local, $other) = @$set;
+        $self->_require_detached_field($local);
         $where->{$other} = $self->field($local);
     }
 
@@ -396,6 +400,7 @@ sub siblings {    # This includes the original
         $fields = $link->local_columns;
     }
 
+    $self->_require_detached_field($_) for @$fields;
     my $where = +{map { $_ => $self->field($_) } @$fields};
     return $self->handle(where => $where);
 }
@@ -414,8 +419,6 @@ row or a pending raw/literal change to the field. Defined values are wrapped
 as L<DBIx::QuickORM::Raw>; undef remains SQL NULL. C<$pending> may supply a
 shared raw-pending snapshot when validating a composite link.
 
-=back
-
 =cut
 
 sub _stored_link_value {
@@ -430,8 +433,29 @@ sub _stored_link_value {
     croak "Cannot write the relationship: the row from '$source_name' has a pending raw value or SQL literal for link field '$field'; save or discard it before linking"
         if exists $pending->{$field};
 
+    $self->_require_detached_field($field);
     my $value = $self->raw_field($field);
     return defined($value) ? DBIx::QuickORM::Raw->new($value) : undef;
+}
+
+=pod
+
+=item $row->_require_detached_field($field)
+
+Croaks when a detached snapshot does not contain a field needed to resolve a
+relationship.
+
+=back
+
+=cut
+
+sub _require_detached_field {
+    my $self = shift;
+    my ($field) = @_;
+    return unless $self->_detached;
+    return if exists $self->stored_data->{$field};
+
+    croak "Cannot resolve a relationship through field '$field': the detached row snapshot did not fetch that field";
 }
 
 ####################
