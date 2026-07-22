@@ -6,6 +6,7 @@
     - Join, LiteralSource, and exact same-producer derived Handle sources now retain structure for their selected producer to render.
     - Row identity, relationships, lazy reads, and recovery use immutable producer-independent criteria outside caller conditions.
     - count(), upsert(), producer-owned literal writes, pagination, and distinct selection delegate their SQL to capable producers.
+    - Import the SQL::Abstract 2.000001 core and ExtraClauses baseline for the maintained Internal SQL builder.
     - Add default_sql_builder configuration; ORM-level instances are isolated per-connection prototypes while direct instances have exact single-connection ownership.
 
     SQL Producer Behavior Changes:

@@ -1,0 +1,63 @@
+SQL::Abstract 2.000001 import manifest
+======================================
+
+Source distribution:
+    SQL-Abstract-2.000001
+
+Canonical archive:
+    https://cpan.metacpan.org/authors/id/M/MS/MSTROUT/SQL-Abstract-2.000001.tar.gz
+
+SHA-256:
+    35a642662c349420d44be6e0ef7d8765ea743eb12ad14399aa3a232bb94e6e9a
+
+License:
+    Same terms as Perl 5. The distribution's LICENSE is preserved verbatim
+    as SQL-Abstract-2.000001.txt in this directory.
+
+Runtime files imported:
+    lib/SQL/Abstract.pm
+    lib/SQL/Abstract/Plugin/ExtraClauses.pm
+    lib/SQL/Abstract/Role/Plugin.pm
+
+Test-only helpers imported:
+    lib/SQL/Abstract/Test.pm
+    lib/SQL/Abstract/Tree.pm
+
+Tests imported:
+    t/00new.t
+    t/01generate.t
+    t/02where.t
+    t/03values.t
+    t/04modifiers.t
+    t/05in_between.t
+    t/06order_by.t
+    t/07subqueries.t
+    t/08special_ops.t
+    t/09refkind.t
+    t/20injection_guard.t
+    t/21op_ident.t
+    t/22op_value.t
+    t/23_is_X_value.t
+    t/24order_by_chunks.t
+    t/80extra_clauses.t
+
+Namespace substitution:
+    SQL::Abstract
+        DBIx::QuickORM::SQLBuilder::Internal::Engine
+
+Mechanical test adjustment:
+    Each imported test adds t/lib to @INC so the renamed test-only helpers
+    remain outside the shipped runtime library.
+
+Deliberately omitted:
+    lib/SQL/Abstract/Parts.pm
+    lib/SQL/Abstract/Formatter.pm
+    lib/SQL/Abstract/Reference.pm
+    lib/SQL/Abstract/Plugin/BangOverrides.pm
+    lib/DBIx/Class/**
+    Tree/formatter/parser/round-trip tests
+    DBIx::Class-specific tests
+
+The ExtraClauses plugin and its narrowly required role are temporary import
+scaffolding. QuickORM absorbs their selected behavior before removing the
+external plugin interface from the Internal engine.
