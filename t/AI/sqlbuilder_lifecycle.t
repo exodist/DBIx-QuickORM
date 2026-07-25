@@ -222,7 +222,7 @@ ok(!exists($internal_prototype->{expand}->{local_probe}), 'mutating a connection
 $internal_parallel->disconnect;
 
 my $other = DBIx::QuickORM->quick(credentials => {dsn => $dsn});
-isa_ok($other->default_sql_builder, 'DBIx::QuickORM::SQLBuilder::SQLAbstractPlus');
+isa_ok($other->default_sql_builder, 'DBIx::QuickORM::SQLBuilder::Internal');
 like(
     dies { my $handle = $other->handle('items')->sql_builder($explicit); return $handle },
     qr/already owned by another connection/,
@@ -256,7 +256,7 @@ ok(
         && !defined($other->{sql_builder_instances}->{$collected_id}),
     'the registry exposes a collected weak builder before its next use',
 );
-$other->_resolve_sql_builder('SQLAbstractPlus');
+$other->_resolve_sql_builder('Internal');
 ok(
     exists($other->{sql_builder_instances}->{$collected_id}),
     'a class-cache hit does not sweep the weak instance registry',

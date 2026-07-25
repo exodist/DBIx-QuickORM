@@ -73,9 +73,10 @@ meaning of two unrelated languages reliably.
 `SQLAbstract` and `SQLAbstractPlus` are public siblings over a private shared
 adapter. SQLAbstract accepts native SQL::Abstract structures for ordinary
 single-table CRUD and rejects QuickORM extensions. SQLAbstractPlus adds the
-stable QuickORM feature set and is the connection default. Keeping the narrow
-public class allows future native SQL::Abstract capabilities to be adopted
-without silently changing the established Plus language.
+stable QuickORM feature set and was the first connection default established
+by this boundary. Keeping the narrow public class allows future native
+SQL::Abstract capabilities to be adopted without silently changing the
+established Plus language.
 
 LiteralSQL accepts trusted SQL fragments and optional structured binds. It
 performs mechanical composition and generated-identifier quoting but does not
@@ -111,11 +112,11 @@ construction while giving dialect-dependent methods one authoritative context.
 
 ## Consequences
 
-The default application's familiar SQL::Abstract query syntax continues
-through SQLAbstractPlus. Code which explicitly chooses SQLAbstract receives
-the narrower contract and clear unsupported-operation errors for extensions.
-Internal provides a maintained in-tree choice, while LiteralSQL makes direct
-SQL fragment use possible without teaching Handle an SQL grammar.
+Internal later became the default while retaining familiar SQL::Abstract core
+query syntax. Code which explicitly chooses SQLAbstract receives the narrower
+contract and clear unsupported-operation errors for extensions;
+SQLAbstractPlus remains the external-engine migration choice. LiteralSQL makes
+direct SQL fragment use possible without teaching Handle an SQL grammar.
 
 Future projection and subquery work must enter the producer as semantic
 operation data or producer-owned language values. It must not add a universal

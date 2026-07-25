@@ -121,9 +121,9 @@ not require removing the engine.
 
 ## Consequences
 
-QuickORM gains a maintained renderer whose feature set can grow with the ORM
-while retaining familiar SQL::Abstract core input. The in-tree scope also
-permits focused simplification and future optional XS acceleration after
+QuickORM gains a maintained default renderer whose feature set can grow with
+the ORM while retaining familiar SQL::Abstract core input. The in-tree scope
+also permits focused simplification and future optional XS acceleration after
 profiling, without making XS necessary for correctness.
 
 The compatibility promise is narrower than arbitrary SQL::Abstract

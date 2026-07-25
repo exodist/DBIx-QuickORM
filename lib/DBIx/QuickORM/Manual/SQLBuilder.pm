@@ -73,7 +73,7 @@ other opaque references remain shared, so a custom producer must treat those
 prototype members as immutable or isolate them in its connection-copy hook.
 
 The connection default is
-L<DBIx::QuickORM::SQLBuilder::SQLAbstractPlus>.
+L<DBIx::QuickORM::SQLBuilder::Internal>.
 
 =head1 SHIPPED BUILDERS
 
@@ -90,7 +90,8 @@ uses ordinary SQL::Abstract structures:
 
     default_sql_builder 'Internal';
 
-Select it explicitly when an application wants the maintained in-tree engine.
+It is the default for new connections. Select SQLAbstractPlus explicitly when
+an application must retain that external engine while migrating.
 
 External SQL::Abstract plugins and legacy subclass-hook rewiring do not carry
 over. Applications that need an upstream SQL::Abstract object or deliberately
@@ -100,7 +101,7 @@ avoid QuickORM extensions should select SQLAbstract instead.
 
 L<DBIx::QuickORM::SQLBuilder::SQLAbstractPlus> accepts the established
 L<SQL::Abstract> condition and ordering language, plus QuickORM's stable
-extensions. It is the default and supports table CRUD, pagination, distinct
+extensions. It supports table CRUD, pagination, distinct
 selection, literal write values, joins, literal sources, compatible derived
 Handles, count, and upsert.
 

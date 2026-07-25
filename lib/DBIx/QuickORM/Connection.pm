@@ -147,7 +147,7 @@ Hashref of active "forked" queries.
 =item default_sql_builder
 
 Connection-owned default SQL builder, normally
-L<DBIx::QuickORM::SQLBuilder::SQLAbstractPlus>. Builder classes are cached per
+L<DBIx::QuickORM::SQLBuilder::Internal>. Builder classes are cached per
 connection and rebound when reconnect replaces the dialect.
 
 =item default_handle_class
@@ -205,7 +205,7 @@ sub init {
     $self->{+SQL_BUILDER_OWNER_TOKEN} = [];
     my $builder_config = $self->{+DEFAULT_SQL_BUILDER};
     $builder_config = $orm->default_sql_builder unless defined $builder_config;
-    $builder_config //= 'SQLAbstractPlus';
+    $builder_config //= 'Internal';
     $self->{+DEFAULT_SQL_BUILDER} = $self->_resolve_sql_builder($builder_config);
 
     $self->{+TRANSACTIONS} = [];

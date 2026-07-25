@@ -12,6 +12,7 @@
     - Add default_sql_builder configuration; ORM-level instances are isolated per-connection prototypes while direct instances have exact single-connection ownership.
 
     SQL Producer Behavior Changes:
+    - Internal is now the default SQL builder; SQLAbstract, SQLAbstractPlus, and LiteralSQL remain explicitly selectable.
     - SQLBuilder roles no longer supply constructors; concrete producers use Object::HashBase or another constructor-bearing base.
     - Remove qorm_where_for_row; builders must render mandatory criteria or reject the operation.
     - by_id() and by_ids() consistently replace an existing condition or bound row, while extra by_id() hash keys remain in the selected producer's condition language.

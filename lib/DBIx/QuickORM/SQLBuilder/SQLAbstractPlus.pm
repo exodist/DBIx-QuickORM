@@ -21,7 +21,8 @@ QuickORM's stable extensions. It preserves the historical default behavior:
 pagination and distinct selection, structural sources, literal write values,
 count, and dialect-assisted upsert.
 
-The connection uses this builder by default. The sibling
+Internal is the connection default. Select this builder explicitly when the
+external SQL::Abstract-backed compatibility language is wanted. The sibling
 L<DBIx::QuickORM::SQLBuilder::SQLAbstract> deliberately exposes a narrower
 upstream-native contract so future SQL::Abstract features can be adopted there
 without changing the stable extension language here.
