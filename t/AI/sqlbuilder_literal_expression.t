@@ -21,8 +21,8 @@ $dbh->disconnect;
 
 my $con      = DBIx::QuickORM->quick(credentials => {dsn => $dsn});
 my $base     = $con->handle('items');
-my $extended = $base->sql_builder('SQLAbstractPlus');
-my $builder  = $extended->sql_builder;
+my $internal = $base->sql_builder('Internal');
+my $builder  = $internal->sql_builder;
 
 subtest construction_and_binds => sub {
     my $structured = {
@@ -95,8 +95,8 @@ subtest construction_and_binds => sub {
 
 subtest handle_and_row_writes => sub {
     my $expr = $builder->literal(sql => '? + ?', binds => [4, 3]);
-    $extended->where({id => 1})->update({n => $expr});
-    is($base->by_id(1)->field('n'), 7, 'an explicit extended Handle executes its expression');
+    $internal->where({id => 1})->update({n => $expr});
+    is($base->by_id(1)->field('n'), 7, 'an explicit Internal Handle executes its expression');
 
     my $row      = $base->by_id(1);
     my $row_expr = $builder->literal(sql => 'n + ?', binds => [5]);
@@ -114,7 +114,7 @@ subtest handle_and_row_writes => sub {
 subtest producer_boundaries => sub {
     my $expr = $builder->literal(sql => '?', binds => [20]);
     like(
-        dies { $base->sql_builder('LiteralSQL')->where(['id = ?', 1])->update({n => $expr}) },
+        dies { $base->sql_builder('SQLAbstractPlus')->where({id => 1})->update({n => $expr}) },
         qr/different explicitly selected SQL builder/,
         'an explicit different producer rejects the expression',
     );
@@ -144,8 +144,8 @@ subtest reconnect_and_other_builders => sub {
     my $expr        = $builder->literal(sql => 'n + ?', binds => [1]);
     my $old_builder = $builder;
     $con->reconnect;
-    ref_is($extended->sql_builder, $old_builder, 'reconnect retains and rebinds the builder instance');
-    $extended->where({id => 1})->update({n => $expr});
+    ref_is($internal->sql_builder, $old_builder, 'reconnect retains and rebinds the builder instance');
+    $internal->where({id => 1})->update({n => $expr});
 
     for my $name (qw/SQLAbstractPlus LiteralSQL/) {
         my $handle = $base->sql_builder($name);

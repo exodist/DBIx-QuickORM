@@ -10,6 +10,7 @@ BEGIN {
 
 require DBIx::QuickORM;
 use DBIx::QuickORM::SQLBuilder::LiteralSQL;
+use DBIx::QuickORM::SQLBuilder::Internal;
 use DBIx::QuickORM::SQLBuilder::SQLAbstract;
 use DBIx::QuickORM::SQLBuilder::SQLAbstractPlus;
 
@@ -42,6 +43,17 @@ $dbh->disconnect;
 
 my $con      = DBIx::QuickORM->quick(credentials => {dsn => $dsn});
 my @builders = (
+    {
+        name    => 'Internal',
+        builder => DBIx::QuickORM::SQLBuilder::Internal->new,
+        where   => sub { my ($field, $value) = @_; return {$field => $value} },
+        caps    => [qw{
+            condition_composition count delete derived_sources distinct guard_analysis
+            insert internal_sql_builder join_sources literal_expressions literal_sources
+            literal_writes mandatory_criteria pagination select single_table_sources sqlabstract_native
+            sqlabstract_plus structural_sources update upsert where
+        }],
+    },
     {
         name    => 'LiteralSQL',
         builder => DBIx::QuickORM::SQLBuilder::LiteralSQL->new,
@@ -107,6 +119,14 @@ subtest common_table_crud => sub {
         is($con->handle('items')->by_id($id), undef, "$case->{name} deletes through its condition language");
         $id++;
     }
+};
+
+subtest internal_extension_dispatch => sub {
+    my $handle = $con->handle('items')->sql_builder('Internal');
+    is($handle->count, 2, 'Internal dispatches semantic count through its extension role');
+    my $row = $handle->upsert({id => 1, name => 'Internal upsert'});
+    is($row->field('name'), 'Internal upsert', 'Internal dispatches upsert through its extension role');
+    $handle->where({id => 1})->update({name => 'seed'});
 };
 
 subtest envelope_contract => sub {

@@ -14,6 +14,7 @@ BEGIN {
 
 require DBIx::QuickORM;
 use DBIx::QuickORM::SQLBuilder::LiteralSQL;
+use DBIx::QuickORM::SQLBuilder::Internal;
 use DBIx::QuickORM::SQLBuilder::SQLAbstractPlus;
 
 {
@@ -22,6 +23,15 @@ use DBIx::QuickORM::SQLBuilder::SQLAbstractPlus;
 
     sub new         { bless {builder => $_[1]}, $_[0] }
     sub sql_builder { $_[0]->{builder} }
+}
+
+{
+
+    package Local::NoConflictDialect;
+    use parent 'DBIx::QuickORM::Dialect';
+
+    sub dialect_name         { 'NoConflict' }
+    sub supports_on_conflict { 0 }
 }
 
 {
@@ -74,6 +84,44 @@ my ($direct_sqlabstract, @direct_sqlabstract_bind) =
     DBIx::QuickORM::SQLBuilder::SQLAbstractPlus->new->where({id => 3});
 like($direct_sqlabstract, qr/id = \?/, 'the upstream-backed facade renders direct calls');
 is(\@direct_sqlabstract_bind, [3], 'the upstream-backed facade keeps SQL::Abstract flat binds');
+
+my $internal = $base->sql_builder('Internal')->sql_builder;
+my $conflict = ['id' => {name => 'updated'}];
+my ($conflict_sql, @conflict_bind) = $internal->insert(
+    'items',
+    {id          => 7,         name      => 'inserted'},
+    {on_conflict => $conflict, returning => 'id'},
+);
+like(
+    $conflict_sql,
+    qr/INSERT INTO .*items.* ON CONFLICT \(.*id.*\) DO UPDATE SET .*name.* = \? RETURNING .*id/i,
+    'Internal renders structured on_conflict before returning',
+);
+is(\@conflict_bind, [7, 'inserted', 'updated'],    'conflict update binds follow insert binds');
+is($conflict,       ['id' => {name => 'updated'}], 'conflict input is not mutated');
+
+my $bad_value       = sub { return };
+my $failed_conflict = ['id' => {name => $bad_value}];
+ok(
+    dies { $internal->insert('items', {id => 10}, {on_conflict => $failed_conflict}) },
+    'an unsupported conflict value fails during rendering',
+);
+is($failed_conflict->[0], 'id', 'a failed conflict render leaves its target unchanged');
+ref_is($failed_conflict->[1]->{name}, $bad_value, 'a failed conflict render leaves its value unchanged');
+
+my ($nothing_sql) = $internal->insert('items', {id => 8}, {on_conflict => undef});
+like($nothing_sql, qr/ON CONFLICT DO NOTHING/i, 'undef on_conflict renders DO NOTHING');
+
+my $unsupported_dialect = Local::NoConflictDialect->new(dbh => $con->dbh, db_name => 'main');
+my $unsupported_builder = DBIx::QuickORM::SQLBuilder::Internal->new(dialect => $unsupported_dialect);
+like(
+    dies { $unsupported_builder->insert('items', {id => 9}, {on_conflict => undef}) },
+    qr/Dialect 'NoConflict' does not support on_conflict/,
+    'on_conflict fails before rendering on an unsupported dialect',
+);
+my $base_dialect = DBIx::QuickORM::Dialect->new(dbh => $con->dbh, db_name => 'main');
+ok(!$base_dialect->supports_on_conflict, 'the base dialect capability is conservative');
+ok($con->dialect->supports_on_conflict,  'SQLite explicitly reports on_conflict support');
 
 my $backtick_dialect = Local::BacktickDialect->new(dbh => $con->dbh, db_name => 'main');
 my $derived_quoting  = DBIx::QuickORM::SQLBuilder::LiteralSQL->new(dialect => $backtick_dialect);
@@ -149,6 +197,29 @@ ok(
     'ORM reconnect can reuse a blessed default-builder prototype',
 );
 $parallel_con->disconnect;
+
+my $internal_prototype = DBIx::QuickORM::SQLBuilder::Internal->new;
+my $internal_con       = DBIx::QuickORM->quick(
+    credentials         => {dsn => $dsn},
+    default_sql_builder => $internal_prototype,
+);
+my $internal_parallel = $internal_con->orm->connect;
+my $internal_one      = $internal_con->default_sql_builder;
+my $internal_two      = $internal_parallel->default_sql_builder;
+isnt(
+    refaddr($internal_one->{expand}),
+    refaddr($internal_prototype->{expand}),
+    'a connection copy owns its nested expander registry',
+);
+isnt(
+    refaddr($internal_one->{expand}),
+    refaddr($internal_two->{expand}),
+    'parallel connections own independent expander registries',
+);
+$internal_one->{expand}->{local_probe} = '_local_probe';
+ok(!exists($internal_two->{expand}->{local_probe}),       'mutating one private registry cannot affect another connection');
+ok(!exists($internal_prototype->{expand}->{local_probe}), 'mutating a connection copy cannot affect its ORM prototype');
+$internal_parallel->disconnect;
 
 my $other = DBIx::QuickORM->quick(credentials => {dsn => $dsn});
 isa_ok($other->default_sql_builder, 'DBIx::QuickORM::SQLBuilder::SQLAbstractPlus');

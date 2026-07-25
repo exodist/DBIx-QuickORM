@@ -68,14 +68,14 @@ instances can have different ownership, dialect, or extension state. Implicit
 cross-producer translation was rejected because it cannot preserve the
 meaning of two unrelated languages reliably.
 
-### Three shipped builders
+### Four shipped builders
 
 `SQLAbstract` and `SQLAbstractPlus` are public siblings over a private shared
 adapter. SQLAbstract accepts native SQL::Abstract structures for ordinary
 single-table CRUD and rejects QuickORM extensions. SQLAbstractPlus adds the
-stable QuickORM feature set and becomes the connection default. Keeping the
-narrow public class allows future native SQL::Abstract capabilities to be
-adopted without silently changing the established Plus language.
+stable QuickORM feature set and is the connection default. Keeping the narrow
+public class allows future native SQL::Abstract capabilities to be adopted
+without silently changing the established Plus language.
 
 LiteralSQL accepts trusted SQL fragments and optional structured binds. It
 performs mechanical composition and generated-identifier quoting but does not
@@ -88,6 +88,12 @@ Connection. Composed LiteralSQL fragments convert internal bind metadata back
 to the public structured-bind vocabulary, preserving raw values without a
 second field deflation.
 
+Internal is the maintained in-tree producer. It preserves SQL::Abstract
+2.000001's documented core language, absorbs ExtraClauses full-statement
+structures, and implements QuickORM's stable extensions and semantic JSON
+nodes. Its compatibility contract deliberately excludes external plugins,
+lazy parts, legacy subclass-hook rewiring, and undocumented object layout.
+
 Small roles implement structural Join/LiteralSource rendering, same-producer
 derived Handles, semantic count, and dialect-assisted upsert. An umbrella role
 composes them for SQLAbstractPlus and LiteralSQL. These roles provide stable
@@ -98,17 +104,18 @@ owned by one connection and retain that connection's dialect. A connection
 constructs and caches one instance per selected class. It may adopt an unbound
 instance or one already bound to its exact dialect; it rejects reuse across
 connections. Reconnect rebinds every retained builder before it is used again.
-Prototype configuration is copied structurally: plain hash and array
-containers are copied recursively, while blessed or otherwise opaque extension
-values remain shared by reference.
+Prototype configuration is copied structurally when an owned builder is
+created: plain hash and array containers are independent, while blessed or
+otherwise opaque extension values retain their identity. This avoids repeated
+construction while giving dialect-dependent methods one authoritative context.
 
 ## Consequences
 
 The default application's familiar SQL::Abstract query syntax continues
-through SQLAbstractPlus. Code which explicitly chooses SQLAbstract now receives
+through SQLAbstractPlus. Code which explicitly chooses SQLAbstract receives
 the narrower contract and clear unsupported-operation errors for extensions.
-LiteralSQL makes direct SQL fragment use possible without teaching Handle an
-SQL grammar.
+Internal provides a maintained in-tree choice, while LiteralSQL makes direct
+SQL fragment use possible without teaching Handle an SQL grammar.
 
 Future projection and subquery work must enter the producer as semantic
 operation data or producer-owned language values. It must not add a universal

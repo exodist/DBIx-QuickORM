@@ -24,8 +24,8 @@ DBIx::QuickORM::Role::SQLBuilder::SQLAbstractIntegration - QuickORM integration 
 
 Private engine-neutral integration used by the public
 L<DBIx::QuickORM::SQLBuilder::SQLAbstract> and
-L<DBIx::QuickORM::SQLBuilder::SQLAbstractPlus> builders and compatible in-tree
-engines. It translates ORM metadata into SQL::Abstract 2-compatible calls and
+L<DBIx::QuickORM::SQLBuilder::SQLAbstractPlus> builders and the Internal SQL
+builder. It translates ORM metadata into SQL::Abstract 2-compatible calls and
 normalizes their statement and bind results. Consumers provide an engine-call
 shim that temporarily requests columns-shaped binds without changing the
 engine's public constructor defaults. This role does not define which public

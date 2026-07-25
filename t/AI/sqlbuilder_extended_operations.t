@@ -109,8 +109,27 @@ subtest literal_upsert => sub {
     );
 };
 
-subtest scalar_upsert_returning => sub {
-    my $handle   = $con->handle('parents');
+subtest structural_internal_upsert => sub {
+    my $handle  = $con->handle('parents')->sql_builder('Internal');
+    my $builder = $handle->sql_builder;
+    my $sql     = $builder->qorm_upsert(
+        source    => $handle->source,
+        insert    => {id => 5, name => 'five'},
+        returning => [qw/id name/],
+    );
+
+    like(
+        $sql->{statement},
+        qr/\AINSERT .* ON CONFLICT .* DO UPDATE SET .* RETURNING .*\z/i,
+        'Internal renders conflict and returning clauses in one structural statement',
+    );
+    is(() = $sql->{statement} =~ m/\bRETURNING\b/gi, 1, 'Internal emits exactly one RETURNING clause');
+    is(
+        [map { $_->{value} } @{$sql->{bind}}],
+        [5, 'five', 'five'],
+        'Internal preserves insert binds before structural conflict-update binds',
+    );
+
     my $plus     = DBIx::QuickORM::SQLBuilder::SQLAbstractPlus->new(dialect => $con->dialect);
     my $plus_sql = $plus->qorm_upsert(
         source    => $handle->source,

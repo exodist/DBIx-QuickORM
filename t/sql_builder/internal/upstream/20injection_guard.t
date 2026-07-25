@@ -3,53 +3,64 @@
 use lib q{t/lib};
 use strict;
 use warnings;
-use Test::More;
+use Test2::V0;
 use Test::Exception;
 use DBIx::QuickORM::SQLBuilder::Internal::Engine::Test import => ['is_same_sql_bind'];
 use DBIx::QuickORM::SQLBuilder::Internal::Engine;
 
-my $sqla = DBIx::QuickORM::SQLBuilder::Internal::Engine->new;
+my $sqla   = DBIx::QuickORM::SQLBuilder::Internal::Engine->new;
 my $sqla_q = DBIx::QuickORM::SQLBuilder::Internal::Engine->new(quote_char => '"');
 
-throws_ok( sub {
-  $sqla->select(
-    'foo',
-    [ 'bar' ],
-    { 'bobby; tables' => 'bar' },
-  );
-}, qr/Possible SQL injection attempt/, 'Injection thwarted on unquoted column' );
+throws_ok(
+    sub {
+        $sqla->select(
+            'foo',
+            ['bar'],
+            {'bobby; tables' => 'bar'},
+        );
+    },
+    qr/Possible SQL injection attempt/,
+    'Injection thwarted on unquoted column'
+);
 
 my ($sql, @bind) = $sqla_q->select(
-  'foo',
-  [ 'bar' ],
-  { 'bobby; tables' => 'bar' },
+    'foo',
+    ['bar'],
+    {'bobby; tables' => 'bar'},
 );
 
-is_same_sql_bind (
-  $sql, \@bind,
-  'SELECT "bar" FROM "foo" WHERE ( "bobby; tables" = ? )',
-  [ 'bar' ],
-  'Correct sql with quotes on'
+is_same_sql_bind(
+    $sql, \@bind,
+    'SELECT "bar" FROM "foo" WHERE ( "bobby; tables" = ? )',
+    ['bar'],
+    'Correct sql with quotes on'
 );
-
 
 for ($sqla, $sqla_q) {
 
-  throws_ok( sub {
-    $_->select(
-      'foo',
-      [ 'bar' ],
-      { x => { 'bobby; tables' => 'y' } },
+    throws_ok(
+        sub {
+            $_->select(
+                'foo',
+                ['bar'],
+                {x => {'bobby; tables' => 'y'}},
+            );
+        },
+        qr/Possible SQL injection attempt/,
+        'Injection thwarted on top level op'
     );
-  }, qr/Possible SQL injection attempt/, 'Injection thwarted on top level op');
 
-  throws_ok( sub {
-    $_->select(
-      'foo',
-      [ 'bar' ],
-      { x => { '<' => { "-go\ndo some harm" => 'y' } } },
+    throws_ok(
+        sub {
+            $_->select(
+                'foo',
+                ['bar'],
+                {x => {'<' => {"-go\ndo some harm" => 'y'}}},
+            );
+        },
+        qr/Possible SQL injection attempt/,
+        'Injection thwarted on chained functions'
     );
-  }, qr/Possible SQL injection attempt/, 'Injection thwarted on chained functions');
 }
 
 done_testing;

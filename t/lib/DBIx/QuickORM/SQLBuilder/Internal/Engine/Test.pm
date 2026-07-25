@@ -1,6 +1,6 @@
 # Derived from SQL::Abstract 2.000001; mechanically renamed for QuickORM on 2026-07-22.
 # Original authorship and license terms are retained below and in LICENSES.
-package DBIx::QuickORM::SQLBuilder::Internal::Engine::Test; # see doc at end of file
+package DBIx::QuickORM::SQLBuilder::Internal::Engine::Test;    # see doc at end of file
 
 use strict;
 use warnings;
@@ -10,39 +10,41 @@ use Test::Deep ();
 use DBIx::QuickORM::SQLBuilder::Internal::Engine::Tree;
 
 {
-  my $class;
-  if ($class = $ENV{SQL_ABSTRACT_TEST_AGAINST}) {
-    my $mod = join('/', split '::', $class).".pm";
-    require $mod;
-    eval qq{sub DBIx::QuickORM::SQLBuilder::Internal::Engine () { "\Q${class}\E" }; 1}
-      or die "Failed to create const sub for ${class}: $@";
-  }
-  if ($ENV{SQL_ABSTRACT_TEST_EXPAND_STABILITY}) {
-    $class ||= do { require DBIx::QuickORM::SQLBuilder::Internal::Engine; 'DBIx::QuickORM::SQLBuilder::Internal::Engine' };
-    my $orig = $class->can('expand_expr');
-    require Data::Dumper::Concise;
-    my $wrapped = sub {
-      my ($self, @args) = @_;
-      my $e1 = $self->$orig(@args);
-      return $e1 if our $Stab_Check_Rec;
-      local $Stab_Check_Rec = 1;
-      my $e2 = $self->$orig($e1);
-      my ($d1, $d2) = map Data::Dumper::Concise::Dumper($_), $e1, $e2;
-      (our $tb)->is_eq(
-        $d2, $d1,
-        'expand_expr stability ok'
-      ) or do {
-        require Path::Tiny;
-        Path::Tiny->new('e1')->spew($d1);
-        Path::Tiny->new('e2')->spew($d2);
-        system('diff -u e1 e2 1>&2');
-        die "Differences between e1 and e2, bailing out";
-      };
-      return $e1;
-    };
-    no strict 'refs'; no warnings 'redefine';
-    *{"${class}::expand_expr"} = $wrapped;
-  }
+    my $class;
+    if ($class = $ENV{SQL_ABSTRACT_TEST_AGAINST}) {
+        my $mod = join('/', split '::', $class) . ".pm";
+        require $mod;
+        eval qq{sub DBIx::QuickORM::SQLBuilder::Internal::Engine () { "\Q${class}\E" }; 1}
+            or die "Failed to create const sub for ${class}: $@";
+    }
+    if ($ENV{SQL_ABSTRACT_TEST_EXPAND_STABILITY}) {
+        $class ||= do { require DBIx::QuickORM::SQLBuilder::Internal::Engine; 'DBIx::QuickORM::SQLBuilder::Internal::Engine' };
+        my $orig = $class->can('expand_expr');
+        require Data::Dumper::Concise;
+        my $wrapped = sub {
+            my ($self, @args) = @_;
+            my $e1 = $self->$orig(@args);
+            return $e1 if our $Stab_Check_Rec;
+            local $Stab_Check_Rec = 1;
+            my $e2 = $self->$orig($e1);
+            my ($d1, $d2) = map Data::Dumper::Concise::Dumper($_), $e1, $e2;
+            (our $tb)->is_eq(
+                $d2, $d1,
+                'expand_expr stability ok'
+                )
+                or do {
+                require Path::Tiny;
+                Path::Tiny->new('e1')->spew($d1);
+                Path::Tiny->new('e2')->spew($d2);
+                system('diff -u e1 e2 1>&2');
+                die "Differences between e1 and e2, bailing out";
+                };
+            return $e1;
+        };
+        no strict 'refs';
+        no warnings 'redefine';
+        *{"${class}::expand_expr"} = $wrapped;
+    }
 }
 
 our @EXPORT_OK = qw(
@@ -53,249 +55,235 @@ our @EXPORT_OK = qw(
 
 my $sqlat = DBIx::QuickORM::SQLBuilder::Internal::Engine::Tree->new;
 
-our $case_sensitive = 0;
-our $parenthesis_significant = 0;
+our $case_sensitive           = 0;
+our $parenthesis_significant  = 0;
 our $order_by_asc_significant = 0;
 
-our $sql_differ; # keeps track of differing portion between SQLs
-our $tb; # not documented, but someone might be overriding it anyway
+our $sql_differ;    # keeps track of differing portion between SQLs
+our $tb;            # not documented, but someone might be overriding it anyway
 
 sub _unpack_arrayrefref {
 
-  my @args;
-  for (1,2) {
-    my $chunk = shift @_;
+    my @args;
+    for (1, 2) {
+        my $chunk = shift @_;
 
-    if (ref $chunk eq 'REF' and ref $$chunk eq 'ARRAY') {
-      my ($sql, @bind) = @$$chunk;
-      push @args, ($sql, \@bind);
+        if (ref $chunk eq 'REF' and ref $$chunk eq 'ARRAY') {
+            my ($sql, @bind) = @$$chunk;
+            push @args, ($sql, \@bind);
+        }
+        else {
+            push @args, $chunk, shift @_;
+        }
+
     }
-    else {
-      push @args, $chunk, shift @_;
-    }
 
-  }
+    # maybe $msg and ... stuff
+    push @args, @_;
 
-  # maybe $msg and ... stuff
-  push @args, @_;
-
-  @args;
+    @args;
 }
 
 sub is_same_sql_bind {
-  my ($sql1, $bind_ref1, $sql2, $bind_ref2, $msg) = &_unpack_arrayrefref;
+    my ($sql1, $bind_ref1, $sql2, $bind_ref2, $msg) = &_unpack_arrayrefref;
 
-  # compare
-  my $same_sql  = eq_sql($sql1, $sql2);
-  my $same_bind = eq_bind($bind_ref1, $bind_ref2);
+    # compare
+    my $same_sql  = eq_sql($sql1, $sql2);
+    my $same_bind = eq_bind($bind_ref1, $bind_ref2);
 
-  # call Test::Builder::ok
-  my $tb = $tb || __PACKAGE__->builder;
-  my $ret = $tb->ok($same_sql && $same_bind, $msg);
+    # call Test::Builder::ok
+    my $tb  = $tb || __PACKAGE__->builder;
+    my $ret = $tb->ok($same_sql && $same_bind, $msg);
 
-  # add debugging info
-  if (!$same_sql) {
-    _sql_differ_diag($sql1, $sql2);
-  }
-  if (!$same_bind) {
-    _bind_differ_diag($bind_ref1, $bind_ref2);
-  }
+    # add debugging info
+    if (!$same_sql) {
+        _sql_differ_diag($sql1, $sql2);
+    }
+    if (!$same_bind) {
+        _bind_differ_diag($bind_ref1, $bind_ref2);
+    }
 
-  # pass ok() result further
-  return $ret;
+    # pass ok() result further
+    return $ret;
 }
 
 sub is_same_sql {
-  my ($sql1, $sql2, $msg) = @_;
+    my ($sql1, $sql2, $msg) = @_;
 
-  # compare
-  my $same_sql = eq_sql($sql1, $sql2);
+    # compare
+    my $same_sql = eq_sql($sql1, $sql2);
 
-  # call Test::Builder::ok
-  my $tb = $tb || __PACKAGE__->builder;
-  my $ret = $tb->ok($same_sql, $msg);
+    # call Test::Builder::ok
+    my $tb  = $tb || __PACKAGE__->builder;
+    my $ret = $tb->ok($same_sql, $msg);
 
-  # add debugging info
-  if (!$same_sql) {
-    _sql_differ_diag($sql1, $sql2);
-  }
+    # add debugging info
+    if (!$same_sql) {
+        _sql_differ_diag($sql1, $sql2);
+    }
 
-  # pass ok() result further
-  return $ret;
+    # pass ok() result further
+    return $ret;
 }
 
 sub is_same_bind {
-  my ($bind_ref1, $bind_ref2, $msg) = @_;
+    my ($bind_ref1, $bind_ref2, $msg) = @_;
 
-  # compare
-  my $same_bind = eq_bind($bind_ref1, $bind_ref2);
+    # compare
+    my $same_bind = eq_bind($bind_ref1, $bind_ref2);
 
-  # call Test::Builder::ok
-  my $tb = $tb || __PACKAGE__->builder;
-  my $ret = $tb->ok($same_bind, $msg);
+    # call Test::Builder::ok
+    my $tb  = $tb || __PACKAGE__->builder;
+    my $ret = $tb->ok($same_bind, $msg);
 
-  # add debugging info
-  if (!$same_bind) {
-    _bind_differ_diag($bind_ref1, $bind_ref2);
-  }
+    # add debugging info
+    if (!$same_bind) {
+        _bind_differ_diag($bind_ref1, $bind_ref2);
+    }
 
-  # pass ok() result further
-  return $ret;
+    # pass ok() result further
+    return $ret;
 }
 
 sub dumper {
-  # FIXME
-  # if we save the instance, we will end up with $VARx references
-  # no time to figure out how to avoid this (Deepcopy is *not* an option)
-  require Data::Dumper;
-  Data::Dumper->new([])->Terse(1)->Indent(1)->Useqq(1)->Deparse(1)->Quotekeys(0)->Sortkeys(1)->Maxdepth(0)
-    ->Values([@_])->Dump;
+    # FIXME
+    # if we save the instance, we will end up with $VARx references
+    # no time to figure out how to avoid this (Deepcopy is *not* an option)
+    require Data::Dumper;
+    Data::Dumper->new([])->Terse(1)->Indent(1)->Useqq(1)->Deparse(1)->Quotekeys(0)->Sortkeys(1)->Maxdepth(0)->Values([@_])->Dump;
 }
 
-sub diag_where{
-  my $tb = $tb || __PACKAGE__->builder;
-  $tb->diag("Search term:\n" . &dumper);
+sub diag_where {
+    my $tb = $tb || __PACKAGE__->builder;
+    $tb->diag("Search term:\n" . &dumper);
 }
 
 sub _sql_differ_diag {
-  my $sql1 = shift || '';
-  my $sql2 = shift || '';
+    my $sql1 = shift || '';
+    my $sql2 = shift || '';
 
-  my $tb = $tb || __PACKAGE__->builder;
+    my $tb = $tb || __PACKAGE__->builder;
 
-  if (my $profile = $ENV{SQL_ABSTRACT_TEST_TREE_PROFILE}) {
-    my $sqlat = DBIx::QuickORM::SQLBuilder::Internal::Engine::Tree->new(profile => $profile);
-    $_ = $sqlat->format($_) for ($sql1, $sql2);
-  }
+    if (my $profile = $ENV{SQL_ABSTRACT_TEST_TREE_PROFILE}) {
+        my $sqlat = DBIx::QuickORM::SQLBuilder::Internal::Engine::Tree->new(profile => $profile);
+        $_ = $sqlat->format($_) for ($sql1, $sql2);
+    }
 
-  $tb->${\($tb->in_todo ? 'note' : 'diag')} (
-       "SQL expressions differ\n"
-      ." got: $sql1\n"
-      ."want: $sql2\n"
-      ."\nmismatch around\n$sql_differ\n"
-  );
+    $tb->${\($tb->in_todo ? 'note' : 'diag')}("SQL expressions differ\n" . " got: $sql1\n" . "want: $sql2\n" . "\nmismatch around\n$sql_differ\n");
 }
 
 sub _bind_differ_diag {
-  my ($bind_ref1, $bind_ref2) = @_;
+    my ($bind_ref1, $bind_ref2) = @_;
 
-  my $tb = $tb || __PACKAGE__->builder;
-  $tb->${\($tb->in_todo ? 'note' : 'diag')} (
-    "BIND values differ " . dumper({ got => $bind_ref1, want => $bind_ref2 })
-  );
+    my $tb = $tb || __PACKAGE__->builder;
+    $tb->${\($tb->in_todo ? 'note' : 'diag')}("BIND values differ " . dumper({got => $bind_ref1, want => $bind_ref2}));
 }
 
 sub eq_sql_bind {
-  my ($sql1, $bind_ref1, $sql2, $bind_ref2) = &_unpack_arrayrefref;
+    my ($sql1, $bind_ref1, $sql2, $bind_ref2) = &_unpack_arrayrefref;
 
-  return eq_sql($sql1, $sql2) && eq_bind($bind_ref1, $bind_ref2);
+    return eq_sql($sql1, $sql2) && eq_bind($bind_ref1, $bind_ref2);
 }
 
-
-sub eq_bind { goto &Test::Deep::eq_deeply };
+sub eq_bind { goto &Test::Deep::eq_deeply }
 
 sub eq_sql {
-  my ($sql1, $sql2) = @_;
+    my ($sql1, $sql2) = @_;
 
-  # parse
-  my $tree1 = $sqlat->parse($sql1);
-  my $tree2 = $sqlat->parse($sql2);
+    # parse
+    my $tree1 = $sqlat->parse($sql1);
+    my $tree2 = $sqlat->parse($sql2);
 
-  undef $sql_differ;
-  return 1 if _eq_sql($tree1, $tree2);
+    undef $sql_differ;
+    return 1 if _eq_sql($tree1, $tree2);
 }
 
 sub _eq_sql {
-  my ($left, $right) = @_;
+    my ($left, $right) = @_;
 
-  # one is defined the other not
-  if ((defined $left) xor (defined $right)) {
-    $sql_differ = sprintf ("[%s] != [%s]\n", map { defined $_ ? $sqlat->unparse($_) : 'N/A' } ($left, $right) );
-    return 0;
-  }
-
-  # one is undefined, then so is the other
-  elsif (not defined $left) {
-    return 1;
-  }
-
-  # both are empty
-  elsif (@$left == 0 and @$right == 0) {
-    return 1;
-  }
-
-  # one is empty
-  if (@$left == 0 or @$right == 0) {
-    $sql_differ = sprintf ("left: %s\nright: %s\n", map { @$_ ? $sqlat->unparse($_) : 'N/A'} ($left, $right) );
-    return 0;
-  }
-
-  # one is a list, the other is an op with a list
-  elsif (ref $left->[0] xor ref $right->[0]) {
-    $sql_differ = sprintf ("[%s] != [%s]\nleft: %s\nright: %s\n", map
-      { ref $_ ? $sqlat->unparse($_) : $_ }
-      ($left->[0], $right->[0], $left, $right)
-    );
-    return 0;
-  }
-
-  # both are lists
-  elsif (ref $left->[0]) {
-    for (my $i = 0; $i <= $#$left or $i <= $#$right; $i++ ) {
-      if (not _eq_sql ($left->[$i], $right->[$i]) ) {
-        if (! $sql_differ or $sql_differ !~ /left\:\s .+ right:\s/xs) {
-          $sql_differ ||= '';
-          $sql_differ .= "\n" unless $sql_differ =~ /\n\z/;
-          $sql_differ .= sprintf ("left: %s\nright: %s\n", map { $sqlat->unparse($_) } ($left, $right) );
-        }
+    # one is defined the other not
+    if ((defined $left) xor (defined $right)) {
+        $sql_differ = sprintf("[%s] != [%s]\n", map { defined $_ ? $sqlat->unparse($_) : 'N/A' } ($left, $right));
         return 0;
-      }
-    }
-    return 1;
-  }
-
-  # both are ops
-  else {
-
-    # unroll parenthesis if possible/allowed
-    unless ($parenthesis_significant) {
-      $sqlat->_parenthesis_unroll($_) for $left, $right;
     }
 
-    # unroll ASC order by's
-    unless ($order_by_asc_significant) {
-      $sqlat->_strip_asc_from_order_by($_) for $left, $right;
+    # one is undefined, then so is the other
+    elsif (not defined $left) {
+        return 1;
     }
 
-    if ($left->[0] ne $right->[0]) {
-      $sql_differ = sprintf "OP [$left->[0]] != [$right->[0]] in\nleft: %s\nright: %s\n",
-        $sqlat->unparse($left),
-        $sqlat->unparse($right)
-      ;
-      return 0;
+    # both are empty
+    elsif (@$left == 0 and @$right == 0) {
+        return 1;
     }
 
-    # literals have a different arg-sig
-    elsif ($left->[0] eq '-LITERAL') {
-      (my $l = " $left->[1][0] " ) =~ s/\s+/ /g;
-      (my $r = " $right->[1][0] ") =~ s/\s+/ /g;
-      my $eq = $case_sensitive ? $l eq $r : uc($l) eq uc($r);
-      $sql_differ = "[$l] != [$r]\n" if not $eq;
-      return $eq;
+    # one is empty
+    if (@$left == 0 or @$right == 0) {
+        $sql_differ = sprintf("left: %s\nright: %s\n", map { @$_ ? $sqlat->unparse($_) : 'N/A' } ($left, $right));
+        return 0;
     }
 
-    # if operators are identical, compare operands
+    # one is a list, the other is an op with a list
+    elsif (ref $left->[0] xor ref $right->[0]) {
+        $sql_differ = sprintf("[%s] != [%s]\nleft: %s\nright: %s\n", map { ref $_ ? $sqlat->unparse($_) : $_ } ($left->[0], $right->[0], $left, $right));
+        return 0;
+    }
+
+    # both are lists
+    elsif (ref $left->[0]) {
+        for (my $i = 0; $i <= $#$left or $i <= $#$right; $i++) {
+            if (not _eq_sql($left->[$i], $right->[$i])) {
+                if (!$sql_differ or $sql_differ !~ /left\:\s .+ right:\s/xs) {
+                    $sql_differ ||= '';
+                    $sql_differ .= "\n" unless $sql_differ =~ /\n\z/;
+                    $sql_differ .= sprintf("left: %s\nright: %s\n", map { $sqlat->unparse($_) } ($left, $right));
+                }
+                return 0;
+            }
+        }
+        return 1;
+    }
+
+    # both are ops
     else {
-      my $eq = _eq_sql($left->[1], $right->[1]);
-      $sql_differ ||= sprintf ("left: %s\nright: %s\n", map { $sqlat->unparse($_) } ($left, $right) ) if not $eq;
-      return $eq;
+
+        # unroll parenthesis if possible/allowed
+        unless ($parenthesis_significant) {
+            $sqlat->_parenthesis_unroll($_) for $left, $right;
+        }
+
+        # unroll ASC order by's
+        unless ($order_by_asc_significant) {
+            $sqlat->_strip_asc_from_order_by($_) for $left, $right;
+        }
+
+        if ($left->[0] ne $right->[0]) {
+            $sql_differ = sprintf "OP [$left->[0]] != [$right->[0]] in\nleft: %s\nright: %s\n",
+                $sqlat->unparse($left),
+                $sqlat->unparse($right);
+            return 0;
+        }
+
+        # literals have a different arg-sig
+        elsif ($left->[0] eq '-LITERAL') {
+            (my $l = " $left->[1][0] ")  =~ s/\s+/ /g;
+            (my $r = " $right->[1][0] ") =~ s/\s+/ /g;
+            my $eq = $case_sensitive ? $l eq $r : uc($l) eq uc($r);
+            $sql_differ = "[$l] != [$r]\n" if not $eq;
+            return $eq;
+        }
+
+        # if operators are identical, compare operands
+        else {
+            my $eq = _eq_sql($left->[1], $right->[1]);
+            $sql_differ ||= sprintf("left: %s\nright: %s\n", map { $sqlat->unparse($_) } ($left, $right)) if not $eq;
+            return $eq;
+        }
     }
-  }
 }
 
 sub parse { $sqlat->parse(@_) }
 1;
-
 
 __END__
 

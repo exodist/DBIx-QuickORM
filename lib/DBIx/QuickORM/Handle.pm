@@ -1440,10 +1440,10 @@ handle that uses a new row.
 Can be used to get the fields of a handle, or to create a clone of the
 handle that uses the new fields.
 
-The selected SQL builder owns the field-expression language. With the default
-SQLAbstractPlus builder, a plain string is a database column and is quoted as an
-identifier; a scalar reference is literal SQL. LiteralSQL instead treats field
-values as trusted SQL fragments.
+The selected SQL builder owns the field-expression language. With
+SQL::Abstract-compatible builders such as Internal and SQLAbstractPlus, a plain
+string is a database column and is quoted as an identifier; a scalar reference
+is literal SQL. LiteralSQL instead treats field values as trusted SQL fragments.
 
 B<Changed in 0.000026:> plain-string fields are now quoted. Previously a bare
 string was emitted verbatim and could carry raw SQL (and SQL injection); it is
@@ -1495,11 +1495,12 @@ Get the pending operation target, or create a clone with a new target set.
 Can be used to get the order_by of a handle, or to create a clone of the
 handle that uses the new order_by.
 
-The selected SQL builder owns the ordering language. With the default SQLAbstractPlus
-builder, each plain string is a database column (optionally
-C<alias.column>) and is quoted as an identifier. Use SQL::Abstract's hash form
-(C<< {-desc => 'name'} >>) or a scalar-reference literal for an explicit
-expression. LiteralSQL treats ordering values as trusted SQL fragments.
+The selected SQL builder owns the ordering language. With SQL::Abstract-
+compatible builders such as Internal and SQLAbstractPlus, each plain string is
+a database column (optionally C<alias.column>) and is quoted as an identifier.
+Use SQL::Abstract's hash form (C<< {-desc => 'name'} >>) or a scalar-reference
+literal for an explicit expression. LiteralSQL treats ordering values as
+trusted SQL fragments.
 
 B<Changed in 0.000026:> plain-string entries are now quoted. Previously a bare
 string was emitted verbatim, so C<'name DESC'> or C<'COUNT(*)'> ran as raw SQL
@@ -2530,8 +2531,8 @@ These will either insert or update the row depending on if it already exists in
 the database.
 
 The selected SQL builder must implement semantic upsert. The pure
-C<SQLAbstract> builder does not and croaks; C<SQLAbstractPlus> and
-C<LiteralSQL> implement it.
+C<SQLAbstract> builder does not and croaks; C<Internal>, C<SQLAbstractPlus>,
+and C<LiteralSQL> implement it.
 
 Depending on SQL dialect  it will usually result in a sql statement like one of these:
 

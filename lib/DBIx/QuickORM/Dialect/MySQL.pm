@@ -155,6 +155,60 @@ sub supports_type {
 
 =pod
 
+=item $bool = $dialect->supports_json_operation($operation)
+
+=item $sql = $dialect->json_bind_expression($placeholder)
+
+=item @values = $dialect->json_path_bind_values(\@path)
+
+=item $sql = $dialect->json_path_expression(%params)
+
+=item $sql = $dialect->json_contains_expression($document, $value)
+
+Render MySQL-family JSON operations. MariaDB keeps canonical JSON text rather
+than using MySQL's native JSON cast, but implements extraction, existence, and
+containment through its compatible JSON functions.
+
+=cut
+
+sub supports_json_operation {
+    my $self = shift;
+    my ($operation) = @_;
+    return grep { $operation eq $_ } qw/values extract extract_text path_exists containment/;
+}
+
+sub json_bind_expression {
+    my $self = shift;
+    my ($placeholder) = @_;
+    return $placeholder if $self->dialect_name eq 'MySQL::MariaDB';
+    return "CAST($placeholder AS JSON)";
+}
+
+sub json_path_bind_values {
+    my $self = shift;
+    my ($path) = @_;
+    return $self->_json_path_string($path);
+}
+
+sub json_path_expression {
+    my $self    = shift;
+    my %params  = @_;
+    my $path    = $params{placeholders}->[0];
+    my $extract = "JSON_EXTRACT($params{document}, $path)";
+    return "JSON_UNQUOTE($extract)" if $params{operation} eq 'extract_text';
+    return "JSON_CONTAINS_PATH($params{document}, 'one', $path)"
+        if $params{operation} eq 'path_exists';
+    return $extract;
+}
+
+sub json_contains_expression {
+    my $self = shift;
+    my ($document, $value) = @_;
+    return "JSON_CONTAINS($document, $value)";
+}
+
+=pod
+
 =back
 
 =cut
@@ -342,6 +396,11 @@ sub db_vendor {
 =item $sql = $dialect->upsert_statement($pk)
 
 Returns the MySQL upsert clause C<ON DUPLICATE KEY UPDATE>.
+
+=item $bool = $dialect->supports_on_conflict
+
+Returns false. MySQL-family upserts use C<upsert_statement> rather than
+Internal's structured C<ON CONFLICT> form.
 
 =back
 

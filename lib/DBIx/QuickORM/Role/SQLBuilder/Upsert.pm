@@ -82,8 +82,8 @@ sub qorm_upsert {
         returning   => $returning,
         primary_key => $pk,
         )
-        if $self->can('_qorm_structural_upsert')
-        && $dialect->supports_on_conflict;
+        if $dialect->supports_on_conflict
+        && $self->can('_qorm_structural_upsert');
 
     my $envelope = $self->qorm_insert(%params, insert => $data);
 

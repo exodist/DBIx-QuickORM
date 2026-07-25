@@ -98,7 +98,7 @@ subtest standard_outer_join_spelling => sub {
 
 subtest dotted_column_names_remain_single_identifiers => sub {
     my $handle = $con->handle('dot_users')->left_join('dot_posts');
-    for my $name (qw/SQLAbstractPlus LiteralSQL/) {
+    for my $name (qw/Internal LiteralSQL/) {
         my $selected = $handle->sql_builder($name);
         my $sql      = $selected->sql_builder->qorm_select(
             source => $handle->source,

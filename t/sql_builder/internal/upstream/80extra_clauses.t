@@ -3,32 +3,32 @@
 use lib q{t/lib};
 use strict;
 use warnings;
-use Test::More;
-use DBIx::QuickORM::SQLBuilder::Internal::Engine::Test import => [ qw(is_same_sql_bind is_same_sql) ];
+use Test2::V0;
+use DBIx::QuickORM::SQLBuilder::Internal::Engine::Test import => [qw(is_same_sql_bind is_same_sql)];
 use DBIx::QuickORM::SQLBuilder::Internal::Engine;
 
-my $sqlac = DBIx::QuickORM::SQLBuilder::Internal::Engine->new->plugin('+ExtraClauses');
+my $sqlac = DBIx::QuickORM::SQLBuilder::Internal::Engine->new;
 
-is_deeply(
-  [ $sqlac->statement_list ],
-  [ sort qw(select update insert delete) ],
+is(
+    [$sqlac->_qorm_engine_statement_list],
+    [sort qw(select update insert delete)],
 );
 
 my ($sql, @bind) = $sqlac->select({
-  select => [ qw(artist.id artist.name), { -json_agg => 'cd' } ],
-  from => [
-    { artists => { -as => 'artist' } },
-    -join => [ cds => as => 'cd' => on => { 'cd.artist_id' => 'artist.id' } ],
-  ],
-  where => { 'artist.genres', => { '@>', { -value => [ 'Rock' ] } } },
-  order_by => 'artist.name',
-  group_by => 'artist.id',
-  having => { '>' => [ { -count => 'cd.id' }, 3 ] }
+    select => [qw(artist.id artist.name), {-json_agg => 'cd'}],
+    from   => [
+        {artists => {-as => 'artist'}},
+        -join => [cds => as => 'cd' => on => {'cd.artist_id' => 'artist.id'}],
+    ],
+    where    => {'artist.genres', => {'@>', {-value => ['Rock']}}},
+    order_by => 'artist.name',
+    group_by => 'artist.id',
+    having   => {'>' => [{-count => 'cd.id'}, 3]}
 });
 
 is_same_sql_bind(
-  $sql, \@bind,
-  q{
+    $sql, \@bind,
+    q{
     SELECT artist.id, artist.name, JSON_AGG(cd)
     FROM artists AS artist JOIN cds AS cd ON cd.artist_id = artist.id
     WHERE artist.genres @> ?
@@ -36,221 +36,225 @@ is_same_sql_bind(
     HAVING COUNT(cd.id) > ?
     ORDER BY artist.name
   },
-  [ [ 'Rock' ], 3 ]
+    [['Rock'], 3]
 );
 
 ($sql) = $sqlac->select({
-  select => [ 'a' ],
-  from => [ { -values => [ [ 1, 2 ], [ 3, 4 ] ] }, -as => [ qw(t a b) ] ],
+    select => ['a'],
+    from   => [{-values => [[1, 2], [3, 4]]}, -as => [qw(t a b)]],
 });
 
 is_same_sql($sql, q{SELECT a FROM (VALUES (1, 2), (3, 4)) AS t(a,b)});
 
 ($sql) = $sqlac->update({
-  update => 'employees',
-  set => { sales_count => { sales_count => { '+', \1 } } },
-  from => 'accounts',
-  where => {
-    'accounts.name' => { '=' => \"'Acme Corporation'" },
-    'employees.id' => { -ident => 'accounts.sales_person' },
-  }
+    update => 'employees',
+    set    => {sales_count => {sales_count => {'+', \1}}},
+    from   => 'accounts',
+    where  => {
+        'accounts.name' => {'='    => \"'Acme Corporation'"},
+        'employees.id'  => {-ident => 'accounts.sales_person'},
+    }
 });
 
 is_same_sql(
-  $sql,
-  q{UPDATE employees SET sales_count = sales_count + 1 FROM accounts
+    $sql,
+    q{UPDATE employees SET sales_count = sales_count + 1 FROM accounts
     WHERE accounts.name = 'Acme Corporation'
     AND employees.id = accounts.sales_person
   }
 );
 
 ($sql) = $sqlac->update({
-  update => [ qw(tab1 tab2) ],
-  set => {
-    'tab1.column1' => { -ident => 'value1' },
-    'tab1.column2' => { -ident => 'value2' },
-  },
-  where => { 'tab1.id' => { -ident => 'tab2.id' } },
+    update => [qw(tab1 tab2)],
+    set    => {
+        'tab1.column1' => {-ident => 'value1'},
+        'tab1.column2' => {-ident => 'value2'},
+    },
+    where => {'tab1.id' => {-ident => 'tab2.id'}},
 });
 
 is_same_sql(
-  $sql,
-  q{UPDATE tab1, tab2 SET tab1.column1 = value1, tab1.column2 = value2
+    $sql,
+    q{UPDATE tab1, tab2 SET tab1.column1 = value1, tab1.column2 = value2
      WHERE tab1.id = tab2.id}
 );
 
 is_same_sql(
-  $sqlac->delete({
-    from => 'x',
-    using => 'y',
-    where => { 'x.id' => { -ident => 'y.x_id' } }
-  }),
-  q{DELETE FROM x USING y WHERE x.id = y.x_id}
+    $sqlac->delete({
+        from  => 'x',
+        using => 'y',
+        where => {'x.id' => {-ident => 'y.x_id'}}
+    }),
+    q{DELETE FROM x USING y WHERE x.id = y.x_id}
 );
 
 is_same_sql(
-  $sqlac->select({
-    select => [ 'x.*', 'y.*' ],
-    from => [ 'x', -join => [ 'y', using => 'y_id' ] ],
-  }),
-  q{SELECT x.*, y.* FROM x JOIN y USING (y_id)},
+    $sqlac->select({
+        select => ['x.*', 'y.*'],
+        from   => ['x',   -join => ['y', using => 'y_id']],
+    }),
+    q{SELECT x.*, y.* FROM x JOIN y USING (y_id)},
 );
 
 is_same_sql(
-  $sqlac->select({
-    select => 'x.*',
-    from => [ { -select => { select => '*', from => 'y' } }, -as => 'x' ],
-  }),
-  q{SELECT x.* FROM (SELECT * FROM y) AS x},
+    $sqlac->select({
+        select => 'x.*',
+        from   => [{-select => {select => '*', from => 'y'}}, -as => 'x'],
+    }),
+    q{SELECT x.* FROM (SELECT * FROM y) AS x},
 );
 
 is_same_sql(
-  $sqlac->insert({
-    into => 'foo',
-    select => { select => '*', from => 'bar' }
-  }),
-  q{INSERT INTO foo SELECT * FROM bar}
+    $sqlac->insert({
+        into   => 'foo',
+        select => {select => '*', from => 'bar'}
+    }),
+    q{INSERT INTO foo SELECT * FROM bar}
 );
 
 ($sql, @bind) = $sqlac->insert({
-  into => 'eh',
-  rowvalues => [ [ 1, 2 ], [ 3, 4 ], [ 5, 6 ] ]
+    into      => 'eh',
+    rowvalues => [[1, 2], [3, 4], [5, 6]]
 });
 
 is_same_sql_bind(
-  $sql, \@bind,
-  q{INSERT INTO eh VALUES (?, ?), (?, ?), (?, ?)},
-  [ 1..6 ],
+    $sql, \@bind,
+    q{INSERT INTO eh VALUES (?, ?), (?, ?), (?, ?)},
+    [1 .. 6],
 );
 
 is_same_sql(
-  $sqlac->select({
-    select => '*',
-    from => 'foo',
-    where => { -not_exists => {
-      -select => {
-        select => \1,
-        from => 'bar',
-        where => { 'foo.id' => { -ident => 'bar.foo_id' } }
-      },
-    } },
-  }),
-  q{SELECT * FROM foo
+    $sqlac->select({
+        select => '*',
+        from   => 'foo',
+        where  => {
+            -not_exists => {
+                -select => {
+                    select => \1,
+                    from   => 'bar',
+                    where  => {'foo.id' => {-ident => 'bar.foo_id'}}
+                },
+            }
+        },
+    }),
+    q{SELECT * FROM foo
     WHERE NOT EXISTS (SELECT 1 FROM bar WHERE foo.id = bar.foo_id)},
 );
 
 is_same_sql(
-  $sqlac->select({
-    select => '*',
-    from => 'foo',
-    where => { id => {
-      '=' => { -select => { select => { -max => 'id' }, from => 'foo' } }
-    } },
-  }),
-  q{SELECT * FROM foo WHERE id = (SELECT MAX(id) FROM foo)},
+    $sqlac->select({
+        select => '*',
+        from   => 'foo',
+        where  => {id => {'=' => {-select => {select => {-max => 'id'}, from => 'foo'}}}},
+    }),
+    q{SELECT * FROM foo WHERE id = (SELECT MAX(id) FROM foo)},
 );
 
 {
-  my $sqlac = $sqlac->clone
-                    ->clauses_of(
-                        select => (
-                          $sqlac->clauses_of('select'),
-                          qw(limit offset),
-                        )
-                      );
+    ($sql, @bind) = $sqlac->select({
+        select => '*',
+        from   => 'foo',
+        limit  => 10,
+        offset => 20,
+    });
 
-  ($sql, @bind) = $sqlac->select({
-    select => '*',
-    from => 'foo',
-    limit => 10,
-    offset => 20,
-  });
-
-  is_same_sql_bind(
-    $sql, \@bind,
-    q{SELECT * FROM foo LIMIT ? OFFSET ?}, [ 10, 20 ]
-  );
+    is_same_sql_bind(
+        $sql,                                  \@bind,
+        q{SELECT * FROM foo LIMIT ? OFFSET ?}, [10, 20]
+    );
 }
 
 $sql = $sqlac->select({
-  select => { -as => [ \1, 'x' ] },
-  union => { -select => { select => { -as => [ \2, 'x' ] } } },
-  order_by => { -desc => 'x' },
+    select   => {-as     => [\1, 'x']},
+    union    => {-select => {select => {-as => [\2, 'x']}}},
+    order_by => {-desc   => 'x'},
 });
 
 is_same_sql(
-  $sql,
-  q{(SELECT 1 AS x) UNION (SELECT 2 AS x) ORDER BY x DESC},
+    $sql,
+    q{(SELECT 1 AS x) UNION (SELECT 2 AS x) ORDER BY x DESC},
 );
 
 $sql = $sqlac->select({
-  select => '*',
-  from => 'foo',
-  except => { -select => { select => '*', from => 'foo_exclusions' } }
+    select => '*',
+    from   => 'foo',
+    except => {-select => {select => '*', from => 'foo_exclusions'}}
 });
 
 is_same_sql(
-  $sql,
-  q{(SELECT * FROM foo) EXCEPT (SELECT * FROM foo_exclusions)},
+    $sql,
+    q{(SELECT * FROM foo) EXCEPT (SELECT * FROM foo_exclusions)},
 );
 
 $sql = $sqlac->select({
-  with => [ foo => { -select => { select => \1 } } ],
-  select => '*',
-  from => 'foo'
+    with   => [foo => {-select => {select => \1}}],
+    select => '*',
+    from   => 'foo'
 });
 
 is_same_sql(
-  $sql,
-  q{WITH foo AS (SELECT 1) SELECT * FROM foo},
+    $sql,
+    q{WITH foo AS (SELECT 1) SELECT * FROM foo},
 );
 
 $sql = $sqlac->update({
-  _ => [ 'tree_table', -join => {
-      to => { -select => {
-        with_recursive => [
-          [ tree_with_path => qw(id parent_id path) ],
-          { -select => {
-              _ => [
-                qw(id parent_id),
-                { -as => [
-                  { -cast => { -as => [ id => char => 255 ] } },
-                  'path'
-                ] },
-              ],
-              from => 'tree_table',
-              where => { parent_id => undef },
-              union_all => {
+    _ => [
+        'tree_table',
+        -join => {
+            to => {
                 -select => {
-                  _ => [ qw(t.id t.parent_id),
-                         { -as => [
-                             { -concat => [ 'r.path', \q{'/'}, 't.id' ] },
-                             'path',
-                         ] },
-                       ],
-                  from => [
-                    tree_table => -as => t =>
-                    -join => {
-                      to => 'tree_with_path',
-                      as => 'r',
-                      on => { 't.parent_id' => 'r.id' },
-                    },
-                  ],
-               } },
-          } },
-        ],
-        select => '*',
-        from => 'tree_with_path'
-      } },
-      as => 'tree',
-      on => { 'tree.id' => 'tree_with_path.id' },
-  } ],
-  set => { path => { -ident => [ qw(tree path) ] } },
+                    with_recursive => [
+                        [tree_with_path => qw(id parent_id path)],
+                        {
+                            -select => {
+                                _ => [
+                                    qw(id parent_id),
+                                    {
+                                        -as => [
+                                            {-cast => {-as => [id => char => 255]}},
+                                            'path'
+                                        ]
+                                    },
+                                ],
+                                from      => 'tree_table',
+                                where     => {parent_id => undef},
+                                union_all => {
+                                    -select => {
+                                        _ => [
+                                            qw(t.id t.parent_id),
+                                            {
+                                                -as => [
+                                                    {-concat => ['r.path', \q{'/'}, 't.id']},
+                                                    'path',
+                                                ]
+                                            },
+                                        ],
+                                        from => [
+                                            tree_table => -as => t => -join => {
+                                                to => 'tree_with_path',
+                                                as => 'r',
+                                                on => {'t.parent_id' => 'r.id'},
+                                            },
+                                        ],
+                                    }
+                                },
+                            }
+                        },
+                    ],
+                    select => '*',
+                    from   => 'tree_with_path'
+                }
+            },
+            as => 'tree',
+            on => {'tree.id' => 'tree_with_path.id'},
+        }
+    ],
+    set => {path => {-ident => [qw(tree path)]}},
 });
 
 is_same_sql(
-  $sql,
-  q{
+    $sql,
+    q{
     UPDATE tree_table JOIN (
       WITH RECURSIVE tree_with_path(id, parent_id, path) AS (
         (
@@ -272,46 +276,45 @@ is_same_sql(
   },
 );
 
-
 ($sql, @bind) = $sqlac->insert({
-  with => [
-    faculty => {
-      -select => {
-        _ => [qw /p.person p.email/],
-        from => [ person => -as => 'p' ],
+    with => [
+        faculty => {
+            -select => {
+                _     => [qw /p.person p.email/],
+                from  => [person => -as => 'p'],
+                where => {
+                    'p.person_type'        => 'faculty',
+                    'p.person_status'      => {'!=' => 'pending'},
+                    'p.default_license_id' => undef,
+                },
+            },
+        },
+        grandfather => {
+            -insert => {
+                into   => 'license',
+                fields => [qw(kind expires_on valid_from)],
+                select => {
+                    select => [\(qw('grandfather' '2017-06-30' '2016-07-01'))],
+                    from   => 'faculty',
+                },
+                returning => 'license_id',
+            }
+        },
+    ],
+    into   => 'license_person',
+    fields => [qw(person_id license_id)],
+    select => {
+        _     => ['person_id', 'license_id'],
+        from  => ['grandfather'],
         where => {
-          'p.person_type' => 'faculty',
-          'p.person_status' => { '!=' => 'pending' },
-          'p.default_license_id' => undef,
+            'a.index' => {-ident => 'b.index'},
         },
-      },
     },
-    grandfather => {
-      -insert => {
-        into => 'license',
-        fields => [ qw(kind expires_on valid_from) ],
-        select => {
-          select => [\(qw('grandfather' '2017-06-30' '2016-07-01'))],
-          from => 'faculty',
-        },
-        returning => 'license_id',
-      }
-    },
-  ],
-  into => 'license_person',
-  fields => [ qw(person_id license_id) ],
-  select => {
-    _ => ['person_id', 'license_id'],
-    from => ['grandfather'],
-    where => {
-      'a.index' => { -ident => 'b.index' },
-    },
-  },
 });
 
 is_same_sql_bind(
-  $sql, \@bind,
-  q{
+    $sql, \@bind,
+    q{
     WITH faculty AS (
       SELECT p.person, p.email FROM person AS p
       WHERE (
@@ -326,78 +329,75 @@ is_same_sql_bind(
     ) INSERT INTO license_person (person_id, license_id)
       SELECT person_id, license_id FROM grandfather WHERE a.index = b.index
   },
-  [ qw(pending faculty) ],
+    [qw(pending faculty)],
 );
 
-
 ($sql, @bind) = $sqlac->delete({
-  with => [
-    instructors => {
-      -select => {
-        _ => [qw/p.person_id email default_license_id/],
-        from => [
-          person => -as => 'p',
-          -join => {
-            to => 'license_person',
-            as => 'lp',
-            on => { 'lp.person_id' => 'p.person_id' },
-          },
-          -join => {
-            to => 'license',
-            as => 'l',
-            on => { 'l.license_id' => 'lp.license_id' },
-          },
-        ],
-        where => {
-          'p.person_type' => 'faculty',
-          'p.person_status' => { '!=' => 'pending' },
-          'l.kind' => 'pending',
+    with => [
+        instructors => {
+            -select => {
+                _    => [qw/p.person_id email default_license_id/],
+                from => [
+                    person => -as => 'p',
+                    -join  => {
+                        to => 'license_person',
+                        as => 'lp',
+                        on => {'lp.person_id' => 'p.person_id'},
+                    },
+                    -join => {
+                        to => 'license',
+                        as => 'l',
+                        on => {'l.license_id' => 'lp.license_id'},
+                    },
+                ],
+                where => {
+                    'p.person_type'   => 'faculty',
+                    'p.person_status' => {'!=' => 'pending'},
+                    'l.kind'          => 'pending',
+                },
+                group_by => [qw/ p.person_id /],
+                having   => {'>' => [{-count => 'l.license_id'}, 1]}
+            },
         },
-        group_by => [qw/ p.person_id /],
-        having => { '>' => [ { -count => 'l.license_id' }, 1 ] }
-      },
-    },
-    deletable_licenses => {
-      -select => {
-        _ => [qw/lp.ctid lp.person_id lp.license_id/],
-        from => [
-          instructors => -as => 'i',
-          -join => {
-            to => 'license_person',
-            as => 'lp',
-            on => { 'lp.person_id' => 'i.person_id' },
-          },
-          -join => {
-            to => 'license',
-            as => 'l',
-            on => { 'l.license_id' => 'lp.license_id' },
-          },
-        ],
-        where => {
-          'lp.license_id' => {
-            '<>' => {-ident => 'i.default_license_id'}
-          },
-          'l.kind' => 'pending',
+        deletable_licenses => {
+            -select => {
+                _    => [qw/lp.ctid lp.person_id lp.license_id/],
+                from => [
+                    instructors => -as => 'i',
+                    -join       => {
+                        to => 'license_person',
+                        as => 'lp',
+                        on => {'lp.person_id' => 'i.person_id'},
+                    },
+                    -join => {
+                        to => 'license',
+                        as => 'l',
+                        on => {'l.license_id' => 'lp.license_id'},
+                    },
+                ],
+                where => {
+                    'lp.license_id' => {'<>' => {-ident => 'i.default_license_id'}},
+                    'l.kind'        => 'pending',
+                },
+            },
         },
-      },
-    },
-  ],
-  from => 'license_person',
-  where => {
-    ctid => { -in =>
-      {
-        -select => {
-          _ => ['ctid'],
-          from => 'deletable_licenses',
+    ],
+    from  => 'license_person',
+    where => {
+        ctid => {
+            -in => {
+                -select => {
+                    _    => ['ctid'],
+                    from => 'deletable_licenses',
+                }
+            }
         }
-      }
     }
-  }
 });
 
 is_same_sql_bind(
-  $sql, \@bind,
-  q{
+    $sql, \@bind,
+    q{
     with instructors as (
       select p.person_id, email, default_license_id
       from person as p
@@ -421,44 +421,44 @@ is_same_sql_bind(
       (select ctid from deletable_licenses)
     )
   },
-  [qw(
+    [qw(
     pending pending faculty 1 pending
     )]
 );
 
 ($sql, @bind) = $sqlac->update({
-  _ => ['survey'],
-  set => {
-    license_id => { -ident => 'info.default_license_id' },
-  },
-  from => [
-    -select => {
-      select => [qw( s.survey_id p.default_license_id p.person_id)],
-      from => [
-        person => -as => 'p',
-        -join => {
-          to => 'class',
-          as => 'c',
-          on => { 'c.faculty_id' => 'p.person_id' },
-        },
-        -join => {
-          to => 'survey',
-          as => 's',
-          on => { 's.class_id' => 'c.class_id' },
-        },
-      ],
-      where => { 'p.institution_id' => { -value => 15031 } },
+    _   => ['survey'],
+    set => {
+        license_id => {-ident => 'info.default_license_id'},
     },
-    -as => 'info',
-  ],
-  where => {
-    'info.survey_id' => { -ident => 'survey.survey_id' },
-  }
+    from => [
+        -select => {
+            select => [qw( s.survey_id p.default_license_id p.person_id)],
+            from   => [
+                person => -as => 'p',
+                -join  => {
+                    to => 'class',
+                    as => 'c',
+                    on => {'c.faculty_id' => 'p.person_id'},
+                },
+                -join => {
+                    to => 'survey',
+                    as => 's',
+                    on => {'s.class_id' => 'c.class_id'},
+                },
+            ],
+            where => {'p.institution_id' => {-value => 15031}},
+        },
+        -as => 'info',
+    ],
+    where => {
+        'info.survey_id' => {-ident => 'survey.survey_id'},
+    }
 });
 
 is_same_sql_bind(
-  $sql, \@bind,
-  q{
+    $sql, \@bind,
+    q{
     update survey
     set license_id=info.default_license_id
     from (
@@ -470,7 +470,7 @@ is_same_sql_bind(
     ) AS info
     where info.survey_id=survey.survey_id
   },
-  [qw(
+    [qw(
     15031
     )]
 );

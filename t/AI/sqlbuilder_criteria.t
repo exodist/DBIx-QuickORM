@@ -81,7 +81,7 @@ subtest relationships_and_compound_identity_are_builder_independent => sub {
     is([map { $_->{id} } @children], [10, 11], 'follow applies both relationship criteria under LiteralSQL');
 
     my $next_id = 13;
-    for my $name (qw/SQLAbstractPlus LiteralSQL/) {
+    for my $name (qw/Internal SQLAbstractPlus LiteralSQL/) {
         like(
             dies {
                 $parent->follow($link)->sql_builder($name)->upsert({
@@ -146,7 +146,7 @@ subtest relationships_and_compound_identity_are_builder_independent => sub {
 
     my $child    = $con->handle('compound_children')->by_id(10);
     my @siblings = $child->siblings([qw/parent_a parent_b/])->sql_builder($literal)->order_by('id')->data_only->all;
-    is([map { $_->{id} } @siblings], [10, 11, 13, 14], 'siblings applies both equality records under LiteralSQL');
+    is([map { $_->{id} } @siblings], [10, 11, 13, 14, 15], 'siblings applies both equality records under LiteralSQL');
     like(
         dies { $child->siblings([qw/parent_a parent_b/])->insert({id => 31, name => 'sibling'}) },
         qr/unrelated mandatory criteria/,

@@ -46,7 +46,8 @@ The builder for one Handle is selected in this order:
 
 =over 4
 
-=item 1. An explicit C<< $handle->sql_builder($builder) >>.
+=item 1. An explicit C<< $handle->sql_builder($builder) >>, where C<$builder>
+is a class name or instance.
 
 =item 2. A top-level blessed language value whose C<sql_builder> method
 advertises a builder.
@@ -56,9 +57,11 @@ advertises a builder.
 =back
 
 Only top-level language values advertise builders; QuickORM does not walk
-arbitrary user structures. If several top-level values advertise different
-builders, selection croaks. Setting an explicit builder resolves the conflict.
-The same rule applies when C<and> or C<or> composes two conditions.
+arbitrary user structures. Builder-owned structured literal expressions are
+also recognized directly in structural insert and update maps. If values
+advertise different builders, selection croaks. Setting an explicit builder
+must agree with every structured literal expression. The same rule applies
+when C<and> or C<or> composes two conditions.
 
 Short class names are resolved under C<DBIx::QuickORM::SQLBuilder>. A name
 already under that prefix is unchanged, and a leading C<+> selects an external
@@ -73,6 +76,25 @@ The connection default is
 L<DBIx::QuickORM::SQLBuilder::SQLAbstractPlus>.
 
 =head1 SHIPPED BUILDERS
+
+=head2 Internal
+
+L<DBIx::QuickORM::SQLBuilder::Internal> is the maintained in-tree builder. It
+preserves SQL::Abstract 2.000001 core query structures, includes structural
+full-statement support, and implements QuickORM's stable source, count,
+upsert, literal-write, and JSON extensions. Its dialect-bound operations fail
+before returning SQL when the active database lacks the required capability.
+
+Internal is a practical replacement for SQLAbstractPlus when an application
+uses ordinary SQL::Abstract structures:
+
+    default_sql_builder 'Internal';
+
+Select it explicitly when an application wants the maintained in-tree engine.
+
+External SQL::Abstract plugins and legacy subclass-hook rewiring do not carry
+over. Applications that need an upstream SQL::Abstract object or deliberately
+avoid QuickORM extensions should select SQLAbstract instead.
 
 =head2 SQLAbstractPlus
 
@@ -134,6 +156,80 @@ LiteralSQL supports the same structural source, count, upsert, pagination,
 distinct-selection, and literal-write extensions as SQLAbstractPlus. It does
 not infer facts from opaque SQL for CAS diagnostics.
 
+=head1 STRUCTURED WRITE EXPRESSIONS
+
+Internal, SQLAbstractPlus, and LiteralSQL can construct an unambiguous trusted
+SQL value for a structural insert or update:
+
+    my $handle  = $connection->handle('documents');
+    my $builder = $handle->sql_builder;
+    my $expr = $builder->literal(
+        sql   => 'coalesce(?, payload)',
+        binds => [
+            {
+                field          => 'payload',
+                value          => $replacement,
+                representation => 'ordinary',
+            },
+        ],
+    );
+
+    $handle->where({id => $id})->update({payload => $expr});
+    $row->literal_field(payload => $expr);
+    $row->save;
+
+C<sql> is a trusted plain string or scalar reference. Each bind is a plain
+untyped value or a hash with C<value>, optional C<field>, C<representation>
+(C<ordinary> or C<raw>), and optional C<bind_args>. SQL text is opaque:
+QuickORM does not parse it or translate identifiers written inside it.
+
+The expression is immutable and belongs to the exact connection-owned builder
+which created it. A different explicitly selected builder or another
+connection rejects it. Reconnect keeps it usable because the connection
+rebinds the same builder instance. The pure SQLAbstract builder deliberately
+does not implement this extension.
+
+=head1 INTERNAL JSON LANGUAGE
+
+Internal has a semantic JSON value and portable structured-path operations:
+
+    $handle->insert({
+        id      => 1,
+        payload => {-json => {active => 1}},
+    });
+
+    my $where = {
+        -json_path_exists => [payload => ['customer', 'name']],
+    };
+
+    my $json = {
+        -json_extract => [payload => ['orders', {index => 0}]],
+    };
+
+    my $text = {
+        -json_extract_text => [payload => ['customer', 'name']],
+    };
+
+C<-json> accepts any Perl JSON value and binds its canonical encoding without
+requiring Mojo values or APIs. The path nodes take a document field or
+expression and a path array. C<< {index => 0} >> explicitly selects an array
+index and C<< {key => '0'} >> explicitly selects an object key, including a
+digit-only key. For convenience, digit-only plain scalars remain indexes and
+other plain scalars remain object keys. Extraction as JSON preserves a present
+JSON null, while C<-json_extract_text> returns the database's scalar/text view.
+C<-json_path_exists> distinguishes a present JSON null from a missing path.
+
+Containment uses this form:
+
+    {-json_contains => [payload => {active => 1}]}
+
+PostgreSQL JSONB, MySQL, and MariaDB support it with their documented native
+semantics. SQLite croaks because it has no equivalent containment operation;
+DuckDB containment remains disabled until equivalent semantics are established.
+Other path operations render through the active dialect or croak before SQL is
+returned. The structured-literal API remains the escape hatch for
+database-specific JSON construction and mutation.
+
 =head1 THE PRODUCER CONTRACT
 
 A builder consumes L<DBIx::QuickORM::Role::SQLBuilder>. The role supplies
@@ -167,25 +263,26 @@ The operation entry points are:
 
 Each statement operation receives named semantic inputs. Common inputs are
 C<source>, opaque C<where> and C<order_by> values, mandatory C<criteria>,
-C<fields>, C<limit>, C<offset>, and C<distinct>. Write operations also receive
-structural C<insert>, C<update>, or C<returning> data as applicable. A producer
-should reject any input it cannot implement.
+C<fields>, C<limit>, C<offset>, and C<distinct>. Write operations
+also receive structural C<insert>, C<update>, or C<returning> data as
+applicable. A producer should reject any input it cannot implement.
 
-C<qorm_and> and C<qorm_or> compose two values in the producer's own language.
+C<qorm_and> and C<qorm_or> compose values in the producer's own language.
 C<qorm_where> renders a standalone condition when the producer supports that
-operation. Builders are query-stateless but connection-owned: each connection
-caches one instance of a selected class, and that instance retains the
-connection's current dialect. Reconnect rebinds retained builders before they
-are used again.
+operation. Query construction remains stateless, but the connection owns each
+builder it adopts and binds the builder's read-only C<dialect> attribute.
+Reconnect replaces that attribute before the builder is used again.
 
 =head2 Capabilities
 
 C<qorm_capabilities> returns a fresh hashref of descriptive true capability
-names. C<qorm_supports($name)> checks one name. Capabilities are useful for
-introspection and diagnostics, but Handle does not preflight them before
-calling an operation. The method call and its result remain authoritative.
+names. C<qorm_supports($name)> checks one name. A builder may read its bound
+dialect to report connection-specific support. Capabilities are
+useful for introspection and diagnostics, but Handle does not preflight them
+before calling an operation. The method call and its result remain
+authoritative.
 
-The three shipped builders report an exact, tested capability set. Extension
+The shipped builders report an exact, tested capability set. Extension
 roles add capability names when they are consumed. Custom builders should
 override C<_qorm_capability_names> with the semantics they actually support.
 
@@ -235,22 +332,23 @@ Handle binds values in C<param> order using the structured metadata.
 
 =head2 Result names
 
-C<qorm_row_to_orm($source, \%row)> maps fetched database names to ORM field
-names. Unknown result names pass through. A collision croaks rather than
-silently dropping a value. A custom producer can override this method when it
-has a different result-shaping or driver-specific naming contract.
+C<qorm_row_to_orm($source, \%row)> maps fetched database
+names to ORM field names. Unknown result names pass through. A collision
+croaks rather than silently dropping a value. A custom producer can override
+this method when it has a different result-shaping or driver-specific naming
+contract.
 
 =head2 CAS guard analysis
 
-C<qorm_analyze_guard($source, $condition)> may return mandatory equality facts
-which the condition necessarily implies. QuickORM uses these facts only for
-CAS diagnostics and state synchronization; the original condition is always
-sent to the producer unchanged.
+C<qorm_analyze_guard($source, $condition)> may return
+mandatory equality facts which the condition necessarily implies. QuickORM
+uses these facts only for CAS diagnostics and state synchronization; the
+original condition is always sent to the producer unchanged.
 
-The SQL::Abstract builders conservatively recognize direct equality and
-C<-and> structures. They omit operator, disjunction, and otherwise uncertain
-facts. LiteralSQL returns no analysis because parsing trusted SQL is outside
-its contract.
+Internal and the SQL::Abstract builders conservatively recognize direct
+equality and C<-and> structures. They omit operator, disjunction, and otherwise
+uncertain facts. LiteralSQL returns no analysis because parsing trusted SQL is
+outside its contract.
 
 =head1 MANDATORY CRITERIA
 
@@ -330,14 +428,29 @@ Builds C<COUNT(*)> or a producer-quoted single-column distinct identity count.
 
 Adds the active dialect's conflict clause to a structural insert.
 
+=item L<DBIx::QuickORM::Role::SQLBuilder::LiteralExpressions>
+
+Constructs producer-owned trusted expressions with structured binds.
+
+=item L<DBIx::QuickORM::Role::SQLBuilder::InternalJSON>
+
+Defines Internal's semantic JSON value, path, and containment nodes.
+
+=item L<DBIx::QuickORM::Role::SQLBuilder::SQLAbstractIntegration>
+
+Provides the private engine-neutral bridge used by SQL::Abstract-compatible
+producers.
+
 =back
 
-L<DBIx::QuickORM::Role::SQLBuilder::QuickORMExtensions> composes all four.
-These roles do not define an opaque condition or expression language. Their
-consumer supplies the operation, identifier-quoting, trusted-expression,
-dialect, envelope, and capability hooks named in each role's C<requires>
-declaration. A custom producer can consume individual roles or implement
-equivalent behavior itself.
+L<DBIx::QuickORM::Role::SQLBuilder::QuickORMExtensions> composes the four
+source, derived-source, count, and upsert roles listed first. These roles do
+not define an opaque condition or expression language. Their consumer supplies
+the operation, identifier-quoting, trusted-expression, dialect, envelope, and
+capability hooks named in each role's C<requires> declaration. A custom
+producer can consume individual roles or implement equivalent behavior itself.
+The Internal engine's expander, renderer, clause, and statement registries are
+private implementation state and are not a plugin surface.
 
 =head1 A PARTIAL CUSTOM BUILDER
 
@@ -388,6 +501,8 @@ extension.
 =item L<DBIx::QuickORM::SQLBuilder::SQLAbstract>
 
 =item L<DBIx::QuickORM::SQLBuilder::LiteralSQL>
+
+=item L<DBIx::QuickORM::SQLBuilder::Internal>
 
 =item L<DBIx::QuickORM::Role::Source>
 

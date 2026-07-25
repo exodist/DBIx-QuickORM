@@ -8,7 +8,7 @@ use Test2::V0;
 
 require DBIx::QuickORM::SQLBuilder::SQLAbstract;
 require DBIx::QuickORM::SQLBuilder::Criteria;
-require DBIx::QuickORM::SQLBuilder::SQLAbstractPlus;
+require DBIx::QuickORM::SQLBuilder::Internal;
 
 {
 
@@ -47,7 +47,7 @@ subtest mandatory_criteria_require_source_metadata => sub {
     my $criteria = DBIx::QuickORM::SQLBuilder::Criteria->from_hash({id => 1});
     like(
         dies {
-            DBIx::QuickORM::SQLBuilder::SQLAbstractPlus->new->qorm_where(
+            DBIx::QuickORM::SQLBuilder::Internal->new->qorm_where(
                 source   => 'people',
                 criteria => $criteria,
             );

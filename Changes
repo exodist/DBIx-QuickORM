@@ -7,6 +7,8 @@
     - Row identity, relationships, lazy reads, and recovery use immutable producer-independent criteria outside caller conditions.
     - count(), upsert(), producer-owned literal writes, pagination, and distinct selection delegate their SQL to capable producers.
     - Import the SQL::Abstract 2.000001 core and ExtraClauses baseline for the maintained Internal SQL builder.
+    - Add the maintained Internal SQL builder with SQL::Abstract 2 core compatibility, native full-statement structures, and no public plugin registry.
+    - Internal adds canonical JSON values, structured extraction and path existence, explicit key/index path steps, and capability-gated containment.
     - Add default_sql_builder configuration; ORM-level instances are isolated per-connection prototypes while direct instances have exact single-connection ownership.
 
     SQL Producer Behavior Changes:
@@ -16,6 +18,7 @@
     - LiteralSource aliases are retained as structural data and quoted by capable producers instead of being limited to unquoted identifier syntax.
     - Derived Handles require the exact same connection-owned producer instance, preventing implicit cross-language or cross-connection translation.
     - Pure SQLAbstract rejects QuickORM extensions; SQLAbstractPlus and LiteralSQL preserve them explicitly.
+    - Direct Internal and SQLAbstract calls retain flat SQL::Abstract binds while QuickORM operations retain field provenance and DBI bind arguments.
     - Handles returned by follow() can insert related rows from frozen stored link values; insert_related() uses the same path without mutating caller data.
     - Insert and upsert reject ordinary WHERE state or unrelated mandatory criteria instead of silently broadening the write.
     - Standalone qorm_where() rejects pagination instead of silently discarding it.
