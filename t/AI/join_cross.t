@@ -29,7 +29,7 @@ $con->handle('bar')->insert({name => $_}) for qw/b1 b2 b3/;
 
 subtest sql_shape => sub {
     my $h       = $con->handle('foo')->cross_join('bar');
-    my $moniker = ${$h->source->source_db_moniker};
+    my $moniker = $h->sql_builder->qorm_select(%{$h->_builder_args})->{statement};
 
     like($moniker, qr/\bCROSS JOIN\b/, "moniker contains CROSS JOIN");
     unlike($moniker, qr/\bON\b/, "moniker contains no ON clause");

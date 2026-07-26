@@ -7,8 +7,11 @@ our $VERSION = '0.000029';
 use Carp qw/confess croak carp/;
 use Sub::Util qw/set_subname/;
 use List::Util qw/mesh/;
-use Scalar::Util qw/blessed weaken/;
+use Scalar::Util qw/blessed refaddr weaken/;
 use DBIx::QuickORM::Util qw{debug literal_write_value};
+use DBIx::QuickORM::SQLBuilder::Criteria ();
+use DBIx::QuickORM::Role::SQLBuilder     ();
+use DBIx::QuickORM::Raw                  ();
 
 use POSIX();
 use Scope::Guard();
@@ -21,7 +24,6 @@ use DBIx::QuickORM::STH::Aside();
 use DBIx::QuickORM::STH::Async();
 use DBIx::QuickORM::Row::Async();
 use DBIx::QuickORM::Iterator();
-use DBIx::QuickORM::Raw();
 
 sub new;
 use Role::Tiny::With qw/with/;
@@ -37,6 +39,8 @@ use Object::HashBase qw{
     +subquery_alias
 
     +row
+
+    +qorm_criteria
 
     +where
     +order_by
@@ -55,6 +59,8 @@ use Object::HashBase qw{
     +data_only
 
     +target
+
+    +qorm_relationship_scope
 };
 
 =pod
@@ -142,6 +148,18 @@ the cached default builder.
 
 The row this handle is bound to, if any.
 
+=item qorm_criteria
+
+Internal mandatory equality criteria derived from row identity and other
+correctness constraints. Relationship provenance has its own private scope.
+Both are separate from the selected SQL builder's condition language.
+
+=item qorm_relationship_scope
+
+Private frozen relationship provenance carried by a Handle returned from
+C<follow>. It supplies read criteria and, when safe, raw linking values for a
+related insert.
+
 =item where
 
 =item order_by
@@ -156,8 +174,9 @@ The row this handle is bound to, if any.
 
 =item distinct
 
-Query-composition state: WHERE clause, ORDER BY, LIMIT, OFFSET, fields to
-fetch, fields to omit, and the SELECT DISTINCT flag.
+Query-composition state: the selected SQL builder receives C<where>,
+C<order_by>, and C<fields> without Handle interpreting their language. Limit,
+offset, omitted fields, and the SELECT DISTINCT flag carry QuickORM semantics.
 
 =item async
 
@@ -220,9 +239,43 @@ Validate that a bound row belongs to this handle's connection and source.
 Coerce an C<omit> specification into a hashref and reject attempts to omit
 primary key fields. Returns undef when the specification is empty.
 
-=item $builder = $h->_sql_builder
+=item $h->_require_writable_source($operation)
 
-Resolve the default SQL builder, preferring one carried by the WHERE clause.
+Croak when the current source does not support C<$operation>.
+
+=item ($builder, $origin) = $h->_query_sql_builder_selection
+
+Resolve and cache the builder together with whether it was explicit,
+advertised by the query language, or the connection default.
+
+=item $builder = $h->_advertised_sql_builder($value)
+
+Return the builder directly advertised by a blessed language value, if any.
+The value is not traversed.
+
+=item $builder = $h->_composition_sql_builder($right)
+
+Select the builder for C<and> or C<or>. An explicit handle builder wins;
+otherwise conflicting advertised builders croak.
+
+=item $new_h = $h->_with_equality_criteria(\%values, %params)
+
+Return a clone with the supplied equality criteria appended to any existing
+mandatory criteria.
+
+=item $criteria = $h->_combined_qorm_criteria(%params)
+
+Combine frozen relationship criteria with other mandatory criteria. The
+C<no_relationship_scope> parameter omits the relationship component.
+
+=item $new_h = $h->_with_relationship_scope(%params)
+
+Return a clone carrying frozen relationship criteria, column pairs, source
+Row, and raw write values.
+
+=item $h->_check_relationship_scope
+
+Reject a relationship scope moved to another connection or unrelated source.
 
 =back
 
@@ -243,9 +296,10 @@ sub init {
     confess "Source '$source' does not implement the 'DBIx::QuickORM::Role::Source' role"
         unless blessed($source) && $source->DOES('DBIx::QuickORM::Role::Source');
 
-    if (my $builder = $self->{+SQL_BUILDER}) {
-        confess "SQL Builder '$builder' does not implement the 'DBIx::QuickORM::Role::SQLBuilder' role"
-            unless blessed($builder) && $builder->DOES('DBIx::QuickORM::Role::SQLBuilder');
+    $self->_check_relationship_scope if $self->{+QORM_RELATIONSHIP_SCOPE};
+
+    if (defined(my $builder = $self->{+SQL_BUILDER})) {
+        $self->{+SQL_BUILDER} = $con->_resolve_sql_builder($builder);
     }
 
     if (my $row = $self->{+ROW}) {
@@ -253,8 +307,6 @@ sub init {
         $self->_check_row($row);
 
         croak "You cannot provide both a 'row' and a 'where'" if $self->{+WHERE};
-
-        $self->{+WHERE} = $self->sql_builder->qorm_where_for_row($row) if $self->_has_pk;
     }
 
     my $fields = $self->{+FIELDS};
@@ -331,14 +383,159 @@ sub _normalize_omit {
     return $omit;
 }
 
-sub _sql_builder {
+sub _require_writable_source {
+    my $self = shift;
+    my ($operation) = @_;
+
+    return if $self->{+SOURCE}->is_writable;
+    croak "Cannot use $operation() through a non-writable source";
+}
+
+sub _query_sql_builder_selection {
+    my $self = shift;
+    return ($self->{+SQL_BUILDER}, 'explicit') if $self->{+SQL_BUILDER};
+
+    return @{$self->{+SQL_BUILDER_CACHE}} if $self->{+SQL_BUILDER_CACHE};
+
+    my $advertised = $self->_advertised_query_sql_builder;
+    my $selection =
+        $advertised
+        ? [$advertised, 'advertised']
+        : [$self->{+CONNECTION}->default_sql_builder, 'default'];
+    $self->{+SQL_BUILDER_CACHE} = $selection;
+    return @$selection;
+}
+
+sub _advertised_sql_builder {
+    my $self = shift;
+    my ($value) = @_;
+
+    return undef unless blessed($value) && $value->can('sql_builder');
+    my $spec = $value->sql_builder // return undef;
+    return $self->{+CONNECTION}->_resolve_sql_builder($spec);
+}
+
+sub _advertised_query_sql_builder {
     my $self = shift;
 
-    if (my $where = $self->{+WHERE}) {
-        return $where->sql_builder if blessed($where) && $where->can('sql_builder');
+    my $found;
+    for my $value (@{$self}{WHERE(), ORDER_BY(), FIELDS()}) {
+        my $builder = $self->_advertised_sql_builder($value) or next;
+        croak "Handle language values advertise different SQL builders; set sql_builder() explicitly"
+            if $found && refaddr($found) != refaddr($builder);
+        $found = $builder;
+    }
+    return $found;
+}
+
+sub _composition_sql_builder {
+    my $self = shift;
+    my ($right) = @_;
+
+    return $self->{+SQL_BUILDER} if $self->{+SQL_BUILDER};
+
+    my $left_builder  = $self->_advertised_query_sql_builder;
+    my $right_builder = $self->_advertised_sql_builder($right);
+    croak "Cannot compose conditions that advertise different SQL builders; set sql_builder() explicitly"
+        if $left_builder
+        && $right_builder
+        && refaddr($left_builder) != refaddr($right_builder);
+
+    return $right_builder // $left_builder // $self->{+CONNECTION}->default_sql_builder;
+}
+
+sub _with_equality_criteria {
+    my $self = shift;
+    my ($values, %params) = @_;
+    my $new      = DBIx::QuickORM::SQLBuilder::Criteria->from_hash($values, %params);
+    my $criteria = $self->{+QORM_CRITERIA};
+    $new = $criteria->_with_criteria($new) if $criteria;
+    return $self->clone(QORM_CRITERIA() => $new);
+}
+
+sub _combined_qorm_criteria {
+    my $self   = shift;
+    my %params = @_;
+
+    my $scope = $self->{+QORM_RELATIONSHIP_SCOPE};
+    my $criteria =
+          $scope && !$params{no_relationship_scope}
+        ? $scope->{criteria}
+        : undef;
+    if (my $mandatory = $self->{+QORM_CRITERIA}) {
+        $criteria = $criteria ? $criteria->_with_criteria($mandatory) : $mandatory;
+    }
+    return $criteria;
+}
+
+sub _with_relationship_scope {
+    my $self   = shift;
+    my %params = @_;
+    my $row    = $params{row};
+    my $link   = $params{link};
+    my $pairs  = $params{pairs};
+
+    croak "Relationship scope needs a source row"
+        unless blessed($row) && $row->DOES('DBIx::QuickORM::Role::Row');
+    croak "Relationship scope needs a link"
+        unless blessed($link) && $link->isa('DBIx::QuickORM::Link');
+    croak "Relationship scope column pairs must be an arrayref"
+        unless ref($pairs) eq 'ARRAY';
+
+    my (@equalities, @frozen);
+    for my $pair (@$pairs) {
+        croak "Relationship scope column pair must be a hashref"
+            unless ref($pair) eq 'HASH';
+        my $local  = $pair->{local};
+        my $target = $pair->{target};
+        croak "Relationship scope columns must be defined plain scalars"
+            if !defined($local) || ref($local) || !defined($target) || ref($target);
+        push @equalities => {
+            field          => $target,
+            value          => $pair->{read},
+            representation => 'raw',
+        };
+        push @frozen => {
+            local  => $local,
+            target => $target,
+            (exists($pair->{raw}) ? (raw => $pair->{raw}) : ()),
+        };
     }
 
-    return $self->{+CONNECTION}->default_sql_builder;
+    my $scope = {
+        row        => $row,
+        link       => $link,
+        connection => $self->{+CONNECTION},
+        source     => $self->{+SOURCE},
+        criteria   => DBIx::QuickORM::SQLBuilder::Criteria->new(
+            equalities => \@equalities,
+        ),
+        pairs       => \@frozen,
+        write_error => $params{write_error},
+    };
+    return $self->clone(QORM_RELATIONSHIP_SCOPE() => $scope);
+}
+
+sub _check_relationship_scope {
+    my $self  = shift;
+    my $scope = $self->{+QORM_RELATIONSHIP_SCOPE};
+
+    croak "Invalid relationship scope"
+        unless ref($scope) eq 'HASH'
+        && blessed($scope->{connection})
+        && blessed($scope->{source});
+    croak "Cannot move a relationship Handle to another connection"
+        unless refaddr($scope->{connection}) == refaddr($self->{+CONNECTION});
+
+    my $source = $self->{+SOURCE};
+    return if refaddr($scope->{source}) == refaddr($source);
+    my $compatible_join =
+           blessed($source)
+        && $source->isa('DBIx::QuickORM::Join')
+        && refaddr($source->primary_source) == refaddr($scope->{source});
+    return if $compatible_join;
+
+    croak "Cannot move a relationship Handle to an unrelated source";
 }
 
 ########################################
@@ -454,7 +651,6 @@ sub _join {
         $join = DBIx::QuickORM::Join->new(
             primary_source => $source,
             schema         => $self->{+CONNECTION}->schema,
-            connection     => $self->{+CONNECTION},
         );
     }
 
@@ -517,7 +713,7 @@ exception will be thrown if you provide a source other than the one in the row.
 =item Blessed Object that implements L<DBIx::QuickORM::Role::SQLBuilder>
 
 Specify what L<DBIx::QuickORM::Role::SQLBuilder> implementation will be used.
-The default is L<DBIx::QuickORM::SQLBuilder::SQLAbstract>.
+The default is L<DBIx::QuickORM::SQLBuilder::Internal>.
 
 =item Blessed Object that subclasses L<DBIx::QuickORM::Connection>
 
@@ -525,7 +721,9 @@ Sets the connection the handle should use.
 
 =item \%hash - Where Clause
 
-If a hashref is provided it will be used as the WHERE clause.
+If a hashref is provided it will be used as the WHERE clause. This positional
+convenience is most useful with the SQL::Abstract builders; the selected
+builder decides what the hash means.
 
 =item \@array - Order by
 
@@ -569,7 +767,9 @@ You can specify the row using the C<row> key in a key/value pair.
 
 =item where => $WHERE
 
-You can specify the where using the C<where> key in a key/value pair.
+You can specify the where value using the C<where> key in a key/value pair.
+Handle passes the value to the selected builder as opaque producer-language
+data.
 
 =item order_by => \@ORDER_BY
 
@@ -1171,13 +1371,29 @@ sub all_fields {
     *and = set_subname 'and' => sub {
         my $self = shift;
         croak "Must not be called in void context" unless defined wantarray;
-        return $self->clone(WHERE() => $self->sql_builder->qorm_and($self->{+WHERE}, @_));
+        my ($right) = @_;
+        my $builder = $self->_composition_sql_builder($right);
+        return $self->clone(
+            SQL_BUILDER() => $builder,
+            WHERE()       => $builder->qorm_and(
+                $self->{+WHERE},
+                $right,
+            ),
+        );
     };
 
     *or = set_subname 'or' => sub {
         my $self = shift;
         croak "Must not be called in void context" unless defined wantarray;
-        return $self->clone(WHERE() => $self->sql_builder->qorm_or($self->{+WHERE}, @_));
+        my ($right) = @_;
+        my $builder = $self->_composition_sql_builder($right);
+        return $self->clone(
+            SQL_BUILDER() => $builder,
+            WHERE()       => $builder->qorm_or(
+                $self->{+WHERE},
+                $right,
+            ),
+        );
     };
 }
 
@@ -1204,8 +1420,9 @@ croaks.
 
 =item $new_h = $h->sql_builder($sql_builder)
 
-Can be used to get the SQL Builder that is already set, or create a clone of
-the handle with a new sql_builder set.
+Can be used to get the selected connection-owned SQL Builder, or create a
+clone with a new builder class or instance. Short class names are resolved
+under C<DBIx::QuickORM::SQLBuilder>; prefix an external class with C<+>.
 
 =item $connection = $h->connection()
 
@@ -1235,9 +1452,10 @@ handle that uses a new row.
 Can be used to get the fields of a handle, or to create a clone of the
 handle that uses the new fields.
 
-Each plain-string field is a database column and is quoted as an identifier. To
-select an expression or literal SQL (e.g. C<COUNT(*)>), pass it as a scalar
-reference (C<< \'COUNT(*)' >>) or a literal-with-binds arrayref.
+The selected SQL builder owns the field-expression language. With the default
+Internal builder, a plain string is a database column and is quoted as an
+identifier; a scalar reference is literal SQL. LiteralSQL instead treats field
+values as trusted SQL fragments.
 
 B<Changed in 0.000026:> plain-string fields are now quoted. Previously a bare
 string was emitted verbatim and could carry raw SQL (and SQL injection); it is
@@ -1272,6 +1490,10 @@ limit; executing a query with an offset but no limit throws an exception.
 Can be used to get the where condition of a handle, or to create a clone of the
 handle that uses the new where condition.
 
+Handle does not inspect the value's language. The selected SQL builder parses,
+renders, or rejects it. Mandatory row and relationship criteria remain
+separate and are conjoined outside this condition.
+
 =item $target = $h->target()
 
 =item $new_h = $h->target($target)
@@ -1285,10 +1507,11 @@ Get the pending operation target, or create a clone with a new target set.
 Can be used to get the order_by of a handle, or to create a clone of the
 handle that uses the new order_by.
 
-Each plain-string entry is a database column (optionally C<alias.column>) and
-is quoted as an identifier. To order by an expression or with an explicit
-direction, use the hash form (C<< {-desc => 'name'} >>) or pass raw SQL as a
-scalar reference (C<< \'name DESC' >>).
+The selected SQL builder owns the ordering language. With the default Internal
+builder, each plain string is a database column (optionally C<alias.column>)
+and is quoted as an identifier. Use SQL::Abstract's hash form
+(C<< {-desc => 'name'} >>) or a scalar-reference literal for an explicit
+expression. LiteralSQL treats ordering values as trusted SQL fragments.
 
 B<Changed in 0.000026:> plain-string entries are now quoted. Previously a bare
 string was emitted verbatim, so C<'name DESC'> or C<'COUNT(*)'> ran as raw SQL
@@ -1305,8 +1528,8 @@ sub sql_builder {
 
     return $self->clone(SQL_BUILDER() => $_[0]) if @_;
 
-    return $self->{+SQL_BUILDER} if $self->{+SQL_BUILDER};    # Directly set
-    return $self->{+SQL_BUILDER_CACHE} //= $self->_sql_builder;
+    my ($builder) = $self->_query_sql_builder_selection;
+    return $builder;
 }
 
 sub connection {
@@ -1335,7 +1558,10 @@ sub fields {
     croak "Must not be called in void context" unless defined wantarray;
     return $self->{+FIELDS}                    unless @_;
 
-    return $self->clone(FIELDS() => $_[0]) if @_ == 1 && ref($_[0]) eq 'ARRAY';
+    return $self->clone(FIELDS() => $_[0])
+        if @_ == 1
+        && (ref($_[0]) eq 'ARRAY'
+        || blessed($_[0]) && $_[0]->can('sql_builder'));
 
     my @fields = @{$self->{+FIELDS} // $self->{+SOURCE}->fields_to_fetch};
     push @fields => @_;
@@ -1404,11 +1630,11 @@ sub order_by {
 =head2 Subquery source
 
 Any handle can be used as the B<source> of another query: pass it to
-C<< $con->handle(...) >> and it is rendered to its statement and binds and
-spliced in as a derived table, C<< ( <inner query> ) AS <alias> >>. Its binds
-are threaded into the outer statement ahead of the outer WHERE, and its real
-(non-computed) columns keep their types, so values fetched through the outer
-query inflate the same way they would from the inner source.
+C<< $con->handle(...) >> and the consuming SQL builder renders it as a derived
+table, C<< ( <inner query> ) AS <alias> >>. Its binds are threaded into the
+outer statement ahead of the outer WHERE with their DBI metadata intact, and
+its real (non-computed) columns keep their types, so values fetched through the
+outer query inflate the same way they would from the inner source.
 
     my $recent = $con->handle('events')->where({ts => {'>' => $cutoff}});
 
@@ -1418,6 +1644,9 @@ query inflate the same way they would from the inner source.
 
 The derived table is aliased C<subquery> by default; use C<subquery_alias($alias)>
 to choose a different name (required if two subqueries share one statement).
+The inner Handle must select the exact same connection-owned producer instance
+as the consuming builder. Cross-producer and cross-connection delegation are
+not supported.
 Computed or literal output columns (e.g. C<COUNT(*)>) carry no metadata, so they
 come back untyped; the derived table exposes the inner statement's emitted
 column names.
@@ -1463,24 +1692,6 @@ sub subquery_alias {
 }
 
 # {{{ Role::Source interface (handle as a derived-table source)
-
-sub source_db_moniker {
-    my $self = shift;
-
-    my $source = $self->{+SOURCE} or croak "Cannot use this handle as a source: it has no source to query";
-    my $alias  = $self->{+SUBQUERY_ALIAS} // 'subquery';
-    croak "Subquery alias '$alias' is not a valid identifier" unless $alias =~ /\A\w+\z/;
-
-    my $sql = $self->sql_builder->qorm_select(%{$self->_builder_args});
-
-    # SQL::Abstract (bindtype 'columns') wants each literal bind as a
-    # [column, value] pair and threads them ahead of the outer WHERE binds.
-    # LIMIT/OFFSET binds have no column, so use an empty name; the outer
-    # _do_binds treats an unknown field as untyped and binds it as-is.
-    my @pairs = map { [$_->{field} // '', $_->{value}] } @{$sql->{bind} // []};
-
-    return \["( $sql->{statement} ) AS $alias", @pairs];
-}
 
 sub source_orm_name { my $self = shift; return $self->{+SUBQUERY_ALIAS} // 'subquery' }
 
@@ -1730,8 +1941,8 @@ sub _do_binds {
     for my $item (@$bind) {
         my ($field, $val, $param, $type) = @{$item}{qw/field value param type/};
 
-        my @args;
-        if ($type eq 'field') {
+        my @args = @{$item->{bind_args} // []};
+        if (($type // '') eq 'field') {
             my $affinity      = $source->field_affinity($field, $dialect);
             my %conflate_args = (
                 affinity => $affinity,
@@ -1748,10 +1959,20 @@ sub _do_binds {
                 $val = $field_type->qorm_deflate(%conflate_args);
             }
 
-            if ($quote_bin && $affinity eq 'binary') {
+            if (!@args && $quote_bin && $affinity eq 'binary') {
                 @args = ($quote_bin);
             }
 
+            $item->{sent_value} = $val;
+        }
+        elsif (($type // '') eq 'raw' && defined $field) {
+            my $affinity =
+                   $source
+                && $source->can('has_field')
+                && $source->has_field($field)
+                ? $source->field_affinity($field, $dialect)
+                : 'string';
+            @args = ($quote_bin) if !@args && $quote_bin && $affinity eq 'binary';
             $item->{sent_value} = $val;
         }
 
@@ -1779,7 +2000,8 @@ sub _sent_values_from_binds {
     my %values;
 
     for my $item (@{$sql->{bind} // []}) {
-        next unless ($item->{type} // '') eq 'field';
+        my $type = $item->{type} // '';
+        next unless $type eq 'field' || $type eq 'raw';
         next unless exists $item->{sent_value};
 
         my $field = $item->{field};
@@ -2024,11 +2246,14 @@ sub _internal_txn {
 =item $row = $h->by_id({field => $val})
 
 Fetch a row by ID. If the row is already in cache no database query is needed.
+Any existing condition or bound row is replaced. In the hash form, primary-key
+entries become mandatory identity criteria and extra entries remain in the
+selected producer's condition language; their presence bypasses the row cache.
 
 =item $h->by_ids(@ids)
 
 A convenience method for fetching several rows by ID. See C<by_id()> above for
-ID formats.
+ID formats. Each lookup has the same replacement semantics as C<by_id>.
 
 =item $row = $h->vivify(\%ROW_DATA)
 
@@ -2054,10 +2279,21 @@ exists in the database, use C<find_or_insert> or C<update_or_insert>.
 
 sub by_id {
     my $id   = pop;
-    my $self = shift->handle(@_);
+    my $self = shift;
+    $self = $self->clone(QORM_RELATIONSHIP_SCOPE() => undef)
+        if defined $self->{+QORM_RELATIONSHIP_SCOPE};
+    $self = $self->handle(@_);
 
-    croak "Cannot call by_id() on a handle with a where clause"    if $self->{+WHERE};
-    croak "Cannot call by_id() on a handle with an associated row" if $self->{+ROW};
+    $self = $self->clone(
+        WHERE()                   => undef,
+        ROW()                     => undef,
+        QORM_CRITERIA()           => undef,
+        QORM_RELATIONSHIP_SCOPE() => undef,
+        )
+        if defined($self->{+WHERE})
+        || defined($self->{+ROW})
+        || defined($self->{+QORM_CRITERIA})
+        || defined($self->{+QORM_RELATIONSHIP_SCOPE});
 
     my $source    = $self->{+SOURCE};
     my $pk_fields = $self->_has_pk or croak "Cannot call by_id() on a source that has no primary key";
@@ -2066,10 +2302,15 @@ sub by_id {
     my $cacheable = 1;
     my $ref       = ref($id);
     if ($ref eq 'HASH') {
-        $where = $id;
-        croak "Missing primary key field '$_' in by_id() hash" for grep { !exists $where->{$_} } @$pk_fields;
-        $id        = [map { $where->{$_} } @$pk_fields];
-        $cacheable = 0 if keys(%$where) != @$pk_fields;
+        croak "Missing primary key field '$_' in by_id() hash"
+            for grep { !exists $id->{$_} } @$pk_fields;
+        my %extra = %$id;
+        $id    = [map { delete $extra{$_} } @$pk_fields];
+        $where = +{mesh($pk_fields, $id)};
+        if (keys %extra) {
+            $self      = $self->where(\%extra);
+            $cacheable = 0;
+        }
     }
     elsif ($ref eq 'ARRAY') {
         croak "Incorrect primary key field count in by_id(): expected " . scalar(@$pk_fields) . ", got " . scalar(@$id)
@@ -2089,13 +2330,11 @@ sub by_id {
 
     my $row = $cacheable ? $self->{+CONNECTION}->_row_cache_lookup($source, $id) : undef;
     return $row->raw_fields if $row && $self->{+DATA_ONLY};
-    return $row //= $self->where($where)->one();
+    return $row //= $self->_with_equality_criteria($where)->one();
 }
 
 sub by_ids {
     my $self = shift;
-    croak "Cannot call by_ids() on a handle with a where clause"    if $self->{+WHERE};
-    croak "Cannot call by_ids() on a handle with an associated row" if $self->{+ROW};
     return [map { $self->by_id($_) } @_];
 }
 
@@ -2104,7 +2343,10 @@ sub vivify {
     my $data = pop or croak "You must provide a data hashref as the final argument to vivify()";
     croak "last argument to vivify() must be a hashref, got '$data'" unless ref($data) eq 'HASH';
 
-    my $self = shift->handle(@_);
+    my $self = shift;
+    croak "Cannot vivify through a relationship Handle; vivify from a fresh source Handle or call insert() on the relationship Handle"
+        if $self->{+QORM_RELATIONSHIP_SCOPE};
+    $self = $self->handle(@_);
 
     $self->{+CONNECTION}->pid_check;
 
@@ -2116,14 +2358,56 @@ sub vivify {
 
 =pod
 
+=head1 PUBLIC METHODS
+
+=over 4
+
+=item $args = $h->sql_builder_request
+
+Return a fresh producer request for selecting this Handle. Reusable
+same-producer derived-source roles use this public boundary.
+
+=back
+
+=cut
+
+sub sql_builder_request {
+    my $self = shift;
+    return $self->_builder_args;
+}
+
+=pod
+
 =head1 PRIVATE METHODS
 
 =over 4
 
-=item $args = $h->_builder_args
+=item $args = $h->_builder_args(%params)
 
-Collect the source, where, limit, order_by, fields, and dialect into the
-argument hashref passed to the SQL builder.
+Collect the source, where, mandatory criteria, limit, offset, ordering,
+distinct flag, and fields into the argument hashref passed to the SQL builder.
+C<no_row_identity> omits criteria derived from a bound row for insert-shaped
+operations while retaining independently accumulated mandatory criteria.
+
+=item $sql = $h->_build_sql($operation, %params)
+
+Delegate one operation to the selected builder, then apply the central
+debug-only validation boundary to its exact execution envelope.
+
+=item ($sql, $builder) = $h->_build_sql_with_builder($operation, %params)
+
+Build an envelope and also return the producer which built it.
+
+=item $sql = $h->_build_sql_with_selected_builder($builder, $operation, %params)
+
+Build an envelope with a producer already selected for the operation,
+validating it when the producer's connection has debug enabled.
+
+=item $builder = $h->_operation_sql_builder(\%params)
+
+Select the producer for an operation. A structured literal expression may
+select its owning producer when the Handle otherwise uses its connection's
+default. Explicit or language-value producer conflicts croak.
 
 =item $h2 = $h->_row_or_hashref($meth, @args)
 
@@ -2135,18 +2419,91 @@ via the named setter, returning the handle unchanged when no args are given.
 =cut
 
 sub _builder_args {
-    my $self = shift;
+    my $self   = shift;
+    my %params = @_;
+
+    my $criteria = $self->_combined_qorm_criteria(%params);
+    if (!$params{no_row_identity} && (my $row = $self->{+ROW})) {
+        my $pk_fields = $self->_has_pk;
+        if ($pk_fields) {
+            my $identity = DBIx::QuickORM::SQLBuilder::Criteria->from_hash(
+                $row->primary_key_hashref,
+                fields         => $pk_fields,
+                representation => 'raw',
+            );
+            $criteria =
+                  $criteria
+                ? $criteria->_with_criteria($identity)
+                : $identity;
+        }
+    }
 
     return {
         source   => $self->{+SOURCE},
         where    => $self->{+WHERE},
+        criteria => $criteria,
         limit    => $self->{+LIMIT},
         offset   => $self->{+OFFSET},
         order_by => $self->{+ORDER_BY},
         distinct => $self->{+DISTINCT},
         fields   => $self->fields,
-        dialect  => $self->dialect,
     };
+}
+
+sub _build_sql {
+    my $self = shift;
+    my ($sql) = $self->_build_sql_with_builder(@_);
+    return $sql;
+}
+
+sub _build_sql_with_builder {
+    my $self = shift;
+    my ($operation, %params) = @_;
+
+    my $builder = $self->_operation_sql_builder(\%params);
+    my $sql     = $self->_build_sql_with_selected_builder($builder, $operation, %params);
+    return ($sql, $builder);
+}
+
+sub _build_sql_with_selected_builder {
+    my $self = shift;
+    my ($builder, $operation, %params) = @_;
+
+    my $method = "qorm_$operation";
+    my $sql    = $builder->$method(%params);
+    return DBIx::QuickORM::Role::SQLBuilder::_qorm_execution_envelope($builder, $sql);
+}
+
+sub _operation_sql_builder {
+    my $self = shift;
+    my ($params) = @_;
+
+    my $expression_builder;
+    for my $key (qw/insert update/) {
+        my $data = $params->{$key};
+        next unless ref($data) eq 'HASH';
+        for my $value (values %$data) {
+            next
+                unless blessed($value)
+                && $value->isa('DBIx::QuickORM::SQLBuilder::LiteralExpression');
+            my $builder = $self->_advertised_sql_builder($value);
+            croak 'Structured literal expressions advertise different SQL builders'
+                if $expression_builder
+                && refaddr($expression_builder) != refaddr($builder);
+            $expression_builder = $builder;
+        }
+    }
+
+    my ($builder, $origin) = $self->_query_sql_builder_selection;
+    return $builder
+        unless $expression_builder
+        && refaddr($expression_builder) != refaddr($builder);
+    croak 'Structured literal expression belongs to a different explicitly selected SQL builder'
+        if $origin eq 'explicit';
+    croak 'Structured literal expression conflicts with the Handle query language SQL builder'
+        if $origin eq 'advertised';
+
+    return $expression_builder;
 }
 
 sub _row_or_hashref {
@@ -2184,6 +2541,10 @@ sub _row_or_hashref {
 These will either insert or update the row depending on if it already exists in
 the database.
 
+The selected SQL builder must implement semantic upsert. The pure
+C<SQLAbstract> builder does not and croaks; C<Internal>, C<SQLAbstractPlus>,
+and C<LiteralSQL> implement it.
+
 Depending on SQL dialect  it will usually result in a sql statement like one of these:
 
     INSERT INTO example (id, name) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET name = ? RETURNING id
@@ -2199,6 +2560,13 @@ The generated column is still readable on the returned row.
 =item $row = $h->insert(\%ROW_DATA)
 
 Insert the data into the database and return a proper row object for it.
+
+When C<$h> came from C<< $source_row->follow($link) >>, a safe insert fills
+the target link columns from the frozen relationship. It rejects stale,
+pending, generated, caller-supplied, or otherwise ambiguous link values.
+Relationship-scoped upsert is not supported. For an ordinary insert, start
+from a fresh source Handle: C<where> state and unrelated mandatory criteria
+cannot constrain an INSERT and therefore croak instead of being discarded.
 
 Keys in C<%ROW_DATA> that name a database-generated column are silently dropped
 from the C<INSERT> column list (see C<upsert> above for rationale). The
@@ -2341,6 +2709,8 @@ sub _volatile_field_names {
 
 =item $data = $h->_prepare_insert_data($upsert)
 
+=item $data = $h->_relationship_insert_data($input)
+
 =item @fields = $h->_insert_stored_clear(...)
 
 =item @parts = $h->_prepare_insert_sql($data, $upsert)
@@ -2353,10 +2723,58 @@ Prepare insert input, SQL, cache invalidation, and statement result handling.
 
 =cut
 
+sub _relationship_insert_data {
+    my $self    = shift;
+    my ($input) = @_;
+    my $scope   = $self->{+QORM_RELATIONSHIP_SCOPE} or return {};
+    my $row     = $scope->{row};
+    my $link    = $scope->{link};
+
+    my $link_name = $link->key;
+    croak "Cannot insert through '$link_name': $scope->{write_error}"
+        if $scope->{write_error};
+    croak "Cannot insert through '$link_name': the source row is no longer in storage"
+        unless $row->in_storage;
+
+    my $state           = $row->_state;
+    my $pending_raw     = $state->pending_raw_data     // {};
+    my $pending_literal = $state->pending_literal_data // {};
+    my $stored          = $state->stored_data          // {};
+    my %out;
+    for my $pair (@{$scope->{pairs}}) {
+        my $local  = $pair->{local};
+        my $target = $pair->{target};
+        croak "Cannot insert through '$link_name': target link field '$target' is database-generated"
+            if $self->{+SOURCE}->field_is_generated($target);
+        croak "Cannot insert through '$link_name': field '$target' already exists in provided row data"
+            if exists $input->{$target};
+        croak "Cannot insert through '$link_name': source link field '$local' now has a pending value"
+            if exists($pending_raw->{$local}) || exists($pending_literal->{$local});
+        croak "Cannot insert through '$link_name': its frozen source value for '$local' is unavailable"
+            unless exists $pair->{raw};
+
+        my $snapshot = {$local => $pair->{raw}};
+        croak "Cannot insert through '$link_name': source link field '$local' changed after follow()"
+            unless $state->compare_field($local, $snapshot, $stored);
+        my $raw = $pair->{raw};
+        $out{$target} = defined($raw) ? DBIx::QuickORM::Raw->new($raw) : undef;
+    }
+
+    return \%out;
+}
+
 sub _prepare_insert_data {
-    my $self = shift;
-    my ($upsert) = @_;
-    croak "Cannot " . ($upsert ? 'upsert' : 'insert') . " through a derived-table (subquery) source" unless $self->{+SOURCE}->is_writable;
+    my $self         = shift;
+    my ($upsert)     = @_;
+    my $relationship = $self->{+QORM_RELATIONSHIP_SCOPE};
+    croak "Cannot upsert through a relationship Handle; use insert() for a new related row"
+        if $upsert && $relationship;
+    croak "Cannot " . ($upsert ? 'upsert' : 'insert') . " using a Handle with an ordinary where condition; construct a fresh source Handle"
+        if defined $self->{+WHERE};
+    my $criteria = $self->{+QORM_CRITERIA};
+    croak "Cannot " . ($upsert ? 'upsert' : 'insert') . " using a Handle with unrelated mandatory criteria; construct a fresh source Handle"
+        if $criteria && !$criteria->is_empty;
+    $self->_require_writable_source($upsert ? 'upsert' : 'insert');
     croak "Cannot insert rows using a handle with data_only set"   if $self->{+DATA_ONLY};
     croak "Cannot insert rows using a handle with a limit set"     if defined $self->{+LIMIT};
     croak "Cannot insert rows using a handle with an offset set"   if defined $self->{+OFFSET};
@@ -2364,7 +2782,7 @@ sub _prepare_insert_data {
     croak "Cannot insert rows using a handle with distinct set"    if $self->{+DISTINCT};
 
     my $data;
-    if (my $in = $self->{+TARGET}) {
+    if (defined(my $in = $self->{+TARGET})) {
         $data = $in if ref($in) eq 'HASH';
         croak "Not sure how to insert '$in'" unless $data;
     }
@@ -2372,15 +2790,20 @@ sub _prepare_insert_data {
     if (my $row = $self->{+ROW}) {
         croak "Cannot provide both a row and data to insert()"                              if $data;
         croak "Cannot " . ($upsert ? 'upsert' : 'insert') . " a row that is already stored" if $row->in_storage;
-        croak "Row has no pending data to insert" unless $row->has_pending;
-        $data = $row->_pending_write_data;
+        croak "Row has no pending data to insert" unless $row->has_pending || $relationship;
+        $data = $row->_pending_write_data // {};
     }
 
-    croak "No data provided to insert"      unless $data;
-    croak "Refusing to insert an empty row" unless keys %$data;
+    $data = {} if !$data && $relationship;
+    croak "No data provided to insert" unless $data;
+    croak "Refusing to insert an empty row"
+        unless keys(%$data) || $relationship;
     $data = {%$data};
 
-    my $source = $self->{+SOURCE};
+    my $source    = $self->{+SOURCE};
+    my $link_data = $self->_relationship_insert_data($data);
+    $data->{$_} = $link_data->{$_} for keys %$link_data;
+
     for my $col ($source->columns) {
         my $def  = $col->perl_default or next;
         my $name = $col->name;
@@ -2408,8 +2831,11 @@ sub _prepare_insert_sql {
     my ($data, $upsert) = @_;
     my $source       = $self->{+SOURCE};
     my $dialect      = $self->dialect;
-    my $builder_args = $self->_builder_args;
-    my $fields       = $builder_args->{fields};
+    my $builder_args = $self->_builder_args(
+        no_row_identity       => 1,
+        no_relationship_scope => 1,
+    );
+    my $fields = $builder_args->{fields};
 
     my $has_pk  = $self->_has_pk;
     my $has_ret = $dialect->supports_returning_insert;
@@ -2430,14 +2856,14 @@ sub _prepare_insert_sql {
     }
 
     my @stored_clear = $self->_insert_stored_clear($upsert, $data, $has_pk, $ret_trusted, $builder_args->{returning});
-    my $meth         = $upsert ? 'qorm_upsert' : 'qorm_insert';
-    my $sql          = $self->sql_builder->$meth(%$builder_args);
-    return ($sql, $builder_args, $has_pk, $has_ret, $ret_trusted, \@omit_volatile, \@stored_clear);
+    my $operation    = $upsert ? 'upsert' : 'insert';
+    my ($sql, $builder) = $self->_build_sql_with_builder($operation, %$builder_args);
+    return ($sql, $builder, $builder_args, $has_pk, $has_ret, $ret_trusted, \@omit_volatile, \@stored_clear);
 }
 
 sub _insert_fetcher {
     my $self = shift;
-    my ($data, $builder_args, $source, $has_pk, $omit_volatile) = @_;
+    my ($data, $builder, $builder_args, $source, $has_pk, $omit_volatile) = @_;
     return sub {
         my ($dbh, $sth, $res, $sql) = @_;
         my $fetched  = {};
@@ -2446,7 +2872,7 @@ sub _insert_fetcher {
 
         if ($builder_args->{returning}) {
             my $db_row = $self->_fetch_dbi($dbh, $sth, $sql, 'fetchrow_hashref');
-            $fetched  = $self->sql_builder->qorm_row_to_orm($self->{+SOURCE}, $db_row);
+            $fetched  = $builder->qorm_row_to_orm($self->{+SOURCE}, $db_row);
             $row_data = {%$data, %$deflated, %$fetched};
         }
         elsif ($has_pk) {
@@ -2477,7 +2903,7 @@ sub _insert {
     my %params = @_;
     my $upsert = $params{upsert};
     my $data   = $self->_prepare_insert_data($upsert);
-    my ($sql, $builder_args, $has_pk, $has_ret, $ret_trusted, $omit_volatile, $stored_clear) = $self->_prepare_insert_sql($data, $upsert);
+    my ($sql, $builder, $builder_args, $has_pk, $has_ret, $ret_trusted, $omit_volatile, $stored_clear) = $self->_prepare_insert_sql($data, $upsert);
     my $source        = $self->{+SOURCE};
     my @pending_clear = keys %$data;
     my @row_state_args =
@@ -2487,7 +2913,7 @@ sub _insert {
     my $sth = $self->_make_sth(
         $sql,
         only_one => 1,
-        on_ready => $self->_insert_fetcher($data, $builder_args, $source, $has_pk, $omit_volatile),
+        on_ready => $self->_insert_fetcher($data, $builder, $builder_args, $source, $has_pk, $omit_volatile),
     );
 
     if ($sth->DOES('DBIx::QuickORM::Role::Async')) {
@@ -2678,7 +3104,7 @@ sub _delete_cached_sth {
                 $$row_scope = $self->{+CONNECTION}->_current_row_scope;
                 weaken($$row_scope);
                 $self->{+CONNECTION}->_mark_row_scope_work($$row_scope);
-                my $row_sql = $self->sql_builder->qorm_select(%$builder_args, fields => $has_pk);
+                my $row_sql = $self->_build_sql(select => %$builder_args, fields => $has_pk);
                 my ($row_sth, $row_res) = $self->_execute($self->{+CONNECTION}->dbh, $row_sql);
                 $$rows = $self->_fetch_dbi($self->{+CONNECTION}->dbh, $row_sth, $row_sql, 'fetchall_arrayref', {});
                 $sth   = $self->_make_sth($sql, on_ready => $finish, no_rows => 1);
@@ -2706,7 +3132,7 @@ statement's Row scope.
 
 sub delete {
     my $self = shift->_row_or_hashref(WHERE() => @_);
-    croak "Cannot delete through a derived-table (subquery) source" unless $self->{+SOURCE}->is_writable;
+    $self->_require_writable_source('delete');
     croak "Cannot delete rows using a handle with data_only set" if $self->{+DATA_ONLY};
     croak "Cannot delete a row bound to a handle when its table has no primary key (no WHERE clause can be derived)"
         if $self->{+ROW} && !$self->_has_pk;
@@ -2724,7 +3150,7 @@ sub delete {
     my $do_cache     = $has_pk && $con->_row_does_cache;
     my $has_ret      = $self->dialect->supports_returning_delete;
     $builder_args->{returning} = $has_pk if $do_cache && $has_ret;
-    my $sql = $self->sql_builder->qorm_delete(%$builder_args);
+    my $sql = $self->_build_sql(delete => %$builder_args);
 
     unless ($do_cache) {
         my $finish =
@@ -2780,7 +3206,7 @@ sub _update_context {
     my $row_scope = $con->_row_scope_for_query($self);
     weaken($row_scope);
 
-    croak "Cannot update through a derived-table (subquery) source" unless $self->{+SOURCE}->is_writable;
+    $self->_require_writable_source('update');
     croak "update() with data_only set is not currently supported"        if $self->{+DATA_ONLY};
     croak "update() with a 'limit' clause is not currently supported"     if defined $self->{+LIMIT};
     croak "update() with an 'offset' clause is not currently supported"   if defined $self->{+OFFSET};
@@ -2820,11 +3246,12 @@ sub _update_context {
         $builder_args->{returning} = [grep { !$seen{$_}++ } @$pk_fields, @readback_fields];
     }
 
-    my $sql     = $self->sql_builder->qorm_update(%$builder_args, update => $changes);
+    my ($sql, $builder) = $self->_build_sql_with_builder(update => %$builder_args, update => $changes);
     my %literal = map  { $_ => 1 } @literal_fields;
     my @plain   = grep { !$literal{$_} } keys %$changes;
     my $ctx     = {
         builder_args      => $builder_args,
+        builder           => $builder,
         changes           => $changes,
         changes_pk_fields => $changes_pk_fields,
         con               => $con,
@@ -2862,7 +3289,7 @@ sub _update_row_handler {
 
         my $deflated = $self->_deflated_stored_values($ctx->{sql}, $ctx->{source}, $ctx->{plain}, $relayed);
         $fetched->{$_} = $deflated->{$_} for keys %$deflated;
-        my $got = $db_row ? $self->sql_builder->qorm_row_to_orm($ctx->{source}, $db_row) : {};
+        my $got = $db_row ? $ctx->{builder}->qorm_row_to_orm($ctx->{source}, $db_row) : {};
 
         if (@{$ctx->{literal_fields}}) {
             delete @{$fetched}{@{$ctx->{literal_fields}}};
@@ -2976,10 +3403,10 @@ sub _update_cached_sth {
                 $ctx->{row_scope} = $ctx->{con}->_current_row_scope;
                 weaken($ctx->{row_scope});
                 $ctx->{con}->_mark_row_scope_work($ctx->{row_scope});
-                my $row_sql = $self->sql_builder->qorm_select(%{$ctx->{builder_args}}, fields => $ctx->{pk_fields});
+                my $row_sql = $self->_build_sql(select => %{$ctx->{builder_args}}, fields => $ctx->{pk_fields});
                 my ($row_sth, $row_res) = $self->_execute($self->{+CONNECTION}->dbh, $row_sql);
                 my $db_rows = $self->_fetch_dbi($self->{+CONNECTION}->dbh, $row_sth, $row_sql, 'fetchall_arrayref', {});
-                $$rows = [map { $self->sql_builder->qorm_row_to_orm($ctx->{source}, $_) } @$db_rows];
+                $$rows = [map { $ctx->{builder}->qorm_row_to_orm($ctx->{source}, $_) } @$db_rows];
                 $sth   = $self->_make_sth($ctx->{sql}, on_ready => $finish, no_rows => 1);
                 $finish->($sth->dbh, $sth->sth, undef, $sth->sql);
             },
@@ -3040,7 +3467,7 @@ sub cas {
     my $con = $self->{+CONNECTION};
     $con->pid_and_async_check;
 
-    croak "Cannot use cas() through a derived-table (subquery) source" unless $self->{+SOURCE}->is_writable;
+    $self->_require_writable_source('cas');
 
     croak "cas() requires a changes hashref" unless ref($changes) eq 'HASH';
     croak "cas() is not supported with data_only set"                  if $self->{+DATA_ONLY};
@@ -3058,26 +3485,29 @@ sub cas {
     my %clean = map { $_ => $changes->{$_} } grep { !$source->field_is_generated($_) } keys %$changes;
     croak "cas() changes may not be empty" unless keys %clean;
 
-    my $where = $self->_cas_where($row, $guard_where, $raw_fields);
+    my %sql_params = (
+        source => $source,
+        where  => $guard_where,
+        update => \%clean,
+    );
+    my $builder = $self->_operation_sql_builder(\%sql_params);
+    my ($criteria, $where, $guard_facts) = $self->_cas_conditions($builder, $row, $guard_where, $raw_fields);
+    my @guard_fields = sort keys %$guard_facts;
 
     # CAS only protects against a concurrent writer if at least one guard column
     # is given a value that differs from the one being guarded against; setting a
     # guard to the value it already has lets the same update win for two writers
     # at once, just as omitting the guard from the changes does.
-    my @guard_fields = $self->_cas_guard_fields($guard_where, $raw_fields);
     carp "cas() changes do not advance any guard column (@guard_fields); concurrent writers could both succeed because the guard value does not change"
-        if @guard_fields && !$self->_cas_guard_advances($row, \%clean, \@guard_fields, $guard_where, $raw_fields);
+        if @guard_fields && !$self->_cas_guard_advances($row, \%clean, $guard_facts);
 
-    my $sql = $self->sql_builder->qorm_update(
-        source  => $source,
-        where   => $where,
-        update  => \%clean,
-        dialect => $self->dialect,
-    );
+    $sql_params{criteria} = $criteria;
+    $sql_params{where}    = $where;
+    my $sql = $self->_build_sql_with_selected_builder($builder, 'update', %sql_params);
 
     $self->_cas_warn_found_rows;
 
-    my $resolver = $self->_cas_resolver($row, \%clean, $pk_fields, $sql, $raw_fields, \@guard_fields, $guard_where);
+    my $resolver = $self->_cas_resolver($row, \%clean, $pk_fields, $sql, \@guard_fields, $guard_facts);
     my $sth      = $self->_make_sth($sql, no_rows => 1);
 
     require DBIx::QuickORM::CAS::Result;
@@ -3112,56 +3542,37 @@ where clause, so CAS may use its sanctioned closest stored ancestor.
 Resolve a C<cas> call's row, hashref guard, and raw-field guard from the
 handle's row-or-where state and the supplied input.
 
-=item @fields = $h->_cas_guard_fields($guard_where, $raw_fields)
+=item ($criteria, $where, $facts) = $h->_cas_conditions($builder, $row, $guard_where, $raw_fields)
 
-Return the guard column names (the keys of a hashref guard, or the raw field
-names minus any primary-key fields). Used to warn when C<cas> changes advance
-none of them.
+Build producer-independent raw equality criteria for row identity and
+field-list guards. An opaque producer-language guard remains in C<$where>.
+C<$facts> contains only equality values known from a field-list guard or
+proven by the selected producer.
 
-=item $value = $h->_cas_guard_value($guard_where, $field)
-
-Return the first plain guard value found for C<$field> in a hashref guard, or a
-reference when the guard shape is not a plain scalar comparison.
-
-=item $bool = $h->_find_cas_guard_value($node, $field, \$value)
-
-Recursive worker for C<_cas_guard_value>.
-
-=item $h->_collect_cas_guard_fields($node, \%seen, \@fields)
-
-Recursive worker for C<_cas_guard_fields>.
-
-=item $bool = $h->_cas_guard_advances($row, \%changes, \@guard_fields, $guard_where, $raw_fields)
+=item $bool = $h->_cas_guard_advances($row, \%changes, \%facts)
 
 Return true when the changes give at least one guard column a value that differs
 from the one being guarded against, comparing with the field's type/affinity
-comparator. A computed SQL value, or a guard value we cannot read as a plain
-scalar, counts as advancing. Used to decide whether C<cas> should warn that its
-guard never changes.
-
-=item $where = $h->_cas_where($row, $guard_where, $raw_fields)
-
-Build the combined primary-key-plus-guard where clause. Field-name guards are
-wrapped in L<DBIx::QuickORM::Raw> so their stored values bind as-is instead of
-being deflated a second time.
+comparator. A computed SQL value counts as advancing. Used to decide whether
+C<cas> should warn that its guard never changes.
 
 =item $val = $h->_cas_raw_stored_guard($row, $field)
 
 Return a field-list guard's stored raw value, croaking if the row has not
 fetched that field.
 
-=item $resolver = $h->_cas_resolver($row, \%changes, $pk_fields, $sql, $raw_guard_fields, $guard_fields, $guard_where)
+=item $resolver = $h->_cas_resolver($row, \%changes, $pk_fields, $sql, $guard_fields, $guard_facts)
 
 Return a coderef that reads the affected-row count from a finished statement
 handle, applying the row update on a win and croaking if more than one row
 matched.
 
-=item $h->_cas_sync_row($row, \%changes, $pk_fields, $sql, $raw_guard_fields, $scope, $guard_fields, $guard_where)
+=item $h->_cas_sync_row($row, \%changes, $pk_fields, $sql, $scope, $guard_facts)
 
 Apply a winning compare-and-set's database-format changes to the row object and
 the cache. Volatile values that the write cannot trust are cleared for lazy
-re-fetch. An untouched raw guard field is retained because the winning WHERE
-proved its stored value, unless the field is omitted and database-owned.
+re-fetch. An untouched guard equality is retained because the winning WHERE
+proved its database value, unless the field is omitted and database-owned.
 
 =item $h->_cas_warn_found_rows
 
@@ -3207,144 +3618,81 @@ sub _cas_inputs {
     croak "cas() needs a handle with a row or a where clause";
 }
 
-sub _cas_guard_fields {
+sub _cas_conditions {
     my $self = shift;
-    my ($guard_where, $raw_fields) = @_;
+    my ($builder, $row, $guard_where, $raw_fields) = @_;
 
-    if (ref($guard_where) eq 'HASH') {
-        my %seen;
-        my @fields;
-        $self->_collect_cas_guard_fields($guard_where, \%seen, \@fields);
-        return @fields;
+    my $source     = $self->{+SOURCE};
+    my $stored     = $row->_cas_state->stored_data;
+    my $pk_fields  = $source->primary_key // [];
+    my %is_pk      = map { $_ => 1 } @$pk_fields;
+    my $mandatory  = $self->_combined_qorm_criteria;
+    my @equalities = $mandatory ? @{$mandatory->_equalities} : ();
+    push @equalities => map {
+        +{
+            field          => $_,
+            value          => $stored->{$_},
+            representation => 'raw',
+        }
+    } @$pk_fields;
+
+    my %facts;
+    if ($raw_fields) {
+        for my $field (@$raw_fields) {
+            croak "cas() guard field '$field' is not a field on this source"
+                unless $source->has_field($field);
+            next if $is_pk{$field};
+
+            my $value = $self->_cas_raw_stored_guard($row, $field);
+            my $fact  = {
+                field          => $field,
+                value          => $value,
+                representation => 'raw',
+            };
+            push @equalities => $fact;
+            $facts{$field} = {%$fact};
+        }
     }
-
-    # Primary-key fields identify the row, they are not guards (see _cas_where).
-    my %is_pk = map { $_ => 1 } @{$self->{+SOURCE}->primary_key // []};
-    return grep { !$is_pk{$_} } @{$raw_fields // []};
-}
-
-sub _collect_cas_guard_fields {
-    my $self = shift;
-    my ($node, $seen, $fields) = @_;
-
-    my $source = $self->{+SOURCE};
-    my %is_pk  = map { $_ => 1 } @{$source->primary_key // []};
-
-    if (ref($node) eq 'HASH') {
-        for my $key (keys %$node) {
-            if ($source->has_field($key) && !$is_pk{$key} && !$seen->{$key}++) {
-                push @$fields => $key;
-                next;
+    elsif (defined $guard_where) {
+        my $known = $builder->qorm_analyze_guard(
+            $source,
+            $guard_where,
+        );
+        if (defined $known) {
+            croak "SQL builder returned invalid CAS guard analysis '$known'"
+                unless blessed($known) && $known->isa('DBIx::QuickORM::SQLBuilder::Criteria');
+            for my $fact (@{$known->equalities}) {
+                my $field = $fact->{field};
+                next if $is_pk{$field};
+                croak "SQL builder reported CAS guard field '$field' that is not a field on this source"
+                    unless $source->has_field($field);
+                $facts{$field} = {%$fact};
             }
-
-            next unless substr($key, 0, 1) eq '-';
-            $self->_collect_cas_guard_fields($node->{$key}, $seen, $fields);
-        }
-
-        return;
-    }
-
-    if (ref($node) eq 'ARRAY') {
-        $self->_collect_cas_guard_fields($_, $seen, $fields) for @$node;
-    }
-}
-
-sub _cas_guard_value {
-    my $self = shift;
-    my ($node, $field) = @_;
-
-    my $value;
-    return $value if $self->_find_cas_guard_value($node, $field, \$value);
-    return {};
-}
-
-sub _find_cas_guard_value {
-    my $self = shift;
-    my ($node, $field, $value) = @_;
-
-    return 0 unless ref($node);
-
-    if (ref($node) eq 'HASH') {
-        if (exists $node->{$field}) {
-            $$value = $node->{$field};
-            return 1;
-        }
-
-        for my $key (keys %$node) {
-            next unless substr($key, 0, 1) eq '-';
-            return 1 if $self->_find_cas_guard_value($node->{$key}, $field, $value);
-        }
-
-        return 0;
-    }
-
-    if (ref($node) eq 'ARRAY') {
-        for my $item (@$node) {
-            return 1 if $self->_find_cas_guard_value($item, $field, $value);
         }
     }
 
-    return 0;
+    my $criteria = DBIx::QuickORM::SQLBuilder::Criteria->new(equalities => \@equalities);
+    return ($criteria, $guard_where, \%facts);
 }
 
 sub _cas_guard_advances {
     my $self = shift;
-    my ($row, $changes, $guard_fields, $guard_where, $raw_fields) = @_;
+    my ($row, $changes, $facts) = @_;
 
-    my $source     = $self->{+SOURCE};
-    my $con        = $self->{+CONNECTION};
-    my $data       = $row->_cas_state;
-    my $hash_guard = ref($guard_where) eq 'HASH';
-
-    for my $field (@$guard_fields) {
+    my $data = $row->_cas_state;
+    for my $field (keys %$facts) {
         next unless exists $changes->{$field};
 
-        # A computed/literal SQL value (Raw, scalar ref, etc.) is resolved by the
-        # database, so we cannot prove it matches the guard; assume it advances.
+        # A computed value is resolved by the database, so it cannot be proven
+        # equal to the guard value. Assume it advances.
         my $new = $changes->{$field};
         return 1 if ref($new);
 
-        # A hashref guard may hold an operator or literal rather than a plain
-        # value; if we cannot read a scalar guard value we cannot compare, so we
-        # assume the guard advances rather than warn on something we misread.
-        my $old = $hash_guard ? $self->_cas_guard_value($guard_where, $field) : $self->_cas_raw_stored_guard($row, $field);
-        return 1 if ref($old);
-
-        # compare_field is true when the values are equal; any difference advances
-        # the guard and protects against a concurrent writer.
+        my $old = $facts->{$field}->{value};
         return 1 unless $data->compare_field($field, {$field => $old}, {$field => $new});
     }
 
     return 0;
-}
-
-sub _cas_where {
-    my $self = shift;
-    my ($row, $guard_where, $raw_fields) = @_;
-
-    my $source   = $self->{+SOURCE};
-    my $stored   = $row->_cas_state->stored_data;
-    my %primary  = map { $_ => $stored->{$_} } @{$source->primary_key // []};
-    my $pk_where = \%primary;
-
-    return $self->sql_builder->qorm_and($pk_where, $guard_where)
-        if defined $guard_where;
-
-    my %where = %$pk_where;
-    my %is_pk = map { $_ => 1 } @{$source->primary_key // []};
-
-    for my $field (@{$raw_fields // []}) {
-        croak "cas() guard field '$field' is not a field on this source" unless $source->has_field($field);
-        next if $is_pk{$field};
-
-        # The stored value is already in database form. Wrap it so the bind
-        # path leaves it untouched instead of deflating it again; an undef
-        # value becomes an IS NULL test rather than a bound NULL.
-        my $val = $self->_cas_raw_stored_guard($row, $field);
-        $where{$field} = defined($val) ? {'-value' => DBIx::QuickORM::Raw->new($val)} : undef;
-    }
-
-    return \%where;
 }
 
 sub _cas_raw_stored_guard {
@@ -3360,7 +3708,7 @@ sub _cas_raw_stored_guard {
 
 sub _cas_resolver {
     my $self = shift;
-    my ($row, $changes, $pk_fields, $sql, $raw_guard_fields, $guard_fields, $guard_where) = @_;
+    my ($row, $changes, $pk_fields, $sql, $guard_fields, $guard_facts) = @_;
 
     return sub {
         my ($sth) = @_;
@@ -3383,7 +3731,7 @@ sub _cas_resolver {
         croak "cas() matched more than one row; the guard does not identify a single row" if $count > 1;
 
         if ($count == 1) {
-            $self->_cas_sync_row($row, $changes, $pk_fields, $sql, $raw_guard_fields, $sth->row_scope, $guard_fields, $guard_where);
+            $self->_cas_sync_row($row, $changes, $pk_fields, $sql, $sth->row_scope, $guard_facts);
         }
         elsif ($count == 0) {
             $self->{+CONNECTION}->_row_cas_lost(
@@ -3399,7 +3747,7 @@ sub _cas_resolver {
 
 sub _cas_sync_row {
     my $self = shift;
-    my ($row, $changes, $pk_fields, $sql, $raw_guard_fields, $scope, $guard_fields, $guard_where) = @_;
+    my ($row, $changes, $pk_fields, $sql, $scope, $guard_facts) = @_;
     $self->{+CONNECTION}->_assert_row_scope($scope, $scope ? $scope->epoch : undef);
 
     # Literal SQL write values are computed by the database. cas() recovers them
@@ -3407,14 +3755,17 @@ sub _cas_sync_row {
     # the result set, which would break cas()'s win/loss detection.
     my @literal = grep { literal_write_value($changes->{$_}) } keys %$changes;
 
-    my $observed = $row->_cas_state->stored_data;
-    my @proven_guards =
-          $raw_guard_fields
-        ? @$guard_fields
-        : grep { !ref($self->_cas_guard_value($guard_where, $_)) } @$guard_fields;
-    my %proven     = map  { $_ => 1 } @$pk_fields, @proven_guards;
+    my $observed   = $row->_cas_state->stored_data;
+    my $sent       = $self->_sent_values_from_binds($sql, $self->{+SOURCE});
     my $changes_pk = grep { exists $changes->{$_} } @$pk_fields;
-    my $fetched    = {map { $_ => $observed->{$_} } grep { exists $observed->{$_} } keys %proven};
+    my $fetched    = {map { $_ => $observed->{$_} } grep { exists $observed->{$_} } @$pk_fields};
+    for my $field (keys %$guard_facts) {
+        my $fact = $guard_facts->{$field};
+        $fetched->{$field} =
+              $fact->{representation} eq 'raw' ? $fact->{value}
+            : exists($sent->{$field})          ? $sent->{$field}
+            :                                    $fact->{value};
+    }
     @{$fetched}{keys %$changes} = values %$changes;
 
     my %literal  = map  { $_ => 1 } @literal;
@@ -3424,13 +3775,12 @@ sub _cas_sync_row {
 
     delete @{$fetched}{@literal} if @literal;
 
-    my %is_pk     = map { $_ => 1 } @$pk_fields;
-    my %omit      = map { $_ => 1 } $self->_omitted_volatile_field_names;
-    my %raw_guard = map { $_ => 1 } @{$raw_guard_fields // []};
+    my %is_pk = map { $_ => 1 } @$pk_fields;
+    my %omit  = map { $_ => 1 } $self->_omitted_volatile_field_names;
     my @stored_clear;
     for my $field ($self->_volatile_field_names) {
         next if $is_pk{$field};
-        next if !$omit{$field} && $raw_guard{$field} && !exists $changes->{$field};
+        next if !$omit{$field} && exists($guard_facts->{$field}) && !exists($changes->{$field});
         delete $fetched->{$field};
         push @stored_clear => $field;
     }
@@ -3472,33 +3822,41 @@ sub _cas_warn_found_rows {
 
 =item $sth = $h->_do_select(%params)
 
-Build and execute the SELECT statement, returning a statement handle whose
-C<on_ready> yields one fetched hashref per call.
+Build and execute a SELECT-shaped producer operation, returning a statement
+handle whose C<on_ready> yields one fetched hashref per call. C<operation>
+defaults to C<select>; C<builder_args> adds semantic producer parameters.
 
 =back
 
 =cut
 
 sub _do_select {
-    my $self = shift;
+    my $self       = shift;
+    my %params     = @_;
+    my $operation  = delete($params{operation})    // 'select';
+    my $extra_args = delete($params{builder_args}) // {};
+    croak '_do_select builder_args must be a hashref'
+        unless ref($extra_args) eq 'HASH';
 
     # A handle bound to a row whose table has no primary key has no derivable
     # WHERE clause, so a read would silently scan the whole table (and return
     # the wrong row). The write side already guards this; guard reads too.
-    croak "Cannot read a row bound to a handle when its table has no primary key (no WHERE clause can be derived to identify the row)"
-        if $self->{+ROW} && !$self->_has_pk;
+    if ($self->{+ROW} && !$self->_has_pk) {
+        croak $operation eq 'count'
+            ? 'Cannot count through a row-bound handle when its table has no primary key'
+            : 'Cannot read a row bound to a handle when its table has no primary key';
+    }
 
     my $con = $self->{+CONNECTION};
     $con->pid_and_async_check;
 
-    my $sync         = $self->is_sync;
     my $source       = $self->{+SOURCE};
-    my $dialect      = $self->dialect;
-    my $row          = $self->{+ROW};
-    my $builder_args = $self->_builder_args;
+    my $builder_args = {%{$self->_builder_args}, %$extra_args};
 
-    my $sql     = $self->sql_builder->qorm_select(%$builder_args);
-    my $builder = $self->sql_builder;
+    my ($sql, $builder) = $self->_build_sql_with_builder(
+        $operation,
+        %$builder_args,
+    );
     return $self->_make_sth(
         $sql,
         on_ready => sub {
@@ -3508,7 +3866,7 @@ sub _do_select {
                 return $builder->qorm_row_to_orm($source, $fetched);
             };
         },
-        @_,
+        %params,
     );
 }
 
@@ -3563,6 +3921,9 @@ true.
 =item $number = $h->count
 
 Get the number of rows that the query would return.
+
+The selected SQL builder must implement semantic counting. The pure
+C<SQLAbstract> builder does not and croaks.
 
 When the handle queries a join, or has the distinct flag set, this counts
 C<COUNT(DISTINCT pk)> over the (primary) source's primary key so that
@@ -3687,16 +4048,13 @@ sub iterator {
 sub count {
     my $self = shift->_row_or_hashref(WHERE() => @_);
     croak "count() cannot be used on an async handle" unless $self->is_sync;
-
-    # The count expression is the only field: 'omit' reconciliation would
-    # prepend primary key fields to it, and a distinct flag belongs inside
-    # COUNT() rather than on the SELECT, so both are cleared on the clone.
-    my $expr = $self->_count_expression;
-    $self = $self->clone(FIELDS() => [\"$expr AS count"], OMIT() => undef, DISTINCT() => undef);
-
-    my $sth = $self->_do_select();
-    my $row = $sth->next or return undef;
-    return $row->{count};
+    my $sth = $self->_do_select(
+        operation    => 'count',
+        builder_args => {count_identity => $self->_count_identity},
+    );
+    my $row         = $sth->next or return undef;
+    my $result_name = $sth->sql->{result_name} // croak 'SQL builder count envelope has no result_name';
+    return $row->{$result_name};
 }
 
 =pod
@@ -3705,46 +4063,38 @@ sub count {
 
 =over 4
 
-=item $sql = $h->_count_expression
+=item $identity = $h->_count_identity
 
-The aggregate expression count() selects. C<COUNT(*)> normally;
-C<COUNT(DISTINCT pk)> over the (primary) source's primary key when the
-source is a join or the handle has the distinct flag set.
+Return the semantic primary-source identity used for distinct counting when
+the source is a join or the handle has the distinct flag. Ordinary counts
+return C<undef>. The selected producer renders the aggregate.
 
 =back
 
 =cut
 
-sub _count_expression {
+sub _count_identity {
     my $self = shift;
 
     my $source = $self->{+SOURCE};
-
-    my $dbh = $self->{+CONNECTION}->dbh;
-
-    my ($pk_source, $prefix);
+    my ($pk_source, $qualifier);
     if ($source->isa('DBIx::QuickORM::Join')) {
         my $as = $source->order->[0];
         $pk_source = $source->components->{$as}->{table};
-        # Quote the alias so it matches the alias the join's FROM clause emits.
-        $prefix = $dbh->quote_identifier($as) . ".";
+        $qualifier = $as;
     }
     elsif ($self->{+DISTINCT}) {
         $pk_source = $source;
-        $prefix    = "";
     }
     else {
-        return 'COUNT(*)';
+        return undef;
     }
 
-    my $pk = $pk_source->primary_key;
-    croak "Cannot count distinct rows on a source without a primary key" unless $pk && @$pk;
-    croak "Cannot count distinct rows on a source with a compound primary key" if @$pk > 1;
-
-    # Quote the column so a reserved-word or mixed-case primary key still
-    # produces valid SQL.
-    my $db = $dbh->quote_identifier($pk_source->field_db_name($pk->[0]));
-    return "COUNT(DISTINCT $prefix$db)";
+    return {
+        source => $pk_source,
+        fields => $pk_source->primary_key,
+        (defined($qualifier) ? (qualifier => $qualifier) : ()),
+    };
 }
 
 sub iterate {

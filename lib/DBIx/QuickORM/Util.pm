@@ -5,7 +5,7 @@ use warnings;
 our $VERSION = '0.000029';
 
 use Data::Dumper;
-use Scalar::Util qw/blessed/;
+use Scalar::Util qw/blessed refaddr/;
 use Carp qw/croak confess/;
 use Role::Tiny ();
 
@@ -27,8 +27,10 @@ our @EXPORT_OK = qw{
     find_modules
     merge_hash_of_objs
     clone_hash_of_objs
+    clone_plain_data
     column_key
     debug
+    normalize_bool
     parse_conflate_args
     mask
     unmask
@@ -62,15 +64,54 @@ sub column_key { return join ', ' => sort @_ }
 
 # True when a write value (an insert/update/cas/upsert column value) is an
 # intentional SQL literal rather than data to bind: a scalar ref of SQL
-# (\'NOW()') or an arrayref whose first element is a scalar ref of SQL plus its
-# bind values ([\'col + ?', $n]). Everything else (plain scalars, undef,
-# hashrefs, plain arrayrefs, blessed objects) is data.
+# (\'NOW()'), an arrayref whose first element is a scalar ref of SQL plus its
+# bind values ([\'col + ?', $n]), or a producer-owned literal expression.
+# Everything else is data.
 sub literal_write_value {
     my ($val) = @_;
+    return 1
+        if blessed($val)
+        && $val->isa('DBIx::QuickORM::SQLBuilder::LiteralExpression');
     my $ref = ref($val) or return 0;
     return 1 if $ref eq 'SCALAR';
     return 1 if $ref eq 'ARRAY' && ref($val->[0]) eq 'SCALAR';
     return 0;
+}
+
+sub clone_plain_data {
+    my ($value, $seen) = @_;
+
+    return $value unless ref($value);
+    return $value if blessed($value);
+
+    $seen //= {};
+    my $addr = refaddr($value);
+    return $seen->{$addr} if exists $seen->{$addr};
+
+    my $type = ref($value);
+    if ($type eq 'ARRAY') {
+        my $copy = [];
+        $seen->{$addr} = $copy;
+        @$copy = map { clone_plain_data($_, $seen) } @$value;
+        return $copy;
+    }
+
+    if ($type eq 'HASH') {
+        my $copy = {};
+        $seen->{$addr} = $copy;
+        $copy->{$_}    = clone_plain_data($value->{$_}, $seen) for keys %$value;
+        return $copy;
+    }
+
+    if ($type eq 'SCALAR' || $type eq 'REF') {
+        my $copy;
+        my $copy_ref = \$copy;
+        $seen->{$addr} = $copy_ref;
+        $copy = clone_plain_data($$value, $seen);
+        return $copy_ref;
+    }
+
+    return $value;
 }
 
 sub load_class {
@@ -180,6 +221,14 @@ sub debug {
     print $out;
 }
 
+sub normalize_bool {
+    my ($value, $name) = @_;
+    $name //= 'Boolean value';
+    croak "$name must be either 0 or 1"
+        if !defined($value) || ref($value) || $value !~ m/\A[01]\z/;
+    return $value ? 1 : 0;
+}
+
 sub masked { my ($it) = @_; blessed($it) && $it->isa('DBIx::QuickORM::Util::Mask') ? 1 : 0 }
 
 sub unmask { my ($it) = @_; masked($it) ? $it->qorm_unmask : $it }
@@ -283,6 +332,12 @@ Returns a deep clone of a hash whose values may be objects, array refs,
 or nested hash refs. Blessed values are cloned via their C<clone>
 method, receiving C<\%clone_params>.
 
+=item $copy = clone_plain_data($value)
+
+Recursively copy unblessed hash, array, scalar, and reference data while
+preserving cycles. Blessed values and other reference kinds are treated as
+atomic.
+
 =item $string = debug(@args)
 
 =item debug(@args)
@@ -290,6 +345,11 @@ method, receiving C<\%clone_params>.
 Dumps its arguments using L<Data::Dumper> with sorted, terse output. In
 non-void context it returns the dump string; in void context it prints
 the dump.
+
+=item $bool = normalize_bool($value, $name)
+
+Validate a plain C<0> or C<1> without invoking object overload and return its
+normalized boolean value. C<$name> is used in the caller-facing diagnostic.
 
 =item $params = parse_conflate_args(@args)
 
@@ -319,8 +379,8 @@ unchanged otherwise.
 True when a write value (an insert/update/cas/upsert column value) is an
 intentional SQL literal rather than data to bind: a scalar ref of SQL such
 as C<\'NOW()'>, or an arrayref whose first element is a scalar ref of SQL
-plus its bind values such as C<[\'col + ?', $n]>. Everything else (plain
-scalars, C<undef>, hashrefs, plain arrayrefs, blessed objects) is data.
+plus its bind values such as C<[\'col + ?', $n]>, or a producer-owned
+L<DBIx::QuickORM::SQLBuilder::LiteralExpression>. Everything else is data.
 
 =back
 

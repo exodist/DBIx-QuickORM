@@ -5,7 +5,8 @@ use warnings;
 our $VERSION = '0.000029';
 
 use Carp qw/confess croak carp/;
-use Scalar::Util qw/blessed weaken/;
+use Scalar::Util qw/blessed refaddr weaken/;
+use DBIx::QuickORM::Util qw/load_class normalize_bool/;
 use DBIx::QuickORM::Handle;
 use DBIx::QuickORM::Connection::Transaction;
 use DBIx::QuickORM::Connection::Rows;
@@ -32,6 +33,10 @@ use Object::HashBase qw{
     +row_scope_counter
     +row_scopes
     +rows
+    +sql_builder_cache
+    +sql_builder_instances
+    +sql_builder_owner_token
+    <debug
 };
 
 =pod
@@ -141,11 +146,18 @@ Hashref of active "forked" queries.
 
 =item default_sql_builder
 
-Default SQL builder, normally L<DBIx::QuickORM::SQLBuilder::SQLAbstract>.
+Connection-owned default SQL builder, normally
+L<DBIx::QuickORM::SQLBuilder::Internal>. Builder classes are cached per
+connection and rebound when reconnect replaces the dialect.
 
 =item default_handle_class
 
 Default handle class, normally L<DBIx::QuickORM::Handle>.
+
+=item debug
+
+True when additional extension-contract and invariant validation is enabled.
+The value is fixed for this connection's lifetime.
 
 =back
 
@@ -169,6 +181,11 @@ sub init {
     my $orm = $self->{+ORM} or croak "An orm is required";
     my $db  = $orm->db;
 
+    $self->{+DEBUG} =
+        exists($self->{+DEBUG})
+        ? normalize_bool($self->{+DEBUG}, "Connection 'debug'")
+        : $orm->debug;
+
     $self->{+_SAVEPOINT_COUNTER} //= 1;
     $self->{+_TXN_COUNTER}       //= 1;
 
@@ -183,7 +200,13 @@ sub init {
 
     $self->{+DEFAULT_HANDLE_CLASS} //= $orm->default_handle_class // 'DBIx::QuickORM::Handle';
 
-    $self->{+DEFAULT_SQL_BUILDER} //= $self->_build_sql_builder;
+    $self->{+SQL_BUILDER_CACHE}       = {};
+    $self->{+SQL_BUILDER_INSTANCES}   = {};
+    $self->{+SQL_BUILDER_OWNER_TOKEN} = [];
+    my $builder_config = $self->{+DEFAULT_SQL_BUILDER};
+    $builder_config = $orm->default_sql_builder unless defined $builder_config;
+    $builder_config //= 'Internal';
+    $self->{+DEFAULT_SQL_BUILDER} = $self->_resolve_sql_builder($builder_config);
 
     $self->{+TRANSACTIONS} = [];
     $self->{+SCHEMA}       = $self->_build_schema;
@@ -562,6 +585,7 @@ sub reconnect {
     # control statements (BEGIN/COMMIT/savepoints). It must be rebuilt so it
     # does not keep operating on the dead handle.
     $self->{+DIALECT} = $self->_build_dialect;
+    $self->_rebind_sql_builders;
 }
 
 #####################
@@ -820,7 +844,7 @@ sub auto_retry_txn {
         }
         unless ($txn && $txn->_retryable) {
             $stop =
-                  $txn && $txn->committed
+                $txn && $txn->committed
                 ? 'transaction committed; replay not applicable'
                 : 'transaction provenance did not permit replay';
             last;
@@ -1585,9 +1609,23 @@ sub _auto_retry_txn_params {
 
 =pod
 
-=item $builder = $con->_build_sql_builder
+=item $builder = $con->_resolve_sql_builder($builder)
 
-Builds the default SQL builder using the driver's identifier quote character.
+Resolve a short or fully qualified builder class, or adopt a compatible
+builder instance. Class instances are cached per connection.
+
+=item $token = $con->_sql_builder_owner_token
+
+Return the connection's opaque, stable SQL-builder ownership token.
+
+=item $con->_rebind_sql_builders
+
+Rebind every live connection-owned builder after reconnect replaces the
+dialect object.
+
+=item $con->_reap_sql_builder_instances
+
+Remove collected weak builder entries from the connection registry.
 
 =item $schema = $con->_build_schema
 
@@ -1599,14 +1637,73 @@ Creates the first connection epoch, base RowScope, and row materializer.
 
 =cut
 
-sub _build_sql_builder {
+sub _sql_builder_owner_token {
     my $self = shift;
-    require DBIx::QuickORM::SQLBuilder::SQLAbstract;
+    return $self->{+SQL_BUILDER_OWNER_TOKEN};
+}
 
-    my $quote_char;
-    my $ok = eval { $quote_char = $self->dbh->get_info(29); 1 };
-    $quote_char = '"' unless $ok && defined($quote_char) && $quote_char =~ /\S/;
-    return DBIx::QuickORM::SQLBuilder::SQLAbstract->new(quote_char => $quote_char, name_sep => '.');
+sub _resolve_sql_builder {
+    my $self = shift;
+    my ($spec) = @_;
+
+    my ($builder, $class);
+    if (!ref($spec)) {
+        croak 'A SQL builder class name must be a defined non-empty scalar'
+            unless defined($spec) && length($spec);
+        $class = load_class($spec, 'DBIx::QuickORM::SQLBuilder')
+            or croak "Could not load SQL builder '$spec': $@";
+        croak "SQL Builder class '$class' does not implement the 'DBIx::QuickORM::Role::SQLBuilder' role"
+            unless $class->DOES('DBIx::QuickORM::Role::SQLBuilder');
+        return $self->{+SQL_BUILDER_CACHE}->{$class}
+            if $self->{+SQL_BUILDER_CACHE}->{$class};
+        $self->_reap_sql_builder_instances;
+        $builder = $class->new(dialect => $self->{+DIALECT});
+    }
+    else {
+        $builder = $spec;
+        croak "SQL Builder '$builder' does not implement the 'DBIx::QuickORM::Role::SQLBuilder' role"
+            unless blessed($builder) && $builder->DOES('DBIx::QuickORM::Role::SQLBuilder');
+
+        my $owner = $builder->_qorm_owner_token;
+        if ($owner && refaddr($owner) == refaddr($self->{+SQL_BUILDER_OWNER_TOKEN})) {
+            my $dialect = $builder->dialect;
+            my $current = $dialect
+                && refaddr($dialect) == refaddr($self->{+DIALECT});
+            croak 'SQL builder instance is bound to a stale dialect'
+                unless $current;
+            return $builder;
+        }
+
+        $self->_reap_sql_builder_instances;
+    }
+
+    croak "SQL Builder '$builder' does not implement the 'DBIx::QuickORM::Role::SQLBuilder' role"
+        unless blessed($builder) && $builder->DOES('DBIx::QuickORM::Role::SQLBuilder');
+    $builder->_qorm_bind_dialect($self->{+DIALECT}, $self);
+
+    my $id = refaddr($builder);
+    $self->{+SQL_BUILDER_INSTANCES}->{$id} = $builder;
+    weaken($self->{+SQL_BUILDER_INSTANCES}->{$id});
+    $self->{+SQL_BUILDER_CACHE}->{$class} = $builder if $class;
+    return $builder;
+}
+
+sub _rebind_sql_builders {
+    my $self     = shift;
+    my $builders = $self->{+SQL_BUILDER_INSTANCES} // return;
+    $self->_reap_sql_builder_instances;
+    for my $id (keys %$builders) {
+        my $builder = $builders->{$id};
+        $builder->_qorm_rebind_dialect($self->{+DIALECT}, $self);
+    }
+    return;
+}
+
+sub _reap_sql_builder_instances {
+    my $self     = shift;
+    my $builders = $self->{+SQL_BUILDER_INSTANCES} // return;
+    delete $builders->{$_} for grep { !$builders->{$_} } keys %$builders;
+    return;
 }
 
 sub _build_schema {

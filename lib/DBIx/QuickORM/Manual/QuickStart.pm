@@ -74,6 +74,18 @@ auto inflate/deflate matching columns. See L<DBIx::QuickORM::Manual::Types>.
 
 Force a specific dialect instead of detecting it from the DSN/driver.
 
+=item default_sql_builder => $builder
+
+Select the connection's default SQL producer by short class name, full class
+name, or builder instance. The default is C<Internal>.
+
+=item debug => 0 | 1
+
+Enable additional invariant and SQL-producer contract checks. This does not
+select a different query or database path. The normal default is off; when
+omitted it defaults on only while an author test harness is active and
+automated smoke testing is not.
+
 =item autorow => 0 | 1 | $prefix
 
 Whether to generate a row class per table (with named field and relation

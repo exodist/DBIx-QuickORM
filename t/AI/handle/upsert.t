@@ -13,6 +13,7 @@ BEGIN {
 }
 
 require DBIx::QuickORM;
+use DBIx::QuickORM::SQLBuilder::SQLAbstractPlus;
 
 my $dir = tempdir(CLEANUP => 1);
 my $dsn = "dbi:SQLite:dbname=$dir/upsert.sqlite";
@@ -115,6 +116,47 @@ subtest literal_returning_without_returning_clause => sub {
         $sql2->{statement},
         qr/ON CONFLICT.*RETURNING "id"\s*\z/s,
         "a real RETURNING clause is still separated correctly and placed last",
+    );
+};
+
+subtest dotted_column_names => sub {
+    {
+        my $dbh = DBI->connect($dsn, '', '', {RaiseError => 1, PrintError => 0});
+        $dbh->do('CREATE TABLE dot_upserts ("key.id" INTEGER PRIMARY KEY, "value.name" TEXT)');
+        $dbh->disconnect;
+    }
+
+    my $con2 = DBIx::QuickORM->quick(credentials => {dsn => $dsn});
+    my $h2   = $con2->handle('dot_upserts')->sql_builder('LiteralSQL');
+    my $row  = $h2->upsert({'key.id' => 1, 'value.name' => 'first'});
+    is($row->field('value.name'), 'first', 'LiteralSQL upsert quotes a dotted column as one identifier');
+
+    my $changed = $h2->upsert({'key.id' => 1, 'value.name' => 'second'});
+    is($changed->field('value.name'), 'second', 'the dotted-column conflict update executes');
+};
+
+subtest unquoted_returning_identifier => sub {
+    {
+        my $dbh = DBI->connect($dsn, '', '', {RaiseError => 1, PrintError => 0});
+        $dbh->do('CREATE TABLE returning_words (id INTEGER PRIMARY KEY, "returning" TEXT)');
+        $dbh->disconnect;
+    }
+
+    my $con2    = DBIx::QuickORM->quick(credentials => {dsn => $dsn});
+    my $source  = $con2->handle('returning_words')->source;
+    my $builder = DBIx::QuickORM::SQLBuilder::SQLAbstractPlus->new(
+        dialect    => $con2->dialect,
+        quote_char => '',
+    );
+    my $sql = $builder->qorm_upsert(
+        source    => $source,
+        insert    => {id => 1, returning => 'value'},
+        returning => ['returning'],
+    );
+    like(
+        $sql->{statement},
+        qr/\AINSERT INTO returning_words .* ON CONFLICT.*SET returning = \? RETURNING returning\z/,
+        'upsert places RETURNING structurally when an unquoted column has that name',
     );
 };
 

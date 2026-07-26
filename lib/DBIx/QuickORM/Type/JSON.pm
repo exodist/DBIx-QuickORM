@@ -24,8 +24,8 @@ DBIx::QuickORM::Type::JSON - JSON inflate/deflate type.
 
 A L<DBIx::QuickORM::Role::Type> implementation that stores Perl data
 structures as JSON. Inflation decodes the stored JSON to a Perl reference;
-deflation encodes a reference back to JSON. Comparison is done on a
-canonical encoding so structurally identical values compare equal.
+deflation uses canonical JSON so object key ordering is stable. Comparison is
+also done on the canonical encoding so structurally identical values compare equal.
 For row assignment, C<qorm_value_type> classifies references as inflated and
 leaves scalars ambiguous because a scalar may be either JSON text or an
 inflated JSON scalar.
@@ -81,7 +81,7 @@ sub qorm_deflate {
         elsif ($r eq 'ARRAY') { $val = [@$val] }
     }
 
-    return $class->JSON->encode($val);
+    return $class->CJSON->encode($val);
 }
 
 sub qorm_compare {

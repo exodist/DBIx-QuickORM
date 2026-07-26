@@ -181,6 +181,11 @@ an outer join returns undef.
 
 Build a qualified field map through C<_subrow_field>.
 
+=item $row->_state
+
+Croak because a join Row has no single RowState. Link traversal methods are
+overridden below and never request one.
+
 =back
 
 =cut
@@ -204,6 +209,11 @@ sub _row_all {
     my ($cb) = @_;
 
     return !first { !$cb->($_) } values %{$self->{+BY_ALIAS}};
+}
+
+sub _state {
+    my $self = shift;
+    croak "Join rows do not have a single row state";
 }
 
 =pod

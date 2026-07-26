@@ -1,0 +1,84 @@
+SQL::Abstract 2.000001 import manifest
+======================================
+
+Source distribution:
+    SQL-Abstract-2.000001
+
+Canonical archive:
+    https://cpan.metacpan.org/authors/id/M/MS/MSTROUT/SQL-Abstract-2.000001.tar.gz
+
+SHA-256:
+    35a642662c349420d44be6e0ef7d8765ea743eb12ad14399aa3a232bb94e6e9a
+
+License:
+    Same terms as Perl 5. The distribution's LICENSE text is retained as
+    SQL-Abstract-2.000001.txt in this directory; repository formatting removes
+    trailing horizontal whitespace and a final blank line.
+
+Runtime files imported:
+    lib/SQL/Abstract.pm
+        -> lib/DBIx/QuickORM/SQLBuilder/Internal/Engine.pm
+    lib/SQL/Abstract/Plugin/ExtraClauses.pm
+        -> lib/DBIx/QuickORM/SQLBuilder/Internal/Engine/ExtraClauses.pm
+
+Test-only helpers imported:
+    lib/SQL/Abstract/Test.pm
+    lib/SQL/Abstract/Tree.pm
+
+Tests imported:
+    t/00new.t
+    t/01generate.t
+    t/02where.t
+    t/03values.t
+    t/04modifiers.t
+    t/05in_between.t
+    t/06order_by.t
+    t/07subqueries.t
+    t/08special_ops.t
+    t/09refkind.t
+    t/20injection_guard.t
+    t/21op_ident.t
+    t/22op_value.t
+    t/23_is_X_value.t
+    t/80extra_clauses.t
+
+Namespace substitution:
+    SQL::Abstract
+        DBIx::QuickORM::SQLBuilder::Internal::Engine
+    SQL::Abstract::Plugin::ExtraClauses
+        DBIx::QuickORM::SQLBuilder::Internal::Engine::ExtraClauses
+
+Mechanical test adjustment:
+    Each imported test adds t/lib to @INC so the renamed test-only helpers
+    remain outside the shipped runtime library.
+
+Baseline verification:
+    Before fork-specific changes, the copied suite was run against upstream
+    SQL::Abstract through SQL_ABSTRACT_TEST_AGAINST.
+
+Deliberately omitted:
+    lib/SQL/Abstract/Parts.pm
+    lib/SQL/Abstract/Formatter.pm
+    lib/SQL/Abstract/Reference.pm
+    lib/SQL/Abstract/Plugin/BangOverrides.pm
+    lib/SQL/Abstract/Role/Plugin.pm
+    lib/DBIx/Class/**
+    Tree/formatter/parser/round-trip tests
+    DBIx::Class-specific tests
+
+Fork-specific deviations:
+    ExtraClauses is statically composed under the Internal namespace.
+    External plugin loading and lazy statement parts are rejected.
+    Legacy 1.x subclass rewiring hooks and their unreachable helper methods
+        are removed.
+    DBIx::Class-private _order_by_chunks and _chunkify_order_by helpers and
+        their dedicated upstream test are removed.
+    The unused, undocumented _METHOD_FOR_refkind helper is removed.
+    Object::HashBase records the engine's inherited slot contract while the
+        upstream constructor and raw hash-key layout are retained.
+    Mutable expander, renderer, and clause registry methods are renamed as
+        private engine implementation methods.
+    Internal adds native select DISTINCT, LIMIT, and OFFSET clauses, an insert
+        ON CONFLICT clause, and a semantic JSON expression family.
+    ExtraClauses _expand_update_clause_target is renamed
+        _extra_expand_update_clause_target to avoid a core-method collision.

@@ -55,6 +55,8 @@ and savepoints via the SQLite driver, and reports SQLite's feature set
 
 =item $bool = $dialect->supports_returning_delete
 
+=item $bool = $dialect->supports_on_conflict
+
 =item $bool = $dialect->async_supported
 
 =item $bool = $dialect->async_cancel_supported
@@ -118,9 +120,57 @@ sub supports_type {
     return $TYPES{lc($type)};
 }
 
+=pod
+
+=item $bool = $dialect->supports_json_operation($operation)
+
+=item $sql = $dialect->json_bind_expression($placeholder)
+
+=item @values = $dialect->json_path_bind_values(\@path)
+
+=item $sql = $dialect->json_path_expression(%params)
+
+Render SQLite JSON operations. Containment is not supported. JSON extraction
+uses C<-> and C<->>> so a present JSON null remains distinguishable from a
+missing path. Extraction and path-existence operations require SQLite 3.38.0
+or newer.
+
+=cut
+
+sub supports_json_operation {
+    my $self = shift;
+    my ($operation) = @_;
+    return 1 if $operation eq 'values';
+    return 0 unless grep { $operation eq $_ } qw/extract extract_text path_exists/;
+    return $self->_sqlite_version_at_least('3.38.0');
+}
+
+sub json_bind_expression {
+    my $self = shift;
+    my ($placeholder) = @_;
+    return $placeholder;
+}
+
+sub json_path_bind_values {
+    my $self = shift;
+    my ($path) = @_;
+    return $self->_json_path_string($path);
+}
+
+sub json_path_expression {
+    my $self   = shift;
+    my %params = @_;
+    my $path   = $params{placeholders}->[0];
+    return "json_type($params{document}, $path) IS NOT NULL"
+        if $params{operation} eq 'path_exists';
+    my $operator = $params{operation} eq 'extract_text' ? '->>' : '->';
+    return "($params{document} $operator $path)";
+}
+
 sub supports_returning_update { 1 }
 sub supports_returning_insert { 1 }
 sub supports_returning_delete { 1 }
+sub supports_on_conflict      { 1 }
 
 sub async_supported        { 0 }
 sub async_cancel_supported { 0 }
@@ -693,6 +743,31 @@ sub _rowid_alias_from {
 =head1 PRIVATE METHODS
 
 =over 4
+
+=item $bool = $dialect->_sqlite_version_at_least($minimum)
+
+Compare the connected SQLite version with a three-component minimum version.
+
+=cut
+
+sub _sqlite_version_at_least {
+    my $self = shift;
+    my ($minimum) = @_;
+
+    my @have = split /\./, $self->db_version;
+    my @need = split /\./, $minimum;
+
+    for my $idx (0 .. 2) {
+        my $have = $have[$idx] // 0;
+        my $need = $need[$idx] // 0;
+        return 1 if $have > $need;
+        return 0 if $have < $need;
+    }
+
+    return 1;
+}
+
+=pod
 
 =item @cols = $dialect->_primary_key($table)
 

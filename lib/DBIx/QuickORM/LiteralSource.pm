@@ -5,8 +5,13 @@ use warnings;
 our $VERSION = '0.000029';
 
 use Role::Tiny::With qw/with/;
-
 use Carp qw/croak/;
+sub new;
+use Object::HashBase qw{
+    <sql
+    <complete_statement
+    <alias
+};
 
 with 'DBIx::QuickORM::Role::Source';
 
@@ -20,27 +25,20 @@ DBIx::QuickORM::LiteralSource - A raw SQL fragment used as a query source.
 
 =head1 DESCRIPTION
 
-A source (see L<DBIx::QuickORM::Role::Source>) backed by a literal SQL
-string rather than a table, view, or join. The object is a blessed scalar
-reference holding the SQL; C<source_db_moniker> returns that SQL verbatim.
+A source (see L<DBIx::QuickORM::Role::Source>) backed by a trusted literal SQL
+string rather than a table, view, or join. It retains the raw text, whether the
+text is a complete statement, and its requested alias as separate structural
+facts. The selected SQL builder decides how to render or reject those facts.
 
-The SQL is spliced in as the B<FROM target> of the generated statement, so by
-default it must be a table name or FROM-fragment (for example C<users> or
-C<users AS u>), B<not> a complete C<SELECT> statement. A full statement
-produces broken SQL (C<SELECT * FROM SELECT ...>).
+By default the SQL is a B<FROM target> such as C<users> or C<users AS u>, not a
+complete C<SELECT> statement. Pass C<complete_statement => 1> and optionally
+C<alias> when the text is a complete statement. The C<subquery> convenience
+option sets both values:
 
-To query a complete statement, pass the C<subquery> option: the SQL is wrapped
-as a derived table, C<< ( <sql> ) AS <alias> >>, where the alias is the value
-of C<subquery>:
-
-    # SELECT * FROM ( SELECT ... ) AS recent
     my $src = DBIx::QuickORM::LiteralSource->new($full_select, subquery => 'recent');
 
-The alias must be a plain identifier (word characters only); it is interpolated
-directly into the SQL and cannot be safely quoted here.
-
-B<Changed in 0.000026:> a non-identifier alias now croaks. Previously any alias
-string was spliced into the statement verbatim, which allowed SQL injection.
+The source does not interpolate the alias. Capable builders quote it as an
+identifier when rendering the derived table.
 
 Literal sources carry no schema metadata: they expose no fields, no primary
 key, and no row class, so the field/key accessors return nothing and the
@@ -54,8 +52,41 @@ source is not cachable. C<fields_to_fetch> is C<['*']>.
     # Full statement wrapped as a derived table
     my $sub = DBIx::QuickORM::LiteralSource->new(
         "SELECT * FROM users WHERE active = 1",
-        subquery => 'active_users',
+        complete_statement => 1,
+        alias              => 'active_users',
     );
+
+=head1 ATTRIBUTES
+
+=over 4
+
+=item sql
+
+The trusted raw SQL text.
+
+=item complete_statement
+
+True when C<sql> is a complete statement that must be wrapped before use as a
+source.
+
+=item alias
+
+Optional source alias. Complete statements default to C<subquery>.
+
+=back
+
+=head1 PUBLIC METHODS
+
+=over 4
+
+=item $source = DBIx::QuickORM::LiteralSource->new($sql, %params)
+
+Construct a structural literal source. C<$sql> may be a plain scalar or scalar
+reference; the value is copied. C<subquery> is shorthand for a complete
+statement and supplies its alias, with an empty value or C<1> selecting the
+default alias.
+
+=back
 
 =cut
 
@@ -72,31 +103,43 @@ sub new {
         $sql = $literal;
     }
 
-    # By default the SQL is spliced in as a FROM target (a table name or
-    # fragment). When 'subquery' is given the SQL is a complete statement and
-    # gets wrapped as a derived table: "( <sql> ) AS <alias>". The alias is the
-    # value of 'subquery' (a true value of 1 uses a default alias).
-    if (defined(my $sq = $params{subquery})) {
-        # An empty or true-of-1 value means "wrap with the default alias"; any
-        # other value is the alias. The alias is interpolated into raw SQL with
-        # no dbh to quote it, so it must be a leading-letter identifier -- a
-        # bare number like 0 would emit an invalid "AS 0".
-        my $alias = (!length($sq) || $sq eq '1') ? 'subquery' : $sq;
-        croak "subquery alias '$alias' is not a valid identifier" unless $alias =~ /\A[A-Za-z_]\w*\z/;
-        $sql = "( $sql ) AS $alias";
+    croak 'Literal source SQL must be a defined plain scalar'
+        if !defined($sql) || ref($sql);
+
+    if (exists $params{subquery}) {
+        my $subquery = delete $params{subquery};
+        croak "Cannot combine 'subquery' with 'complete_statement' or 'alias'"
+            if exists($params{complete_statement}) || exists($params{alias});
+        $params{complete_statement} = 1;
+        $params{alias} =
+            !defined($subquery) || !length($subquery) || $subquery eq '1'
+            ? 'subquery'
+            : $subquery;
     }
 
-    # Bless a fresh scalar ref; never bless the caller's ref in place (doing so
-    # would turn their \$sql into a LiteralSource behind their back).
-    return bless(\$sql, $class);
+    croak 'Literal source alias must be a defined plain scalar'
+        if exists($params{alias})
+        && (!defined($params{alias}) || ref($params{alias}));
+
+    my $complete = $params{complete_statement} ? 1 : 0;
+    my $alias    = $params{alias};
+    $alias //= 'subquery' if $complete;
+
+    return bless(
+        {
+            SQL()                => $sql,
+            COMPLETE_STATEMENT() => $complete,
+            (defined($alias) ? (ALIAS() => $alias) : ()),
+        },
+        $class,
+    );
 }
 
 # {{{ Role::Source interface
 
 # No primary key, so Role::Source's cachable default already returns 0.
 
-sub source_db_moniker { ${$_[0]} }
-sub source_orm_name   { 'LITERAL' }
+sub source_orm_name { 'LITERAL' }
 
 sub fields_list_all { ['*'] }
 sub fields_to_fetch { ['*'] }

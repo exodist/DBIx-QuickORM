@@ -19,7 +19,9 @@ covers structure and behavior only.
   transaction boundary owns independent `RowState`; confirmed commit replaces
   parent state and rollback discards child state.
 - **Hand-written SQL on `DBI`.** No `DBIx::Class`. SQL generation goes
-  through a pluggable SQL builder (default backed by `SQL::Abstract`).
+  through a pluggable, language-owning producer. The default is
+  `Internal`, the maintained SQL::Abstract-core-compatible engine plus stable
+  QuickORM extensions.
 - **Dialect-isolated DB differences.** All flavor-specific SQL and
   behavior (introspection queries, savepoints, RETURNING support, async,
   DSN construction) lives behind a `Dialect` class.
@@ -83,6 +85,7 @@ defines, `db($name)` fetches, `db('server.dbname')` references a server DB.
   `primary_key`, `unique`, `index`, `link`, `row_class`, `handle_class`.
 - **Autofill:** `autofill`, `autotype`, `autohook`, `autoskip`, `autorow`,
   `autoname`.
+- **ORM runtime:** `handle_class`, `default_sql_builder`, `qorm_debug`.
 - **Composition:** `plugin`, `plugins`, `meta`, `build_class`, `alt`.
 
 ### Compilation
@@ -107,10 +110,11 @@ directly (no builder frames) and returns a live, introspected
 `DBIx::QuickORM::Connection`. Params: `credentials => {dsn, user, pass,
 attrs, dbd}` **xor** `connect => sub {...}`, optional `auto_types => [...]`
 (type-class names registered via `qorm_register_type`), and an optional
-`dialect` override. The dialect is detected from the `dsn` scheme or `dbd`,
-or by probing a throwaway handle from the `connect` callback; `db_name` is
-parsed from the dsn/handle (falling back to a generic name). The returned
-connection keeps the ORM alive and reachable via `$con->orm`.
+`dialect` override, `default_sql_builder`, `dedup`, `cache`, and `debug`.
+The dialect is detected from the `dsn` scheme or `dbd`, or by probing a
+throwaway handle from the `connect` callback; `db_name` is parsed from the
+dsn/handle (falling back to a generic name). The returned connection keeps
+the ORM alive and reachable via `$con->orm`.
 
 ### Plugins — `DBIx::QuickORM::Plugin`
 
@@ -127,12 +131,16 @@ builds.
 The compiled, runnable ORM. Holds a `DBIx::QuickORM::DB` (`db`), a
 `DBIx::QuickORM::Schema` (`schema`) **or** a `Schema::Autofill` config
 (`autofill`) — `init` enforces exactly one of schema/autofill — plus
-optional `row_class`, `cache_class`, and `default_handle_class`. It lazily
-creates and memoizes a single `DBIx::QuickORM::Connection` (`connection`).
+optional `default_handle_class`, `default_sql_builder`, `dedup`, `cache`, and
+the resolved `debug` boolean. It lazily creates and memoizes a single
+`DBIx::QuickORM::Connection` (`connection`).
 
-Key methods: `connect` (new connection with a fresh `dbh`), `connection`
-(lazy singleton), `reconnect`, `disconnect`, and `handle(...)` (shortcut to
-`$orm->connection->handle(...)`).
+Key methods: `connect` (new unmanaged connection with a fresh `dbh`, optionally
+overriding `debug`), `connection` (lazy managed singleton), `reconnect`,
+`disconnect`, and `handle(...)` (shortcut to
+`$orm->connection->handle(...)`). When `debug` is omitted, the ORM resolves it
+once as true only when `AUTHOR_TESTING` and `TEST_ACTIVE` are true and
+`AUTOMATED_TESTING` is false. An explicit `0` or `1` always wins.
 
 ### `DBIx::QuickORM::DB`
 
@@ -161,7 +169,10 @@ A `Connection` owns one live `DBI` handle and everything tied to it:
 - `transactions` — the active transaction/savepoint stack (§13).
 - `pid` — the PID at creation, for fork detection.
 - Async bookkeeping: `in_async`, `asides`, `forks` (weakened).
-- `default_sql_builder`, `default_handle_class`, `default_internal_txn`.
+- `default_sql_builder`, `default_handle_class`, and a per-class SQL-builder
+  cache bound to this connection's dialect.
+- `debug` — the immutable observational-validation setting inherited from the
+  ORM or explicitly supplied for a direct unmanaged connection.
 
 ### Reconnect and fork safety
 
@@ -174,6 +185,11 @@ not suppress an *explicit* `disconnect`, only the implicit one at `DESTROY`,
 and an explicit disconnect would tear down the parent's server session. The
 child instead sets `InactiveDestroy` and drops the reference. `auto_retry`
 reconnects when `$dbh->ping` fails and retries the operation.
+
+Connection reconnect preserves its `debug` value and propagates it when
+rebinding owned SQL builders. ORM reconnect replaces the managed Connection
+and therefore uses the ORM's frozen default. It does not affect independent
+connections previously returned by `ORM->connect`.
 
 ### Query/mutation entry points
 
@@ -327,36 +343,34 @@ cannot be resolved it warns and runs as the base `MySQL` dialect.
 
 ## 9. Source abstraction — `Role::Source`
 
-A "source" is anything queryable. `Role::Source` requires
-`source_db_moniker` (SQL table name / `table AS alias` / literal SQL),
-`source_orm_name` (`'TABLE'`, `'VIEW'`, `'JOIN'`, `'LITERAL'`), `row_class`,
-`primary_key`, `field_type`, `field_affinity`, `has_field`,
-`field_is_generated`, `fields_to_fetch`, `fields_to_omit`,
-`fields_list_all`. It provides `cachable` (true when the source has a
-non-empty primary key) and `is_writable` (default true; the `Handle`
-subquery source overrides it to false).
+A "source" is anything queryable. `Role::Source` defines common schema and
+result metadata: `source_orm_name`, `row_class`, `primary_key`, field-name,
+type, affinity, generated-column and alias translation, and fetch/omit field
+lists. It provides `cachable` (true when the source has a non-empty primary
+key) and `is_writable` (default true; a derived `Handle` overrides it to
+false). The role does not require every source shape to manufacture a single
+rendered SQL moniker.
 
 Implementations:
 
 - **`Schema::Table` / `Schema::View`** — the common case (§6).
 - **`Join`** — a synthetic multi-table source (§15).
-- **`LiteralSource`** — a blessed scalar ref wrapping raw SQL; `field_*`
-  return permissive defaults, `fields_to_fetch` is `['*']`, and it is not
-  cachable.
+- **`LiteralSource`** — an immutable object carrying trusted SQL, whether it
+  is a complete statement, and an optional alias as separate facts;
+  `field_*` return permissive defaults, `fields_to_fetch` is `['*']`, and it
+  is not cachable. A capable producer chooses how to embed and quote it.
 - **`Handle` (as a subquery source)** — a `Handle` also consumes
   `Role::Source`, so passing one to `Connection->handle` uses it as a derived
-  table: `source_db_moniker` renders the handle to `( <inner sql> ) AS <alias>`
-  and returns it as a SQL::Abstract literal-with-binds so the inner binds
-  thread into the outer statement. `field_type` / `field_affinity` delegate to
-  the inner source (real columns stay typed; computed columns are untyped),
-  `has_field` is permissive, and the source has no primary key and is not
-  cachable. A derived table is read-only: it overrides `is_writable` to false,
-  so `insert`/`upsert`/`update`/`delete`/`cas` and `omit()` through it croak.
-  The alias defaults to `subquery`; `subquery_alias($alias)` returns a
-  clone with a chosen alias. `Connection->handle` always routes a handle
-  argument through the constructor as the source; refining an existing handle
-  without wrapping it is done by calling refining methods (e.g. `where`) on the
-  handle directly, which return a refined clone.
+  table. The consuming producer recursively renders the inner Handle using the
+  same producer class and threads its structured binds into the outer
+  envelope; cross-producer embedding croaks. `field_type` / `field_affinity`
+  delegate to the inner source (real columns stay typed; computed columns are
+  untyped), `has_field` is permissive, and the source has no primary key and is
+  not cachable. A derived table is read-only: it overrides `is_writable` to
+  false, so `insert`/`upsert`/`update`/`delete`/`cas` and `omit()` through it
+  croak. The alias defaults to `subquery`; `subquery_alias($alias)` returns a
+  clone with a chosen alias. Refining an existing handle without wrapping it
+  is done by calling refining methods on that Handle itself.
 
 ## 10. Query layer
 
@@ -374,6 +388,9 @@ Attributes include `connection`, `source`, `sql_builder`, `where`, `row`
 `order_by`, `limit`, `fields`, `omit`, the execution-mode flags `async` /
 `aside` / `forked` (mutually exclusive), `auto_refresh`, `data_only`, and
 `internal_transactions` (implicit per-statement transactions, default on).
+Private relationship scope on a Handle returned by `follow` retains the source
+Row strongly and freezes both the ordered link-column mapping and distinct
+read/write snapshots.
 
 - **Refining:** `where`/`and`/`or`, `order_by`, `limit`, `fields`, `omit`,
   `all_fields`, `data_only`, `sync`/`async`/`aside`/`forked`,
@@ -388,6 +405,14 @@ Attributes include `connection`, `source`, `sql_builder`, `where`, `row`
   without inserting).
   Mutations route through the connection's `state_*_row` methods so the
   `RowManager` cache stays correct (including PK-change invalidation).
+
+A relationship-scoped `insert` materializes its frozen raw stored link values
+into the target columns only when the source Row is still stored, the current
+RowState agrees with the snapshot, no local link value is pending, no target
+key was supplied, and no target link column is database-generated. It applies
+these values before Perl defaults. `upsert` remains ambiguous and rejects.
+Ordinary `where` state and unrelated mandatory criteria reject insert/upsert
+at the Handle boundary. `by_id` and `by_ids` clear relationship scope.
 
 In async mode, fetchers return a `DBIx::QuickORM::Row::Async` (single row)
 or an `Iterator` whose readiness tracks the async statement.
@@ -434,6 +459,15 @@ lazily inflated field access:
 - **Relationships (via `Role::Row`):** `follow` (Handle for related rows),
   `obtain` (the single related row for a unique link), `insert_related`,
   `siblings`, plus primary-key helpers and `display`.
+
+`follow` uses the ordinary visible field value for its frozen read criteria
+and separately captures raw stored values for a possible related insert.
+Pending link fields keep the read usable but make that scope permanently
+non-insertable. Later pending or conflicting locally observed values reject;
+discard or transaction rollback can restore insertability when a scope was
+originally safe and the confirmed value again matches. This is a local
+RowState comparison, not a database concurrency check. `insert_related` is
+the non-mutating convenience spelling for `follow($link)->insert($data)`.
 
 `Role::Row` supplies the shared interface and defaults; `Row` sets
 `track_desync` true.
@@ -586,13 +620,13 @@ link resolution (§6) produces a `Link` for each direction.
 ### `DBIx::QuickORM::Join`
 
 A synthetic `Role::Source` (and `Role::Linked`) representing a multi-table
-join. It tracks join `components` (each an aliased table with its `link`,
-`from`, and join `type`), assigns aliases (`a`, `b`, ...), and builds the
-`FROM ... JOIN ... ON ...` SQL via `source_db_moniker`. `join`/`left_join`/
-`right_join`/`inner_join` add components and return a cloned `Join`.
-`fields_to_fetch` emits alias-qualified `a.col AS "a.col"` selectors, and
-`fracture` splits a fetched row into per-component data (dropping all-NULL
-components).
+join. It tracks structural join `components` (each an aliased table with its
+`link`, `from`, and join `type`), assigns aliases (`a`, `b`, ...), and leaves
+SQL rendering and identifier quoting to the selected producer.
+`join`/`left_join`/`right_join`/`inner_join` add components and return a cloned
+`Join`. `fields_to_fetch` emits structural alias-qualified `a.col` names; the
+producer renders their output expressions and aliases. `fracture` splits a
+fetched row into per-component data (dropping all-NULL components).
 
 ### `DBIx::QuickORM::Join::Row`
 
@@ -614,19 +648,68 @@ merging duplicate links and erroring on genuine ambiguity.
 
 ## 16. SQL building
 
-`Role::SQLBuilder` is the generation contract: `qorm_select`, `qorm_insert`,
-`qorm_update`, `qorm_delete`, `qorm_where`, `qorm_and`, `qorm_or` (plus the
-provided `qorm_where_for_row`, which uses a row's primary-key hashref).
+`Role::SQLBuilder` is a partial, language-owning producer contract. It supplies
+default croaks for `qorm_select`, `qorm_insert`, `qorm_update`, `qorm_delete`,
+`qorm_where`, `qorm_and`, `qorm_or`, `qorm_count`, and `qorm_upsert`; a
+producer overrides only the coherent subset it implements. The role does not
+supply `new`; construction policy belongs to the concrete producer, normally
+through `Object::HashBase` or a constructor-bearing engine/base class. Handle
+passes opaque condition, ordering, and expression values without defining
+their language. Descriptive `qorm_capabilities` are introspection, not
+Handle-side preflight. Each statement operation returns an exclusively owned
+`{statement, bind, source}` execution envelope. The producer must create a
+fresh outer hash, bind array, and bind-spec hashes for every invocation;
+QuickORM may add execution bookkeeping to them. Binds preserve their
+parameter number, value, field/type semantics, optional DBI bind arguments,
+and extension keys. Normal execution passes these containers through without
+copying or structural validation.
 
-`DBIx::QuickORM::SQLBuilder::SQLAbstract` is the default, extending
-`SQL::Abstract`. It is constructed with `bindtype => 'columns'` and wraps the
-parent's `select`/`insert`/`update`/`delete`/`where`, taking `source => ...`
-plus standard params, deriving the table/join text from
-`source->source_db_moniker`, and returning `{statement, bind, source}` where
-each bind is a structured `{param, value, type, field}` (with `limit`
-appended as a `LIMIT ?` bind). `qorm_upsert` builds an INSERT plus
-dialect-specific conflict handling; `qorm_and`/`qorm_or` produce `-and`/`-or`
-structures.
+When the owning Connection has `debug` enabled, Handle invokes the
+non-overridable central validator. It accepts only plain untied containers,
+defined scalar SQL, unique positive bind positions, and arrayref
+`bind_args`, and rejects the executor-reserved `sent_value` field. Validation
+returns the exact envelope and must not mutate, copy, retain, normalize, or
+trigger application callbacks. The public `qorm_validate_envelope` method is
+available for producer tests and conformance tools.
+
+QuickORM-owned equality constraints are carried separately as immutable
+`SQLBuilder::Criteria`. The producer must render all of them and combine them
+with the opaque condition using an outermost `AND`. Row identity, relationship
+keys, and cache correctness therefore do not depend on inspecting a producer's
+language. Optional `qorm_analyze_guard` lets a producer report only equality
+facts necessarily implied by a CAS guard for warnings and state sync; this
+analysis never changes the guard sent to the database.
+
+Builder selection is deterministic: an explicit Handle builder wins, then a
+top-level blessed language value may advertise its builder, then the
+connection default applies. QuickORM does not recursively inspect language
+values, conflicting advertisements croak, and `and`/`or` use the same rule.
+
+Four builders ship:
+
+- `Internal` is the maintained in-tree builder. It preserves the documented
+  SQL::Abstract 2.000001 core language, absorbs ExtraClauses full-statement
+  structures, and implements QuickORM's extension and semantic JSON roles.
+  External SQL::Abstract plugins, lazy parts, legacy subclass-hook rewiring,
+  and undocumented object layout are excluded from its compatibility contract.
+
+- `SQLAbstractPlus` accepts SQL::Abstract's language plus stable
+  QuickORM extensions for structural sources, pagination/distinct selection,
+  literal writes, count, and upsert.
+- `SQLAbstract` accepts native SQL::Abstract condition and ordering structures
+  for single-table CRUD. It deliberately rejects those QuickORM extensions so
+  future native SQL::Abstract capabilities can be adopted without changing the
+  meaning of SQLAbstractPlus queries.
+- `LiteralSQL` accepts trusted SQL fragments and optional structured binds. It
+  concatenates mechanically and never parses or rewrites the caller's SQL. It
+  supports the stable QuickORM extensions but returns no CAS guard analysis.
+
+Reusable roles implement structural Join/LiteralSource rendering,
+same-producer derived Handles, semantic count, and dialect-assisted upsert;
+`Role::SQLBuilder::QuickORMExtensions` composes them. Sources expose structural
+facts, and unsupported producers croak rather than receiving universal
+pre-rendered SQL. A derived Handle is rendered recursively by the consuming
+producer and must use the exact same connection-owned producer instance.
 
 ## 17. Statement handles & async
 
@@ -685,15 +768,14 @@ database name is what SQL emits.
   through), and `has_field` / `field_type` / `field_affinity` accept either
   name.
 
-- **SQL builder boundary.** Name translation happens only in the SQL builder.
-  Builders must emit database names in all generated SQL — translating
-  insert/update data keys, select field lists, returning lists, upsert
-  conflict/set columns, where-clauses, and order-by from ORM names via the
-  source — and callers restore ORM names on fetched rows via `qorm_row_to_orm`.
-  The where-clause walker translates a hash key only when the source recognizes
-  it as a field, so logic/comparison operators pass through and the rule
-  survives new `SQL::Abstract` operators. Literal SQL a caller passes is never
-  rewritten.
+- **SQL builder boundary.** Producers emit database names for QuickORM-owned
+  structural inputs — insert/update keys, select and returning fields, upsert
+  columns, source identifiers, and mandatory criteria — and callers restore
+  ORM names on fetched rows via `qorm_row_to_orm`. Opaque `where`, `order_by`,
+  and expression values remain in the selected producer's language.
+  SQL::Abstract-compatible producers translate recognized field keys through
+  their integration role; `LiteralSQL` never rewrites identifiers inside
+  caller-authored SQL.
 
 - **Read path.** `RowManager::parse_params` remaps fetched rows (database names
   → ORM names) for every row-creating path; `data_only` select paths remap at
@@ -1397,3 +1479,153 @@ exception escapes, retry code increments its actual retry count and appends
 readable context in place. Policy callbacks therefore inspect the untouched
 failure, while any other holder of the same reference observes later retry
 enrichment. Non-native values are never wrapped merely to attach retry data.
+
+## Addendum: SQL producer and language boundary
+
+This addendum supersedes the earlier assumption that SQL::Abstract structures
+and pre-rendered source monikers form a universal SQL-builder language.
+
+QuickORM owns query intent that must retain the same semantics across every
+producer: operation kind, source structure, mandatory equality criteria,
+pagination, result handling, and structured bind execution. It does not own a
+universal representation for caller-authored conditions, ordering, or
+expressions. Those values belong to the selected producer's language and pass
+through Handle without recursive interpretation.
+
+This separation is required for correctness as well as extensibility. Row
+identity and relationship restrictions cannot safely be encoded by rewriting
+an opaque condition. They use a distinct immutable criteria carrier which each
+producer must render as an outermost conjunction. A producer that does not
+support mandatory criteria must croak instead of ignoring them; the base role
+provides a uniform assertion helper for partial implementations. CAS may ask a
+producer for conservative facts about its own guard language, but an absent
+fact never changes the SQL and never means the guard is unsafe.
+
+The base producer role is partial and operation dispatch is authoritative.
+Capabilities describe behavior but do not gate Handle calls. Producers return
+one extensible execution envelope with fresh, exclusively owned outer, bind,
+and bind-spec containers. Bind positions are unique positive integers.
+Unknown envelope and bind keys survive so a future producer can add metadata
+without changing the transport boundary. The final addendum below supersedes
+this addendum's former always-on validation-and-copy requirement.
+
+Composite sources no longer render SQL themselves. Join exposes components
+and links, LiteralSource exposes trusted text and placement facts, and a
+derived Handle exposes its inner semantic request. A producer renders only the
+shapes it adopts. Derived Handles require the exact same connection-owned
+producer instance on both sides so QuickORM never attempts an implicit
+cross-language or cross-connection translation.
+
+At this stage the default moved from the broad `SQLAbstract` name to
+`SQLAbstractPlus`; the maintained-Internal addendum below supersedes that
+intermediate default. The public `SQLAbstract` and `SQLAbstractPlus` classes
+are siblings over a private adapter: the former preserves a native, narrow
+SQL::Abstract boundary, while the latter preserves QuickORM's existing
+extensions. `LiteralSQL` proves that Handle can carry another language while
+retaining mandatory criteria and structured execution. Parsing literal SQL
+for diagnostics was rejected because it would make a supposedly literal
+producer depend on an incomplete SQL grammar and dialect-specific rewriting.
+Generated identifiers are always quoted independently of connection-side
+builder setup, while caller-authored literal text remains trusted and opaque.
+LiteralSQL composition preserves structured bind provenance so raw values are
+never reclassified for field deflation when a composed fragment is reused.
+
+Reusable feature roles implement the stable QuickORM extensions without
+claiming that their opaque query syntax is universal. A producer can consume
+all of them, consume only a subset, implement equivalent operations itself, or
+croak for unsupported semantics.
+
+SQL-builder instances are query-stateless but connection-owned. Every builder
+consumes the base producer role's read-only `dialect` attribute. A connection
+constructs and caches one instance per configured builder class, adopts only
+an unbound instance or one already bound to its exact dialect, and rejects
+cross-connection reuse. Reconnect replaces the dialect on every owned builder,
+including instances retained by long-lived Handles. Builders never retain a
+strong connection reference.
+
+ORM defaults and `Handle->sql_builder` accept short class names under
+`DBIx::QuickORM::SQLBuilder`, already-prefixed names, leading-`+` external
+classes, or blessed instances. A top-level language value advertising a
+builder follows the same ownership rules.
+
+An ORM-level blessed default is a prototype, not the instance adopted by a
+connection. Each connection receives an outer copy whose nested unblessed
+hashes, arrays, scalar references, and references are recursively isolated.
+Blessed objects and other opaque reference types remain shared and must be
+immutable unless the producer's connection-copy hook isolates them.
+
+## Addendum: Maintained Internal SQL builder
+
+QuickORM now ships a maintained SQL engine derived from SQL::Abstract
+2.000001. The import retains exact source and license provenance, upstream
+core tests, and differential fixtures. Its compatibility claim is deliberately
+limited to documented SQL::Abstract core construction, condition, ordering,
+quoting, CRUD, value, and bind behavior. General plugin loading, lazy statement
+parts, DBIx::Class-private integration, 1.x subclass-hook rewiring, and
+undocumented object layout are excluded and tested as such.
+
+`Internal` places QuickORM's producer facade over that engine. It consumes the
+same structural-source, derived-source, count, upsert, literal-expression, and
+mandatory-criteria machinery as SQLAbstractPlus while owning its complete
+language implementation. ExtraClauses statement forms are built into the
+engine rather than registered as external plugins. Dispatch tables are private
+implementation state, not an extension API.
+
+Internal also owns semantic JSON values, extraction, text extraction, and path
+existence. Dialects render those nodes or reject them before SQL is returned.
+Path steps can explicitly distinguish `{key => "0"}` from `{index => 0}`;
+plain digit-only steps retain index shorthand.
+Containment is enabled only where shared fixtures establish compatible native
+semantics; dialect-specific construction and mutation remain available through
+producer-owned structured literal expressions.
+
+Internal builds conflict targets, conflict assignments, and RETURNING through
+its full-statement structures. The reusable upsert role may extend an insert
+envelope for other producers whose contract is mechanical SQL composition.
+
+Future projection, subquery, and correlation work treats Internal as its
+primary complete producer. Internal may lower those features through its
+absorbed statement structures, but Handle must continue passing producer-owned
+language values opaquely and must not expose Internal's representation as a
+universal query AST.
+
+Internal is the connection default. SQLAbstractPlus remains available as the
+external SQL::Abstract-backed migration choice, and changing this default does
+not alter explicit Handle or ORM builder selection.
+
+## Addendum: Relationship-scoped inserts and observational producer validation
+
+This addendum supersedes the SQL-producer addendum's requirement that Handle
+always validate and copy every execution envelope.
+
+SQL producers are trusted extension code and own the mutable transport
+containers they return. Every invocation supplies a fresh envelope hash, bind
+array, and bind-spec hashes which QuickORM may annotate while executing.
+Normal queries do not copy or validate these containers. A producer violating
+that ownership or structural contract may fail at DBI or the database.
+
+Strict envelope validation is instead controlled by the immutable
+per-Connection `debug` boolean. Its purpose is earlier diagnostics in author
+tests, producer conformance suites, and deliberate debugging sessions. Debug
+is observational: for valid work it invokes the same producer operation once,
+passes through the exact produced envelope, executes the same database path,
+and does not add lazy work, caches, retained references, object mutation,
+timing output, or alternate implementations. It may only add scrutiny,
+warnings explicitly promised by a check, and earlier errors. In particular it
+does not select experimental fast versus stock construction paths.
+
+The default is resolved once per ORM and is true only when
+`AUTHOR_TESTING && TEST_ACTIVE && !AUTOMATED_TESTING`; explicit configuration
+always wins. Builder prototypes do not carry this setting between
+connections. Connection adoption and reconnect binding install the owning
+Connection's value.
+
+Relationship read constraints and relationship insert provenance are now
+separate. `follow` freezes read criteria, ordered local/target column pairs,
+and—only for a stored Row with no pending link field—a raw stored write
+snapshot. A derived Handle retains that Row strongly. Reads keep their frozen
+meaning. Insert consumes only this recognized relationship provenance, after
+confirming that current local RowState still agrees, and rejects every
+ambiguous case. `insert_related` delegates to this mechanism. Other mandatory
+criteria and ordinary WHERE state remain read constraints and cannot be
+silently discarded by insert or upsert.

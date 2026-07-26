@@ -11,8 +11,8 @@ use DBIx::QuickORM::Test;
 # operator. Any other value shape stays a bound data value.
 
 subtest formatter => sub {
-    require DBIx::QuickORM::SQLBuilder::SQLAbstract;
-    my $b = DBIx::QuickORM::SQLBuilder::SQLAbstract->new;
+    require DBIx::QuickORM::SQLBuilder::SQLAbstractPlus;
+    my $b = DBIx::QuickORM::SQLBuilder::SQLAbstractPlus->new;
 
     my $out = $b->_format_insert_and_update_data({
         plain  => 5,

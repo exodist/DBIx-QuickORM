@@ -43,6 +43,13 @@ C<connect>:
 
     my $con = $orm->connect;   # a fresh DBIx::QuickORM::Connection, not cached
 
+It may override strict validation for that connection only:
+
+    my $strict = $orm->connect(debug => 1);
+
+The independent connection is not installed as the ORM's managed connection.
+C<< $orm->disconnect >> and C<< $orm->reconnect >> therefore do not affect it.
+
 The C<quick()> interface returns an already-connected
 L<DBIx::QuickORM::Connection> directly, so you can start querying immediately
 without building an ORM by hand - see L<DBIx::QuickORM::Manual::QuickStart>.
@@ -59,7 +66,8 @@ This swaps out the underlying C<DBI> handle for a fresh one B<on the same
 connection object>. The schema and C<$con> reference remain valid, but
 reconnect starts a new Row epoch. Rows and unfinished iterators from the old
 epoch cannot observe data through the new handle. Reconnect croaks while a
-managed transaction is active.
+managed transaction is active. The Connection's C<debug> setting is fixed for
+its lifetime and survives this in-place reconnect.
 
 =head2 ORM->reconnect (drop and rebuild)
 
@@ -76,6 +84,21 @@ fresh one lazily.
 In short: C<< $con->reconnect >> keeps the connection and schema but replaces
 the database handle and Row epoch. C<< $orm->reconnect >> replaces the entire
 connection.
+
+=head1 STRICT VALIDATION
+
+An ORM and each Connection expose a read-only C<debug> boolean. When true,
+QuickORM performs additional invariant and extension-contract checks so
+malformed producer output fails earlier. Valid work follows the same producer,
+DBI, and database path; strict checking does not enable verbose Internal-engine
+output, timing, lazy reads, or alternate implementations.
+
+An explicit C<debug =E<gt> 0> or C<1> always wins. When omitted, the ORM
+resolves the default once at construction: true only when C<AUTHOR_TESTING>
+and C<TEST_ACTIVE> are true and C<AUTOMATED_TESTING> is false. This makes
+ordinary applications and automated smoke machines default off while an
+author's active strict test suite defaults on. Changing the environment later
+does not change an existing ORM.
 
 =head1 FORK SAFETY
 

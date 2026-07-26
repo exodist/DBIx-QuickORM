@@ -134,6 +134,22 @@ any other query:
         ->order_by({'-desc' => 'published'})
         ->limit(5);
 
+The Handle freezes the relationship as it existed when C<follow> was called.
+When the source Row was stored and its link fields had no pending changes, the
+same Handle can insert a related row:
+
+    my $book = $author->follow('books')->insert({
+        title => 'New Book',
+        # author_id comes from the frozen relationship
+    });
+
+The insert is deliberately conservative. It rejects a pending or changed
+source link value, a caller-supplied target link column, a database-generated
+target link column, an unstored source Row, or unrelated C<where> or mandatory
+criteria. C<upsert> through a relationship Handle is not supported. C<by_id>
+and C<by_ids> replace the relationship scope as well as the ordinary
+condition.
+
 See L<DBIx::QuickORM::Manual::Querying> for everything a handle can do.
 
 =head2 obtain
@@ -167,7 +183,9 @@ B<includes the original row>.
 
 Insert a new related row across C<$link>, automatically filling the linking
 columns from this row. You provide the rest of the data; do not include the
-linked columns yourself (it croaks if you do).
+linked columns yourself (it croaks if you do). This is the convenience
+spelling for C<< $row->follow($link)->insert(\%row_data) >> and does not modify
+your hash.
 
     my $author = $orm->connection->handle('author')->one(author_id => 1);
 

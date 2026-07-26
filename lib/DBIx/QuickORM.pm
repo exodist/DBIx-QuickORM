@@ -14,7 +14,7 @@ use Role::Tiny ();
 
 use DBIx::QuickORM::Schema::Autofill();
 
-use DBIx::QuickORM::Util qw/load_class find_modules/;
+use DBIx::QuickORM::Util qw/load_class find_modules normalize_bool/;
 use DBIx::QuickORM::Affinity qw/validate_affinity/;
 
 use constant DBS     => 'dbs';
@@ -31,6 +31,8 @@ my @EXPORT = qw{
     meta
     orm
      handle_class
+     default_sql_builder
+     qorm_debug
     autofill
      autotype
      autohook
@@ -206,18 +208,17 @@ sub quick {
     my $connect     = delete $params{connect};
     my $types       = delete $params{auto_types} // [];
     my $dialect     = delete $params{dialect};
-    my $autorow     = delete $params{autorow};            # 0 = off (default), 1 = generated namespace, or a class-name prefix
-    my $dedup_set   = exists $params{dedup};
-    my $cache_set   = exists $params{cache};
+    my $sql_builder = delete $params{default_sql_builder};
+    my ($debug_set, $debug) = (exists($params{debug}), delete($params{debug}));
+    my $autorow = delete $params{autorow};            # 0 = off (default), 1 = generated namespace, or a class-name prefix
+    my ($dedup_set, $cache_set) = (exists $params{dedup}, exists $params{cache});
     my $dedup       = delete $params{dedup};
     my $cache       = delete $params{cache};
-    my $no_volatile = delete $params{no_volatile};        # 1 = every table, or an arrayref of table names
+    my $no_volatile = delete $params{no_volatile};    # 1 = every table, or an arrayref of table names
 
     croak "Unknown parameter(s) to quick(): " . join(', ', sort keys %params) if keys %params;
 
-    $dedup = 1              unless $dedup_set;
-    $cache = $dedup ? 1 : 0 unless $cache_set;
-    croak "Row caching requires deduplication" if $cache && !$dedup;
+    ($dedup, $cache, $debug) = $class->_quick_runtime_flags($dedup_set, $dedup, $cache_set, $cache, $debug_set, $debug);
 
     croak "'no_volatile' must be a true scalar (every table) or an arrayref of table names"
         if defined($no_volatile) && ref($no_volatile) && ref($no_volatile) ne 'ARRAY';
@@ -263,9 +264,42 @@ sub quick {
     my $autofill = DBIx::QuickORM::Schema::Autofill->new(%autofill_args);
 
     require DBIx::QuickORM::ORM;
-    my $orm = DBIx::QuickORM::ORM->new(db => $db, autofill => $autofill, dedup => $dedup, cache => $cache);
+    my $orm = DBIx::QuickORM::ORM->new(
+        db                  => $db,
+        autofill            => $autofill,
+        dedup               => $dedup,
+        cache               => $cache,
+        default_sql_builder => $sql_builder,
+        ($debug_set ? (debug => $debug) : ()),
+    );
 
     return $orm->connection;
+}
+
+=pod
+
+=head1 PRIVATE METHODS FOR QUICK CONNECTION SETUP
+
+=over 4
+
+=item ($dedup, $cache, $debug) = $class->_quick_runtime_flags(...)
+
+Resolve and validate the C<quick()> runtime booleans while preserving explicit
+false values.
+
+=back
+
+=cut
+
+sub _quick_runtime_flags {
+    my $class = shift;
+    my ($dedup_set, $dedup, $cache_set, $cache, $debug_set, $debug) = @_;
+
+    $dedup = 1              unless $dedup_set;
+    $cache = $dedup ? 1 : 0 unless $cache_set;
+    croak "Row caching requires deduplication"         if $cache && !$dedup;
+    $debug = normalize_bool($debug, "quick() 'debug'") if $debug_set;
+    return ($dedup, $cache, $debug);
 }
 
 sub _generate_autorow_base {
@@ -592,6 +626,37 @@ sub handle_class {
 
     $top->{meta}->{default_handle_class} = load_class($proto, 'DBIx::QuickORM::Handle') or croak "Could not load handle class '$proto': $@";
 
+    return;
+}
+
+sub default_sql_builder {
+    my $self = shift;
+    my ($proto) = @_;
+
+    my $top = $self->_in_builder(qw{orm});
+
+    if (blessed($proto)) {
+        croak "SQL Builder '$proto' does not implement the 'DBIx::QuickORM::Role::SQLBuilder' role"
+            unless $proto->DOES('DBIx::QuickORM::Role::SQLBuilder');
+        $top->{meta}->{default_sql_builder} = $proto;
+        return;
+    }
+
+    croak 'default_sql_builder requires a builder class or instance'
+        if !defined($proto) || ref($proto) || !length($proto);
+    my $class = load_class($proto, 'DBIx::QuickORM::SQLBuilder')
+        or croak "Could not load SQL builder '$proto': $@";
+    croak "SQL Builder class '$class' does not implement the 'DBIx::QuickORM::Role::SQLBuilder' role"
+        unless $class->DOES('DBIx::QuickORM::Role::SQLBuilder');
+    $top->{meta}->{default_sql_builder} = $class;
+    return;
+}
+
+sub qorm_debug {
+    my $self    = shift;
+    my ($value) = @_;
+    my $top     = $self->_in_builder(qw{orm});
+    $top->{meta}->{debug} = normalize_bool($value, 'qorm_debug');
     return;
 }
 
@@ -1518,7 +1583,7 @@ sub _merge {
 
 =pod
 
-=head1 PRIVATE METHODS
+=head1 PRIVATE METHODS FOR DSL OBJECT CONSTRUCTION
 
 =over 4
 
@@ -1819,7 +1884,8 @@ You can also compose using databases or schemas you defined previously:
     };
 
 Used at the top level. Can contain C<db>, C<schema>, C<handle_class>,
-C<autofill>, plus C<alt>, C<plugin>, C<plugins>, C<meta>, and C<build_class>.
+C<default_sql_builder>, C<qorm_debug>, C<autofill>, plus C<alt>, C<plugin>, C<plugins>,
+C<meta>, and C<build_class>.
 
 =item C<< alt $VARIANT => sub { ... } >>
 
@@ -2808,6 +2874,33 @@ is assumed.
     orm my_orm => sub {
         handle_class '+My::Handle::Class';
     };
+
+Can be nested under C<orm>.
+
+=item C<default_sql_builder 'LiteralSQL'>
+
+=item C<default_sql_builder '+My::SQLBuilder'>
+
+Set the ORM's default SQL builder class or instance. Short class names are
+resolved under C<DBIx::QuickORM::SQLBuilder>. A leading C<+> selects an
+external fully qualified class. The connection constructs class-configured
+builders with its dialect and caches them for reuse. An instance configured at
+ORM scope is a prototype: each connection receives its own unbound copy and
+then binds that copy to the connection's dialect. Instances supplied directly
+to a Connection or Handle are adopted exactly and may belong to only one
+connection.
+
+Can be nested under C<orm>.
+
+=item C<qorm_debug 0>
+
+=item C<qorm_debug 1>
+
+Enable or disable additional invariant and SQL-producer contract checks for
+connections built by this ORM. Strict checking is observational: valid work
+uses the same producer and database path. When omitted, it defaults on only
+for an active, non-automated author test. The C<qorm_> prefix avoids colliding
+with commonly imported test and diagnostic functions named C<debug>.
 
 Can be nested under C<orm>.
 

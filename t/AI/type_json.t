@@ -60,6 +60,12 @@ subtest deflate => sub {
     );
 
     is(
+        $C->qorm_deflate(class => $C, value => {z => 1, a => 2}),
+        '{"a":2,"z":1}',
+        'deflation uses canonical object-key order',
+    );
+
+    is(
         $C->qorm_inflate(class => $C, value => $C->qorm_deflate(class => $C, value => 42, affinity => 'string')),
         42,
         "numeric scalar round-trips through deflate and inflate",

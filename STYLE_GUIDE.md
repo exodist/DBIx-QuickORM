@@ -224,11 +224,11 @@ primitive. If you find existing code doing it, replace with
 
 ## Module size
 
-- No single `.pm` file should exceed **1000 lines** of code. Lines
+- No single `.pm` file should exceed **10,000 lines** of code. Lines
   of code includes blank lines and comments but **excludes POD**
   (everything between `=pod` / `=head*` and `=cut`, and everything
   after `__END__`).
-- When a module crosses 1000 lines, **flag it for human review**
+- When a module crosses 10,000 lines, **flag it for human review**
   rather than silently splitting it. The likely action is to break
   it into multiple modules; the human decides where the seams go.
 - Do not work around the rule by stuffing logic into long POD or

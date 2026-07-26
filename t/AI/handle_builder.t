@@ -275,11 +275,26 @@ subtest data_only => sub {
     ref_ok($rows[0], 'HASH', "data_only yields plain hashrefs, not blessed rows");
 };
 
-subtest by_id_errors => sub {
-    like(
-        dies { $base->where({surname => 'smith'})->by_id(1) },
-        qr/Cannot call by_id\(\) on a handle with a where clause/,
-        "by_id() error message names by_id, not by_ids"
+subtest by_id_replacement_and_errors => sub {
+    is(
+        $base->where({surname => 'jones'})->by_id(1)->field('surname'),
+        'smith',
+        "by_id() replaces an existing where clause",
+    );
+    is(
+        $base->by_id({id => 1, surname => {-like => 'j%'}}),
+        undef,
+        'reference-valued extra hash criteria use the producer language and bypass a cached identity hit',
+    );
+    is(
+        $base->by_id({id => 1, surname => {-like => 's%'}})->field('first_name'),
+        'al',
+        'matching reference-valued extra hash criteria retain the primary-key identity constraint',
+    );
+    is(
+        [map { $_->field('id') } @{$base->where({surname => 'nobody'})->by_ids(1, 2)}],
+        [1, 2],
+        'by_ids() consistently replaces an existing condition for every lookup',
     );
 
     my ($db_dir) = tempdir(CLEANUP => 1);

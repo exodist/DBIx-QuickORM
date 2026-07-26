@@ -49,7 +49,7 @@ subtest operator_guard_is_not_treated_as_observed_value => sub {
         my $result;
         my $warnings = warnings { $result = $row_handle->cas({revision => {'>' => 0}}, {note => 'operator win'}) };
         ok($result, 'operator-shaped guard wins');
-        like($warnings, [qr/changes do not advance any guard column/], 'operator-shaped guard emits the expected concurrency warning');
+        is($warnings, [], 'operator-shaped guard emits no warning without a proven equality');
         ok(!exists($row->stored_data->{revision}), 'operator-shaped guard is not retained as a proven observation');
     });
 };

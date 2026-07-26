@@ -55,6 +55,8 @@ queries, and maps logical types (such as C<uuid>) to native ones.
 
 =item $bool = $dialect->supports_returning_delete
 
+=item $bool = $dialect->supports_on_conflict
+
 =item $bool = $dialect->async_supported
 
 =item $bool = $dialect->async_cancel_supported
@@ -85,6 +87,7 @@ sub quote_binary_data { {pg_type => DBD::Pg::PG_BYTEA()} }
 sub supports_returning_update { 1 }
 sub supports_returning_insert { 1 }
 sub supports_returning_delete { 1 }
+sub supports_on_conflict      { 1 }
 
 sub async_supported        { 1 }
 sub async_cancel_supported { 1 }
@@ -142,6 +145,69 @@ sub supports_type {
     my ($type) = @_;
     return undef unless defined $type;
     return $TYPES{lc($type)};
+}
+
+=pod
+
+=item $bool = $dialect->supports_json_operation($operation)
+
+=item $sql = $dialect->json_bind_expression($placeholder)
+
+=item @values = $dialect->json_path_bind_values(\@path)
+
+=item $sql = $dialect->json_path_expression(%params)
+
+=item $sql = $dialect->json_contains_expression($document, $value)
+
+Render PostgreSQL JSON/JSONB operations. Containment requires PostgreSQL 9.4
+or newer and compares JSONB values.
+
+=cut
+
+sub supports_json_operation {
+    my $self = shift;
+    my ($operation) = @_;
+    return 1 if grep { $operation eq $_ } qw/values extract extract_text path_exists/;
+    return 0 unless $operation eq 'containment';
+
+    my ($major, $minor) = $self->db_version =~ m/^(\d+)(?:\.(\d+))?/;
+    return 0 unless defined $major;
+    return 1 if $major > 9;
+    return $major == 9 && ($minor // 0) >= 4 ? 1 : 0;
+}
+
+sub json_bind_expression {
+    my $self = shift;
+    my ($placeholder) = @_;
+    return "CAST($placeholder AS JSON)";
+}
+
+sub json_path_bind_values {
+    my $self = shift;
+    my ($path) = @_;
+    return map {
+        my (undef, $value) = $self->_json_path_step($_);
+        $value;
+    } @$path;
+}
+
+sub json_path_expression {
+    my $self   = shift;
+    my %params = @_;
+    my $path =
+        @{$params{placeholders}}
+        ? 'ARRAY[' . join(', ' => map { "CAST($_ AS TEXT)" } @{$params{placeholders}}) . ']'
+        : 'ARRAY[]::TEXT[]';
+    my $operator = $params{operation} eq 'extract_text' ? '#>>' : '#>';
+    my $extract  = "($params{document} $operator $path)";
+    return "$extract IS NOT NULL" if $params{operation} eq 'path_exists';
+    return $extract;
+}
+
+sub json_contains_expression {
+    my $self = shift;
+    my ($document, $value) = @_;
+    return "(CAST($document AS JSONB) @> CAST($value AS JSONB))";
 }
 
 sub datetime_formatter { 'DateTime::Format::Pg' }

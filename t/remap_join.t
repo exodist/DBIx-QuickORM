@@ -4,7 +4,7 @@ use DBIx::QuickORM::Schema::Table;
 use DBIx::QuickORM::Schema::Table::Column;
 use DBIx::QuickORM::Link;
 use DBIx::QuickORM::Join;
-use DBIx::QuickORM::SQLBuilder::SQLAbstract;
+use DBIx::QuickORM::SQLBuilder::SQLAbstractPlus;
 
 # Joins translate aliased column names across component tables: ORM names in
 # (qualified alias.field or bare field), database names out in the generated
@@ -43,11 +43,16 @@ my $link = DBIx::QuickORM::Link->new(
 my $join = DBIx::QuickORM::Join->new(schema => $schema, primary_source => $foo)->left_join($link);
 
 subtest fields_to_fetch => sub {
-    my $fields = join(', ' => map { $$_ } @{$join->fields_to_fetch});
-    like($fields, qr/"a"\."foo_id" AS "a\.foo_id"/, "foo PK fetched by database name under its alias");
-    like($fields, qr/"a"\."name" AS "a\.name"/,     "foo name fetched by database name under its alias");
-    like($fields, qr/"b"\."bar_id" AS "b\.bar_id"/, "bar PK fetched by database name under its alias");
-    unlike($fields, qr/foo_pid|foo_name|bar_pid|bar_foo/, "no ORM names appear in the fetch list");
+    is(
+        $join->fields_to_fetch,
+        [qw/a.foo_pid a.foo_name b.bar_pid b.bar_foo/],
+        'join retains structural qualified ORM fields',
+    );
+
+    my $b   = DBIx::QuickORM::SQLBuilder::SQLAbstractPlus->new(quote_char => '"', name_sep => '.');
+    my $sql = $b->qorm_select(source => $join, fields => $join->fields_to_fetch);
+    like($sql->{statement}, qr/"a"\."foo_id" AS "a\.foo_id"/, 'producer renders and aliases the foo primary key');
+    like($sql->{statement}, qr/"b"\."bar_id" AS "b\.bar_id"/, 'producer renders and aliases the bar primary key');
 };
 
 subtest field_db_name => sub {
@@ -76,7 +81,7 @@ subtest has_field => sub {
 };
 
 subtest builder_select => sub {
-    my $b   = DBIx::QuickORM::SQLBuilder::SQLAbstract->new;
+    my $b   = DBIx::QuickORM::SQLBuilder::SQLAbstractPlus->new;
     my $sql = $b->qorm_select(
         source   => $join,
         fields   => ['a.foo_pid', 'a.foo_name', 'b.bar_pid'],

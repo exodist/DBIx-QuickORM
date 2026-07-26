@@ -71,6 +71,8 @@ DuckDB has no async query support; the C<async_*> methods C<croak>.
 
 =item $bool = $dialect->supports_returning_delete
 
+=item $bool = $dialect->supports_on_conflict
+
 =item $bool = $dialect->async_supported
 
 =item $bool = $dialect->async_cancel_supported
@@ -107,6 +109,7 @@ sub datetime_formatter { 'DateTime::Format::SQLite' }
 sub supports_returning_update { 1 }
 sub supports_returning_insert { 1 }
 sub supports_returning_delete { 1 }
+sub supports_on_conflict      { 1 }
 sub nested_txn_mode           { 'join_doom_parent' }
 
 # DuckDB binds binary data as BLOB; SQL_BINARY (the base default) makes
@@ -130,6 +133,53 @@ sub supports_type {
     my ($type) = @_;
     return undef unless defined $type;
     return $NATIVE_TYPE{lc($type)};
+}
+
+=pod
+
+=item $bool = $dialect->supports_json_operation($operation)
+
+=item $sql = $dialect->json_bind_expression($placeholder)
+
+=item @values = $dialect->json_path_bind_values(\@path)
+
+=item $sql = $dialect->json_path_expression(%params)
+
+Render DuckDB JSON values, extraction, and path existence. Containment is
+gated off until its semantics are proven equivalent to the supported
+containment contract.
+
+=cut
+
+sub supports_json_operation {
+    my $self = shift;
+    my ($operation) = @_;
+    return grep { $operation eq $_ } qw/values extract extract_text path_exists/;
+}
+
+sub json_bind_expression {
+    my $self = shift;
+    my ($placeholder) = @_;
+    return "CAST($placeholder AS JSON)";
+}
+
+sub json_path_bind_values {
+    my $self = shift;
+    my ($path) = @_;
+    return $self->_json_path_string($path);
+}
+
+sub json_path_expression {
+    my $self   = shift;
+    my %params = @_;
+    my $path   = $params{placeholders}->[0];
+    return "json_exists($params{document}, $path)"
+        if $params{operation} eq 'path_exists';
+    my $function =
+        $params{operation} eq 'extract_text'
+        ? 'json_extract_string'
+        : 'json_extract';
+    return "$function($params{document}, $path)";
 }
 
 sub async_supported        { 0 }

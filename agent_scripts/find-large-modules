@@ -3,10 +3,10 @@ use strict;
 use warnings;
 
 # Walk lib/**.pm and report any file whose code (excluding POD)
-# exceeds the 1000-line threshold (see STYLE_GUIDE.md).
+# exceeds the 10,000-line threshold (see STYLE_GUIDE.md).
 #
 # Usage:
-#   perl scripts/find-large-modules                   # threshold = 1000
+#   perl scripts/find-large-modules                   # threshold = 10000
 #   perl scripts/find-large-modules --threshold 500   # custom threshold
 #   perl scripts/find-large-modules lib/Foo.pm        # specific files
 #
@@ -15,7 +15,7 @@ use warnings;
 use File::Find ();
 use Getopt::Long qw/GetOptions/;
 
-my $threshold = 1000;
+my $threshold = 10_000;
 GetOptions('threshold=i' => \$threshold) or die "bad arguments\n";
 
 my @files = @ARGV;

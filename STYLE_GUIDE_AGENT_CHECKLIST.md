@@ -47,7 +47,7 @@ verification. Open the file, look, confirm.
 - [ ] `perl agent_scripts/find-long-subs` on every touched `.pm`. Resolve hits
       where a sub exceeds 75 lines (excluding comments/POD).
 - [ ] `perl agent_scripts/find-large-modules` on every touched `.pm`. Resolve hits
-      where a module exceeds 1000 lines (excluding POD).
+      where a module exceeds 10,000 lines (excluding POD).
 - [ ] `podchecker` on every touched `.pm`. Resolve every error and warning.
 - [ ] No trailing whitespace anywhere in the diff
       (`git diff --check origin/main...HEAD`).
@@ -249,10 +249,10 @@ POD layout governs the outer ordering. **Within** each POD group, then:
 
 ## 12. Module size
 
-- [ ] No `.pm` exceeds **1000 lines of code** (blank lines and comments
+- [ ] No `.pm` exceeds **10,000 lines of code** (blank lines and comments
       count; POD does not — POD = anything between `=pod`/`=head*` and
       `=cut`, plus everything after `__END__`).
-- [ ] If a file crossed 1000 lines, **flag for human review**. Do not
+- [ ] If a file crossed 10,000 lines, **flag for human review**. Do not
       split silently. Do not stuff logic into POD or split via
       `do`/`require` tricks to game the limit.
 

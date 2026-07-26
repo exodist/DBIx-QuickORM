@@ -5,6 +5,7 @@ use warnings;
 use Carp qw/croak confess carp/;
 use Scalar::Util qw/blessed/;
 use DBI();
+use Cpanel::JSON::XS();
 
 our $VERSION = '0.000029';
 
@@ -91,6 +92,14 @@ DBI bind type/attribute used to quote binary data. The return value is
 whatever is valid as C<bind_param>'s third argument — a DBI type constant
 (e.g. C<DBI::SQL_BINARY>) or a C<\%attrs> hashref — or C<undef> for none.
 
+=item $char = $dialect->identifier_quote_char
+
+=item $separator = $dialect->identifier_name_separator
+
+Return the active driver's identifier quote character and the separator used
+between qualified identifier components. A missing or unusable driver quote
+character falls back to a double quote; the default separator is a period.
+
 =item $bool = $dialect->supports_returning_update
 
 =item $bool = $dialect->supports_returning_insert
@@ -98,6 +107,11 @@ whatever is valid as C<bind_param>'s third argument — a DBI type constant
 =item $bool = $dialect->supports_returning_delete
 
 True if the dialect supports a C<RETURNING> clause on the relevant statement.
+
+=item $bool = $dialect->supports_on_conflict
+
+True if the dialect supports PostgreSQL/SQLite-style C<ON CONFLICT> clauses.
+The conservative base implementation returns false.
 
 =item $bool = $dialect->returning_reflects_write($source)
 
@@ -112,6 +126,23 @@ C<RETURNING>.
 
 Returns the database-native type name if the dialect supports the given
 logical type, otherwise nothing.
+
+=item $bool = $dialect->supports_json_operation($operation)
+
+True when the dialect implements the named semantic JSON operation. Standard
+names are C<values>, C<extract>, C<extract_text>, C<path_exists>, and
+C<containment>.
+
+=item $sql = $dialect->json_bind_expression($placeholder)
+
+=item @values = $dialect->json_path_bind_values(\@path)
+
+=item $sql = $dialect->json_path_expression(%params)
+
+=item $sql = $dialect->json_contains_expression($document, $value)
+
+Render the dialect-specific pieces of Internal's semantic JSON language.
+Unsupported base implementations croak.
 
 =item $bool = $dialect->cas_count_reliable(\%attrs)
 
@@ -139,9 +170,22 @@ sub dsn_socket_field { 'host' }
 sub dsn_dbname_field { 'dbname' }
 
 sub quote_binary_data         { my $self = shift; DBI::SQL_BINARY() }
+sub identifier_name_separator { '.' }
 sub supports_returning_update { 0 }
 sub supports_returning_insert { 0 }
 sub supports_returning_delete { 0 }
+sub supports_on_conflict      { 0 }
+
+sub identifier_quote_char {
+    my $self = shift;
+
+    my $quote;
+    my $ok = eval { $quote = $self->dbh->get_info(29); 1 };
+    return '"' unless $ok;
+    return '"' unless defined $quote;
+    return '"' unless $quote =~ m/\S/;
+    return $quote;
+}
 
 sub returning_reflects_write {
     my $self = shift;
@@ -163,6 +207,28 @@ sub returning_reflects_write {
 }
 
 sub supports_type { my $self = shift; return undef }
+
+sub supports_json_operation { 0 }
+
+sub json_bind_expression {
+    my $self = shift;
+    croak "Dialect '" . $self->dialect_name . "' does not support JSON values";
+}
+
+sub json_path_bind_values {
+    my $self = shift;
+    croak "Dialect '" . $self->dialect_name . "' does not support JSON paths";
+}
+
+sub json_path_expression {
+    my $self = shift;
+    croak "Dialect '" . $self->dialect_name . "' does not support JSON paths";
+}
+
+sub json_contains_expression {
+    my $self = shift;
+    croak "Dialect '" . $self->dialect_name . "' does not support JSON containment";
+}
 
 sub cas_count_reliable { return 1 }
 
@@ -619,7 +685,59 @@ metadata; a reference failure is rethrown unchanged.
 Builds a C<dbi:$driver:dbname=$name> DSN for embedded, file-backed engines
 (no host, port, or socket). Shared by the SQLite and DuckDB dialects.
 
+=item ($kind, $value) = $dialect->_json_path_step($step)
+
+Normalize one JSON path step. C<< {key => $name} >> explicitly selects an
+object key and C<< {index => $number} >> explicitly selects an array index.
+For convenience, a digit-only plain scalar is an index and another plain
+scalar is a key.
+
+=item $path = $dialect->_json_path_string(\@steps)
+
+Encode normalized string/index steps as a SQL/JSON path string.
+
 =cut
+
+my $JSON_PATH_ENCODER = Cpanel::JSON::XS->new->allow_nonref(1);
+
+sub _json_path_step {
+    my $self = shift;
+    my ($step) = @_;
+
+    if (ref($step) eq 'HASH') {
+        my @keys = keys %$step;
+        croak "A structured JSON path step needs exactly one 'key' or 'index'"
+            unless @keys == 1 && ($keys[0] eq 'key' || $keys[0] eq 'index');
+        my $kind  = $keys[0];
+        my $value = $step->{$kind};
+        croak "JSON path $kind must be a defined plain scalar"
+            if !defined($value) || ref($value);
+        croak 'JSON path index must be a nonnegative integer'
+            if $kind eq 'index' && $value !~ m/^\d+$/;
+        return ($kind, "$value");
+    }
+
+    croak 'JSON path steps must be defined plain scalars or key/index hashes'
+        if !defined($step) || ref($step);
+    return $step =~ m/^\d+$/ ? (index => "$step") : (key => "$step");
+}
+
+sub _json_path_string {
+    my $self = shift;
+    my ($steps) = @_;
+
+    my $path = '$';
+    for my $step (@$steps) {
+        my ($kind, $value) = $self->_json_path_step($step);
+        if ($kind eq 'index') {
+            $path .= "[$value]";
+        }
+        else {
+            $path .= '.' . $JSON_PATH_ENCODER->encode($value);
+        }
+    }
+    return $path;
+}
 
 sub _dbi_call {
     my $self   = shift;
