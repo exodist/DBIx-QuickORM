@@ -111,9 +111,10 @@ cached), false otherwise.
 
 =item $bool = $source->is_writable
 
-True for a real source that C<INSERT> / C<UPDATE> / C<DELETE> can target. A
-derived-table (subquery) source overrides this to false so writes croak with a
-clear message instead of failing deep in statement construction.
+True for a real source that C<INSERT> / C<UPDATE> / C<DELETE> can target.
+Non-writable sources such as joins and derived tables override this to false,
+so writes croak with a clear message instead of failing deep in statement
+construction.
 
 =back
 

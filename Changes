@@ -25,6 +25,7 @@
     - Standalone qorm_where() rejects pagination instead of silently discarding it.
     - Add ORM debug and qorm_debug configuration for observational producer validation, defaulting on only in active, non-automated author tests; producers own fresh execution-envelope containers.
     - ORM connect() accepts only the debug override and rejects unknown options.
+    - Join and other non-writable sources reject insert, update, delete, and compare-and-set before SQL construction.
 
     Documentation:
     - Add a classified-errors guide covering portable catches, exact DBI calls, multi-error propagation, and safe retry policy.

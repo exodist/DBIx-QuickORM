@@ -161,22 +161,22 @@ subtest writes_through_a_subquery_source_croak => sub {
 
     like(
         dies { $outer->insert({kind => 'x', ts => 1}) },
-        qr/Cannot insert through a derived-table \(subquery\) source/,
+        qr/Cannot use insert\(\) through a non-writable source/,
         "insert through a subquery source croaks",
     );
     like(
         dies { $outer->where({id => 3})->delete },
-        qr/Cannot delete through a derived-table \(subquery\) source/,
+        qr/Cannot use delete\(\) through a non-writable source/,
         "delete through a subquery source croaks",
     );
     like(
         dies { $outer->where({id => 3})->update({kind => 'y'}) },
-        qr/Cannot update through a derived-table \(subquery\) source/,
+        qr/Cannot use update\(\) through a non-writable source/,
         "update through a subquery source croaks",
     );
     like(
         dies { $outer->where({id => 3})->cas({kind => 'click'}, {kind => 'y'}) },
-        qr/Cannot use cas\(\) through a derived-table \(subquery\) source/,
+        qr/Cannot use cas\(\) through a non-writable source/,
         "cas through a subquery source croaks",
     );
 };

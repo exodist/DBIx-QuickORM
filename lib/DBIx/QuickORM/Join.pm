@@ -97,6 +97,7 @@ sub source_orm_name { 'JOIN' }
 
 sub primary_key    { }
 sub fields_to_omit { }
+sub is_writable    { 0 }
 
 sub fields_list_all {
     my $self = shift;

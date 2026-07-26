@@ -239,6 +239,10 @@ Validate that a bound row belongs to this handle's connection and source.
 Coerce an C<omit> specification into a hashref and reject attempts to omit
 primary key fields. Returns undef when the specification is empty.
 
+=item $h->_require_writable_source($operation)
+
+Croak when the current source does not support C<$operation>.
+
 =item ($builder, $origin) = $h->_query_sql_builder_selection
 
 Resolve and cache the builder together with whether it was explicit,
@@ -377,6 +381,14 @@ sub _normalize_omit {
     }
 
     return $omit;
+}
+
+sub _require_writable_source {
+    my $self = shift;
+    my ($operation) = @_;
+
+    return if $self->{+SOURCE}->is_writable;
+    croak "Cannot use $operation() through a non-writable source";
 }
 
 sub _query_sql_builder_selection {
@@ -2762,7 +2774,7 @@ sub _prepare_insert_data {
     my $criteria = $self->{+QORM_CRITERIA};
     croak "Cannot " . ($upsert ? 'upsert' : 'insert') . " using a Handle with unrelated mandatory criteria; construct a fresh source Handle"
         if $criteria && !$criteria->is_empty;
-    croak "Cannot " . ($upsert ? 'upsert' : 'insert') . " through a derived-table (subquery) source" unless $self->{+SOURCE}->is_writable;
+    $self->_require_writable_source($upsert ? 'upsert' : 'insert');
     croak "Cannot insert rows using a handle with data_only set"   if $self->{+DATA_ONLY};
     croak "Cannot insert rows using a handle with a limit set"     if defined $self->{+LIMIT};
     croak "Cannot insert rows using a handle with an offset set"   if defined $self->{+OFFSET};
@@ -3120,7 +3132,7 @@ statement's Row scope.
 
 sub delete {
     my $self = shift->_row_or_hashref(WHERE() => @_);
-    croak "Cannot delete through a derived-table (subquery) source" unless $self->{+SOURCE}->is_writable;
+    $self->_require_writable_source('delete');
     croak "Cannot delete rows using a handle with data_only set" if $self->{+DATA_ONLY};
     croak "Cannot delete a row bound to a handle when its table has no primary key (no WHERE clause can be derived)"
         if $self->{+ROW} && !$self->_has_pk;
@@ -3194,7 +3206,7 @@ sub _update_context {
     my $row_scope = $con->_row_scope_for_query($self);
     weaken($row_scope);
 
-    croak "Cannot update through a derived-table (subquery) source" unless $self->{+SOURCE}->is_writable;
+    $self->_require_writable_source('update');
     croak "update() with data_only set is not currently supported"        if $self->{+DATA_ONLY};
     croak "update() with a 'limit' clause is not currently supported"     if defined $self->{+LIMIT};
     croak "update() with an 'offset' clause is not currently supported"   if defined $self->{+OFFSET};
@@ -3455,7 +3467,7 @@ sub cas {
     my $con = $self->{+CONNECTION};
     $con->pid_and_async_check;
 
-    croak "Cannot use cas() through a derived-table (subquery) source" unless $self->{+SOURCE}->is_writable;
+    $self->_require_writable_source('cas');
 
     croak "cas() requires a changes hashref" unless ref($changes) eq 'HASH';
     croak "cas() is not supported with data_only set"                  if $self->{+DATA_ONLY};
