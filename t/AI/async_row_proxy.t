@@ -23,21 +23,44 @@ package My::Mock::Async {
 
     sub new { my $class = shift; bless {got_result => 0, done => 0, ready => 0, rows => [], @_}, $class }
 
-    sub connection { $_[0]->{connection} }
-    sub source     { $_[0]->{source} }
-    sub dialect    { $_[0]->{connection}->dialect }
-    sub only_one   { 1 }
-    sub got_result { $_[0]->{got_result} }
-    sub result     { $_[0] }
-    sub ready      { $_[0]->{ready} }
-    sub done       { $_[0]->{done} }
-    sub set_done   { $_[0]->{done} = 1 }
-    sub clear      { }
-    sub next       { my $self = shift; $self->{got_result} = 1; shift @{$self->{rows}} }
+    sub connection   { $_[0]->{connection} }
+    sub source       { $_[0]->{source} }
+    sub row_source   { $_[0]->{row_source} }
+    sub row_identity { $_[0]->{row_identity} }
+    sub dialect      { $_[0]->{connection}->dialect }
+    sub only_one     { 1 }
+    sub got_result   { $_[0]->{got_result} }
+    sub result       { $_[0] }
+    sub ready        { $_[0]->{ready} }
+    sub done         { $_[0]->{done} }
+    sub set_done     { $_[0]->{done} = 1 }
+    sub clear        { }
+    sub next         { my $self = shift; $self->{got_result} = 1; shift @{$self->{rows}} }
 
     sub cancel_supported { 1 }
     sub cancel           { $_[0]->{cancelled}++; $_[0]->{done} = 1 }
 }
+
+package My::Independent::Row {
+    use Role::Tiny::With;
+
+    BEGIN {
+        no strict 'refs';
+        *{__PACKAGE__ . "::$_"} = sub { }
+            for qw{
+            source connection is_invalid is_valid in_storage is_desynced
+            has_pending check_sync force_sync refresh discard update field
+            inflated_field raw_field literal_field fields raw_fields
+            stored_field pending_field raw_stored_field raw_pending_field
+            stored_fields pending_fields raw_stored_fields raw_pending_fields
+            field_is_desynced _state
+        };
+    }
+
+    with 'DBIx::QuickORM::Role::Row';
+}
+
+package main;
 
 my $dir  = tempdir(CLEANUP => 1);
 my $file = "$dir/async.sqlite";
@@ -54,10 +77,20 @@ my $con    = DBIx::QuickORM->quick(credentials => {dsn => $dsn});
 my $source = $con->source('items');
 
 sub mock_proxy {
-    my %params = @_;
-    my $rows   = delete $params{rows} // [];
-    my $async  = My::Mock::Async->new(connection => $con, source => $source, rows => $rows);
-    my $proxy  = DBIx::QuickORM::Row::Async->new(async => $async, %params);
+    my %params     = @_;
+    my $rows       = delete $params{rows}       // [];
+    my $query      = delete $params{source}     // $source;
+    my $row_source = delete $params{row_source} // $query->row_source;
+    my $identity   = delete $params{row_identity};
+    $identity = 1 unless defined $identity;
+    my $async = My::Mock::Async->new(
+        connection   => $con,
+        source       => $query,
+        row_source   => $row_source,
+        row_identity => $identity,
+        rows         => $rows,
+    );
+    my $proxy = DBIx::QuickORM::Row::Async->new(async => $async, %params);
     return ($proxy, $async);
 }
 
@@ -80,6 +113,14 @@ subtest pending_proxy_with_row_class => sub {
     ok($proxy->isa('DBIx::QuickORM::Row'),        "isa true for the row class");
 };
 
+subtest pending_proxy_uses_exact_independent_row_class => sub {
+    my ($proxy) = mock_proxy(row_class => 'My::Independent::Row');
+
+    ok($proxy->isa('My::Independent::Row'),       'isa reports the exact eventual Row class');
+    ok(!$proxy->isa('DBIx::QuickORM::Row'),       'isa does not claim the unrelated default Row class');
+    ok($proxy->DOES('DBIx::QuickORM::Role::Row'), 'DOES reports the shared Row role');
+};
+
 subtest materialized_proxy_forwards => sub {
     my ($proxy, $async) = mock_proxy(rows => [{item_id => 2, name => 'two'}]);
     $async->{ready} = 1;
@@ -91,6 +132,34 @@ subtest materialized_proxy_forwards => sub {
     ok($proxy->is_valid,    "is_valid delegates to the materialized row");
     ok(!$proxy->is_invalid, "is_invalid delegates to the materialized row");
     is($proxy->field('name'), 'two', "field access works on the materialized row");
+};
+
+subtest materialization_uses_explicit_row_source => sub {
+    my $query_source = bless({}, 'Local::AsyncQuerySource');
+    my ($proxy, $async) = mock_proxy(
+        source     => $query_source,
+        row_source => $source,
+        rows       => [{item_id => 3, name => 'three'}],
+    );
+    $async->{ready} = 1;
+
+    my $row = $proxy->row;
+    ref_is($async->source, $query_source, 'mock retains its distinct query source');
+    ref_is($row->source,   $source,       'async Row materialization uses the explicit Row source');
+    ref_is(
+        $row,
+        $con->handle($source)->one({item_id => 3}),
+        'async Row is placed in the effective source identity map',
+    );
+
+    my ($detached, $detached_async) = mock_proxy(
+        source       => $query_source,
+        row_source   => $source,
+        row_identity => 0,
+        rows         => [{item_id => 3, name => 'three'}],
+    );
+    $detached_async->{ready} = 1;
+    ok($detached->row->_detached, 'identity-incomplete async results remain detached');
 };
 
 subtest ready_empty_resolves_opportunistically => sub {

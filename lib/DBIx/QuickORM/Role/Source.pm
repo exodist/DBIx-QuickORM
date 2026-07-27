@@ -117,6 +117,12 @@ Non-writable sources such as joins and derived tables override this to false,
 so writes croak with a clear message instead of failing deep in statement
 construction.
 
+=item $row_source = $source->row_source
+
+Return the exact source object materialized Rows carry. The default is the
+query source itself. Structural read-only sources may override this only when
+their Projection proves that their output is compatible with another source.
+
 =back
 
 =cut
@@ -128,6 +134,8 @@ sub cachable {
 }
 
 sub is_writable { 1 }
+
+sub row_source { $_[0] }
 
 =pod
 

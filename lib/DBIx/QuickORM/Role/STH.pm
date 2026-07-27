@@ -32,8 +32,9 @@ C<only_one> policing iteration built on the required C<_next>/C<set_done>).
 
 =head1 REQUIRED METHODS
 
-C<connection>, C<source>, C<only_one>, C<got_result>, C<result>, C<ready>,
-C<done>, C<set_done>, C<clear>, C<_next>, C<row_scope>, C<row_epoch>.
+C<connection>, C<source>, C<row_source>, C<row_identity>, C<only_one>,
+C<got_result>, C<result>, C<ready>, C<done>, C<set_done>, C<clear>, C<_next>,
+C<row_scope>, C<row_epoch>.
 
 =head1 PUBLIC METHODS
 

@@ -18,6 +18,8 @@ use DBIx::QuickORM::Exception::DB();
 use Object::HashBase qw{
     <connection
     <source
+    <row_source
+    <row_identity
 
     only_one
 
@@ -79,7 +81,16 @@ The owning connection.
 
 =item source
 
-The source the rows belong to.
+The structural query source used for SQL generation and diagnostics.
+
+=item row_source
+
+The exact source object materialized Rows carry.
+
+=item row_identity
+
+True when the selected Projection proves whether a complete primary key is
+present. False forces fetched Rows to remain detached.
 
 =item only_one
 
@@ -170,10 +181,12 @@ Constructor hook that validates required attributes.
 sub init {
     my $self = shift;
 
-    croak "'pid' is a required attribute"        unless $self->{+PID};
-    croak "'pipe' is a required attribute"       unless $self->{+PIPE};
-    croak "'connection' is a required attribute" unless $self->{+CONNECTION};
-    croak "'source' is a required attribute"     unless $self->{+SOURCE};
+    croak "'pid' is a required attribute"          unless $self->{+PID};
+    croak "'pipe' is a required attribute"         unless $self->{+PIPE};
+    croak "'connection' is a required attribute"   unless $self->{+CONNECTION};
+    croak "'source' is a required attribute"       unless $self->{+SOURCE};
+    croak "'row_source' is a required attribute"   unless $self->{+ROW_SOURCE};
+    croak "'row_identity' is a required attribute" unless exists $self->{+ROW_IDENTITY};
     $self->{+ROW_EPOCH} //= $self->{+ROW_SCOPE}->epoch if $self->{+ROW_SCOPE};
 
     # The process that owns this handle. If the owner forks again, the child

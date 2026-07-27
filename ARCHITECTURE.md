@@ -1650,3 +1650,42 @@ confirming that current local RowState still agrees, and rejects every
 ambiguous case. `insert_related` delegates to this mechanism. Other mandatory
 criteria and ordinary WHERE state remain read constraints and cannot be
 silently discarded by insert or upsert.
+
+## Addendum: SELECT projections and Row materialization sources
+
+Generated SELECTs have one immutable, producer-neutral Projection owned by the
+Handle. It describes ordered stable ORM output names, originating source
+metadata, structured producer expressions, type and affinity facts, and which
+shape aspects remain unknown. Projection metadata describes result shape; it
+is not a universal SQL expression language and is not retained in execution
+envelopes.
+
+Internal and SQLAbstractPlus render known fields from their physical
+expressions and emit stable ORM-facing labels. Narrow SQLAbstract deliberately
+keeps its native behavior, and literal or otherwise opaque outputs remain
+incomplete. Fetch-time remapping remains idempotent for drivers and producers
+which return physical names. Derived Handles expose exact fields, types, and
+affinities only when their inner Projection is complete; incomplete shapes
+remain non-enumerable and derived Rows have no inferred identity.
+
+Every query source supplies `row_source`, defaulting to itself. The query
+source remains authoritative for SQL generation, Projection construction,
+writeability, and diagnostics. The effective Row source is carried separately
+on every synchronous, asynchronous, aside, and forked statement handle and is
+authoritative for Row construction, field types, RowScope identity, and cache
+placement.
+
+A distinct Row source is valid only when a complete Projection maps each
+output name to a compatible Row-source field with compatible type and affinity
+metadata. Every unbound Row query using a complete shape must include every
+primary-key member and is rejected before statement execution otherwise.
+Data-only and no-row operations do not materialize Rows and therefore do not
+require identity fields. A Row-bound operation may use primary-key values from
+that Row while fetching a partial shape. Such an observation replaces the
+known stored-field set with the projected fields plus the established primary
+key; unrelated omitted fields are not retained as though they were fetched. A
+genuinely opaque shape cannot prove identity completeness, so fetched data
+becomes a detached snapshot even if it happens to contain primary-key-looking
+values. Row-bound operations always authorize compatibility by exact effective
+source-object identity; equal display names are diagnostic text, never
+identity.

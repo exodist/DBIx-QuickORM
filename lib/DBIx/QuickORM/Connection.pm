@@ -1215,7 +1215,7 @@ sub invalidate_rows {
     my ($source, $primary_key) = @_;
     croak "invalidate_rows requires a source" unless defined $source;
     $self->_assert_transaction_alignment;
-    $source = $self->source($source);
+    $source = $self->source($source)->row_source;
 
     unless (defined $primary_key) {
         $self->_current_row_scope->invalidate_source($source);
@@ -1265,7 +1265,7 @@ sub _row_cache_lookup {
 
     $self->_assert_transaction_alignment;
 
-    my $source = $self->source($in);
+    my $source = $self->source($in)->row_source;
 
     if (ref($pk) eq 'HASH') {
         my $fields = $source->primary_key // [];

@@ -64,6 +64,8 @@ use Object::HashBase qw{
 
     +qorm_relationship_scope
     +projection
+    +row_source_cache
+    +row_identity_cache
 };
 
 =pod
@@ -294,6 +296,8 @@ sub init {
 
     delete $self->{+SQL_BUILDER_CACHE};
     delete $self->{+PROJECTION};
+    delete $self->{+ROW_SOURCE_CACHE};
+    delete $self->{+ROW_IDENTITY_CACHE};
 
     croak "async, aside, and forked are exclusive options, only one may be selected" if 1 < grep { $_ } @{$self}{ASYNC(), ASIDE(), FORKED()};
 
@@ -339,7 +343,7 @@ sub init {
         croak "Cannot omit fields on a source whose columns are not enumerable (its fetch list is '*')"
             if @$fields == 1 && ($fields->[0] // '') eq '*';
 
-        my $pk_fields = $source->primary_key;
+        my $pk_fields = $source->row_source->primary_key;
         if ($omit = $self->_normalize_omit($omit, $pk_fields)) {
             my %seen;
             $self->{+FIELDS} = [grep { !$seen{$_}++ && !$omit->{$_} } @{$pk_fields // []}, @$fields];
@@ -349,6 +353,8 @@ sub init {
             delete $self->{+OMIT};
         }
     }
+
+    return;
 }
 
 sub _check_row {
@@ -360,8 +366,12 @@ sub _check_row {
     croak "The row is bound to a different connection than this handle" unless $row_con == $con;
 
     my $row_source = $row->source;
-    my $source     = $self->{+SOURCE};
-    return if $row_source->source_orm_name eq $source->source_orm_name;
+    my $source     = $self->{+SOURCE}->row_source;
+    return if $row_source == $source;
+
+    if ($row_source->source_orm_name eq $source->source_orm_name) {
+        croak "The row and handle use distinct source objects both named '" . $source->source_orm_name . "'";
+    }
 
     croak "The row is from source '" . $row_source->source_orm_name . "', but this handle uses source '" . $source->source_orm_name . "'";
 }
@@ -390,7 +400,7 @@ sub _normalize_omit {
 
     return undef unless keys %$omit;
 
-    $pk_fields //= $self->{+SOURCE}->primary_key or return $omit;
+    $pk_fields //= $self->{+SOURCE}->row_source->primary_key or return $omit;
 
     for my $field (@$pk_fields) {
         next unless $omit->{$field};
@@ -1024,7 +1034,7 @@ sub _handle_object_arg {
     if ($arg->DOES('DBIx::QuickORM::Role::Source')) {
         $flags->{bad_override}->($clone, SOURCE() => $clone->{+SOURCE}, $arg) if $clone->{+SOURCE} && !$flags->{allow_override};
         if ($set->{+ROW}) {
-            $flags->{row_and_source}->($clone) unless $arg == $clone->{+ROW}->source;
+            $flags->{row_and_source}->($clone) unless $arg->row_source == $clone->{+ROW}->source;
         }
         else {
             $clone->{+SOURCE} = $arg;
@@ -1053,7 +1063,7 @@ sub _handle_object_arg {
         $flags->{bad_override}->($clone, ROW() => $clone->{+ROW}, $arg) if $clone->{+ROW} && !$flags->{allow_override};
         $flags->{row_and_where}->($clone)                               if $set->{+WHERE};
         if ($set->{+SOURCE}) {
-            $flags->{row_and_source}->($clone) unless $clone->{+SOURCE} == $arg->source;
+            $flags->{row_and_source}->($clone) unless $clone->{+SOURCE}->row_source == $arg->source;
         }
         else {
             $clone->{+SOURCE} = $arg->source;
@@ -1167,7 +1177,7 @@ sub _resolve_handle_tables {
         }
 
         if ($set->{+ROW} && $clone->{+ROW}) {
-            $flags->{row_and_source}->($clone) unless $source == $clone->{+ROW}->source;
+            $flags->{row_and_source}->($clone) unless $source->row_source == $clone->{+ROW}->source;
         }
         else {
             $flags->{bad_override}->($clone, SOURCE() => $clone->{+SOURCE}, $source)
@@ -1480,6 +1490,11 @@ The selected SQL builder owns the field-expression language. With the default
 Internal builder, a plain string is a database column and is quoted as an
 identifier; a scalar reference is literal SQL. LiteralSQL instead treats field
 values as trusted SQL fragments.
+
+An unbound query returning Row objects must select every primary-key field.
+C<data_only> queries may select an intentionally partial field list because
+they do not construct or cache Rows. A Handle bound to an existing Row may
+fetch a partial field list using that Row's established identity.
 
 B<Changed in 0.000026:> plain-string fields are now quoted. Previously a bare
 string was emitted verbatim and could carry raw SQL (and SQL injection); it is
@@ -1809,6 +1824,27 @@ sub field_affinity {
 
 Return the immutable Projection owned by this Handle's selected field list.
 
+=item ($row_source, $identity_complete) = $h->_row_materialization
+
+Resolve and validate the effective Row source. A distinct Row source requires
+a compatible Projection. Complete projections carry identity only when they
+include every primary-key field or the Handle is bound to an established Row;
+opaque projections force detached materialization.
+
+=item $h->_assert_select_row_materialization
+
+Reject an unbound Row-returning SELECT whose complete Projection omits an
+effective Row-source primary-key field. Data-only and non-SELECT operations do
+not use this assertion.
+
+=item $row_source = $h->_result_row_source
+
+Resolve and validate the source object which fetched Rows use.
+
+=item $bool = $h->_row_types_compatible($left, $right)
+
+Conservatively compare two Projection type values.
+
 =item $projection = $h->_projection($fields, $dialect)
 
 Describe a selection from this Handle when it is used as a derived source.
@@ -1829,6 +1865,97 @@ sub _select_projection {
         $self->fields,
         $self->{+CONNECTION}->dialect,
     );
+}
+
+sub _row_materialization {
+    my $self = shift;
+    return @{$self}{ROW_SOURCE_CACHE(), ROW_IDENTITY_CACHE()}
+        if exists $self->{+ROW_IDENTITY_CACHE};
+
+    my $query_source = $self->{+SOURCE};
+    my $row_source   = $self->_result_row_source;
+
+    my $projection = $self->_select_projection;
+    unless ($projection->is_complete) {
+        $self->{+ROW_SOURCE_CACHE}   = $row_source;
+        $self->{+ROW_IDENTITY_CACHE} = 0;
+        return ($row_source, 0);
+    }
+
+    my $identity_complete = 1;
+    unless ($self->{+ROW}) {
+        $identity_complete &&= $projection->has_output($_)
+            for @{$row_source->primary_key // []};
+    }
+
+    if ($row_source == $query_source) {
+        $self->{+ROW_SOURCE_CACHE}   = $row_source;
+        $self->{+ROW_IDENTITY_CACHE} = $identity_complete;
+        return ($row_source, $identity_complete);
+    }
+
+    my $dialect = $self->{+CONNECTION}->dialect;
+    for my $name (@{$projection->names}) {
+        croak "Query source '" . $query_source->source_orm_name . "' projects '$name', which is not a field on Row source '" . $row_source->source_orm_name . "'"
+            unless $row_source->has_field($name)
+            && $row_source->field_orm_name($name) eq $name;
+
+        my $record = $projection->output($name);
+        croak "Query source '" . $query_source->source_orm_name . "' does not provide type metadata for projected Row field '$name'"
+            unless exists $record->{type};
+        my $row_type = $row_source->field_type($name);
+        croak "Query source '" . $query_source->source_orm_name . "' projects incompatible type metadata for Row field '$name'"
+            unless $self->_row_types_compatible($record->{type}, $row_type);
+
+        croak "Query source '" . $query_source->source_orm_name . "' does not provide affinity metadata for projected Row field '$name'"
+            unless exists $record->{affinity};
+        my $row_affinity = $row_source->field_affinity($name, $dialect);
+        croak "Query source '" . $query_source->source_orm_name . "' projects incompatible affinity metadata for Row field '$name'"
+            unless defined($record->{affinity})
+            && defined($row_affinity)
+            && $record->{affinity} eq $row_affinity;
+    }
+
+    $self->{+ROW_SOURCE_CACHE}   = $row_source;
+    $self->{+ROW_IDENTITY_CACHE} = $identity_complete;
+    return ($row_source, $identity_complete);
+}
+
+sub _assert_select_row_materialization {
+    my $self = shift;
+    return if $self->{+DATA_ONLY} || $self->{+ROW};
+
+    my ($row_source) = $self->_row_materialization;
+    my $projection = $self->_select_projection;
+    return unless $projection->is_complete;
+
+    my $query_source = $self->{+SOURCE};
+    for my $field (@{$row_source->primary_key // []}) {
+        croak "Query source '" . $query_source->source_orm_name . "' explicitly omits primary-key field '$field' required by Row source '" . $row_source->source_orm_name . "'"
+            unless $projection->has_output($field);
+    }
+    return;
+}
+
+sub _result_row_source {
+    my $self         = shift;
+    my $query_source = $self->{+SOURCE};
+    my $row_source   = $query_source->row_source;
+
+    croak "Query source '" . $query_source->source_orm_name . "' returned an invalid row_source"
+        unless blessed($row_source) && $row_source->DOES('DBIx::QuickORM::Role::Source');
+    return $row_source;
+}
+
+sub _row_types_compatible {
+    my $self = shift;
+    my ($left, $right) = @_;
+
+    return 1 if !defined($left) && !defined($right);
+    return 0               unless defined($left) && defined($right);
+    return $left eq $right unless ref($left) || ref($right);
+    return 0               unless blessed($left) && blessed($right);
+    return refaddr($left) == refaddr($right);
 }
 
 sub _projection {
@@ -1979,7 +2106,7 @@ Build a statement handle for the corresponding execution mode.
 
 sub _has_pk {
     my $self      = shift;
-    my $pk_fields = $self->{+SOURCE}->primary_key;
+    my $pk_fields = $self->{+SOURCE}->row_source->primary_key;
     my $has_pk    = $pk_fields && @$pk_fields;
     return $has_pk ? $pk_fields : 0;
 }
@@ -1997,6 +2124,17 @@ sub _make_sth {
     $connection->_mark_row_scope_work($scope) unless $self->is_aside || $self->is_forked;
     $params{row_scope} = $scope;
     $params{row_epoch} = $scope->epoch;
+    if (exists($params{row_source}) || exists($params{row_identity})) {
+        confess "'row_source' and 'row_identity' must be provided together"
+            unless exists($params{row_source}) && exists($params{row_identity});
+    }
+    elsif ($params{no_rows} || $self->{+DATA_ONLY}) {
+        $params{row_source}   = $self->_result_row_source;
+        $params{row_identity} = 0;
+    }
+    else {
+        ($params{row_source}, $params{row_identity}) = $self->_row_materialization;
+    }
 
     return $self->_make_async_sth($sql, %params)  if $self->{+ASYNC} || $self->{+ASIDE};
     return $self->_make_forked_sth($sql, %params) if $self->{+FORKED};
@@ -3051,8 +3189,10 @@ sub _insert {
         : (pending_clear => \@pending_clear);
     my $sth = $self->_make_sth(
         $sql,
-        only_one => 1,
-        on_ready => $self->_insert_fetcher($data, $builder, $builder_args, $source, $has_pk, $omit_volatile),
+        only_one     => 1,
+        on_ready     => $self->_insert_fetcher($data, $builder, $builder_args, $source, $has_pk, $omit_volatile),
+        row_source   => $source->row_source,
+        row_identity => $has_pk ? 1 : 0,
     );
 
     if ($sth->DOES('DBIx::QuickORM::Role::Async')) {
@@ -3727,7 +3867,7 @@ sub _cas_for_row {
     my ($row, $input, $changes) = @_;
     $self->_check_row($row);
     croak "CAS row is from a different source than this handle"
-        unless $row->source == $self->{+SOURCE};
+        unless $row->source == $self->{+SOURCE}->row_source;
     croak "The internal CAS handle must not already carry a row or where clause"
         if $self->{+ROW} || $self->{+WHERE};
     local $self->{+ROW} = $row;
@@ -3750,7 +3890,7 @@ sub _cas_inputs {
         croak "cas() on a where handle needs a row object"
             unless blessed($input) && $input->DOES('DBIx::QuickORM::Role::Row');
         croak "cas() row is from a different source than the handle"
-            unless $input->source == $self->{+SOURCE};
+            unless $input->source == $self->{+SOURCE}->row_source;
         return ($input, $where, undef);
     }
 
@@ -3761,7 +3901,7 @@ sub _cas_conditions {
     my $self = shift;
     my ($builder, $row, $guard_where, $raw_fields) = @_;
 
-    my $source     = $self->{+SOURCE};
+    my $source     = $self->{+SOURCE}->row_source;
     my $stored     = $row->_cas_state->stored_data;
     my $pk_fields  = $source->primary_key // [];
     my %is_pk      = map { $_ => 1 } @$pk_fields;
@@ -3965,6 +4105,11 @@ Build and execute a SELECT-shaped producer operation, returning a statement
 handle whose C<on_ready> yields one fetched hashref per call. C<operation>
 defaults to C<select>; C<builder_args> adds semantic producer parameters.
 
+=item $row = $h->_row_from_sth($sth, \%fetched)
+
+Materialize one fetched result using the statement's explicit Row source,
+identity-completeness fact, and birth RowScope.
+
 =back
 
 =cut
@@ -3991,8 +4136,14 @@ sub _do_select {
 
     my $source       = $self->{+SOURCE};
     my $builder_args = {%{$self->_builder_args}, %$extra_args};
-    $builder_args->{projection} = $self->_select_projection
-        if $operation eq 'select';
+    if ($operation eq 'select') {
+        $self->_assert_select_row_materialization;
+        $builder_args->{projection} = $self->_select_projection;
+    }
+    else {
+        $params{row_source}   = $self->_result_row_source;
+        $params{row_identity} = 0;
+    }
 
     my ($sql, $builder) = $self->_build_sql_with_builder(
         $operation,
@@ -4008,6 +4159,19 @@ sub _do_select {
             };
         },
         %params,
+    );
+}
+
+sub _row_from_sth {
+    my $self = shift;
+    my ($sth, $fetched) = @_;
+
+    return $self->{+CONNECTION}->_row_select(
+        scope    => $sth->row_scope,
+        source   => $sth->row_source,
+        detached => $sth->row_identity ? 0 : 1,
+        fetched  => $fetched,
+        row      => $self->{+ROW},
     );
 }
 
@@ -4099,12 +4263,7 @@ sub one {
 
     return $fetched if $self->{+DATA_ONLY};
 
-    return $self->{+CONNECTION}->_row_select(
-        scope   => $sth->row_scope,
-        source  => $self->{+SOURCE},
-        fetched => $fetched,
-        row     => $self->{+ROW},
-    );
+    return $self->_row_from_sth($sth, $fetched);
 }
 
 sub first {
@@ -4126,12 +4285,7 @@ sub first {
 
     return $fetched if $self->{+DATA_ONLY};
 
-    return $self->{+CONNECTION}->_row_select(
-        scope   => $sth->row_scope,
-        fetched => $fetched,
-        source  => $self->{+SOURCE},
-        row     => $self->{+ROW},
-    );
+    return $self->_row_from_sth($sth, $fetched);
 }
 
 sub all {
@@ -4150,12 +4304,7 @@ sub all {
 
     my @out;
     while (my $fetched = $sth->next) {
-        push @out => $self->{+CONNECTION}->_row_select(
-            scope   => $sth->row_scope,
-            fetched => $fetched,
-            source  => $self->{+SOURCE},
-            row     => $self->{+ROW},
-        );
+        push @out => $self->_row_from_sth($sth, $fetched);
     }
 
     return @out;
@@ -4175,12 +4324,7 @@ sub iterator {
         sub {
             my $fetched = $sth->next or return;
 
-            return $self->{+CONNECTION}->_row_select(
-                scope   => $sth->row_scope,
-                fetched => $fetched,
-                source  => $self->{+SOURCE},
-                row     => $self->{+ROW},
-            );
+            return $self->_row_from_sth($sth, $fetched);
         },
         sub { $sth->ready },
     );
@@ -4250,12 +4394,7 @@ sub iterate {
             $cb->($fetched);
         }
         else {
-            my $row = $self->{+CONNECTION}->_row_select(
-                scope   => $sth->row_scope,
-                fetched => $fetched,
-                source  => $self->{+SOURCE},
-                row     => $self->{+ROW},
-            );
+            my $row = $self->_row_from_sth($sth, $fetched);
             $cb->($row);
         }
     }

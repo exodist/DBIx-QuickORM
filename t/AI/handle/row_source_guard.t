@@ -61,4 +61,37 @@ subtest matching_row_is_still_accepted => sub {
     ref_is($con->handle($user)->one, $user, "a matching row can still bind a handle");
 };
 
+subtest display_names_do_not_authorize_source_identity => sub {
+    my $distinct = bless({%{$users->source}}, ref($users->source));
+
+    like(
+        dies { $con->handle($distinct, $user) },
+        qr/Cannot provide both a 'source' and a 'row'/,
+        'constructor source followed by Row requires exact source identity',
+    );
+    like(
+        dies { $con->handle($user, $distinct) },
+        qr/Cannot provide both a 'source' and a 'row'/,
+        'constructor Row followed by source rejects a same-named distinct source',
+    );
+    like(
+        dies {
+            my $with_source = $users->source($distinct);
+            my $with_row    = $with_source->row($user);
+        },
+        qr/distinct source objects both named 'users'/,
+        'source and Row immutators require exact source identity',
+    );
+    like(
+        dies { $con->_row_select(source => $distinct, fetched => {id => 1, name => 'alice'}, row => $user) },
+        qr/Row has incorrect source/,
+        'Connection Row normalization requires exact source identity',
+    );
+    like(
+        dies { $con->handle($distinct)->where({id => 1})->cas($user, {name => 'changed'}) },
+        qr/cas\(\) row is from a different source than the handle/,
+        'CAS Row input requires exact source identity',
+    );
+};
+
 done_testing;

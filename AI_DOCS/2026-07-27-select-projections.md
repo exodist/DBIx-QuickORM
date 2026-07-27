@@ -51,3 +51,28 @@ name remain rejected. Projection labels make generated SELECT output
 unambiguous, but raw/non-projection and write-returning paths still require the
 existing bidirectional mapper, which cannot be idempotent for that crossed
 namespace.
+
+## Query sources and Row sources
+
+Every source now has a producer-neutral `row_source` method which defaults to
+the source itself. SQL generation and Projection construction continue to use
+the structural query source. Row construction, type lookup, RowScope identity,
+and cache placement use the effective Row source instead.
+
+The effective source and whether identity completeness was provable are
+carried explicitly on every statement-handle implementation. This prevents
+async, aside, and forked materialization from inferring Row identity from a
+producer-owned execution envelope. Complete compatible projections which
+include the full primary key may materialize canonical Rows belonging to a
+different source. An unbound Row query with a complete projection missing any
+primary-key member is rejected before statement execution. Data-only and
+no-row operations need no Row identity, while a Row-bound partial fetch can use
+the identity already carried by that Row. Its exact stored observation contains
+the projected fields plus the established primary key, not unrelated omitted
+fields. A genuinely opaque projection instead forces detached snapshots so a
+coincidentally returned primary key cannot create a false identity-map entry.
+
+Compatibility is conservative: output names must be unambiguous Row-source
+ORM names, type and affinity metadata must agree, and Row-bound operations use
+exact source-object identity. Same-spelled source names do not establish
+compatibility.

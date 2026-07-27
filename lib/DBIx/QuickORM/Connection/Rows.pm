@@ -160,6 +160,8 @@ sub select {
     my %params = @_;
     my ($scope, $source, $fetched, $row) = $self->_normalize(\%params);
 
+    return $self->_new_detached($source, $fetched) if $params{detached};
+
     if ($source->isa('DBIx::QuickORM::Join')) {
         my $class = $self->_row_class($source);
         return $class->new(connection => $self->{+CONNECTION}, source => $source, fetched => $fetched, scope => $scope);
@@ -389,6 +391,9 @@ sub _normalize {
 
     my $source = $params->{source} or croak "'source' is a required parameter";
     croak "'$source' is not a valid query source" unless $source->DOES('DBIx::QuickORM::Role::Source');
+    $source = $source->row_source;
+    croak "'$source' is not a valid Row source"
+        unless blessed($source) && $source->DOES('DBIx::QuickORM::Role::Source');
 
     my $fetched = $params->{fetched};
     croak "'fetched' is a required parameter" unless $fetched || $options{fetched};

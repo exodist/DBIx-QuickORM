@@ -60,8 +60,6 @@ sub isa {
     my ($this, $check) = @_;
 
     return 1 if $check eq __PACKAGE__;
-    return 1 if $check eq 'DBIx::QuickORM::Row';
-    return 1 if DBIx::QuickORM::Row->isa($check);
 
     if (my $class = Scalar::Util::blessed($this)) {
 
@@ -73,14 +71,10 @@ sub isa {
 
         return 1 if $check eq $class;
 
-        # Constructors do not reliably supply row_class; guard its use.
-        if (my $row_class = $this->{row_class}) {
-            return 1 if $check eq $row_class;
-            return 1 if $row_class->isa($check);
-        }
+        return $this->{row_class}->isa($check) ? 1 : 0;
     }
 
-    return 0;
+    return UNIVERSAL::isa($this, $check) ? 1 : 0;
 }
 
 =pod
@@ -257,8 +251,9 @@ sub row {
     my $row  = $self->{row} = $async->connection->$meth(
         @{$self->{row_args}},
         @scope,
-        source  => $async->source,
-        fetched => $data,
+        source   => $async->row_source,
+        detached => $async->row_identity ? 0 : 1,
+        fetched  => $data,
     );
 
     $row->refresh if $auto_refresh;

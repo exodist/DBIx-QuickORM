@@ -17,6 +17,8 @@ use Object::HashBase qw{
     <sth
     <sql
     <source
+    <row_source
+    <row_identity
 
     only_one
     no_rows
@@ -61,6 +63,8 @@ the per-row fetch coderef once the result is available.
         sth        => $dbi_sth,
         sql        => $sql,
         source     => $source,
+        row_source => $source->row_source,
+        row_identity => 1,
         result     => $result,
     );
 
@@ -88,7 +92,17 @@ The SQL string that was executed.
 
 =item source
 
-The source the rows belong to.
+The structural query source used for SQL generation and diagnostics.
+
+=item row_source
+
+The exact source object materialized Rows carry.
+
+=item row_identity
+
+True when the selected Projection proves whether a complete primary key is
+present. False forces fetched Rows to remain detached because an opaque shape
+cannot safely authorize identity-map placement.
 
 =item only_one
 
@@ -179,11 +193,13 @@ Constructor hook that validates required attributes.
 sub init {
     my $self = shift;
 
-    croak "'connection' is a required attribute" unless $self->{+CONNECTION};
-    croak "'source' is a required attribute"     unless $self->{+SOURCE};
-    croak "'sth' is a required attribute"        unless $self->{+STH};
-    croak "'dbh' is a required attribute"        unless $self->{+DBH};
-    croak "'result' is a required attribute"     unless exists($self->{+RESULT}) || $self->deferred_result;
+    croak "'connection' is a required attribute"   unless $self->{+CONNECTION};
+    croak "'source' is a required attribute"       unless $self->{+SOURCE};
+    croak "'row_source' is a required attribute"   unless $self->{+ROW_SOURCE};
+    croak "'row_identity' is a required attribute" unless exists $self->{+ROW_IDENTITY};
+    croak "'sth' is a required attribute"          unless $self->{+STH};
+    croak "'dbh' is a required attribute"          unless $self->{+DBH};
+    croak "'result' is a required attribute"       unless exists($self->{+RESULT}) || $self->deferred_result;
     $self->{+ROW_EPOCH} //= $self->{+ROW_SCOPE}->epoch if $self->{+ROW_SCOPE};
 
     # The process that owns this handle. An inherited copy in a forked child
