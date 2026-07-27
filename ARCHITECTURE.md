@@ -346,10 +346,12 @@ cannot be resolved it warns and runs as the base `MySQL` dialect.
 A "source" is anything queryable. `Role::Source` defines common schema and
 result metadata: `source_orm_name`, `row_class`, `primary_key`, field-name,
 type, affinity, generated-column and alias translation, and fetch/omit field
-lists. It provides `cachable` (true when the source has a non-empty primary
-key) and `is_writable` (default true; a derived `Handle` overrides it to
-false). The role does not require every source shape to manufacture a single
-rendered SQL moniker.
+lists. Its private `_projection` hook describes selected outputs without
+rendering SQL; opaque sources inherit a conservative implementation. It
+provides `cachable` (true when the source has a non-empty primary key) and
+`is_writable` (default true; a derived `Handle` overrides it to false). The
+role does not require every source shape to manufacture a single rendered SQL
+moniker.
 
 Implementations:
 
@@ -363,14 +365,17 @@ Implementations:
   `Role::Source`, so passing one to `Connection->handle` uses it as a derived
   table. The consuming producer recursively renders the inner Handle using the
   same producer class and threads its structured binds into the outer
-  envelope; cross-producer embedding croaks. `field_type` / `field_affinity`
-  delegate to the inner source (real columns stay typed; computed columns are
-  untyped), `has_field` is permissive, and the source has no primary key and is
-  not cachable. A derived table is read-only: it overrides `is_writable` to
-  false, so `insert`/`upsert`/`update`/`delete`/`cas` and `omit()` through it
-  croak. The alias defaults to `subquery`; `subquery_alias($alias)` returns a
-  clone with a chosen alias. Refining an existing handle without wrapping it
-  is done by calling refining methods on that Handle itself.
+  envelope; cross-producer embedding croaks. Its Projection exposes exact
+  ordered output names, types, and affinities when the inner selection is
+  enumerable. In that case `has_field` rejects absent outputs and `omit()` is
+  legal using the stable derived output names. A literal or otherwise opaque
+  selection falls back to `['*']`, keeps permissive field probes, and rejects
+  `omit()` because its outputs cannot be enumerated safely. The source has no
+  primary key and is not cachable. A derived table is read-only: it overrides
+  `is_writable` to false, so `insert`/`upsert`/`update`/`delete`/`cas` through
+  it croak. The alias defaults to `subquery`; `subquery_alias($alias)` returns
+  a clone with a chosen alias. Refining an existing handle without wrapping
+  it is done by calling refining methods on that Handle itself.
 
 ## 10. Query layer
 
@@ -712,11 +717,14 @@ Four builders ship:
   supports the stable QuickORM extensions but returns no CAS guard analysis.
 
 Reusable roles implement structural Join/LiteralSource rendering,
-same-producer derived Handles, semantic count, and dialect-assisted upsert;
-`Role::SQLBuilder::QuickORMExtensions` composes them. Sources expose structural
-facts, and unsupported producers croak rather than receiving universal
-pre-rendered SQL. A derived Handle is rendered recursively by the consuming
-producer and must use the exact same connection-owned producer instance.
+same-producer derived Handles, generated SELECT projections, semantic count,
+and dialect-assisted upsert. `Role::SQLBuilder::QuickORMExtensions` composes
+the extensions shared with LiteralSQL; Internal and SQLAbstractPlus separately
+adopt projection rendering because LiteralSQL intentionally keeps opaque
+results. Sources expose structural facts, and unsupported producers croak
+rather than receiving universal pre-rendered SQL. A derived Handle is rendered
+recursively by the consuming producer and must use the exact same
+connection-owned producer instance.
 
 ## 17. Statement handles & async
 
@@ -776,13 +784,18 @@ database name is what SQL emits.
   name.
 
 - **SQL builder boundary.** Producers emit database names for QuickORM-owned
-  structural inputs — insert/update keys, select and returning fields, upsert
-  columns, source identifiers, and mandatory criteria — and callers restore
-  ORM names on fetched rows via `qorm_row_to_orm`. Opaque `where`, `order_by`,
-  and expression values remain in the selected producer's language.
-  SQL::Abstract-compatible producers translate recognized field keys through
-  their integration role; `LiteralSQL` never rewrites identifiers inside
-  caller-authored SQL.
+  structural inputs — insert/update keys, returning fields, upsert columns,
+  source identifiers, and mandatory criteria. For generated SELECTs, Handle
+  supplies an immutable Projection and Internal/SQLAbstractPlus emit physical
+  expressions with stable ORM-facing output aliases. Their recognized
+  `order_by` fields use qualified physical expressions so a result alias
+  cannot capture a different physical field. Fetch-time `qorm_row_to_orm`
+  remains idempotent for producer paths that return physical labels and for
+  drivers that already return projected ORM labels. Opaque expression values
+  remain in the selected producer's language. Narrow `SQLAbstract` does not
+  adopt projection rendering, and `LiteralSQL` never rewrites identifiers
+  inside caller-authored SQL. INSERT/UPDATE `RETURNING` continues to use
+  physical labels plus fetch-time translation.
 
 - **Read path.** `RowManager::parse_params` remaps fetched rows (database names
   → ORM names) for every row-creating path; `data_only` select paths remap at
@@ -810,12 +823,13 @@ database name is what SQL emits.
 
 - **Joins.** Joins translate aliased names through their `alias.field` protos:
   `field_db_name`/`field_orm_name` split the alias, translate the field against
-  that component table, and re-attach the alias; `fields_to_fetch` emits
-  database names in the SELECT so the flat row is remapped back to ORM names by
-  the normal fetch path before it is fractured into per-component rows. Join ON
-  clauses use link columns, which are database names already. A bare (unaliased)
-  field resolves to the first component that has it; qualify with the alias to
-  disambiguate.
+  that component table, and re-attach the alias. Projection-aware producers
+  select the qualified physical expression under a stable `alias.orm_field`
+  output label, which `Join::Row` fractures directly into component rows.
+  Fetch-time translation remains idempotent for non-projection producers.
+  Join ON clauses use link columns, which are database names already. A bare
+  field is accepted only when exactly one component has it; qualify with the
+  alias to disambiguate.
 
 ## Addendum: Connection reconnect rebuilds the dialect
 

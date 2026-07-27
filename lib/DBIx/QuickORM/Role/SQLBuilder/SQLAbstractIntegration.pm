@@ -499,8 +499,8 @@ the reusable derived-source feature and retain their structured bind metadata.
 
 =item $builder->_prepare_structural_fields($source, \%params)
 
-Render Join select fields and their result aliases from structural qualified
-field names.
+Render an adopted Projection when present. Otherwise render legacy Join select
+fields and their result aliases from structural qualified field names.
 
 =cut
 
@@ -539,6 +539,17 @@ sub _source_expression {
 sub _prepare_structural_fields {
     my $self = shift;
     my ($source, $params) = @_;
+
+    if (   $params->{projection}
+        && $self->DOES('DBIx::QuickORM::Role::SQLBuilder::Projection'))
+    {
+        $params->{fields} = $self->_qorm_render_projection(
+            $params->{projection},
+            $params->{fields},
+        );
+        return;
+    }
+
     return unless $source->isa('DBIx::QuickORM::Join');
     croak ref($self) . ' does not support join sources'
         unless $self->DOES('DBIx::QuickORM::Role::SQLBuilder::StructuralSources');
@@ -552,7 +563,9 @@ sub _prepare_structural_fields {
 
 Rewrite the C<insert>, C<update>, C<where>, C<fields>, C<returning>, and
 C<order_by> params in place (each replaced with a freshly built structure)
-from ORM names to database names for the given source.
+from ORM names to database names for the given source. A projection-aware
+SELECT translates recognized ordering fields to qualified physical
+expressions even when the source has no renamed columns.
 
 =cut
 
@@ -560,14 +573,22 @@ sub _translate_params {
     my $self = shift;
     my ($source, $params) = @_;
 
-    return unless $source->source_has_aliases;
+    my $aliases = $source->source_has_aliases;
 
-    $params->{insert}    = $self->_translate_data($source, $params->{insert})      if $params->{insert};
-    $params->{update}    = $self->_translate_data($source, $params->{update})      if $params->{update};
-    $params->{fields}    = $self->_translate_fields($source, $params->{fields})    if $params->{fields};
-    $params->{returning} = $self->_translate_fields($source, $params->{returning}) if $params->{returning};
-    $params->{where}     = $self->_translate_where($source, $params->{where})      if defined $params->{where};
-    $params->{order_by}  = $self->_translate_order($source, $params->{order_by})   if defined $params->{order_by};
+    if ($aliases) {
+        $params->{insert}    = $self->_translate_data($source, $params->{insert})      if $params->{insert};
+        $params->{update}    = $self->_translate_data($source, $params->{update})      if $params->{update};
+        $params->{fields}    = $self->_translate_fields($source, $params->{fields})    if $params->{fields};
+        $params->{returning} = $self->_translate_fields($source, $params->{returning}) if $params->{returning};
+        $params->{where}     = $self->_translate_where($source, $params->{where})      if defined $params->{where};
+    }
+
+    if (defined $params->{order_by}) {
+        $params->{order_by} =
+              $params->{projection} && $self->DOES('DBIx::QuickORM::Role::SQLBuilder::Projection') ? $self->_qorm_translate_projection_order($source, $params->{order_by})
+            : $aliases                                                                             ? $self->_translate_order($source, $params->{order_by})
+            :                                                                                        $params->{order_by};
+    }
 
     return;
 }

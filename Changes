@@ -1,6 +1,8 @@
 {{$NEXT}}
 
     SQL Producer Features:
+    - Generated SELECTs now carry ordered projection metadata, emit stable ORM result labels in Internal/SQLAbstractPlus, and expose enumerable derived-handle outputs.
+    - A derived (subquery) source whose inner outputs are not enumerable answers type and affinity probes from its inner source, so a binary or typed condition through such a source still matches and typed columns fetched through it still inflate.
     - Add configurable partial SQL producers, deterministic Handle selection, semantic capability reporting, structured execution envelopes, and opt-in strict producer validation.
     - Add native-only SQLAbstract, extended SQLAbstractPlus, and trusted-fragment LiteralSQL producers.
     - Join, LiteralSource, and exact same-producer derived Handle sources now retain structure for their selected producer to render.
@@ -26,6 +28,7 @@
     - Add ORM debug and qorm_debug configuration for observational producer validation, defaulting on only in active, non-automated author tests; producers own fresh execution-envelope containers.
     - ORM connect() accepts only the debug override and rejects unknown options.
     - Join and other non-writable sources reject insert, update, delete, and compare-and-set before SQL construction.
+    - The bare-name form of fields() is idempotent: appending a name the effective list already carries keeps the first occurrence instead of selecting it twice, under either column spelling.
 
     Documentation:
     - Add a classified-errors guide covering portable catches, exact DBI calls, multi-error propagation, and safe retry policy.

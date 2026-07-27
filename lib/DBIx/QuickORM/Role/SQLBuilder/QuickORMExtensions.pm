@@ -27,7 +27,9 @@ DBIx::QuickORM::Role::SQLBuilder::QuickORMExtensions - Shipped reusable SQL-buil
 This umbrella composes the reusable QuickORM producer features for structural
 Join and LiteralSource rendering, same-language derived Handles, semantic
 counting, and dialect-assisted upserts. Producers may consume the individual
-roles instead when they intentionally support only a subset.
+roles instead when they intentionally support only a subset. Generated SELECT
+projection rendering is adopted separately because LiteralSQL consumes this
+umbrella while intentionally retaining opaque result shapes.
 
 The umbrella does not define a condition or expression language. Its consumers
 still own their opaque query language and must supply the quoting and operation

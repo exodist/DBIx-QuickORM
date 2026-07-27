@@ -249,6 +249,29 @@ sub clone {
     return ref($self)->new(%$self, %params);
 }
 
+=pod
+
+=head1 PRIVATE METHODS
+
+=over 4
+
+=item $affinity_or_undef = $col->_projection_affinity($dialect)
+
+Return affinity metadata when the column has enough information to provide
+it. Projection shape remains usable when an application-created column omits
+both affinity and type metadata.
+
+=back
+
+=cut
+
+sub _projection_affinity {
+    my $self = shift;
+    return $self->{+AFFINITY} if defined $self->{+AFFINITY};
+    return undef unless defined $self->{+TYPE};
+    return $self->affinity(@_);
+}
+
 1;
 
 __END__

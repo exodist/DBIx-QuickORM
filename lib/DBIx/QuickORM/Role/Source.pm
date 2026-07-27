@@ -5,6 +5,7 @@ use warnings;
 our $VERSION = '0.000029';
 
 use Role::Tiny;
+use DBIx::QuickORM::Projection ();
 
 =pod
 
@@ -127,6 +128,28 @@ sub cachable {
 }
 
 sub is_writable { 1 }
+
+=pod
+
+=head1 PRIVATE METHODS TO DESCRIBE SELECT PROJECTIONS
+
+=over 4
+
+=item $projection = $source->_projection($fields, $dialect)
+
+Describe the selected outputs without rendering SQL. The default preserves
+each input expression in order but marks the shape opaque. Sources with field
+metadata override this method.
+
+=back
+
+=cut
+
+sub _projection {
+    my $self = shift;
+    my ($fields) = @_;
+    return DBIx::QuickORM::Projection->opaque($fields);
+}
 
 1;
 

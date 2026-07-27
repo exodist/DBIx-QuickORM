@@ -101,8 +101,12 @@ outer handle refines around it:
 The derived table is aliased C<subquery> by default;
 C<< $h->subquery_alias($alias) >> returns a clone with a different alias
 (needed when two subqueries share one statement). A subquery source is
-read-only: C<insert>, C<upsert>, C<update>, C<delete>, C<cas>, and C<omit>
-through it croak. See L<DBIx::QuickORM::Handle/subquery_alias>.
+read-only: C<insert>, C<upsert>, C<update>, C<delete>, and C<cas> through it
+croak. When the inner SELECT has a fully enumerable output list, the outer
+handle can use C<omit> with those output names and retains their type metadata.
+An opaque literal or computed selection cannot be enumerated, so C<omit>
+croaks rather than silently doing nothing. See
+L<DBIx::QuickORM::Handle/subquery_alias>.
 
 =head1 THE IMMUTABLE BUILDER MODEL
 

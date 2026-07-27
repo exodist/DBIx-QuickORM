@@ -232,10 +232,14 @@ subtest fields => sub {
     );
 
     # The bare-list form is additive: it appends to the current set.
+    my $added = $base->fields(['id'])->fields('first_name')->fields;
+    is($added, ['id', 'first_name'], "bare-list fields() appends to the existing set");
+
+    # Appending is idempotent: a field the list already carries is not added
+    # a second time, and keeps its original position.
     my $default = $base->fields;
-    my $added   = $base->fields('first_name')->fields;
-    is(scalar(@$added), scalar(@$default) + 1, "bare-list fields() appends to the existing set");
-    ok((grep { $_ eq 'first_name' } @$added), "the appended field is present");
+    my $again   = $base->fields('first_name')->fields;
+    is($again, $default, "appending a field the list already carries changes nothing");
 };
 
 subtest omit => sub {

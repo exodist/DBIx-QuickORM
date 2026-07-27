@@ -317,6 +317,7 @@ sub _normalize_on_conflict {
 
 with qw{
     DBIx::QuickORM::Role::SQLBuilder::QuickORMExtensions
+    DBIx::QuickORM::Role::SQLBuilder::Projection
     DBIx::QuickORM::Role::SQLBuilder::LiteralExpressions
     DBIx::QuickORM::Role::SQLBuilder::InternalJSON
 };

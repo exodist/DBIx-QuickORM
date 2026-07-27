@@ -8,6 +8,7 @@ use Carp qw/croak/;
 use Scalar::Util qw/blessed/;
 use Sub::Util qw/set_subname/;
 use DBIx::QuickORM::Join::Row;
+use DBIx::QuickORM::Projection ();
 
 use Role::Tiny::With qw/with/;
 with 'DBIx::QuickORM::Role::Source';
@@ -331,6 +332,70 @@ sub fields_to_fetch {
 }
 
 =pod
+
+=back
+
+=head1 PRIVATE METHODS TO DESCRIBE SELECT PROJECTIONS
+
+=over 4
+
+=item $projection = $join->_projection($fields, $dialect)
+
+Describe known joined fields as qualified component expressions with stable
+C<alias.orm_field> output names. Opaque expressions retain their position and
+make the result shape incomplete.
+
+=back
+
+=cut
+
+sub _projection {
+    my $self = shift;
+    my ($fields, $dialect) = @_;
+    return DBIx::QuickORM::Projection->opaque($fields)
+        unless ref($fields) eq 'ARRAY';
+
+    my @records;
+    my $complete = 1;
+    for my $proto (@$fields) {
+        my ($from, $table, $field) =
+            !defined($proto) || ref($proto)
+            ? ()
+            : $self->_field_source($proto, no_fatal => 1);
+        unless ($table) {
+            push @records => {expression => $proto};
+            $complete = 0;
+            next;
+        }
+
+        my $orm  = $table->field_orm_name($field);
+        my $name = defined($from) ? "$from.$orm" : $orm;
+        push @records => {
+            name         => $name,
+            source       => $table,
+            source_field => $orm,
+            expression   => {
+                source    => $table,
+                field     => $orm,
+                qualifier => $from,
+            },
+            type     => $table->field_type($orm),
+            affinity => $table->field_affinity($orm, $dialect),
+            computed => 0,
+        };
+    }
+
+    return DBIx::QuickORM::Projection->new(
+        records  => \@records,
+        complete => $complete,
+    );
+}
+
+=pod
+
+=head1 PUBLIC METHODS
+
+=over 4
 
 =item $links = $join->links
 

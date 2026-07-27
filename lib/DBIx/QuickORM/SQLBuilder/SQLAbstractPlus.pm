@@ -80,6 +80,7 @@ sub _qorm_capability_names {
 use Role::Tiny::With qw/with/;
 with qw{
     DBIx::QuickORM::Role::SQLBuilder::QuickORMExtensions
+    DBIx::QuickORM::Role::SQLBuilder::Projection
     DBIx::QuickORM::Role::SQLBuilder::LiteralExpressions
 };
 

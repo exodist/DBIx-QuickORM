@@ -7,6 +7,7 @@ our $VERSION = '0.000029';
 use Carp qw/croak/;
 use Scalar::Util qw/blessed/;
 use DBIx::QuickORM::Util qw/column_key merge_hash_of_objs clone_hash_of_objs/;
+use DBIx::QuickORM::Projection ();
 
 use Role::Tiny ();
 use Role::Tiny::With qw/with/;
@@ -502,7 +503,61 @@ sub field_affinity {
 
 =pod
 
-=head1 PRIVATE METHODS
+=head1 PRIVATE METHODS TO DESCRIBE SELECT PROJECTIONS
+
+=over 4
+
+=item $projection = $table->_projection($fields, $dialect)
+
+Describe an ordered SELECT list. Known columns retain their physical
+expression and ORM-facing output name; opaque producer expressions remain in
+place and make the shape incomplete.
+
+=back
+
+=cut
+
+sub _projection {
+    my $self = shift;
+    my ($fields, $dialect) = @_;
+    return DBIx::QuickORM::Projection->opaque($fields)
+        unless ref($fields) eq 'ARRAY';
+
+    my @records;
+    my $complete = 1;
+    for my $field (@$fields) {
+        unless (defined($field) && !ref($field) && $self->has_field($field)) {
+            push @records => {expression => $field};
+            $complete = 0;
+            next;
+        }
+
+        my $name     = $self->field_orm_name($field);
+        my $type     = $self->field_type($name);
+        my $affinity = $self->_column($name)->_projection_affinity($dialect);
+        push @records => {
+            name         => $name,
+            source       => $self,
+            source_field => $name,
+            expression   => {
+                source => $self,
+                field  => $name,
+            },
+            type => $type,
+            (defined($affinity) ? (affinity => $affinity) : ()),
+            computed => 0,
+        };
+    }
+
+    return DBIx::QuickORM::Projection->new(
+        records  => \@records,
+        complete => $complete,
+    );
+}
+
+=pod
+
+=head1 PRIVATE METHODS TO MANAGE TABLE METADATA
 
 =over 4
 

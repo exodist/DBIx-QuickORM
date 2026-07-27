@@ -12,6 +12,7 @@ use DBIx::QuickORM::Util qw{debug literal_write_value};
 use DBIx::QuickORM::SQLBuilder::Criteria ();
 use DBIx::QuickORM::Role::SQLBuilder     ();
 use DBIx::QuickORM::Type::Raw            ();
+use DBIx::QuickORM::Projection           ();
 
 use POSIX();
 use Scope::Guard();
@@ -62,6 +63,7 @@ use Object::HashBase qw{
     +target
 
     +qorm_relationship_scope
+    +projection
 };
 
 =pod
@@ -240,6 +242,11 @@ Validate that a bound row belongs to this handle's connection and source.
 Coerce an C<omit> specification into a hashref and reject attempts to omit
 primary key fields. Returns undef when the specification is empty.
 
+=item $name = $h->_canonical_field_name($name)
+
+Return the source's ORM spelling for a field name so either spelling compares
+equal. Unknown names pass through, and an alias-free source costs nothing.
+
 =item $h->_require_writable_source($operation)
 
 Croak when the current source does not support C<$operation>.
@@ -286,6 +293,7 @@ sub init {
     my $self = shift;
 
     delete $self->{+SQL_BUILDER_CACHE};
+    delete $self->{+PROJECTION};
 
     croak "async, aside, and forked are exclusive options, only one may be selected" if 1 < grep { $_ } @{$self}{ASYNC(), ASIDE(), FORKED()};
 
@@ -356,6 +364,14 @@ sub _check_row {
     return if $row_source->source_orm_name eq $source->source_orm_name;
 
     croak "The row is from source '" . $row_source->source_orm_name . "', but this handle uses source '" . $source->source_orm_name . "'";
+}
+
+sub _canonical_field_name {
+    my $self = shift;
+    my ($name) = @_;
+    my $source = $self->{+SOURCE};
+    return $name unless $source->source_has_aliases;
+    return $source->field_orm_name($name);
 }
 
 sub _normalize_omit {
@@ -1450,8 +1466,15 @@ handle that uses a new row.
 
 =item $new_h = $h->fields(\@fields)
 
+=item $new_h = $h->fields(@names)
+
 Can be used to get the fields of a handle, or to create a clone of the
 handle that uses the new fields.
+
+An arrayref (or a builder expression object) replaces the field list. Bare
+names are appended to the current effective list instead, and appending a plain
+name the list already carries is a no-op: the name keeps its original position
+and is selected once.
 
 The selected SQL builder owns the field-expression language. With the default
 Internal builder, a plain string is a database column and is quoted as an
@@ -1564,8 +1587,18 @@ sub fields {
         && (ref($_[0]) eq 'ARRAY'
         || blessed($_[0]) && $_[0]->can('sql_builder'));
 
+    # Appending is idempotent: a plain name the effective list already carries
+    # keeps its original position instead of becoming a duplicate output. Either
+    # column spelling addresses the same field, so membership compares the
+    # canonical ORM name rather than the raw string.
     my @fields = @{$self->{+FIELDS} // $self->{+SOURCE}->fields_to_fetch};
-    push @fields => @_;
+    my %seen   = map { ($self->_canonical_field_name($_) => 1) } grep { defined($_) && !ref($_) } @fields;
+
+    for my $field (@_) {
+        my $plain = defined($field) && !ref($field);
+        next if $plain && $seen{$self->_canonical_field_name($field)}++;
+        push @fields => $field;
+    }
 
     return $self->clone(FIELDS() => \@fields);
 }
@@ -1649,13 +1682,22 @@ The inner Handle must select the exact same connection-owned producer instance
 as the consuming builder. Cross-producer and cross-connection delegation are
 not supported.
 Computed or literal output columns (e.g. C<COUNT(*)>) carry no metadata, so they
-come back untyped; the derived table exposes the inner statement's emitted
-column names.
+come back untyped. When every inner output is an ordinary known field, the
+derived table exposes its exact ordered output names, preserves their type and
+affinity, and rejects outer references to unselected names. An opaque
+expression makes the complete shape non-enumerable; such a source accepts any
+outer field name and answers its type and affinity by asking the inner source
+about that name, so a name the inner source knows keeps that column's metadata
+while one it does not know comes back untyped. A computed output whose label
+reuses an inner column's name therefore inherits that column's type and
+affinity, which will not describe the expression: label computed outputs with
+names no inner column carries.
 
 A subquery source is read-only: C<insert>, C<upsert>, C<update>, C<delete>, and
-C<cas> through a handle whose source is another handle all croak, as does
-C<omit> (a derived table's output columns are not enumerable). Query and refine
-it, but do not write through it.
+C<cas> through a handle whose source is another handle all croak. C<omit> is
+available when the inner output names are fully enumerable; it croaks for an
+opaque output shape where omission would otherwise silently do nothing. Query
+and refine the source, but do not write through it.
 
 To refine an existing handle B<without> wrapping it in a subquery, call refining
 methods on the handle directly (e.g. C<< $recent->where(...) >>), which return a
@@ -1703,38 +1745,52 @@ sub primary_key        { my $self = shift; return undef }
 sub row_class          { my $self = shift; return undef }
 sub source_has_aliases { my $self = shift; return 0 }
 sub field_is_generated { my $self = shift; return 0 }
-sub fields_to_fetch    { my $self = shift; return ['*'] }
-sub fields_list_all    { my $self = shift; return ['*'] }
+sub fields_to_fetch    { my $self = shift; return $self->_derived_projection_fields }
+sub fields_list_all    { my $self = shift; return $self->_derived_projection_fields }
 sub fields_to_omit     { my $self = shift; return undef }
 
 # The derived table exposes the inner statement's emitted column names, so the
-# name accessors are identity; metadata is delegated to the inner source.
+# name accessors are identity. An enumerable inner projection is authoritative
+# for the rest of the metadata; a non-enumerable one cannot answer at all, so
+# every probe below delegates to the inner source instead.
 sub field_db_name  { my $self = shift; my ($field) = @_; return $field }
 sub field_orm_name { my $self = shift; my ($field) = @_; return $field }
 
 sub has_field {
-    my $self = shift;
-    my ($field) = @_;
-    # A derived table's output columns are not enumerable (computed/literal
-    # columns carry no metadata), so accept any name and let the database
-    # reject genuinely unknown ones. Typing still keys off the inner source.
-    return 1;
+    my $self       = shift;
+    my ($field)    = @_;
+    my $projection = $self->_select_projection;
+    return 1 unless $projection->is_complete;
+    return $projection->has_output($field);
 }
 
 sub field_type {
-    my $self    = shift;
-    my ($field) = @_;
-    my $source  = $self->{+SOURCE};
-    return undef unless $source && $source->has_field($field);
-    return $source->field_type($field);
+    my $self       = shift;
+    my ($field)    = @_;
+    my $projection = $self->_select_projection;
+
+    unless ($projection->is_complete) {
+        my $source = $self->{+SOURCE};
+        return undef unless $source->has_field($field);
+        return $source->field_type($field);
+    }
+
+    return $projection->type($field);
 }
 
 sub field_affinity {
     my $self = shift;
     my ($field, $dialect) = @_;
-    my $source = $self->{+SOURCE};
-    return 'string' unless $source && $source->has_field($field);
-    return $source->field_affinity($field, $dialect);
+    my $projection = $self->_select_projection;
+
+    unless ($projection->is_complete) {
+        my $source = $self->{+SOURCE};
+        return 'string' unless $source->has_field($field);
+        return $source->field_affinity($field, $dialect);
+    }
+
+    my $affinity = $projection->affinity($field);
+    return defined($affinity) ? $affinity : 'string';
 }
 
 # }}} Role::Source interface
@@ -1742,6 +1798,84 @@ sub field_affinity {
 ##########################
 # }}} Subquery source     #
 ##########################
+
+=pod
+
+=head1 PRIVATE METHODS TO DESCRIBE SELECT PROJECTIONS
+
+=over 4
+
+=item $projection = $h->_select_projection
+
+Return the immutable Projection owned by this Handle's selected field list.
+
+=item $projection = $h->_projection($fields, $dialect)
+
+Describe a selection from this Handle when it is used as a derived source.
+Known inner outputs retain their metadata and use the derived output name as
+their physical expression.
+
+=item $fields = $h->_derived_projection_fields
+
+Return the inner projection's exact names when enumerable, otherwise C<['*']>.
+
+=back
+
+=cut
+
+sub _select_projection {
+    my $self = shift;
+    return $self->{+PROJECTION} //= $self->{+SOURCE}->_projection(
+        $self->fields,
+        $self->{+CONNECTION}->dialect,
+    );
+}
+
+sub _projection {
+    my $self = shift;
+    my ($fields) = @_;
+    return DBIx::QuickORM::Projection->opaque($fields)
+        unless ref($fields) eq 'ARRAY';
+
+    my $inner = $self->_select_projection;
+    my (@records, $complete);
+    $complete = 1;
+
+    for my $field (@$fields) {
+        my $record =
+            defined($field) && !ref($field)
+            ? $inner->output($field)
+            : undef;
+        unless ($record) {
+            croak "Derived source '" . $self->source_orm_name . "' has no output field '$field'"
+                if defined($field) && !ref($field) && $inner->is_complete;
+            push @records => {expression => $field};
+            $complete = 0;
+            next;
+        }
+
+        push @records => {
+            %$record,
+            name       => $field,
+            expression => {
+                source => $self,
+                field  => $field,
+            },
+        };
+    }
+
+    return DBIx::QuickORM::Projection->new(
+        records  => \@records,
+        complete => $complete,
+    );
+}
+
+sub _derived_projection_fields {
+    my $self       = shift;
+    my $projection = $self->_select_projection;
+    return ['*'] unless $projection->is_complete;
+    return $projection->names;
+}
 
 #######################
 # {{{ State Accessors #
@@ -1941,22 +2075,23 @@ sub _do_binds {
 
     for my $item (@$bind) {
         my ($field, $val, $param, $type) = @{$item}{qw/field value param type/};
+        my $bind_source = $item->{qorm_source} // $source;
 
         my @args = @{$item->{bind_args} // []};
         if (($type // '') eq 'field') {
-            my $affinity      = $source->field_affinity($field, $dialect);
+            my $affinity      = $bind_source->field_affinity($field, $dialect);
             my %conflate_args = (
                 affinity => $affinity,
                 field    => $field,
                 dialect  => $dialect,
-                source   => $source,
+                source   => $bind_source,
                 value    => $val,
             );
 
             if (blessed($val) && $val->DOES('DBIx::QuickORM::Role::Type')) {
                 $val = $val->qorm_deflate(%conflate_args);
             }
-            elsif (my $field_type = $source->field_type($field)) {
+            elsif (my $field_type = $bind_source->field_type($field)) {
                 $val = $field_type->qorm_deflate(%conflate_args);
             }
 
@@ -1968,10 +2103,10 @@ sub _do_binds {
         }
         elsif (($type // '') eq 'raw' && defined $field) {
             my $affinity =
-                   $source
-                && $source->can('has_field')
-                && $source->has_field($field)
-                ? $source->field_affinity($field, $dialect)
+                   $bind_source
+                && $bind_source->can('has_field')
+                && $bind_source->has_field($field)
+                ? $bind_source->field_affinity($field, $dialect)
                 : 'string';
             @args = ($quote_bin) if !@args && $quote_bin && $affinity eq 'binary';
             $item->{sent_value} = $val;
@@ -2374,7 +2509,10 @@ same-producer derived-source roles use this public boundary.
 
 sub sql_builder_request {
     my $self = shift;
-    return $self->_builder_args;
+    return {
+        %{$self->_builder_args},
+        projection => $self->_select_projection,
+    };
 }
 
 =pod
@@ -3853,6 +3991,8 @@ sub _do_select {
 
     my $source       = $self->{+SOURCE};
     my $builder_args = {%{$self->_builder_args}, %$extra_args};
+    $builder_args->{projection} = $self->_select_projection
+        if $operation eq 'select';
 
     my ($sql, $builder) = $self->_build_sql_with_builder(
         $operation,

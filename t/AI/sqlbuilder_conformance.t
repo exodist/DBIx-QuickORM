@@ -49,9 +49,9 @@ my @builders = (
         where   => sub { my ($field, $value) = @_; return {$field => $value} },
         caps    => [qw{
             condition_composition count delete derived_sources distinct guard_analysis
-            insert internal_sql_builder join_sources literal_expressions literal_sources
+            generated_select_projections insert internal_sql_builder join_sources literal_expressions literal_sources
             literal_writes mandatory_criteria pagination select single_table_sources sqlabstract_native
-            sqlabstract_plus structural_sources update upsert where
+            sqlabstract_plus stable_result_labels structural_sources update upsert where
         }],
     },
     {
@@ -79,9 +79,9 @@ my @builders = (
         where   => sub { my ($field, $value) = @_; return {$field => $value} },
         caps    => [qw{
             condition_composition count delete derived_sources distinct guard_analysis
-            insert join_sources literal_expressions literal_sources literal_writes mandatory_criteria pagination
+            generated_select_projections insert join_sources literal_expressions literal_sources literal_writes mandatory_criteria pagination
             select single_table_sources sqlabstract_native sqlabstract_plus structural_sources
-            update upsert where
+            stable_result_labels update upsert where
         }],
     },
 );

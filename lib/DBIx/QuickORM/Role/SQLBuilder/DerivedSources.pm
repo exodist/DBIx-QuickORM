@@ -48,8 +48,10 @@ Consumers provide selection, capability, and identifier hooks.
 =item ($sql, $binds) = $builder->_qorm_render_derived_source($handle)
 
 Build and wrap a compatible inner Handle. The returned bind list belongs to
-the producer-owned inner envelope and remains immutable to this role. The
-inner envelope is structurally checked when debug validation is enabled.
+the producer-owned inner envelope. Fresh bind specifications retain the inner
+source as private deflation metadata after they are embedded into the outer
+statement. The inner envelope is structurally checked when debug validation
+is enabled.
 
 =back
 
@@ -73,7 +75,17 @@ sub _qorm_render_derived_source {
         if !defined($alias) || ref($alias);
 
     my $sql = '( ' . $inner->{statement} . ' ) AS ' . $self->_qorm_quote_identifier($alias, single => 1);
-    return ($sql, $inner->{bind});
+    return (
+        $sql,
+        [
+            map {
+                +{
+                    %$_,
+                    qorm_source => $_->{qorm_source} // $inner->{source},
+                }
+            } @{$inner->{bind}}
+        ],
+    );
 }
 
 around _qorm_capability_names => sub {
