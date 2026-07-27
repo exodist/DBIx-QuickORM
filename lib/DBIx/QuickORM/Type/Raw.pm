@@ -1,11 +1,17 @@
-package DBIx::QuickORM::Raw;
+package DBIx::QuickORM::Type::Raw;
 use strict;
 use warnings;
 
 our $VERSION = '0.000029';
 
+use Carp qw/croak/;
+use Scalar::Util qw/blessed/;
 use Role::Tiny::With qw/with/;
 with 'DBIx::QuickORM::Role::Type';
+
+use Importer Importer => 'import';
+
+our @EXPORT_OK = qw/raw/;
 
 =pod
 
@@ -13,7 +19,7 @@ with 'DBIx::QuickORM::Role::Type';
 
 =head1 NAME
 
-DBIx::QuickORM::Raw - Wrapper marking a value as already in database form.
+DBIx::QuickORM::Type::Raw - Mark one value as already in database form.
 
 =head1 DESCRIPTION
 
@@ -23,9 +29,7 @@ being deflated again, which matters for types whose deflation is not
 idempotent (JSON re-encodes a string, for example).
 
 The row layer uses this wrapper when handing C<PENDING_RAW> values to the SQL
-bind path. Compare-and-set guards use it as well: a guard read straight from
-stored data must be compared against the exact database bytes without passing
-through deflation a second time.
+bind path.
 
 This is intentionally B<not> a column type and cannot be used with C<autotype>;
 it only ever wraps an individual value. It consumes the type role purely so the
@@ -34,16 +38,39 @@ value back untouched.
 
 =head1 SYNOPSIS
 
-    my $raw = DBIx::QuickORM::Raw->new($row->raw_stored_field('data'));
+    use DBIx::QuickORM::Type::Raw qw/raw/;
 
-    # Compares against the stored value exactly, no re-deflation.
-    $handle->where({data => {'-value' => $raw}})->...;
+    my $value = raw($row->raw_stored_field('data'));
+    my $other = $handle->RAW($stored_value);
+
+=head1 EXPORTS
+
+=over 4
+
+=item $raw = raw($value)
+
+Wrap one database-form value. An existing C<Type::Raw> value is returned
+unchanged.
+
+=back
+
+=cut
+
+sub raw {
+    croak "raw() requires exactly one value" unless @_ == 1;
+    my $value = shift;
+
+    return $value if blessed($value) && $value->isa(__PACKAGE__);
+    return __PACKAGE__->new($value);
+}
+
+=pod
 
 =head1 PUBLIC METHODS
 
 =over 4
 
-=item $raw = DBIx::QuickORM::Raw->new($value)
+=item $raw = DBIx::QuickORM::Type::Raw->new($value)
 
 Wrap a database-form value.
 
@@ -51,17 +78,23 @@ Wrap a database-form value.
 
 Return the wrapped value unchanged; it is already in database form.
 
+=item $bool = $raw->qorm_valid_as_column_type
+
+Always false. This carrier marks individual values, not schema columns.
+
 =back
 
 =cut
 
 sub new {
     my $class = shift;
+    croak "new() requires exactly one value" unless @_ == 1;
     my ($value) = @_;
     return bless \$value, $class;
 }
 
-sub qorm_deflate { ${$_[0]} }
+sub qorm_deflate              { ${$_[0]} }
+sub qorm_valid_as_column_type { 0 }
 
 1;
 

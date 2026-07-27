@@ -22,6 +22,15 @@ Type classes (for example L<DBIx::QuickORM::Type::JSON> and
 L<DBIx::QuickORM::Type::UUID>) consume this role to convert column values
 between their database form and their inflated Perl form.
 
+=head1 SYNOPSIS
+
+    package My::Type;
+    use Role::Tiny::With qw/with/;
+    with 'DBIx::QuickORM::Role::Type';
+
+    sub qorm_inflate { ... }
+    sub qorm_deflate { ... }
+
 =head1 REQUIRED METHODS
 
 =over 4
@@ -67,11 +76,17 @@ method is called.
 
 The default is deliberately unable to classify a value.
 
+=item $bool = $type->qorm_valid_as_column_type
+
+Return true when the type may be assigned to a schema column. Per-value
+markers override this to return false.
+
 =back
 
 =cut
 
-sub qorm_value_type { undef }
+sub qorm_value_type           { undef }
+sub qorm_valid_as_column_type { 1 }
 
 =pod
 

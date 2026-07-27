@@ -46,6 +46,7 @@
     - Transactions, savepoints, and ORM-managed multi-statement writes now use connection-owned RowScopes, with joined logical nesting on DuckDB and confirmed-outcome state publication.
 
     Behavior Changes:
+    - Breaking: move the per-value raw wrapper to DBIx::QuickORM::Type::Raw, add raw()/RAW() factories, and reject it as a schema column type.
     - quick() now configures row reuse and query caching with dedup/cache booleans; row_manager, manager, RowData frame APIs, for_txn, and per-handle internal-transaction switches have been removed.
     - One managed Row facade now resolves base, root, savepoint, and joined state directly; rows without complete primary keys are immutable detached snapshots.
     - Statements and iterators materialize into their birth RowScope; aside and forked queries are base-scoped and no longer block transaction start.
@@ -57,6 +58,8 @@
     - Classes consuming Role::Row must now provide inflated_field and literal_field in addition to the existing field accessors.
 
     Bug Fixes:
+    - RAW() wrong-arity calls now reliably produce their intended diagnostic without depending on another module having loaded Carp.
+    - A raw-value wrapper staged into an untyped Row field now reaches the database as its wrapped value; previously the wrapper object itself was stored as a stringified reference.
     - Transaction setup recovery preserves facade-construction and rollback exceptions structurally instead of stringifying them.
     - dbh_call rejects PostgreSQL SET SESSION CHARACTERISTICS transaction control alongside the other transaction-management statements.
     - Retry context now says when a transaction committed and replay is inapplicable instead of implying that rollback provenance failed.

@@ -15,6 +15,7 @@ use Role::Tiny ();
 use DBIx::QuickORM::Schema::Autofill();
 
 use DBIx::QuickORM::Util qw/load_class find_modules normalize_bool/;
+use DBIx::QuickORM::Util::Type qw/assert_column_type/;
 use DBIx::QuickORM::Affinity qw/validate_affinity/;
 
 use constant DBS     => 'dbs';
@@ -249,13 +250,9 @@ sub quick {
     }
     my $db = DBIx::QuickORM::DB->new(%db_params);
 
-    my (%type_map, %affinities);
-    for my $type (@$types) {
-        my $type_class = load_class($type, 'DBIx::QuickORM::Type') or croak "Could not load type '$type': $@";
-        $type_class->qorm_register_type(\%type_map, \%affinities);
-    }
+    my ($type_map, $affinities) = $class->_quick_types($types);
 
-    my %autofill_args = (types => \%type_map, affinities => \%affinities, hooks => {}, skip => {});
+    my %autofill_args = (types => $type_map, affinities => $affinities, hooks => {}, skip => {});
     $autofill_args{no_volatile} = $no_volatile if defined $no_volatile;
     if ($autorow) {
         my $base = "$autorow" eq '1' ? $class->_generate_autorow_base : $autorow;
@@ -282,6 +279,10 @@ sub quick {
 
 =over 4
 
+=item ($types, $affinities) = $class->_quick_types(\@classes)
+
+Load and register the requested quick-interface column types.
+
 =item ($dedup, $cache, $debug) = $class->_quick_runtime_flags(...)
 
 Resolve and validate the C<quick()> runtime booleans while preserving explicit
@@ -290,6 +291,21 @@ false values.
 =back
 
 =cut
+
+sub _quick_types {
+    my $class = shift;
+    my ($types) = @_;
+
+    my (%type_map, %affinities);
+    for my $type (@$types) {
+        my $type_class = load_class($type, 'DBIx::QuickORM::Type')
+            or croak "Could not load type '$type': $@";
+        assert_column_type($type_class, "Type '$type_class'");
+        $type_class->qorm_register_type(\%type_map, \%affinities);
+    }
+
+    return (\%type_map, \%affinities);
+}
 
 sub _quick_runtime_flags {
     my $class = shift;
@@ -688,6 +704,7 @@ sub autotype {
 
     my $class = load_class($type, 'DBIx::QuickORM::Type') or croak "Could not load type '$type': $@";
 
+    assert_column_type($class, "Type '$class'");
     $class->qorm_register_type($top->{meta}->{types} //= {}, $top->{meta}->{affinities} //= {});
 
     return;
@@ -1123,12 +1140,8 @@ sub column {
                 my $arg = shift @$extra;
                 local $@;
                 if (blessed($arg)) {
-                    if (Role::Tiny::does_role($arg, 'DBIx::QuickORM::Role::Type')) {
-                        $meta->{type} = $arg;
-                    }
-                    else {
-                        croak "'$arg' does not implement 'DBIx::QuickORM::Role::Type'";
-                    }
+                    assert_column_type($arg);
+                    $meta->{type} = $arg;
                 }
                 elsif (my $ref = ref($arg)) {
                     if ($ref eq 'SCALAR') {
@@ -1160,7 +1173,7 @@ sub column {
                     $meta->{affinity} = $arg;
                 }
                 elsif (my $class = load_class($arg, 'DBIx::QuickORM::Type')) {
-                    croak "Class '$class' does not implement DBIx::QuickORM::Role::Type" unless Role::Tiny::does_role($class, 'DBIx::QuickORM::Role::Type');
+                    assert_column_type($class, "Class '$class'");
                     $meta->{type} = $class;
                 }
                 else {
@@ -1237,10 +1250,11 @@ sub _check_type {
 
     return $type if ref($type) eq 'SCALAR';
     return undef if ref($type);
-    return $type if Role::Tiny::does_role($type, 'DBIx::QuickORM::Role::Type');
+    return assert_column_type($type, "Type '$type'")
+        if Role::Tiny::does_role($type, 'DBIx::QuickORM::Role::Type');
 
     my $class = load_class($type, 'DBIx::QuickORM::Type') or return undef;
-    return $class;
+    return assert_column_type($class, "Type '$class'");
 }
 
 sub type {

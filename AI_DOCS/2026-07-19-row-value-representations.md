@@ -96,7 +96,7 @@ The caller must assign the field again to stage the new contents. This avoids
 hidden deflation work and lets transactions own a stable write value.
 
 When a row is handed to `Handle`, its pending raw values are wrapped in the
-existing `DBIx::QuickORM::Raw` marker. The bind path recognizes the wrapper and
+`DBIx::QuickORM::Type::Raw` marker. The bind path recognizes the wrapper and
 sends the value without applying the column type again. Pending literals pass
 through unchanged. Completed writes recover the post-bind values recorded on
 the SQL bind descriptors; trusted `RETURNING` values override them. Forked

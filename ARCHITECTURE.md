@@ -583,6 +583,9 @@ comparison: xor for boolean, numeric `==`, string/binary `eq`).
 `qorm_value_type` classifies an unblessed caller value as `raw`, `inflated`,
 or undef when it cannot tell; its default returns undef. An optional
 `qorm_register_type` hooks a type into the autotype system.
+`qorm_valid_as_column_type` defaults true and lets a per-value carrier reject
+use in schema metadata. Column-type acceptance requires the role and this
+capability, regardless of the class's namespace.
 
 - **`Type::JSON`** — affinity `string`; classifies references as inflated and
   scalar values as ambiguous, inflates JSON text to a Perl ref, deflates a
@@ -601,6 +604,10 @@ or undef when it cannot tell; its default returns undef. An optional
   database string form via the dialect's `datetime_formatter`; `qorm_sql_type`
   is `DATETIME`. Registers the `datetime`/`timestamp`/`timestamptz`/`date`/
   `time`/`year` type names.
+- **`Type::Raw`** — an individual-value wrapper whose deflation returns the
+  wrapped database-form value unchanged. It is available through exported
+  `raw($value)` and `RAW($value)` on ORM, Connection, Handle, and Row objects,
+  and is deliberately invalid as a column type or autotype.
 
 Type/affinity flow into columns (§6), comparisons (§11), and field
 inflation on rows (§11).
@@ -1113,7 +1120,7 @@ PENDING_RAW is consequently a snapshot and is the only data map used to build
 a row write. PENDING_INFLATED is disposable: mutating a reference returned
 from it does not rewrite PENDING_RAW. A caller that wants a later mutation
 saved must assign the field again. Row writes wrap PENDING_RAW values in
-`DBIx::QuickORM::Raw` at the Handle boundary so the existing bind path records
+`DBIx::QuickORM::Type::Raw` at the Handle boundary so the existing bind path records
 and sends them without double-deflation. Literals pass through unchanged.
 
 `RowData` invalidates STORED inflations field-by-field. A base-state merge

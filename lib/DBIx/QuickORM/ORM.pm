@@ -10,6 +10,9 @@ use Scalar::Util qw/blessed/;
 use DBIx::QuickORM::Connection;
 use DBIx::QuickORM::Util qw/normalize_bool/;
 
+use Role::Tiny::With qw/with/;
+with 'DBIx::QuickORM::Role::RawValueFactory';
+
 use Object::HashBase qw{
     <name
     +db

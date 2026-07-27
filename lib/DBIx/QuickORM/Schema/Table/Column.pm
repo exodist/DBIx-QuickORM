@@ -10,6 +10,10 @@ use DBIx::QuickORM::Affinity qw{
     validate_affinity
     affinity_from_type
 };
+use DBIx::QuickORM::Util qw/load_class/;
+use DBIx::QuickORM::Util::Type qw/assert_column_type/;
+use Scalar::Util qw/blessed/;
+use Role::Tiny ();
 
 use Object::HashBase qw{
     +name
@@ -134,6 +138,19 @@ sub init {
     croak "Column must have an order number${debug}" unless $self->{+ORDER};
     croak "'$self->{+AFFINITY}' is not a valid affinity${debug}"
         if $self->{+AFFINITY} && !validate_affinity($self->{+AFFINITY});
+
+    return unless defined $self->{+TYPE};
+    return if ref($self->{+TYPE}) eq 'SCALAR';
+
+    my $type = $self->{+TYPE};
+    croak "'$type' is not a valid column type${debug}" if ref($type) && !blessed($type);
+
+    unless (Role::Tiny::does_role($type, 'DBIx::QuickORM::Role::Type')) {
+        $type = load_class($type, 'DBIx::QuickORM::Type')
+            or croak "Could not load column type '$self->{+TYPE}'${debug}: $@";
+    }
+
+    $self->{+TYPE} = assert_column_type($type, "Column type '$type'");
 }
 
 =pod

@@ -12,6 +12,9 @@ use DBIx::QuickORM::Connection::Transaction;
 use DBIx::QuickORM::Connection::Rows;
 use DBIx::QuickORM::RowScope;
 
+use Role::Tiny::With qw/with/;
+with 'DBIx::QuickORM::Role::RawValueFactory';
+
 use Object::HashBase qw{
     <orm
     +dbh

@@ -8,6 +8,7 @@ use Carp qw/croak/;
 use List::Util qw/zip/;
 
 use Role::Tiny;
+with 'DBIx::QuickORM::Role::RawValueFactory';
 
 =pod
 

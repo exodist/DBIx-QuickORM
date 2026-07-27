@@ -6,7 +6,7 @@ use Carp qw/confess croak/;
 use Storable qw/dclone/;
 use Scalar::Util qw/blessed reftype/;
 use DBIx::QuickORM::Util qw/literal_write_value/;
-use DBIx::QuickORM::Raw();
+use DBIx::QuickORM::Type::Raw();
 
 our $VERSION = '0.000029';
 
@@ -668,7 +668,7 @@ explicit requested representation unchanged.
 =item $data = $row->_pending_write_data
 
 Return pending data in the shape consumed by the SQL layer. Raw values are
-wrapped in L<DBIx::QuickORM::Raw> so the SQL bind path does not deflate them a
+wrapped in L<DBIx::QuickORM::Type::Raw> so the SQL bind path does not deflate them a
 second time; literal values pass through unchanged.
 
 =item $val = $row->_pending_inflated_field($name)
@@ -855,6 +855,10 @@ sub _stage_fields {
             $literal{$field} = $value;
         }
         elsif ($value_kind eq 'raw') {
+            # Pending raw state holds the plain database-form value, never a
+            # raw-value wrapper; the write path re-wraps at the Handle
+            # boundary.
+            $value = $$value if blessed($value) && $value->isa('DBIx::QuickORM::Type::Raw');
             $raw{$field} = $value;
         }
         else {
@@ -883,6 +887,12 @@ sub _value_kind {
         croak "Cannot tell whether value for field '$field' is data or a SQL literal; use ->literal_field('$field' => \$sql), ->raw_field('$field' => \$value), or ->inflated_field('$field' => \$value) to specify its representation";
     }
 
+    # A raw-value wrapper is already in database form regardless of whether
+    # the field has a type. This must precede the untyped shortcut below, or
+    # the wrapper object itself would be staged as data on an untyped field
+    # and reach the database as a stringified reference.
+    return 'raw' if blessed($value) && $value->isa('DBIx::QuickORM::Type::Raw');
+
     my $type = $self->source->field_type($field) or return 'raw';
     return 'raw' unless defined $value;
     return 'inflated' if blessed $value;
@@ -899,8 +909,11 @@ sub _pending_write_data {
     my $data = $self->_state_data;
     my %out  = %{$data->{+PENDING_LITERAL} // {}};
 
+    # The idempotent constructor: an already-wrapped value must not gain a
+    # second wrapper, which would survive one deflation and reach the
+    # database as a stringified reference.
     my $raw = $data->{+PENDING_RAW} // {};
-    $out{$_} = DBIx::QuickORM::Raw->new($raw->{$_}) for keys %$raw;
+    $out{$_} = DBIx::QuickORM::Type::Raw::raw($raw->{$_}) for keys %$raw;
     return \%out;
 }
 

@@ -1028,7 +1028,7 @@ BEGIN {
 
             like(
                 dies { column x => '+Test2::API' },
-                qr/Class 'Test2::API' does not implement DBIx::QuickORM::Role::Type/,
+                qr/Class 'Test2::API' does not implement '?DBIx::QuickORM::Role::Type'?/,
                 "Not a type class"
             );
 

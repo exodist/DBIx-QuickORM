@@ -6,6 +6,7 @@ our $VERSION = '0.000029';
 
 use Carp qw/croak/;
 use DBIx::QuickORM::Util qw/load_class/;
+use DBIx::QuickORM::Util::Type qw/assert_column_type/;
 
 # A schema is autofilled twice against the same generated row class: once for
 # the introspected schema and again for the merged (introspected + declared)
@@ -99,11 +100,22 @@ my %HOOKS = (
 
 =over 4
 
+=item $autofill->init
+
+Validate the configured type map during construction.
+
 =item $bool = $autofill->is_valid_hook($name)
 
 True if C<$name> is a recognized hook name.
 
 =cut
+
+sub init {
+    my $self = shift;
+
+    my $types = $self->{+TYPES} //= {};
+    assert_column_type($types->{$_}, "Autofill type '$_'") for keys %$types;
+}
 
 sub is_valid_hook {
     my ($self, $hook) = @_;
@@ -197,6 +209,7 @@ sub process_column {
 
     return unless $new_type;
 
+    assert_column_type($new_type, "Autofill type for '$$type'");
     $col->{type}     = $new_type;
     $col->{affinity} = $new_type->qorm_affinity(sql_type => $$type);
 }

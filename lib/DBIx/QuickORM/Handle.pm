@@ -11,7 +11,7 @@ use Scalar::Util qw/blessed refaddr weaken/;
 use DBIx::QuickORM::Util qw{debug literal_write_value};
 use DBIx::QuickORM::SQLBuilder::Criteria ();
 use DBIx::QuickORM::Role::SQLBuilder     ();
-use DBIx::QuickORM::Raw                  ();
+use DBIx::QuickORM::Type::Raw            ();
 
 use POSIX();
 use Scope::Guard();
@@ -29,6 +29,7 @@ sub new;
 use Role::Tiny::With qw/with/;
 with 'DBIx::QuickORM::Role::Handle';
 with 'DBIx::QuickORM::Role::Source';
+with 'DBIx::QuickORM::Role::RawValueFactory';
 
 use Object::HashBase qw{
     +connection
@@ -2757,7 +2758,7 @@ sub _relationship_insert_data {
         croak "Cannot insert through '$link_name': source link field '$local' changed after follow()"
             unless $state->compare_field($local, $snapshot, $stored);
         my $raw = $pair->{raw};
-        $out{$target} = defined($raw) ? DBIx::QuickORM::Raw->new($raw) : undef;
+        $out{$target} = defined($raw) ? DBIx::QuickORM::Type::Raw->new($raw) : undef;
     }
 
     return \%out;
