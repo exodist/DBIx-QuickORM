@@ -299,6 +299,10 @@ my %TABLE_TYPES = (
 
 =over 4
 
+=item $catalog = $dialect->table_catalog_from_db(%params)
+
+Enumerate tables and views in the current schema.
+
 =item $tables = $dialect->build_tables_from_db(%params)
 
 Introspects all tables and views in the current schema and returns a hashref
@@ -306,19 +310,32 @@ of name to schema-table object.
 
 =cut
 
-sub build_tables_from_db {
-    my $self   = shift;
-    my %params = @_;
+sub table_catalog_from_db {
+    my $self = shift;
 
-    my $dbh = $self->{+DBH};
-
-    my $sth = $dbh->prepare(<<'    EOT');
+    my $sth = $self->{+DBH}->prepare(<<'    EOT');
         SELECT table_name, table_type
           FROM information_schema.tables
          WHERE table_schema = current_schema()
     EOT
     $sth->execute();
-    my @table_list = @{$sth->fetchall_arrayref};
+
+    my @catalog;
+    while (my ($name, $type) = $sth->fetchrow_array) {
+        push @catalog => {
+            db_name => $name,
+            type    => $type,
+            is_temp => $type eq 'LOCAL TEMPORARY' ? 1 : 0,
+        };
+    }
+    return \@catalog;
+}
+
+sub build_tables_from_db {
+    my $self   = shift;
+    my %params = @_;
+
+    my $table_list = $params{table_catalog} // $self->table_catalog_from_db(%params);
 
     # Sweep all constraints, columns, indexes, and table DDL for the current
     # schema in one query each, grouped by table, rather than a query-per-table.
@@ -340,11 +357,12 @@ sub build_tables_from_db {
     my $all_generated = $self->_fetch_all_generated;
 
     my %tables;
-    for my $row (@table_list) {
-        my ($tname, $type) = @$row;
+    for my $row (@$table_list) {
+        my $tname = $row->{db_name};
+        my $type  = $row->{type};
         next if $params{autofill}->skip(table => $tname);
 
-        my $table = {name => $tname, db_name => $tname, is_temp => ($type eq 'LOCAL TEMPORARY' ? 1 : 0)};
+        my $table = {name => $tname, db_name => $tname, is_temp => $row->{is_temp}};
         my $class = $TABLE_TYPES{$type} // 'DBIx::QuickORM::Schema::Table';
         $params{autofill}->hook(pre_table => {table => $table, class => \$class});
 

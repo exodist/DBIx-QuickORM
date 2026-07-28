@@ -10,6 +10,7 @@ use Scalar::Util qw/blessed/;
 use DBIx::QuickORM::Connection;
 use DBIx::QuickORM::Util qw/normalize_bool/;
 use DBIx::QuickORM::Util::Hooks qw/normalize_hook_list/;
+use DBIx::QuickORM::Util::TableSelector qw/normalize_table_selector/;
 
 use Role::Tiny::With qw/with/;
 with 'DBIx::QuickORM::Role::RawValueFactory';
@@ -29,6 +30,7 @@ use Object::HashBase qw{
     +on_connect
     +on_disconnect
     +on_query
+    <only_tables
 
     +connection
 };
@@ -121,6 +123,11 @@ own instance, so a hook acts on the handle it is given.
 
 Ordered query-observer coderefs. Their events include sensitive bind values.
 
+=item only_tables
+
+An optional normalized list of exact names and C<qr//> patterns restricting
+the initial autofill scope. An empty list loads no tables.
+
 =item connection
 
 The active connection, created lazily and cached here.
@@ -176,6 +183,11 @@ sub init {
     croak "You must either provide the 'schema' attribute or enable 'autofill'"
         unless $self->{+SCHEMA} || $self->{+AUTOFILL};
 
+    $self->{+ONLY_TABLES} = normalize_table_selector($self->{+ONLY_TABLES}, name => "ORM 'only_tables'")
+        if exists $self->{+ONLY_TABLES};
+    croak "'only_tables' requires an autofilled ORM"
+        if defined($self->{+ONLY_TABLES}) && !$self->{+AUTOFILL};
+
     $self->{+ON_CONNECT}    = normalize_hook_list(on_connect    => $self->{+ON_CONNECT},    allow_sql => 1);
     $self->{+ON_DISCONNECT} = normalize_hook_list(on_disconnect => $self->{+ON_DISCONNECT}, allow_sql => 1);
     $self->{+ON_QUERY}      = normalize_hook_list(on_query      => $self->{+ON_QUERY});
@@ -210,29 +222,40 @@ sub db {
 
 =item $con = $orm->connect(debug => 0|1)
 
+=item $con = $orm->connect(only_tables => \@names_or_patterns)
+
 Builds and returns a new unmanaged L<DBIx::QuickORM::Connection> for this ORM.
-The optional setting overrides this ORM's debug default for that connection
-only. The ORM does not retain this connection, so the ORM's own C<disconnect>
-and C<reconnect> methods do not affect it. Croaks when no database has been
-set or an unknown option is supplied.
+The optional settings override this ORM's debug default or initial table
+restriction for that connection only. C<only_tables> accepts exact names,
+C<qr//> patterns, an empty arrayref for no tables, or sole C<undef>/C<*> for
+the unrestricted default. The ORM does not retain this connection, so the
+ORM's own C<disconnect> and C<reconnect> methods do not affect it. Croaks when
+no database has been set or an unknown option is supplied.
 
 =cut
 
 sub connect {
     my $self = shift;
     croak "connect() arguments must be key/value pairs" if @_ % 2;
-    my %options   = @_;
-    my $debug_set = exists $options{debug};
-    my $debug     = delete $options{debug};
+    my %options         = @_;
+    my $debug_set       = exists $options{debug};
+    my $debug           = delete $options{debug};
+    my $only_tables_set = exists $options{only_tables};
+    my $only_tables     = delete $options{only_tables};
     croak "Unknown parameter(s) to connect(): " . join(', ' => sort keys %options)
         if keys %options;
-    $debug = normalize_bool($debug, "connect() 'debug'") if $debug_set;
+    $debug       = normalize_bool($debug, "connect() 'debug'") if $debug_set;
+    $only_tables = normalize_table_selector($only_tables, name => "connect() 'only_tables'")
+        if $only_tables_set;
+    croak "connect() 'only_tables' requires an autofilled ORM"
+        if defined($only_tables) && !$self->{+AUTOFILL};
 
     croak "'db' has not been set" unless $self->{+DB};
 
     my %params = (
-        orm   => $self,
-        debug => $debug_set ? $debug : $self->{+DEBUG},
+        orm         => $self,
+        debug       => $debug_set       ? $debug       : $self->{+DEBUG},
+        only_tables => $only_tables_set ? $only_tables : $self->{+ONLY_TABLES},
     );
 
     $params{+DEFAULT_HANDLE_CLASS} = $self->{+DEFAULT_HANDLE_CLASS};

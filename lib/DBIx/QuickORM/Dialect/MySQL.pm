@@ -429,6 +429,10 @@ sub upsert_noop_assignment {
 
 =over 4
 
+=item $catalog = $dialect->table_catalog_from_db(%params)
+
+Enumerate tables and views visible in the configured database.
+
 =item $tables = $dialect->build_tables_from_db(%params)
 
 =item ($pk, $unique, $links) = $dialect->build_table_keys_from_db($table, %params)
@@ -457,15 +461,30 @@ my %TEMP_TYPES = (
     'TEMPORARY'  => 1,
 );
 
+sub table_catalog_from_db {
+    my $self = shift;
+
+    my $sth = $self->{+DBH}->prepare(
+        'SELECT table_name, table_type FROM information_schema.tables WHERE table_schema = ?',
+    );
+    $sth->execute($self->{+DB_NAME});
+
+    my @catalog;
+    while (my ($name, $type) = $sth->fetchrow_array) {
+        push @catalog => {
+            db_name => $name,
+            type    => $type,
+            is_temp => $TEMP_TYPES{$type} // 0,
+        };
+    }
+    return \@catalog;
+}
+
 sub build_tables_from_db {
     my $self   = shift;
     my %params = @_;
 
-    my $dbh = $self->{+DBH};
-
-    my $sth = $dbh->prepare('SELECT table_name, table_type FROM information_schema.tables WHERE table_schema = ?');
-    $sth->execute($self->{+DB_NAME});
-    my @table_list = @{$sth->fetchall_arrayref};
+    my $table_list = $params{table_catalog} // $self->table_catalog_from_db(%params);
 
     # Sweep all columns, indexes, and constraints for the database in one query
     # each, grouped by table, rather than a query-per-table. The per-table
@@ -476,11 +495,12 @@ sub build_tables_from_db {
 
     my %tables;
 
-    for my $row (@table_list) {
-        my ($tname, $type) = @$row;
+    for my $row (@$table_list) {
+        my $tname = $row->{db_name};
+        my $type  = $row->{type};
         next if $params{autofill}->skip(table => $tname);
 
-        my $table = {name => $tname, db_name => $tname, is_temp => $TEMP_TYPES{$type} // 0};
+        my $table = {name => $tname, db_name => $tname, is_temp => $row->{is_temp}};
         my $class = $TABLE_TYPES{$type} // 'DBIx::QuickORM::Schema::Table';
         $params{autofill}->hook(pre_table => {table => $table, class => \$class});
 

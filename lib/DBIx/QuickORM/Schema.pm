@@ -18,6 +18,13 @@ use Object::HashBase qw{
     <compiled
     <row_class
     +_links
+    <restricted
+    <deferred_tables
+    <table_catalog
+    <discovered_tables
+    <pending_links
+    <pending_links_by_endpoint
+    <table_name_map
 };
 
 =pod
@@ -66,7 +73,9 @@ The name of the schema.
 
 =item tables
 
-Hashref of table name to L<DBIx::QuickORM::Schema::Table> instance.
+Hashref of authoritative ORM table name to
+L<DBIx::QuickORM::Schema::Table> instance. The hash key remains authoritative
+when it differs from the Table object's C<name> attribute.
 
 =item created
 
@@ -80,6 +89,37 @@ Trace string for where the schema was compiled.
 
 The row class used by default when fetching rows from this schema.
 
+=item restricted
+
+True when ordinary table enumeration represents only an explicitly selected
+initial subset.
+
+=item deferred_tables
+
+Declared Table objects outside a restricted schema's loaded subset.
+
+=item table_catalog
+
+Physical relation-name snapshot retained by restricted introspection. It
+records existence and relation facts, not column or key metadata.
+
+=item discovered_tables
+
+Relations discovered after the initial restricted catalog snapshot.
+
+=item pending_links
+
+Direct-link definitions waiting for a known but unloaded endpoint.
+
+=item pending_links_by_endpoint
+
+Index of pending direct links by canonical missing endpoint spelling.
+
+=item table_name_map
+
+Map from accepted declared and physical spellings to canonical ORM table
+names.
+
 =back
 
 =cut
@@ -90,6 +130,17 @@ sub init {
     delete $self->{+NAME} unless defined $self->{+NAME};
 
     $self->{+ROW_CLASS} //= 'DBIx::QuickORM::Row';
+
+    if ($self->{+RESTRICTED}) {
+        $self->{+DEFERRED_TABLES}   //= {};
+        $self->{+TABLE_CATALOG}     //= {};
+        $self->{+DISCOVERED_TABLES} //= {};
+        $self->{+PENDING_LINKS}     //= [];
+        $self->{+PENDING_LINKS_BY_ENDPOINT} = {};
+        $self->{+TABLE_NAME_MAP} //= {};
+        $self->_index_pending_links;
+        $self->_defer_unloaded_concrete_links;
+    }
 
     $self->_resolve_links;
 
@@ -122,9 +173,41 @@ defined.
 
 =cut
 
-sub tables      { values %{$_[0]->{+TABLES}} }
-sub table       { $_[0]->{+TABLES}->{$_[1]} or croak "Table '$_[1]' is not defined" }
+sub tables { values %{$_[0]->{+TABLES}} }
+
+sub table {
+    my $self = shift;
+    my ($name) = @_;
+    return $self->{+TABLES}->{$name} if $self->{+TABLES}->{$name};
+    croak "Table '$name' is known but was not loaded by this restricted schema"
+        if $self->table_is_deferred($name);
+    croak "Table '$name' is not defined";
+}
 sub maybe_table { return $_[0]->{+TABLES}->{$_[1]} // undef }
+
+=pod
+
+=item $bool = $schema->table_is_deferred($name)
+
+True when a table spelling is known from a declaration or the retained catalog
+but is outside this restricted schema's loaded subset.
+
+=cut
+
+sub table_is_deferred {
+    my $self = shift;
+    my ($name) = @_;
+    return 0 unless $self->{+RESTRICTED};
+
+    my $canonical = $self->_canonical_table_spelling($name);
+    return 0 if $self->{+TABLES}->{$canonical};
+    return 1 if $self->{+DEFERRED_TABLES}->{$canonical};
+    return 1 if $self->{+TABLE_CATALOG}->{$name};
+    return 1 if $self->{+TABLE_CATALOG}->{$canonical};
+    return 1 if $self->{+DISCOVERED_TABLES}->{$name};
+    return 1 if $self->{+DISCOVERED_TABLES}->{$canonical};
+    return 0;
+}
 
 =pod
 
@@ -202,6 +285,17 @@ sub clone {
 
     $params{+TABLES} //= {map { $_ => $self->{+TABLES}->{$_}->clone } keys %{$self->{+TABLES}}};
     $params{+NAME}   //= $self->{+NAME} if $self->{+NAME};
+    if ($self->{+RESTRICTED}) {
+        $params{+DEFERRED_TABLES} //= {
+            map { $_ => $self->{+DEFERRED_TABLES}->{$_}->clone }
+                keys %{$self->{+DEFERRED_TABLES}}
+        };
+        $params{+TABLE_CATALOG}             //= {%{$self->{+TABLE_CATALOG}}};
+        $params{+DISCOVERED_TABLES}         //= {%{$self->{+DISCOVERED_TABLES}}};
+        $params{+TABLE_NAME_MAP}            //= {%{$self->{+TABLE_NAME_MAP}}};
+        $params{+PENDING_LINKS}             //= [@{$self->{+PENDING_LINKS}}];
+        $params{+PENDING_LINKS_BY_ENDPOINT} //= {};
+    }
 
     return blessed($self)->new(%$self, %params);
 }
@@ -276,6 +370,26 @@ sub _rekey_tables {
 Resolve the raw link definitions collected from the schema and its tables into
 L<DBIx::QuickORM::Link> objects attached to the relevant tables.
 
+=item $schema->_resolve_link_tuple($link)
+
+Resolve one raw direct-link tuple. Restricted schemas defer a tuple while a
+known endpoint remains unloaded.
+
+=item $name = $schema->_canonical_table_spelling($name)
+
+Map declared and physical spellings to the canonical ORM table name used by
+restricted state and pending-link indexes.
+
+=item @pairs = $schema->_table_declarations
+
+Return loaded and deferred declarations as sorted C<< [$schema_key, $table] >>
+pairs, with a loaded declaration winning over a stale deferred copy at the
+same key.
+
+=item $schema->_index_pending_links()
+
+Rebuild the missing-endpoint index for retained pending-link records.
+
 =back
 
 =cut
@@ -287,45 +401,143 @@ sub _resolve_links {
     push @links => @{$_->_links // []} for values %{$self->{+TABLES}};
 
     for my $link (@links) {
-        my ($local_set, $other_set, $debug) = @$link;
-        $debug //= 'unknown';
-
-        my ($local_tname, $local_cols, $local_alias) = @$local_set;
-        my ($other_tname, $other_cols, $other_alias) = @$other_set;
-
-        my $local_table = $self->{+TABLES}->{$local_tname} or confess "Cannot find table '$local_tname' ($debug)";
-        my $other_table = $self->{+TABLES}->{$other_tname} or confess "Cannot find table '$other_tname' ($debug)";
-
-        my $local_key    = column_key(@$other_cols);
-        my $other_key    = column_key(@$local_cols);
-        my $other_pk_key = $other_table->primary_key ? column_key(@{$other_table->primary_key}) : undef;
-        my $local_pk_key = $local_table->primary_key ? column_key(@{$local_table->primary_key}) : undef;
-
-        my $local_unique = ($other_table->unique->{$local_key} || (defined($other_pk_key) && $other_pk_key eq $local_key)) ? 1 : 0;
-        my $other_unique = ($local_table->unique->{$other_key} || (defined($local_pk_key) && $local_pk_key eq $other_key)) ? 1 : 0;
-
-        push @{$local_table->links} => DBIx::QuickORM::Link->new(
-            local_table   => $local_tname,
-            local_columns => $local_cols,
-            other_table   => $other_tname,
-            other_columns => $other_cols,
-            unique        => $local_unique,
-            aliases       => [grep { $_ } $local_alias],
-            created       => $debug,
-        );
-
-        push @{$other_table->links} => DBIx::QuickORM::Link->new(
-            local_table   => $other_tname,
-            local_columns => $other_cols,
-            other_table   => $local_tname,
-            other_columns => $local_cols,
-            unique        => $other_unique,
-            aliases       => [grep { $_ } $other_alias],
-            created       => $debug,
-        );
+        $self->_resolve_link_tuple($link);
     }
 
     return;
+}
+
+sub _resolve_link_tuple {
+    my $self = shift;
+    my ($link) = @_;
+
+    my ($local_set, $other_set, $debug) = @$link;
+    $debug //= 'unknown';
+
+    my ($local_spelling, $local_cols, $local_alias) = @$local_set;
+    my ($other_spelling, $other_cols, $other_alias) = @$other_set;
+    my $local_tname = $self->_canonical_table_spelling($local_spelling);
+    my $other_tname = $self->_canonical_table_spelling($other_spelling);
+
+    my $local_table = $self->{+TABLES}->{$local_tname};
+    my $other_table = $self->{+TABLES}->{$other_tname};
+    unless ($local_table && $other_table) {
+        my @missing;
+        push @missing => $local_spelling unless $local_table;
+        push @missing => $other_spelling unless $other_table;
+        if ($self->{+RESTRICTED} && !grep { !$self->table_is_deferred($_) } @missing) {
+            $self->_defer_link({tuple => $link}, @missing);
+            return 0;
+        }
+        my $missing = $local_table ? $other_spelling : $local_spelling;
+        confess "Cannot find table '$missing' ($debug)";
+    }
+
+    my $local_key    = column_key(@$other_cols);
+    my $other_key    = column_key(@$local_cols);
+    my $other_pk_key = $other_table->primary_key ? column_key(@{$other_table->primary_key}) : undef;
+    my $local_pk_key = $local_table->primary_key ? column_key(@{$local_table->primary_key}) : undef;
+
+    my $local_unique = ($other_table->unique->{$local_key} || (defined($other_pk_key) && $other_pk_key eq $local_key)) ? 1 : 0;
+    my $other_unique = ($local_table->unique->{$other_key} || (defined($local_pk_key) && $local_pk_key eq $other_key)) ? 1 : 0;
+
+    push @{$local_table->links} => DBIx::QuickORM::Link->new(
+        local_table   => $local_tname,
+        local_columns => $local_cols,
+        other_table   => $other_tname,
+        other_columns => $other_cols,
+        unique        => $local_unique,
+        aliases       => [grep { $_ } $local_alias],
+        created       => $debug,
+    );
+
+    push @{$other_table->links} => DBIx::QuickORM::Link->new(
+        local_table   => $other_tname,
+        local_columns => $other_cols,
+        other_table   => $local_tname,
+        other_columns => $local_cols,
+        unique        => $other_unique,
+        aliases       => [grep { $_ } $other_alias],
+        created       => $debug,
+    );
+    return 1;
+}
+
+sub _defer_unloaded_concrete_links {
+    my $self = shift;
+
+    for my $table (values %{$self->{+TABLES}}) {
+        my @loaded;
+        for my $link (@{$table->links}) {
+            my $other = $self->_canonical_table_spelling($link->other_table);
+            if ($self->{+TABLES}->{$other}) {
+                push @loaded => $link;
+                next;
+            }
+            unless ($self->table_is_deferred($link->other_table)) {
+                confess "Cannot find table '" . $link->other_table . "' (" . ($link->created // 'unknown') . ')';
+            }
+            $self->_defer_link(
+                {
+                    concrete   => $link,
+                    local_name => $table->name,
+                },
+                $link->other_table,
+            );
+        }
+        $table->_replace_links(\@loaded);
+    }
+    return;
+}
+
+sub _defer_link {
+    my $self = shift;
+    my ($record, @endpoints) = @_;
+
+    push @{$self->{+PENDING_LINKS}} => $record;
+    for my $endpoint (@endpoints) {
+        my $canonical = $self->_canonical_table_spelling($endpoint);
+        push @{$self->{+PENDING_LINKS_BY_ENDPOINT}->{$canonical} //= []} => $record;
+    }
+    return;
+}
+
+sub _index_pending_links {
+    my $self = shift;
+
+    for my $record (@{$self->{+PENDING_LINKS}}) {
+        my @endpoints;
+        if (my $tuple = $record->{tuple}) {
+            @endpoints = ($tuple->[0]->[0], $tuple->[1]->[0]);
+        }
+        elsif (my $link = $record->{concrete}) {
+            @endpoints = ($record->{local_name}, $link->other_table);
+        }
+
+        for my $endpoint (@endpoints) {
+            next unless $self->table_is_deferred($endpoint);
+            my $canonical = $self->_canonical_table_spelling($endpoint);
+            push @{$self->{+PENDING_LINKS_BY_ENDPOINT}->{$canonical} //= []} => $record;
+        }
+    }
+
+    return;
+}
+
+sub _table_declarations {
+    my $self   = shift;
+    my %tables = (
+        %{$self->{+DEFERRED_TABLES} // {}},
+        %{$self->{+TABLES}          // {}},
+    );
+    return map { [$_, $tables{$_}] } sort keys %tables;
+}
+
+sub _canonical_table_spelling {
+    my $self   = shift;
+    my ($name) = @_;
+    my $map    = $self->{+TABLE_NAME_MAP} // return $name;
+    return $map->{$name} // $name;
 }
 
 1;

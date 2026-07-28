@@ -216,6 +216,11 @@ my @SCHEMAS = ('main',          'temp');
 
 =over 4
 
+=item $catalog = $dialect->table_catalog_from_db(%params)
+
+Enumerate permanent and temporary tables and views without constructing Table
+objects.
+
 =item $tables = $dialect->build_tables_from_db(%params)
 
 Introspects all tables and views (including temp ones) and returns a hashref
@@ -223,25 +228,35 @@ of name to schema-table object.
 
 =cut
 
-sub build_tables_from_db {
-    my $self   = shift;
-    my %params = @_;
-
-    my $dbh = $self->{+DBH};
+sub table_catalog_from_db {
+    my $self = shift;
 
     my @queries = (
         "SELECT name, type, 0 FROM sqlite_master      WHERE type IN ('table', 'view')",
         "SELECT name, type, 1 FROM sqlite_temp_master WHERE type IN ('table', 'view')",
     );
 
-    my @table_list;
+    my @catalog;
     for my $q (@queries) {
-        my $sth = $dbh->prepare($q);
+        my $sth = $self->{+DBH}->prepare($q);
         $sth->execute();
-        while (my ($tname, $type, $temp) = $sth->fetchrow_array) {
-            push @table_list => [$tname, $type, $temp];
+        while (my ($name, $type, $is_temp) = $sth->fetchrow_array) {
+            next if $name =~ m/^sqlite_/;
+            push @catalog => {
+                db_name => $name,
+                type    => $type,
+                is_temp => $is_temp,
+            };
         }
     }
+    return \@catalog;
+}
+
+sub build_tables_from_db {
+    my $self   = shift;
+    my %params = @_;
+
+    my $table_list = $params{table_catalog} // $self->table_catalog_from_db(%params);
 
     # Sweep column, index, foreign-key, and DDL metadata for every table in one
     # query each (per catalog) instead of a query-per-table. The pragma_* table
@@ -255,9 +270,10 @@ sub build_tables_from_db {
     my $all_ddl     = $self->_fetch_all_ddl;
 
     my %tables;
-    for my $row (@table_list) {
-        my ($tname, $type, $temp) = @$row;
-        next if $tname =~ m/^sqlite_/;
+    for my $row (@$table_list) {
+        my $tname = $row->{db_name};
+        my $type  = $row->{type};
+        my $temp  = $row->{is_temp};
         next if $params{autofill}->skip(table => $tname);
 
         # Pre-fetched metadata is keyed by (is_temp, name): a temporary object

@@ -1775,3 +1775,34 @@ DBI handle obtained from the database definition, registers no ownership with
 the Connection, runs no connect, disconnect, or query hooks, and leaves
 disconnect responsibility with the caller. Private ORM aside and fork query
 paths remain owned and use the lifecycle and parent-observation rules above.
+
+## Addendum: Restricted initial schema introspection
+
+An autofilled ORM may restrict its initial schema with `only_tables`.
+Selectors are normalized once across the DSL, `quick()`, ORM configuration,
+and per-connect overrides. Exact names and regular expressions share one
+mapping of declared ORM names to physical relation names. The Schema hash key
+is a declaration's authoritative ORM name and remains so when it differs from
+the Table object's `name` attribute. A sole `undef` or `*` is unrestricted, an
+empty direct selector loads no tables, and the DSL uses the unambiguous
+`no_tables` spelling for that case. Exact unknown or autoskipped names fail;
+patterns may match nothing and silently respect autoskip.
+
+The unrestricted connection path remains the existing eager path. A
+restricted connection first takes one physical catalog snapshot, selects from
+the union of catalog and declared spellings, and constructs only that subset.
+Dialect implementations push the subset into fixed metadata sweeps where
+practical, but the contract promises omission of excluded Table construction,
+autofill hooks, link resolution, and validation rather than a universal SQL
+query-count reduction. Every relation kind treated as a table, including
+views and dialect-visible temporary tables and views, participates.
+
+A restricted Schema enumerates only loaded Table objects while retaining the
+initial physical catalog, deferred declarations, a canonical spelling map,
+and pending direct links. The catalog records that a relation existed and any
+classification facts available at enumeration time; it is not cached column
+metadata and does not promise continued existence. Links whose known endpoint
+was excluded remain pending until both endpoints are available. Ordinary
+lookup distinguishes such a known unloaded endpoint from a true unknown
+name. Initial restricted construction does not itself grow or refresh the
+Schema; those operations are explicit Connection lifecycle APIs.

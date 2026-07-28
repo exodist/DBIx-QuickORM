@@ -26,7 +26,7 @@
     - Insert and upsert reject ordinary WHERE state or unrelated mandatory criteria instead of silently broadening the write.
     - Standalone qorm_where() rejects pagination instead of silently discarding it.
     - Add ORM debug and qorm_debug configuration for observational producer validation, defaulting on only in active, non-automated author tests; producers own fresh execution-envelope containers.
-    - ORM connect() accepts only the debug override and rejects unknown options.
+    - ORM connect() accepts debug and initial table-selection overrides and rejects unknown options.
     - Join and other non-writable sources reject insert, update, delete, and compare-and-set before SQL construction.
     - Unbound Row-returning queries with a known field list must select every primary-key field; use data_only for intentionally partial results.
     - The bare-name form of fields() is idempotent: appending a name the effective list already carries keeps the first occurrence instead of selecting it twice, under either column spelling.
@@ -36,6 +36,7 @@
     - Add a SQL-builder manual covering producer selection, reusable extensions, literal writes, Internal JSON, and custom partial builders.
 
     Features:
+    - Add initial table restrictions with shared ORM, quick(), and connect selection semantics while retaining deferred declarations and links.
     - Add ordered connection lifecycle hooks and parent-side query observation across synchronous, asynchronous, aside, and forked execution. The DB and ORM hook-list readers hand out copies, as the Connection's already did, so nothing done to a returned list changes what later Connections inherit.
     - Structural query sources may now materialize canonical Rows through an explicitly validated row_source, while opaque result shapes remain detached for both ordinary and derived Handles.
     - Automatic retry now uses transient database categories plus confirmed transaction provenance, supports retry_if overrides, and rethrows exact final errors with native retry context.

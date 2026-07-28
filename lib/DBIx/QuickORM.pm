@@ -16,6 +16,7 @@ use DBIx::QuickORM::Schema::Autofill();
 
 use DBIx::QuickORM::Util qw/load_class find_modules normalize_bool/;
 use DBIx::QuickORM::Util::Hooks qw/normalize_hook_list/;
+use DBIx::QuickORM::Util::TableSelector qw/normalize_table_selector/;
 use DBIx::QuickORM::Util::Type qw/assert_column_type/;
 use DBIx::QuickORM::Affinity qw/validate_affinity/;
 
@@ -38,6 +39,8 @@ my @EXPORT = qw{
      on_connect
      on_disconnect
      on_query
+     only_tables
+     no_tables
     autofill
      autotype
      autohook
@@ -215,7 +218,8 @@ sub quick {
     my $dialect     = delete $params{dialect};
     my $sql_builder = delete $params{default_sql_builder};
     my %hooks           = $class->_quick_hooks(\%params);
-    my ($debug_set, $debug) = (exists($params{debug}), delete($params{debug}));
+    my ($only_tables_set, $only_tables) = (exists($params{only_tables}), delete($params{only_tables}));
+    my ($debug_set, $debug)             = (exists($params{debug}), delete($params{debug}));
     my $autorow = delete $params{autorow};            # 0 = off (default), 1 = generated namespace, or a class-name prefix
     my ($dedup_set, $cache_set) = (exists $params{dedup}, exists $params{cache});
     my $dedup       = delete $params{dedup};
@@ -273,7 +277,8 @@ sub quick {
         cache               => $cache,
         default_sql_builder => $sql_builder,
         %hooks,
-        ($debug_set ? (debug => $debug) : ()),
+        ($only_tables_set ? (only_tables => normalize_table_selector($only_tables, name => 'quick() only_tables')) : ()),
+        ($debug_set       ? (debug       => $debug)                                                                : ()),
     );
 
     return $orm->connection;
@@ -704,6 +709,23 @@ sub qorm_debug {
 sub on_connect    { shift->_ordered_hooks(on_connect    => 1, @_) }
 sub on_disconnect { shift->_ordered_hooks(on_disconnect => 1, @_) }
 sub on_query      { shift->_ordered_hooks(on_query      => 0, @_) }
+
+sub only_tables {
+    my $self = shift;
+    croak 'only_tables() requires at least one table name or pattern; use no_tables() to load none'
+        unless @_;
+    my $top = $self->_in_builder(qw{orm});
+    $top->{meta}->{only_tables} = normalize_table_selector([@_]);
+    return;
+}
+
+sub no_tables {
+    my $self = shift;
+    croak 'no_tables() does not accept arguments' if @_;
+    my $top = $self->_in_builder(qw{orm});
+    $top->{meta}->{only_tables} = [];
+    return;
+}
 
 sub _ordered_hooks {
     my $self = shift;
@@ -1946,8 +1968,8 @@ You can also compose using databases or schemas you defined previously:
 
 Used at the top level. Can contain C<db>, C<schema>, C<handle_class>,
 C<default_sql_builder>, C<qorm_debug>, C<on_connect>, C<on_disconnect>,
-C<on_query>, C<autofill>, plus C<alt>, C<plugin>, C<plugins>, C<meta>, and
-C<build_class>.
+C<on_query>, C<only_tables>, C<no_tables>, C<autofill>, plus C<alt>,
+C<plugin>, C<plugins>, C<meta>, and C<build_class>.
 
 =item C<< alt $VARIANT => sub { ... } >>
 
@@ -2996,6 +3018,28 @@ connect hooks or mutate lifecycle lists.
 These functions can be nested under C<db>, C<server>, or C<orm>. Repeated
 declarations append. The same names are accepted by C<quick()> and direct DB
 or ORM constructors; C<on_query> accepts coderefs only.
+
+=item C<< only_tables(@names_or_patterns) >>
+
+=item C<no_tables()>
+
+Restrict initial database introspection to exact relation names and C<qr//>
+patterns. Patterns match both declared ORM names and physical database names,
+may match nothing, and silently omit relations excluded by C<autoskip>. An
+exact unknown or autoskipped name croaks. Views and temporary views are
+selected with the same semantics as tables.
+
+C<only_tables> requires at least one argument. Use C<no_tables> for an empty
+initial scope. A sole C<undef> or C<*> means unrestricted introspection;
+mixing either value with other selectors is invalid.
+
+The equivalent C<only_tables> option is accepted by C<quick()> and
+L<DBIx::QuickORM::ORM/connect>. Direct configuration uses an empty arrayref
+for an empty scope. Restrictions require C<autofill>; a declared-only schema
+has no database introspection sweep to restrict.
+
+Can be nested under C<orm>.
+
 =item C<< autofill() >>
 
 =item C<< autofill($CLASS) >>

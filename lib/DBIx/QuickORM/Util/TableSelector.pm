@@ -1,0 +1,207 @@
+package DBIx::QuickORM::Util::TableSelector;
+use strict;
+use warnings;
+
+our $VERSION = '0.000029';
+
+use Carp qw/croak/;
+use Importer Importer => 'import';
+
+our @EXPORT_OK = qw{
+    normalize_table_selector
+    select_table_catalog
+};
+
+=pod
+
+=encoding UTF-8
+
+=head1 NAME
+
+DBIx::QuickORM::Util::TableSelector - Normalize and apply table restrictions.
+
+=head1 DESCRIPTION
+
+Implements the shared table-name and pattern semantics used by restricted
+schema construction. Physical database names and declared ORM names are
+resolved through one spelling map.
+
+=head1 SYNOPSIS
+
+    my $selectors = normalize_table_selector(['users', qr/^audit_/]);
+    my $selection = select_table_catalog(
+        $selectors,
+        $catalog,
+        $declared,
+        $autofill,
+    );
+
+=head1 EXPORTS
+
+=over 4
+
+=item $selectors = normalize_table_selector($value, name => $name)
+
+Normalize one scalar, regexp, or arrayref selector. Returns undef for an
+unrestricted C<undef> or C<*> selector, and a fresh arrayref otherwise.
+
+=item $selection = select_table_catalog($selectors, $catalog, $declared, $autofill)
+
+Select catalog entries and declared tables. Exact unknown or autoskipped names
+croak; regexp selectors may match nothing and silently omit autoskipped names.
+
+=back
+
+=cut
+
+sub normalize_table_selector {
+    my ($value, %params) = @_;
+    my $name = $params{name} // 'only_tables';
+
+    return undef unless defined $value;
+
+    my @selectors = ref($value) eq 'ARRAY' ? @$value : ($value);
+    return [] unless @selectors;
+
+    if (@selectors == 1 && (!defined($selectors[0]) || (!ref($selectors[0]) && $selectors[0] eq '*'))) {
+        return undef;
+    }
+
+    croak "$name cannot mix '*' or undef with table names or patterns"
+        if grep { !defined($_) || (!ref($_) && $_ eq '*') } @selectors;
+
+    for my $selector (@selectors) {
+        next if ref($selector) eq 'Regexp';
+        croak "$name entries must be nonempty table names or qr// patterns"
+            if ref($selector) || !length($selector);
+    }
+
+    return [@selectors];
+}
+
+sub select_table_catalog {
+    my ($selectors, $catalog, $declared, $autofill) = @_;
+
+    croak 'select_table_catalog() requires a normalized selector arrayref'
+        unless ref($selectors) eq 'ARRAY';
+    croak 'select_table_catalog() requires a catalog arrayref'
+        unless ref($catalog) eq 'ARRAY';
+    croak 'select_table_catalog() requires a declared-table hashref'
+        unless ref($declared) eq 'HASH';
+    croak 'select_table_catalog() requires an autofill object'
+        unless $autofill;
+
+    my (%catalog_by_name, %declared_by_db, %spelling_to_db);
+    for my $entry (@$catalog) {
+        my $name = $entry->{db_name};
+        croak 'A table catalog entry is missing db_name'
+            unless defined($name) && !ref($name) && length($name);
+        push @{$catalog_by_name{$name}} => $entry;
+        $spelling_to_db{$name} = $name;
+    }
+
+    for my $orm_name (sort keys %$declared) {
+        my $table   = $declared->{$orm_name};
+        my $db_name = $table->db_name // $orm_name;
+        $declared_by_db{$db_name}  = $orm_name;
+        $spelling_to_db{$orm_name} = $db_name;
+        $spelling_to_db{$db_name}  = $db_name;
+    }
+
+    my (%selected_db, @unknown);
+    for my $selector (@$selectors) {
+        if (ref($selector) eq 'Regexp') {
+            for my $spelling (sort keys %spelling_to_db) {
+                next unless $spelling =~ $selector;
+                my $db_name = $spelling_to_db{$spelling};
+                next if _table_is_skipped($autofill, $spelling, $db_name);
+                $selected_db{$db_name} = 1;
+            }
+            next;
+        }
+
+        my $db_name = $spelling_to_db{$selector};
+        unless (defined $db_name) {
+            push @unknown => $selector;
+            next;
+        }
+
+        croak "Table '$selector' is excluded by autoskip and cannot be selected exactly"
+            if _table_is_skipped($autofill, $selector, $db_name);
+        $selected_db{$db_name} = 1;
+    }
+
+    croak 'Unknown table name(s) in only_tables: ' . join(', ' => map { "'$_'" } @unknown)
+        if @unknown;
+
+    my @selected_catalog = grep { $selected_db{$_->{db_name}} } @$catalog;
+    my (%selected_declared, %deferred_declared);
+    for my $orm_name (sort keys %$declared) {
+        my $table = $declared->{$orm_name};
+        my $into =
+            $selected_db{$table->db_name // $orm_name}
+            ? \%selected_declared
+            : \%deferred_declared;
+        $into->{$orm_name} = $table;
+    }
+
+    my %table_name_map;
+    for my $db_name (keys %spelling_to_db) {
+        my $orm_name = $declared_by_db{$db_name} // $db_name;
+        $table_name_map{$db_name} = $orm_name;
+    }
+    for my $orm_name (keys %$declared) {
+        $table_name_map{$orm_name} = $orm_name;
+    }
+
+    return {
+        catalog           => {%catalog_by_name},
+        selected_catalog  => \@selected_catalog,
+        selected_declared => \%selected_declared,
+        deferred_declared => \%deferred_declared,
+        table_name_map    => \%table_name_map,
+    };
+}
+
+sub _table_is_skipped {
+    my ($autofill, $spelling, $db_name) = @_;
+    return 1 if $autofill->skip(table => $db_name);
+    return 1 if $spelling ne $db_name && $autofill->skip(table => $spelling);
+    return 0;
+}
+
+1;
+
+__END__
+
+=head1 SOURCE
+
+The source code repository for DBIx::QuickORM can be found at
+L<https://github.com/exodist/DBIx-QuickORM>.
+
+=head1 MAINTAINERS
+
+=over 4
+
+=item Chad Granum E<lt>exodist7@gmail.comE<gt>
+
+=back
+
+=head1 AUTHORS
+
+=over 4
+
+=item Chad Granum E<lt>exodist7@gmail.comE<gt>
+
+=back
+
+=head1 COPYRIGHT
+
+Copyright Chad Granum E<lt>exodist7@gmail.comE<gt>.
+
+This program is free software; you can redistribute it and/or
+modify it under the same terms as Perl itself.
+
+See L<https://dev.perl.org/licenses/>
+
+=cut

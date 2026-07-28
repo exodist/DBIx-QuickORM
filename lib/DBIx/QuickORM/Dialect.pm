@@ -512,6 +512,16 @@ sub build_schema_from_db {
     croak "No autofill object provided" unless $params{autofill};
 
     my $tables = $self->build_tables_from_db(%params);
+    $self->_finalize_tables_from_db($tables, %params);
+
+    return DBIx::QuickORM::Schema->new(
+        tables => $tables,
+    );
+}
+
+sub _finalize_tables_from_db {
+    my $self = shift;
+    my ($tables, %params) = @_;
 
     # Volatile is a write-time concern, and views are not written through, so a
     # view column that merely inherits a base column's default/identity during
@@ -531,10 +541,7 @@ sub build_schema_from_db {
     $self->_apply_trigger_volatility($tables, \%params);
 
     $params{autofill}->hook(tables => {tables => $tables});
-
-    return DBIx::QuickORM::Schema->new(
-        tables => $tables,
-    );
+    return $tables;
 }
 
 sub triggers_for_table {
@@ -549,6 +556,10 @@ sub triggers_for_table {
 
 =item $tables = $dialect->build_tables_from_db(%params)
 
+=item $catalog = $dialect->table_catalog_from_db(%params)
+
+=item $tables = $dialect->build_table_subset_from_db($catalog, %params)
+
 =item ($pk, $unique, $links) = $dialect->build_table_keys_from_db($table, %params)
 
 =item $columns = $dialect->build_columns_from_db($table, %params)
@@ -556,6 +567,11 @@ sub triggers_for_table {
 =item $indexes = $dialect->build_indexes_from_db($table, %params)
 
 Per-table introspection helpers. Stubs; subclasses override.
+
+C<table_catalog_from_db> enumerates relation names and the flavor-specific
+facts required to build them. C<build_table_subset_from_db> applies the same
+table construction path to a caller-selected catalog subset without creating
+a second Schema.
 
 =item $affinity = $dialect->affinity_from_db_type(@type_names)
 
@@ -579,6 +595,19 @@ its value; a bare C<NULL> default (including MySQL's literal C<'NULL'> string) i
 not treated as a default. Trigger effects are handled separately.
 
 =cut
+
+sub table_catalog_from_db {
+    my $self = shift;
+    croak ref($self) . ' does not implement table_catalog_from_db()';
+}
+
+sub build_table_subset_from_db {
+    my $self = shift;
+    my ($catalog, %params) = @_;
+    croak 'build_table_subset_from_db() requires a catalog arrayref'
+        unless ref($catalog) eq 'ARRAY';
+    return $self->build_tables_from_db(%params, table_catalog => $catalog);
+}
 
 sub build_tables_from_db     { my $self = shift; confess "Not Implemented" }
 sub build_table_keys_from_db { my $self = shift; confess "Not Implemented" }

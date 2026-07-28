@@ -1172,6 +1172,8 @@ sub _resolve_handle_tables {
         my $con    = $clone->{+CONNECTION} or croak "Cannot resolve '$arg' as a table name without a connection";
         my $source = $con->source($arg, no_fatal => 1);
         unless ($source) {
+            $con->schema->table($arg)
+                if $con->schema->table_is_deferred($arg);
             $flags->{unknown_arg}->($clone, $arg);
             next;
         }

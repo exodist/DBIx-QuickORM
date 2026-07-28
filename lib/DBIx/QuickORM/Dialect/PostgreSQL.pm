@@ -256,6 +256,11 @@ my %TEMP_TYPES = (
 
 =over 4
 
+=item $catalog = $dialect->table_catalog_from_db(%params)
+
+Enumerate the first visible table or view for each unqualified name on the
+connection's C<search_path>.
+
 =item $tables = $dialect->build_tables_from_db(%params)
 
 Introspects all tables and views visible through the connection's
@@ -266,14 +271,12 @@ unqualified names.
 
 =cut
 
-sub build_tables_from_db {
-    my $self   = shift;
-    my %params = @_;
-
-    my $dbh = $self->{+DBH};
+sub table_catalog_from_db {
+    my $self = shift;
+    my $dbh  = $self->{+DBH};
 
     my $schemas = $self->_search_path_schemas;
-    return {} unless @$schemas;
+    return [] unless @$schemas;
 
     my $in  = join(', ' => ('?') x @$schemas);
     my $sth = $dbh->prepare(<<"    EOT");
@@ -292,25 +295,51 @@ sub build_tables_from_db {
     while (my ($tname, $type, $tschema) = $sth->fetchrow_array) {
         my $cur = $found{$tname};
         next if $cur && $rank{$cur->{schema}} <= $rank{$tschema};
-        $found{$tname} = {type => $type, schema => $tschema};
+        $found{$tname} = {
+            db_name     => $tname,
+            type        => $type,
+            schema      => $tschema,
+            schema_rank => $rank{$tschema},
+            is_temp     => $TEMP_TYPES{$type} // 0,
+        };
     }
+
+    return [map { $found{$_} } sort keys %found];
+}
+
+sub build_tables_from_db {
+    my $self   = shift;
+    my %params = @_;
+
+    my $catalog = $params{table_catalog} // $self->table_catalog_from_db(%params);
+    return {} unless @$catalog;
+
+    my %schema_rank;
+    for my $entry (@$catalog) {
+        my $rank = $entry->{schema_rank} // 0;
+        my $old  = $schema_rank{$entry->{schema}};
+        $schema_rank{$entry->{schema}} = $rank
+            if !defined($old) || $rank < $old;
+    }
+    my @schemas = sort { $schema_rank{$a} <=> $schema_rank{$b} } keys %schema_rank;
 
     # Sweep all columns, constraints, and indexes for the search-path schemas in
     # one query each, keyed by schema then table. The per-table builders below
     # consume these pre-fetched rows for the schema that won name resolution.
-    my $all_columns = $self->_fetch_all_columns($schemas);
-    my $all_indexes = $self->_fetch_all_indexes($schemas);
-    my $all_keys    = $self->_fetch_all_keys($schemas);
+    my $all_columns = $self->_fetch_all_columns(\@schemas);
+    my $all_indexes = $self->_fetch_all_indexes(\@schemas);
+    my $all_keys    = $self->_fetch_all_keys(\@schemas);
 
     my %tables;
 
-    for my $tname (sort keys %found) {
+    for my $entry (@$catalog) {
+        my $tname = $entry->{db_name};
         next if $params{autofill}->skip(table => $tname);
 
-        my $type    = $found{$tname}->{type};
-        my $tschema = $found{$tname}->{schema};
+        my $type    = $entry->{type};
+        my $tschema = $entry->{schema};
 
-        my $table = {name => $tname, db_name => $tname, is_temp => $TEMP_TYPES{$type} // 0};
+        my $table = {name => $tname, db_name => $tname, is_temp => $entry->{is_temp}};
         my $class = $TABLE_TYPES{$type} // 'DBIx::QuickORM::Schema::Table';
 
         $params{autofill}->hook(pre_table => {table => $table, class => \$class});

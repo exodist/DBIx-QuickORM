@@ -7,17 +7,19 @@ our $VERSION = '0.000029';
 use Carp qw/confess croak carp/;
 use Scalar::Util qw/blessed refaddr weaken/;
 use Time::HiRes qw/time/;
-use DBIx::QuickORM::Util qw/load_class normalize_bool stringify_safely warn_safely/;
+use DBIx::QuickORM::Util qw/load_class merge_hash_of_objs normalize_bool stringify_safely warn_safely/;
 use DBIx::QuickORM::Util::Hooks qw{
     normalize_hook_list
     run_connect_hooks
     run_disconnect_hooks
     run_query_hooks
 };
+use DBIx::QuickORM::Util::TableSelector qw/select_table_catalog/;
 use DBIx::QuickORM::Handle;
 use DBIx::QuickORM::Connection::Transaction;
 use DBIx::QuickORM::Connection::Rows;
 use DBIx::QuickORM::RowScope;
+use DBIx::QuickORM::Schema;
 
 use Role::Tiny::With qw/with/;
 with 'DBIx::QuickORM::Role::RawValueFactory';
@@ -53,6 +55,7 @@ use Object::HashBase qw{
     +on_query
     +query_hook_active
     +reconnecting
+    <only_tables
 };
 
 =pod
@@ -187,6 +190,11 @@ configuration.
 The effective ordered native query-observer callbacks. The Connection owns a
 private copy so programmatic additions do not mutate its ORM or DB definition.
 These accessors return fresh arrayrefs; use C<add_query_hook> to append.
+
+=item only_tables
+
+The normalized initial table restriction inherited from the ORM or supplied
+to C<< ORM->connect >>.
 
 =back
 
@@ -1151,6 +1159,8 @@ sub source {
     return $source if $source;
 
     return undef if $params{no_fatal};
+    $self->schema->table($in)
+        if $self->schema->table_is_deferred($in);
     croak "Could not find the '$in' table in the schema";
 }
 
@@ -2187,8 +2197,70 @@ sub _build_schema {
         }
     }
 
-    my $schema = $self->{+DIALECT}->build_schema_from_db(autofill => $autofill, no_volatile => \%no_volatile);
-    return $declared ? $schema->merge($declared) : $schema->clone;
+    my %introspection = (
+        autofill    => $autofill,
+        no_volatile => \%no_volatile,
+    );
+
+    my $only_tables = $self->{+ONLY_TABLES};
+    unless (defined $only_tables) {
+        my $schema = $self->{+DIALECT}->build_schema_from_db(%introspection);
+        return $declared ? $schema->merge($declared) : $schema->clone;
+    }
+
+    my %declared_tables =
+        $declared
+        ? map { @$_ } $declared->_table_declarations
+        : ();
+    my $catalog   = $self->{+DIALECT}->table_catalog_from_db(%introspection);
+    my $selection = select_table_catalog(
+        $only_tables,
+        $catalog,
+        \%declared_tables,
+        $autofill,
+    );
+
+    my $introspected = $self->{+DIALECT}->build_table_subset_from_db(
+        $selection->{selected_catalog},
+        %introspection,
+    );
+    $self->{+DIALECT}->_finalize_tables_from_db($introspected, %introspection);
+
+    my %loaded_declared   = map { $_ => $selection->{selected_declared}->{$_}->clone } keys %{$selection->{selected_declared}};
+    my %deferred_declared = map { $_ => $selection->{deferred_declared}->{$_}->clone } keys %{$selection->{deferred_declared}};
+
+    my $loaded_tables = $declared
+        ? merge_hash_of_objs(
+        $declared->_rekey_tables($introspected, \%loaded_declared),
+        \%loaded_declared,
+        )
+        : $introspected;
+
+    my %table_name_map = %{$selection->{table_name_map}};
+    for my $declaration (
+        (map { [$_, $loaded_tables->{$_}] } keys %$loaded_tables),
+        (map { [$_, $deferred_declared{$_}] } keys %deferred_declared),
+        )
+    {
+        my ($name, $table) = @$declaration;
+        $table_name_map{$name} = $name;
+        $table_name_map{$table->db_name} = $name;
+    }
+
+    my %schema_params = (
+        tables                    => $loaded_tables,
+        restricted                => 1,
+        deferred_tables           => \%deferred_declared,
+        table_catalog             => $selection->{catalog},
+        discovered_tables         => {},
+        pending_links             => [],
+        pending_links_by_endpoint => {},
+        table_name_map            => \%table_name_map,
+    );
+
+    return $declared
+        ? $declared->clone(%schema_params)
+        : DBIx::QuickORM::Schema->new(%schema_params);
 }
 
 sub _initialize_rows {

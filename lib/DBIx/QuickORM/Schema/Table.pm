@@ -565,6 +565,10 @@ sub _projection {
 
 Internal accessor that fetches and clears the pending raw link definitions.
 
+=item $table->_replace_links(\@links)
+
+Replace the resolved link list while a restricted Schema defers endpoints.
+
 =item $pk = $table->_merge_primary_key($other, \%db_to_orm)
 
 Resolve the merged primary key (in ORM-name space) for C<merge>. When only
@@ -614,6 +618,13 @@ and those have no ORM column to check against.
 =cut
 
 sub _links { delete $_[0]->{+_LINKS} }
+
+sub _replace_links {
+    my $self = shift;
+    my ($links) = @_;
+    $self->{+LINKS} = $links;
+    return;
+}
 
 sub _merge_primary_key {
     my $self = shift;
