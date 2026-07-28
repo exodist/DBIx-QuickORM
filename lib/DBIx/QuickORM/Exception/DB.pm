@@ -270,7 +270,10 @@ sub _fork_record {
             context     => $self->context,
             category    => $self->category,
             sqlstate    => $self->sqlstate,
-            dberr       => $self->dberr,
+            # DBI error codes may be dualvars whose boolean magic makes
+            # Cpanel::JSON::XS encode 1 as a JSON boolean object. Force the
+            # documented plain scalar before fork transport.
+            dberr       => defined($self->dberr) ? '' . $self->dberr : undef,
             operation   => $self->operation,
             dbi_method  => $self->dbi_method,
             statement   => $self->statement,

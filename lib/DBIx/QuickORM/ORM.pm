@@ -9,6 +9,7 @@ use Scalar::Util qw/blessed/;
 
 use DBIx::QuickORM::Connection;
 use DBIx::QuickORM::Util qw/normalize_bool/;
+use DBIx::QuickORM::Util::Hooks qw/normalize_hook_list/;
 
 use Role::Tiny::With qw/with/;
 with 'DBIx::QuickORM::Role::RawValueFactory';
@@ -25,6 +26,9 @@ use Object::HashBase qw{
     <dedup
     <cache
     <debug
+    +on_connect
+    +on_disconnect
+    +on_query
 
     +connection
 };
@@ -102,6 +106,21 @@ Whether an adequate scoped Row observation may satisfy a lookup without SQL.
 Whether additional extension-contract and invariant validation is enabled.
 When omitted it defaults on only in an active, non-automated author test.
 
+=item on_connect
+
+=item on_disconnect
+
+Ordered SQL strings and/or coderefs run for every Connection-owned database
+handle once it is configured, or before deterministic release. A primary or
+replacement handle has had its dialect built, and so its dialect session setup
+run, before hooks see it; private aside and fork-child handles get no dialect
+of their own, and the dialect in the hook context is always the Connection's
+own instance, so a hook acts on the handle it is given.
+
+=item on_query
+
+Ordered query-observer coderefs. Their events include sensitive bind values.
+
 =item connection
 
 The active connection, created lazily and cached here.
@@ -111,6 +130,23 @@ The active connection, created lazily and cached here.
 =head1 PUBLIC METHODS
 
 =over 4
+
+=item $list = $orm->on_connect
+
+=item $list = $orm->on_disconnect
+
+=item $list = $orm->on_query
+
+The normalized hook lists, each returned as a fresh arrayref so a caller
+cannot change what later Connections inherit.
+
+=cut
+
+sub on_connect    { [@{$_[0]->{+ON_CONNECT}    // []}] }
+sub on_disconnect { [@{$_[0]->{+ON_DISCONNECT} // []}] }
+sub on_query      { [@{$_[0]->{+ON_QUERY}      // []}] }
+
+=pod
 
 =item $orm->init
 
@@ -139,6 +175,10 @@ sub init {
 
     croak "You must either provide the 'schema' attribute or enable 'autofill'"
         unless $self->{+SCHEMA} || $self->{+AUTOFILL};
+
+    $self->{+ON_CONNECT}    = normalize_hook_list(on_connect    => $self->{+ON_CONNECT},    allow_sql => 1);
+    $self->{+ON_DISCONNECT} = normalize_hook_list(on_disconnect => $self->{+ON_DISCONNECT}, allow_sql => 1);
+    $self->{+ON_QUERY}      = normalize_hook_list(on_query      => $self->{+ON_QUERY});
 }
 
 =pod

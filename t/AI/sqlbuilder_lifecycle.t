@@ -54,6 +54,22 @@ use DBIx::QuickORM::SQLBuilder::SQLAbstractPlus;
     $INC{'Local/RoleOnlyBuilder.pm'} = __FILE__;
 }
 
+{
+
+    package Local::FailingRebindBuilder;
+    use parent 'DBIx::QuickORM::SQLBuilder::LiteralSQL';
+
+    our $FAIL_REBIND = 0;
+
+    sub _qorm_dialect_rebound {
+        my $self = shift;
+        die "builder rebind failed\n" if $FAIL_REBIND;
+        return $self->SUPER::_qorm_dialect_rebound(@_);
+    }
+
+    $INC{'Local/FailingRebindBuilder.pm'} = __FILE__;
+}
+
 my $dir = tempdir(CLEANUP => 1);
 my $dsn = "dbi:SQLite:dbname=$dir/builders.sqlite";
 my $dbh = DBI->connect($dsn, '', '', {RaiseError => 1, PrintError => 0});
@@ -173,6 +189,28 @@ like(
     qr/dialect must be a DBIx::QuickORM::Dialect object/,
     'dialect rebinding validates its replacement',
 );
+
+my $failing_rebind_con = DBIx::QuickORM->quick(
+    credentials         => {dsn => $dsn},
+    default_sql_builder => '+Local::FailingRebindBuilder',
+);
+my $failing_rebind_handle = $failing_rebind_con->handle('items');
+$Local::FailingRebindBuilder::FAIL_REBIND = 1;
+like(
+    dies { $failing_rebind_con->reconnect },
+    qr/builder rebind failed/,
+    'reconnect propagates SQL-builder rebind failure',
+);
+ok(!$failing_rebind_con->connected, 'builder rebind failure releases the replacement DBH');
+is($failing_rebind_con->dialect, undef, 'builder rebind failure quarantines the replacement dialect');
+like(
+    dies { $failing_rebind_handle->first },
+    qr/unavailable because reconnect failed.*builder rebind failed/s,
+    'builder rebind failure leaves retained Handles quarantined',
+);
+$Local::FailingRebindBuilder::FAIL_REBIND = 0;
+ok(lives { $failing_rebind_con->reconnect }, 'a later reconnect retries builder rebinding');
+ok($failing_rebind_con->dbh->ping,           'the recovered builder Connection is usable');
 
 my $prototype = DBIx::QuickORM::SQLBuilder::LiteralSQL->new(
     quote_char => '`',

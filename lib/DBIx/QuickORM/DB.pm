@@ -6,6 +6,7 @@ our $VERSION = '0.000029';
 
 use Carp qw/croak/;
 use Scalar::Util qw/blessed/;
+use DBIx::QuickORM::Util::Hooks qw/normalize_hook_list/;
 
 use Object::HashBase qw{
     <name
@@ -22,6 +23,9 @@ use Object::HashBase qw{
     <compiled
     <dialect
     <dbi_driver
+    +on_connect
+    +on_disconnect
+    +on_query
 };
 
 =pod
@@ -107,6 +111,17 @@ DSN and to construct per-connection dialect instances.
 
 The DBI driver name associated with this database.
 
+=item on_connect
+
+=item on_disconnect
+
+Ordered SQL-string or coderef lifecycle hooks. A Connection runs them for
+each database handle it owns.
+
+=item on_query
+
+Ordered query-observer coderefs inherited by Connections using this database.
+
 =back
 
 =head1 PUBLIC METHODS
@@ -117,9 +132,22 @@ The DBI driver name associated with this database.
 
 The database name, defaulting to C<name> when C<db_name> is unset.
 
+=item $list = $db->on_connect
+
+=item $list = $db->on_disconnect
+
+=item $list = $db->on_query
+
+The normalized hook lists, each returned as a fresh arrayref so a caller
+cannot change what later Connections inherit.
+
 =cut
 
 sub db_name { $_[0]->{+DB_NAME} // $_[0]->{+NAME} }
+
+sub on_connect    { [@{$_[0]->{+ON_CONNECT}    // []}] }
+sub on_disconnect { [@{$_[0]->{+ON_DISCONNECT} // []}] }
+sub on_query      { [@{$_[0]->{+ON_QUERY}      // []}] }
 
 =pod
 
@@ -147,6 +175,10 @@ sub init {
     $self->{+ATTRIBUTES}->{$_} //= $dialect_attributes->{$_} for keys %$dialect_attributes;
 
     croak "Cannot provide both a socket and a host" if $self->{+SOCKET} && $self->{+HOST};
+
+    $self->{+ON_CONNECT}    = normalize_hook_list(on_connect    => $self->{+ON_CONNECT},    allow_sql => 1);
+    $self->{+ON_DISCONNECT} = normalize_hook_list(on_disconnect => $self->{+ON_DISCONNECT}, allow_sql => 1);
+    $self->{+ON_QUERY}      = normalize_hook_list(on_query      => $self->{+ON_QUERY});
 }
 
 =pod
@@ -184,6 +216,15 @@ Returns a new DBI handle, using the C<connect> callback when present or
 C<< DBI->connect >> with the resolved DSN and credentials otherwise. Croaks if
 the connection attempt throws or fails to produce a handle (possible when
 C<RaiseError> is disabled or the callback misbehaves).
+
+This method returns a raw configured DBI handle; it never runs connection
+lifecycle hooks itself. Hooks run only once a L<DBIx::QuickORM::Connection>
+has adopted the handle: a primary or replacement handle sees them after that
+Connection has built its dialect and so performed the dialect's session setup,
+while the private aside and fork-child handles this method also builds get no
+dialect of their own and so no per-handle dialect setup before their hooks run.
+Dialect-detection probes and C<< $con->aside_dbh >> handles run no hooks at
+all.
 
 =back
 

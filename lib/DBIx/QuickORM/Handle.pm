@@ -8,7 +8,7 @@ use Carp qw/confess croak carp/;
 use Sub::Util qw/set_subname/;
 use List::Util qw/mesh/;
 use Scalar::Util qw/blessed refaddr weaken/;
-use DBIx::QuickORM::Util qw{debug literal_write_value};
+use DBIx::QuickORM::Util qw{debug literal_write_value warn_safely};
 use DBIx::QuickORM::SQLBuilder::Criteria ();
 use DBIx::QuickORM::Role::SQLBuilder     ();
 use DBIx::QuickORM::Type::Raw            ();
@@ -2067,7 +2067,18 @@ handle's execution mode.
 =item ($sth, $res) = $h->_execute($dbh, $sql, @prepare_args)
 
 Prepare, bind, and execute a statement. Type deflation and binding remain
-outside the classified prepare and execute boundaries.
+outside the classified prepare and execute boundaries. Synchronous results and
+errors complete their query event here.
+
+=item ($sth, $res, $observation) = $h->_execute_deferred($dbh, $sql, @prepare_args)
+
+Start a driver-async query event, leaving successful completion to the async
+statement handle.
+
+=item ($sth, $res) = $h->_execute_dbi($dbh, $sql, @prepare_args)
+
+The unobserved DBI implementation shared by synchronous, deferred, and forked
+execution.
 
 =item $result = $h->_fetch_dbi($dbh, $sth, $sql, $method, @args)
 
@@ -2099,6 +2110,12 @@ name.
 =item $sth = $h->_make_forked_sth($sql, %params)
 
 Build a statement handle for the corresponding execution mode.
+
+=item $h->_cleanup_deferred_construction_failure($dbh, $sth, $observation, $sql, $error, $label)
+
+Drain and finish a deferred statement, then complete its query observation,
+after execution succeeded but construction of its public asynchronous handle
+failed.
 
 =back
 
@@ -2142,6 +2159,115 @@ sub _make_sth {
 }
 
 sub _execute {
+    my $self = shift;
+    my ($dbh, $sql, @prepare_args) = @_;
+
+    my $connection  = $self->{+CONNECTION};
+    my $observation = $connection->_begin_query_event;
+    return $self->_execute_dbi($dbh, $sql, @prepare_args)
+        unless $observation;
+
+    my ($sth, $result);
+    my $ok;
+    my $error;
+    {
+        local $@;
+        $ok = eval {
+            ($sth, $result) = $self->_execute_dbi($dbh, $sql, @prepare_args);
+            1;
+        };
+        $error = $@;
+    }
+    $connection->_finish_query_event(
+        $observation,
+        sql    => $sql,
+        source => $sql->{+SOURCE},
+        error  => $ok ? undef : $error,
+    );
+    die $error unless $ok;
+    return ($sth, $result);
+}
+
+sub _execute_deferred {
+    my $self = shift;
+    my ($dbh, $sql, @prepare_args) = @_;
+
+    my $connection  = $self->{+CONNECTION};
+    my $observation = $connection->_begin_query_event;
+    return ($self->_execute_dbi($dbh, $sql, @prepare_args), undef)
+        unless $observation;
+
+    my ($sth, $result);
+    my $ok;
+    my $error;
+    {
+        local $@;
+        $ok = eval {
+            ($sth, $result) = $self->_execute_dbi($dbh, $sql, @prepare_args);
+            1;
+        };
+        $error = $@;
+    }
+    unless ($ok) {
+        $connection->_finish_query_event(
+            $observation,
+            sql    => $sql,
+            source => $sql->{+SOURCE},
+            error  => $error,
+        );
+        die $error;
+    }
+    $connection->_pause_query_event($observation);
+    return ($sth, $result, $observation);
+}
+
+sub _cleanup_deferred_construction_failure {
+    my $self = shift;
+    my ($dbh, $sth, $observation, $sql, $error, $label) = @_;
+
+    if ($sth) {
+        my @cleanup_errors;
+        my @driver_warnings;
+        {
+            local $SIG{__WARN__} = sub { push @driver_warnings => @_ };
+            local $@;
+            my $ok = eval {
+                $self->dialect->async_result(
+                    dbh => $dbh,
+                    sth => $sth,
+                );
+                1;
+            };
+            my $result_error = $@;
+            push @cleanup_errors => $result_error unless $ok;
+        }
+        {
+            local $SIG{__WARN__} = sub { push @driver_warnings => @_ };
+            local $@;
+            my $ok           = eval { $sth->finish; 1 };
+            my $finish_error = $@;
+            push @cleanup_errors => $finish_error unless $ok;
+        }
+        my %seen_warning;
+        for my $warning (@driver_warnings) {
+            $warning =~ s/\s+\z//;
+            next unless length($warning) && !$seen_warning{$warning}++;
+            push @cleanup_errors => "database driver warning: $warning";
+        }
+        warn_safely("Failed to clean up $label statement after construction failure: " . join('; ' => map { stringify_safely($_) } @cleanup_errors))
+            if @cleanup_errors;
+    }
+
+    $self->{+CONNECTION}->_finish_query_event(
+        $observation,
+        sql    => $sql,
+        source => $sql->{+SOURCE},
+        error  => $error,
+    );
+    return;
+}
+
+sub _execute_dbi {
     my $self = shift;
     my ($dbh, $sql, @prepare_args) = @_;
 
@@ -2318,33 +2444,69 @@ sub _make_async_sth {
 
     my $dialect = $self->dialect;
     croak "Dialect '" . $dialect->dialect_name . "' does not support async" unless $dialect->async_supported;
-
     my $con = $self->{+CONNECTION};
 
-    my ($dbh, $class, $meth);
+    my ($dbh, $class, $meth, $sth, $result, $observation);
     if ($self->{+ASIDE}) {
         $meth  = 'add_aside';
         $dbh   = $con->aside_dbh;
         $class = 'DBIx::QuickORM::STH::Aside';
+
+        my ($out, $ok, $error);
+        {
+            local $@;
+            $ok = eval {
+                ($sth, $result, $observation) = $self->_execute_deferred($dbh, $sql, {$dialect->async_prepare_args});
+                $out = $class->new(
+                    %params,
+                    connection        => $con,
+                    source            => $sql->{+SOURCE},
+                    dbh               => $dbh,
+                    sth               => $sth,
+                    sql               => $sql,
+                    query_observation => $observation,
+                );
+                $con->$meth($out);
+                1;
+            };
+            $error = $@;
+        }
+        unless ($ok) {
+            $self->_cleanup_deferred_construction_failure($dbh, $sth, $observation, $sql, $error, 'aside');
+            $con->_release_private_dbh($dbh, 'aside', $$);
+            die $error;
+        }
+        return $out;
     }
-    else {
-        $meth  = 'set_async';
-        $dbh   = $con->dbh;
-        $class = 'DBIx::QuickORM::STH::Async';
+
+    $meth  = 'set_async';
+    $dbh   = $con->dbh;
+    $class = 'DBIx::QuickORM::STH::Async';
+    ($sth, $result, $observation) = $self->_execute_deferred($dbh, $sql, {$dialect->async_prepare_args});
+
+    my ($out, $ok, $error);
+    {
+        local $@;
+        $ok = eval {
+            $out = $class->new(
+                %params,
+                connection        => $con,
+                source            => $sql->{+SOURCE},
+                dbh               => $dbh,
+                sth               => $sth,
+                sql               => $sql,
+                query_observation => $observation,
+            );
+
+            $con->$meth($out);
+            1;
+        };
+        $error = $@;
     }
-
-    my ($sth) = $self->_execute($dbh, $sql, {$dialect->async_prepare_args});
-
-    my $out = $class->new(
-        %params,
-        connection => $con,
-        source     => $sql->{+SOURCE},
-        dbh        => $dbh,
-        sth        => $sth,
-        sql        => $sql,
-    );
-
-    $con->$meth($out);
+    unless ($ok) {
+        $self->_cleanup_deferred_construction_failure($dbh, $sth, $observation, $sql, $error, 'async');
+        die $error;
+    }
     return $out;
 }
 
@@ -2370,10 +2532,11 @@ sub _make_forked_sth {
 
         my $fork = DBIx::QuickORM::STH::Fork->new(
             %params,
-            connection => $con,
-            source     => $sql->{+SOURCE},
-            pid        => $pid,
-            pipe       => $rh,
+            connection        => $con,
+            source            => $sql->{+SOURCE},
+            pid               => $pid,
+            pipe              => $rh,
+            query_observation => $con->_has_query_hooks ? {} : undef,
         );
 
         $con->add_fork($fork);
@@ -2393,6 +2556,14 @@ sub _make_forked_sth {
 =item $h->_run_forked_child($sql, \%params, $relay_sent_values, $read_pipe, $write_pipe)
 
 Runs the child-side query protocol and exits the child process.
+
+=item $h->_perform_forked_child_query($sql, \%params, $relay_sent_values, \%state)
+
+Run the child query and write its result, row, and done frames.
+
+=item $h->_release_forked_child_handles(\%state)
+
+Finish the child statement and release its private database handle.
 
 =item $frame = $h->_fork_error_frame($error)
 
@@ -2414,37 +2585,38 @@ sub _run_forked_child {
     });
     undef $rh;
 
-    my $json = Cpanel::JSON::XS->new->utf8(1)->convert_blessed(1)->allow_nonref(1);
-
-    my $ok = eval {
-        my $dbh = $self->{+CONNECTION}->aside_dbh;
-
-        my ($sth, $res) = $self->_execute($dbh, $sql);
-        my $result = {result => $res};
-        if ($relay_sent_values) {
-            my $sent = $self->_sent_values_from_binds($sql, $sql->{+SOURCE});
-            $result->{sent_values} = $sent if keys %$sent;
-        }
-        $wh->write_message($json->encode($result));
-
-        if (my $on_ready = $params->{on_ready}) {
-            if (my $fetch = $on_ready->($dbh, $sth, $res, $sql)) {
-                while (my $row = $fetch->()) {
-                    $wh->write_message($json->encode({row => $row}));
-                }
-            }
-        }
-
-        $wh->write_message($json->encode({done => 1}));
-        1;
+    my $state = {
+        json => Cpanel::JSON::XS->new->utf8(1)->convert_blessed(1)->allow_nonref(1),
+        wh   => $wh,
     };
-    my $err = $@;
+    my $ok;
+    my $err;
+    {
+        local $@;
+        $ok = eval {
+            $self->_perform_forked_child_query($sql, $params, $relay_sent_values, $state);
+            1;
+        };
+        $err = $@;
+    }
+
+    $self->_release_forked_child_handles($state);
 
     unless ($ok) {
         local $@;
-        my $sent       = eval { $wh->write_message($json->encode($self->_fork_error_frame($err))); 1 };
+        my $sent = eval {
+            $wh->write_message(
+                $state->{json}->encode(
+                    $self->_fork_error_frame(
+                        $err,
+                        $state->{query_sent} ? undef : $state->{query_metadata},
+                    ),
+                ),
+            );
+            1;
+        };
         my $send_error = $@;
-        warn "Could not send forked query error to the parent: $send_error" unless $sent;
+        warn_safely('Could not send forked query error to the parent: ' . stringify_safely($send_error)) unless $sent;
         undef $wh;
         $guard->dismiss();
         POSIX::_exit(1);
@@ -2455,11 +2627,81 @@ sub _run_forked_child {
     POSIX::_exit(0);
 }
 
+sub _perform_forked_child_query {
+    my $self = shift;
+    my ($sql, $params, $relay_sent_values, $state) = @_;
+
+    my $connection = $self->{+CONNECTION};
+    my $dbh        = $state->{dbh} = $connection->_establish_private_dbh('fork');
+
+    my $observation = $connection->_begin_query_event;
+    my ($sth, $res);
+    my $execute_ok;
+    my $execute_error;
+    {
+        local $@;
+        $execute_ok = eval {
+            ($sth, $res) = $self->_execute_dbi($dbh, $sql);
+            1;
+        };
+        $execute_error = $@;
+    }
+    $state->{sth}            = $sth;
+    $state->{query_metadata} = $connection->_query_event_metadata(
+        $observation,
+        $sql,
+    );
+    die $execute_error unless $execute_ok;
+
+    my $result = {result => $res};
+    $result->{query} = $state->{query_metadata}
+        if $state->{query_metadata};
+    if ($relay_sent_values) {
+        my $sent = $self->_sent_values_from_binds($sql, $sql->{+SOURCE});
+        $result->{sent_values} = $sent if keys %$sent;
+    }
+    $state->{wh}->write_message($state->{json}->encode($result));
+    $state->{query_sent} = 1;
+
+    if (my $on_ready = $params->{on_ready}) {
+        if (my $fetch = $on_ready->($dbh, $sth, $res, $sql)) {
+            while (my $row = $fetch->()) {
+                $state->{wh}->write_message($state->{json}->encode({row => $row}));
+            }
+        }
+    }
+
+    $state->{wh}->write_message($state->{json}->encode({done => 1}));
+    return;
+}
+
+sub _release_forked_child_handles {
+    my $self = shift;
+    my ($state) = @_;
+
+    if (my $sth = $state->{sth}) {
+        my $finished;
+        my $finish_error;
+        {
+            local $@;
+            $finished     = eval { $sth->finish; 1 };
+            $finish_error = $@;
+        }
+        warn_safely('Failed to finish a fork-child statement during cleanup: ' . stringify_safely($finish_error))
+            unless $finished;
+    }
+
+    $self->{+CONNECTION}->_release_private_dbh($state->{dbh}, 'fork', $$)
+        if $state->{dbh};
+    return;
+}
+
 sub _fork_error_frame {
     my $self = shift;
-    my ($error) = @_;
+    my ($error, $query_metadata) = @_;
 
     my $frame = {error => "$error"};
+    $frame->{query}             = $query_metadata if $query_metadata;
     $frame->{qorm_db_exception} = $error->_fork_record
         if blessed($error) && $error->isa('DBIx::QuickORM::Exception::DB');
 

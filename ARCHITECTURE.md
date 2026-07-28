@@ -186,6 +186,17 @@ and an explicit disconnect would tear down the parent's server session. The
 child instead sets `InactiveDestroy` and drops the reference. `auto_retry`
 reconnects when `$dbh->ping` fails and retries the operation.
 
+The complete in-place transition is failure-atomic from the caller's
+perspective. The transition guard is active before old-handle disconnect hooks
+run, so callbacks use their supplied DBH and context rather than managed
+database operations. Pure construction of objects such as Handles does not
+access the database and is not guarded. Releasing the old handle always ends
+its Row epoch, even when a disconnect hook or driver teardown fails.
+Establishing the replacement and rebinding owned SQL builders then complete in
+the same guarded transition. Failure at any point removes any installed
+replacement handle and dialect, preserves the primary error, and quarantines
+the Connection until an explicit `reconnect` succeeds.
+
 Connection reconnect preserves its `debug` value and propagates it when
 rebinding owned SQL builders. ORM reconnect replaces the managed Connection
 and therefore uses the ORM's frozen default. It does not affect independent
@@ -846,6 +857,11 @@ transactions are open, tolerates a missing `dbh` left by a previously failed
 reconnect, abandons any in-progress async query (it ran on the dead handle),
 and clears the aside/forked registries — those queries hold their own private
 connections but belong to the pre-reconnect (possibly pre-fork) state.
+The old Row epoch ends even if releasing its handle reports an error.
+Replacement-handle setup and SQL-builder rebinding are one guarded transition;
+any failure releases the replacement, removes its dialect, preserves the
+primary error, and leaves only a later explicit reconnect able to restore the
+Connection.
 
 ## Addendum: Transaction finalize is recoverable until it succeeds
 
@@ -1689,3 +1705,73 @@ becomes a detached snapshot even if it happens to contain primary-key-looking
 values. Row-bound operations always authorize compatibility by exact effective
 source-object identity; equal display names are diagnostic text, never
 identity.
+
+## Addendum: Ordered connection lifecycle and query hooks
+
+Database and ORM definitions may each contribute ordered `on_connect`,
+`on_disconnect`, and `on_query` lists. A scalar entry is treated as a
+one-element list, repeated DSL declarations append without mutating a caller's
+array, and build-time plugins may append the same normalized metadata while
+compiling a frame. Effective Connection lists place database entries before
+ORM entries. Lifecycle lists accept nonempty SQL strings and coderefs; query
+lists accept coderefs only.
+
+Every database handle owned by a Connection runs its connect list after DBI
+attributes and required dialect setup have completed. The callback context is
+a plain hash containing the dialect, database definition, connection purpose,
+and executor pid. Primary, reconnect, and private ORM-managed aside and
+fork-child handles all use this contract; dialect-detection probes and public
+`aside_dbh` handles do not. SQL entries run through `dbh->do`. A connect
+failure identifies its ordered entry, closes the unusable handle, and prevents
+it from becoming observable as a live Connection handle.
+
+Reconnect is an atomic Connection transition: public Connection operations
+remain unavailable through replacement-handle setup, connect hooks,
+connection-local schema cleanup, and SQL-builder rebinding. Reconnect hooks
+must use their supplied DBH and context. Transition-in-progress and retained
+transition-failure diagnostics are distinct, and a retained exception marks
+the Connection unavailable even when that exception overloads boolean false.
+
+Disconnect entries run in deterministic order before an owned live handle is
+closed. Their failures warn and do not prevent later entries or the actual
+disconnect. They are deliberately skipped for an inactive or already-dead
+handle, an inherited handle in the wrong process, and global destruction.
+Private aside and fork handles are explicitly finalized in their owning
+process so their normal disconnect lifecycle does not depend on destruction.
+Warning handlers cannot promote hook-failure diagnostics into exceptions which
+replace the primary operation or interrupt later hooks and handle cleanup.
+
+`on_query` observes generated data statements once their result or error is
+available. Each callback receives exactly `statement`, `binds`, `duration`,
+`source`, `connection`, `pid`, and `error`; binds can contain sensitive
+application data. Callback failures warn and never replace the database
+result or classified exception. Transaction control, connection liveness,
+schema introspection, lifecycle SQL, and raw `dbh` or `dbh_call` work remain
+outside this observation boundary. A query issued recursively from an
+`on_query` callback on the same Connection is also outside the boundary, which
+prevents callback recursion while leaving other Connections independent.
+
+Synchronous queries deliver the event on return or failure. Driver-async and
+aside successes deliver it at terminal statement finalization, after releasing
+their primary async slot or private handle; this permits a callback's
+non-observed recursive query on the same Connection to proceed. Their deferred
+failures likewise release owned resources before delivery. A fork child sends
+transport-safe statement, bind, duration, pid, and outcome metadata through
+the existing result pipe, but only the parent invokes callbacks, restoring
+its own source and Connection objects. Destruction delivers an event only when
+it successfully obtains a result; cancellation, invalidation, and non-owner
+destruction do not manufacture one. Dropping an unread ORM-owned aside handle
+drains its private query so the terminal event is delivered; destruction may
+block until that query finishes. Duration measures executor work, not time
+waiting for later result collection. When no query hooks exist, the execution
+path allocates neither timing state nor an event payload.
+
+`add_query_hook` is the only mutable operation: it appends one callback to a
+Connection's private effective list. Existing database and ORM definitions
+remain immutable.
+
+Public `aside_dbh` is an unmanaged convenience operation. It returns a new raw
+DBI handle obtained from the database definition, registers no ownership with
+the Connection, runs no connect, disconnect, or query hooks, and leaves
+disconnect responsibility with the caller. Private ORM aside and fork query
+paths remain owned and use the lifecycle and parent-observation rules above.

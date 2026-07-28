@@ -67,7 +67,14 @@ connection object>. The schema and C<$con> reference remain valid, but
 reconnect starts a new Row epoch. Rows and unfinished iterators from the old
 epoch cannot observe data through the new handle. Reconnect croaks while a
 managed transaction is active. The Connection's C<debug> setting is fixed for
-its lifetime and survives this in-place reconnect.
+its lifetime and survives this in-place reconnect. The complete transition is
+guarded: failure while releasing the old handle, establishing the replacement,
+or rebinding SQL builders leaves the Connection unavailable with the original
+error. The guard is active before old-handle disconnect hooks run; lifecycle
+hooks must use their supplied C<$dbh> and C<$context> rather than managed
+database operations. Pure construction of objects such as Handles does not
+access the database and is not guarded. A later explicit C<reconnect> may retry
+and restore it.
 
 =head2 ORM->reconnect (drop and rebuild)
 
@@ -99,6 +106,74 @@ and C<TEST_ACTIVE> are true and C<AUTOMATED_TESTING> is false. This makes
 ordinary applications and automated smoke machines default off while an
 author's active strict test suite defaults on. Changing the environment later
 does not change an existing ORM.
+
+=head1 ORDERED LIFECYCLE AND QUERY HOOKS
+
+Database and ORM definitions may contribute ordered C<on_connect>,
+C<on_disconnect>, and C<on_query> entries:
+
+    orm app => sub {
+        on_connect 'PRAGMA foreign_keys = ON';
+
+        on_query sub {
+            my ($event) = @_;
+            warn "$event->{duration}: $event->{statement}\n";
+            return;
+        };
+    };
+
+Database entries run before ORM entries. Connect and disconnect lists accept
+SQL strings or coderefs; query lists accept coderefs only. Connect coderefs
+receive C<($dbh, $context)>, after dialect setup on a primary or replacement
+handle; private aside and fork-child handles get no dialect of their own, so a
+hook acts on the C<$dbh> it is given. Disconnect hooks run before a live
+handle is closed; failures warn and do not prevent later hooks or the
+disconnect.
+
+During C<reconnect>, the Connection is deliberately unavailable until its
+replacement DBH, connection-local schema cleanup, and SQL-builder rebinding
+all succeed. This guard begins before old-handle disconnect hooks run.
+Reconnect disconnect and connect callbacks must use the supplied C<$dbh> and
+C<$context>; attempting managed database work through the transitioning
+Connection croaks with an in-progress diagnostic. Pure object construction,
+such as creating a Handle for later use, remains available because it does not
+access the database.
+
+A query callback receives a hashref containing C<statement>, C<binds>,
+C<duration>, C<source>, C<connection>, C<pid>, and C<error>. Bind values may
+contain passwords, tokens, and other sensitive data. Hook failures warn and do
+not replace the query result or exception. A query made recursively by a hook
+on the same Connection does not emit another event.
+
+Generated data statements are observed when their result or error is
+available. Successful native async and aside statements report at terminal
+finalization, after releasing their primary async slot or private handle, so a
+callback's non-observed query on the same Connection can proceed. Deferred
+failures also release owned resources before delivery. A fork child sends
+observation data through its result pipe, but callbacks run in the parent.
+Schema introspection, transaction control, liveness checks, lifecycle SQL, and
+raw C<dbh> or C<dbh_call> work are outside this observation boundary.
+
+Dropping an unread ORM-owned aside handle drains its private query so the
+terminal observation is still delivered. Destruction may block until that
+query finishes; retain and collect the handle explicitly when that timing
+matters.
+
+C<aside_dbh> is also outside this boundary. It returns an unmanaged raw handle
+which receives no connect, disconnect, or query hooks and which the caller
+must disconnect. ORM-managed aside and fork query paths retain their private
+owned-handle lifecycle and parent-side observation.
+
+The configured lists are fixed when the Connection is built. An application
+may append one query observer later:
+
+    $con->add_query_hook(sub {
+        my ($event) = @_;
+        ...
+    });
+
+Build-time plugins may append hook metadata. Runtime object C<P()> composition
+does not replay connect hooks or mutate these lists.
 
 =head1 FORK SAFETY
 

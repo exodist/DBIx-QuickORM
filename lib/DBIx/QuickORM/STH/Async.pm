@@ -6,6 +6,7 @@ our $VERSION = '0.000029';
 
 use Carp qw/croak/;
 use Role::Tiny::With qw/with/;
+use DBIx::QuickORM::Util qw/stringify_safely warn_safely/;
 
 # Role::Async composes Role::STH, and this class inherits from DBIx::QuickORM::STH
 # (which composes Role::STH) as well, so composing it again here is redundant.
@@ -16,6 +17,8 @@ use Object::HashBase qw{
     <got_result
     <invalidated
     <result_error
+    <query_observation
+    +query_event_fired
 };
 
 =pod
@@ -56,6 +59,10 @@ closing the driver handle it was running on.
 
 The exact deferred result or cancellation failure after the operation fails.
 
+=item query_observation
+
+Private timing state retained only when this Connection has query hooks.
+
 =back
 
 =head1 PUBLIC METHODS
@@ -74,6 +81,12 @@ True when the dialect supports cancelling an in-flight async query.
 
 Release the async slot on the owning connection.
 
+=item $sth->set_done
+
+Finalize the statement, releasing the owning Connection's async slot before
+delivering a successful query event. This allows an observer to issue a
+non-observed nested query on the same Connection.
+
 =cut
 
 # {{{ Role::STH / Role::Async interface
@@ -83,6 +96,16 @@ sub deferred_result { 1 }
 sub cancel_supported { $_[0]->dialect->async_cancel_supported }
 
 sub clear { $_[0]->{+CONNECTION}->clear_async($_[0]) }
+
+sub set_done {
+    my $self = shift;
+    return if $self->{+DONE};
+
+    $self->SUPER::set_done;
+    $self->_finish_query_event(undef)
+        if exists $self->{+GOT_RESULT};
+    return;
+}
 
 =item $bool = $sth->invalidated
 
@@ -195,6 +218,8 @@ sub result {
     my $result;
     local $@;
     my $ok = eval {
+        $self->{+CONNECTION}->_resume_query_event($self->{+QUERY_OBSERVATION})
+            if $self->{+QUERY_OBSERVATION};
         $result = $dialect->_dbi_call(
             target    => $dialect,
             method    => 'async_result',
@@ -207,7 +232,11 @@ sub result {
         1;
     };
     my $error = $@;
-    $self->_throw_deferred_error($error, 'result') unless $ok;
+    $self->{+CONNECTION}->_pause_query_event($self->{+QUERY_OBSERVATION})
+        if $self->{+QUERY_OBSERVATION};
+    unless ($ok) {
+        $self->_throw_deferred_error($error, 'result', 1);
+    }
 
     $self->{+GOT_RESULT} = $result;
 
@@ -239,7 +268,26 @@ sub ready {
     croak "This asynchronous statement handle was invalidated by a database reconnect and can no longer be used"
         if $self->{+INVALIDATED};
 
-    $self->{+READY} = $self->dialect->async_ready(dbh => $self->{+DBH}, sth => $self->{+STH});
+    my $ready;
+    my $ok;
+    my $error;
+    {
+        local $@;
+        $ok = eval {
+            $self->{+CONNECTION}->_resume_query_event($self->{+QUERY_OBSERVATION})
+                if $self->{+QUERY_OBSERVATION};
+            $ready = $self->dialect->async_ready(dbh => $self->{+DBH}, sth => $self->{+STH});
+            1;
+        };
+        $error = $@;
+    }
+    $self->{+CONNECTION}->_pause_query_event($self->{+QUERY_OBSERVATION})
+        if $self->{+QUERY_OBSERVATION};
+    unless ($ok) {
+        $self->_throw_deferred_error($error, 'readiness', 1);
+    }
+
+    $self->{+READY} = $ready;
     return 0 unless $self->{+READY};
 
     # result() performs the no_rows drain exactly once (it caches GOT_RESULT
@@ -256,10 +304,16 @@ sub ready {
 
 =over 4
 
-=item $sth->_throw_deferred_error($error, $operation)
+=item $sth->_throw_deferred_error($error, $operation, $observe)
 
 Cache an exact deferred failure, release the async slot, and rethrow it. A
-secondary cleanup failure is warned without replacing the original.
+secondary cleanup failure is warned without replacing the original. When
+C<$observe> is true, deliver the failed query event after releasing the slot.
+
+=item $sth->_finish_query_event($error)
+
+Fire the deferred query event exactly once after its result or error arrives
+and the primary async slot has been released.
 
 =back
 
@@ -267,7 +321,7 @@ secondary cleanup failure is warned without replacing the original.
 
 sub _throw_deferred_error {
     my $self = shift;
-    my ($error, $operation) = @_;
+    my ($error, $operation, $observe) = @_;
 
     $self->{+RESULT_ERROR} = $error;
     $self->{+FETCH_CB}     = undef;
@@ -276,10 +330,26 @@ sub _throw_deferred_error {
     local $@;
     my $cleared       = eval { $self->clear; 1 };
     my $cleanup_error = $@;
-    warn "Failed to clear an asynchronous statement after $operation failure: $cleanup_error"
+    warn_safely("Failed to clear an asynchronous statement after $operation failure: " . stringify_safely($cleanup_error))
         unless $cleared;
 
+    $self->_finish_query_event($error) if $observe;
     die $error;
+}
+
+sub _finish_query_event {
+    my $self = shift;
+    my ($error) = @_;
+    return unless $self->{+QUERY_OBSERVATION};
+    return if $self->{+QUERY_EVENT_FIRED}++;
+
+    $self->{+CONNECTION}->_finish_query_event(
+        $self->{+QUERY_OBSERVATION},
+        sql    => $self->{+SQL},
+        source => $self->{+SOURCE},
+        error  => $error,
+    );
+    return;
 }
 
 1;

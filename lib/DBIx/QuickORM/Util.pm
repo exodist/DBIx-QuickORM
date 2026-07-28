@@ -36,6 +36,9 @@ our @EXPORT_OK = qw{
     unmask
     masked
     literal_write_value
+    warn_safely
+    stringify_safely
+    screen_dbi_result
 };
 
 =pod
@@ -61,6 +64,56 @@ Nothing is exported by default; request the functions you need by name.
 =cut
 
 sub column_key { return join ', ' => sort @_ }
+
+sub warn_safely {
+    my ($message) = @_;
+    my $ok;
+    {
+        local $@;
+        $ok = eval {
+            warn $message;
+            1;
+        };
+    }
+    return $ok ? 1 : 0;
+}
+
+sub stringify_safely {
+    my ($value, $label) = @_;
+    $label //= 'Exception';
+
+    my ($string, $ok, $error);
+    {
+        local $@;
+        $ok    = eval { $string = "$value"; 1 };
+        $error = $@;
+    }
+    return $string if $ok;
+
+    my ($reason, $reason_ok);
+    {
+        local $@;
+        $reason_ok = eval { $reason = "$error"; 1 };
+    }
+    $reason = 'the failure reason could not be stringified either' unless $reason_ok;
+
+    return "$label could not be stringified: $reason";
+}
+
+sub screen_dbi_result {
+    my ($dbh, $result, $fallback) = @_;
+
+    return undef if defined $result;
+
+    $fallback //= 'the driver reported neither success nor an error';
+
+    # A driver with RaiseError disabled reports a rejection only by returning
+    # nothing and setting its own error state. An empty error state describes
+    # nothing, while an errstr of '0' is a message the driver really recorded.
+    my $reported = $dbh->errstr;
+    return $reported if defined($reported) && length($reported);
+    return $fallback;
+}
 
 # True when a write value (an insert/update/cas/upsert column value) is an
 # intentional SQL literal rather than data to bind: a scalar ref of SQL
@@ -313,6 +366,28 @@ name. On failure it returns false and C<$@> is set to the error.
 Returns a stable key string for a set of column names by sorting them
 and joining with C<', '>. The same set of names always yields the same
 key regardless of input order.
+
+=item $emitted = warn_safely($message)
+
+Emit a warning without allowing a fatal warning handler to replace the
+operation being diagnosed. Returns false when the warning handler threw.
+
+=item $string = stringify_safely($value)
+
+=item $string = stringify_safely($value, $label)
+
+Stringify any value, including one whose string overload throws, without
+letting that failure escape. On failure the return is
+C<"$label could not be stringified: REASON">, where C<$label> defaults to
+C<Exception>.
+
+=item $error = screen_dbi_result($dbh, $result, $fallback)
+
+Describe a rejection a DBI call reported only by returning nothing and recording
+it in the handle's own error state: undef when C<$result> is defined, otherwise
+the handle's C<errstr>, or C<$fallback> when the driver describes nothing at all.
+Only for calls that cannot return undef on success, because a successful undef
+return is reported as a failure.
 
 =item @modules = find_modules(@prefixes)
 

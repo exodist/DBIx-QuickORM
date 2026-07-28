@@ -15,6 +15,7 @@ use Role::Tiny ();
 use DBIx::QuickORM::Schema::Autofill();
 
 use DBIx::QuickORM::Util qw/load_class find_modules normalize_bool/;
+use DBIx::QuickORM::Util::Hooks qw/normalize_hook_list/;
 use DBIx::QuickORM::Util::Type qw/assert_column_type/;
 use DBIx::QuickORM::Affinity qw/validate_affinity/;
 
@@ -34,6 +35,9 @@ my @EXPORT = qw{
      handle_class
      default_sql_builder
      qorm_debug
+     on_connect
+     on_disconnect
+     on_query
     autofill
      autotype
      autohook
@@ -210,6 +214,7 @@ sub quick {
     my $types       = delete $params{auto_types} // [];
     my $dialect     = delete $params{dialect};
     my $sql_builder = delete $params{default_sql_builder};
+    my %hooks           = $class->_quick_hooks(\%params);
     my ($debug_set, $debug) = (exists($params{debug}), delete($params{debug}));
     my $autorow = delete $params{autorow};            # 0 = off (default), 1 = generated namespace, or a class-name prefix
     my ($dedup_set, $cache_set) = (exists $params{dedup}, exists $params{cache});
@@ -267,6 +272,7 @@ sub quick {
         dedup               => $dedup,
         cache               => $cache,
         default_sql_builder => $sql_builder,
+        %hooks,
         ($debug_set ? (debug => $debug) : ()),
     );
 
@@ -288,6 +294,10 @@ Load and register the requested quick-interface column types.
 Resolve and validate the C<quick()> runtime booleans while preserving explicit
 false values.
 
+=item %hooks = $class->_quick_hooks(\%params)
+
+Extract and normalize ordered lifecycle and query hook lists.
+
 =back
 
 =cut
@@ -305,6 +315,21 @@ sub _quick_types {
     }
 
     return (\%type_map, \%affinities);
+}
+
+sub _quick_hooks {
+    my $class = shift;
+    my ($params) = @_;
+    my %out;
+    for my $name (qw/on_connect on_disconnect on_query/) {
+        next unless exists $params->{$name};
+        my $value = delete $params->{$name};
+        $out{$name} = normalize_hook_list(
+            $name => $value,
+            ($name eq 'on_query' ? () : (allow_sql => 1)),
+        );
+    }
+    return %out;
 }
 
 sub _quick_runtime_flags {
@@ -673,6 +698,23 @@ sub qorm_debug {
     my ($value) = @_;
     my $top     = $self->_in_builder(qw{orm});
     $top->{meta}->{debug} = normalize_bool($value, 'qorm_debug');
+    return;
+}
+
+sub on_connect    { shift->_ordered_hooks(on_connect    => 1, @_) }
+sub on_disconnect { shift->_ordered_hooks(on_disconnect => 1, @_) }
+sub on_query      { shift->_ordered_hooks(on_query      => 0, @_) }
+
+sub _ordered_hooks {
+    my $self = shift;
+    my ($name, $allow_sql, @entries) = @_;
+    my $top = $self->_in_builder(qw{db server orm});
+    croak "$name() requires one hook entry or an arrayref"
+        unless @entries == 1;
+
+    my $added   = normalize_hook_list($name => $entries[0],           allow_sql => $allow_sql);
+    my $current = normalize_hook_list($name => $top->{meta}->{$name}, allow_sql => $allow_sql);
+    $top->{meta}->{$name} = [@$current, @$added];
     return;
 }
 
@@ -1498,6 +1540,7 @@ my %RECURSE = (
     SCHEMA   => {tables  => 2},
     TABLE    => {columns => 2},
 );
+my %ORDERED_HOOK = map { $_ => 1 } qw/on_connect on_disconnect on_query/;
 
 sub compile {
     my $self = shift;
@@ -1520,7 +1563,11 @@ sub compile {
     for my $field (keys %$meta, keys %$alta) {
         next if $seen{$field}++;
 
-        my $val = $self->_merge($alta->{$field}, $meta->{$field}) // next;
+        my $val =
+            $ORDERED_HOOK{$field} && ref($alta->{$field}) eq 'ARRAY' && ref($meta->{$field}) eq 'ARRAY'
+            ? [@{$meta->{$field}}, @{$alta->{$field}}]
+            : $self->_merge($alta->{$field}, $meta->{$field});
+        next unless defined $val;
 
         unless ($recurse->{$field}) {
             $obj_data{$field} = $val;
@@ -1898,8 +1945,9 @@ You can also compose using databases or schemas you defined previously:
     };
 
 Used at the top level. Can contain C<db>, C<schema>, C<handle_class>,
-C<default_sql_builder>, C<qorm_debug>, C<autofill>, plus C<alt>, C<plugin>, C<plugins>,
-C<meta>, and C<build_class>.
+C<default_sql_builder>, C<qorm_debug>, C<on_connect>, C<on_disconnect>,
+C<on_query>, C<autofill>, plus C<alt>, C<plugin>, C<plugins>, C<meta>, and
+C<build_class>.
 
 =item C<< alt $VARIANT => sub { ... } >>
 
@@ -2918,6 +2966,36 @@ with commonly imported test and diagnostic functions named C<debug>.
 
 Can be nested under C<orm>.
 
+=item C<< on_connect($sql_or_coderef) >>
+
+=item C<< on_disconnect($sql_or_coderef) >>
+
+=item C<< on_query(sub { my ($event) = @_; ... }) >>
+
+Append an entry to an ordered native lifecycle hook list. Each function also
+accepts an arrayref of entries. Connect and disconnect SQL strings run through
+C<< $dbh->do >>; their coderefs receive C<($dbh, $context)>. Query hooks
+receive a hashref with C<statement>, C<binds>, C<duration>, C<source>,
+C<connection>, C<pid>, and C<error>. The bind list contains values sent to the
+driver and may contain passwords, tokens, or other sensitive application data.
+
+Connect hooks run after dialect setup on a primary or replacement handle;
+private aside and fork-child handles get no dialect of their own, so a hook
+acts on the handle it is given. Disconnect hook failures warn and do not
+prevent later hooks or disconnection. Query hook failures likewise warn
+without replacing a database result or exception. Query events cover
+QuickORM-generated data statements, not schema introspection, transaction
+control, liveness checks, or raw C<dbh>/C<dbh_call> work. Cancellation,
+reconnect invalidation, and destruction in a non-owner process obtain no query
+result and produce no event.
+
+Build-time plugins may append these entries while munging DB or ORM metadata.
+Runtime C<P()> activation changes an object's interface and does not replay
+connect hooks or mutate lifecycle lists.
+
+These functions can be nested under C<db>, C<server>, or C<orm>. Repeated
+declarations append. The same names are accepted by C<quick()> and direct DB
+or ORM constructors; C<on_query> accepts coderefs only.
 =item C<< autofill() >>
 
 =item C<< autofill($CLASS) >>

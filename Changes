@@ -36,6 +36,7 @@
     - Add a SQL-builder manual covering producer selection, reusable extensions, literal writes, Internal JSON, and custom partial builders.
 
     Features:
+    - Add ordered connection lifecycle hooks and parent-side query observation across synchronous, asynchronous, aside, and forked execution. The DB and ORM hook-list readers hand out copies, as the Connection's already did, so nothing done to a returned list changes what later Connections inherit.
     - Structural query sources may now materialize canonical Rows through an explicitly validated row_source, while opaque result shapes remain detached for both ordinary and derived Handles.
     - Automatic retry now uses transient database categories plus confirmed transaction provenance, supports retry_if overrides, and rethrows exact final errors with native retry context.
     - Managed transaction and savepoint failures are classified, exact single errors retain identity, and independent body, boundary, recovery, or callback failures propagate as structured aggregates.
@@ -54,6 +55,8 @@
     - Breaking: move the per-value raw wrapper to DBIx::QuickORM::Type::Raw, add raw()/RAW() factories, and reject it as a schema column type.
     - quick() now configures row reuse and query caching with dedup/cache booleans; row_manager, manager, RowData frame APIs, for_txn, and per-handle internal-transaction switches have been removed.
     - One managed Row facade now resolves base, root, savepoint, and joined state directly; rows without complete primary keys are immutable detached snapshots.
+    - Public aside_dbh handles are unmanaged conveniences which bypass Connection hooks, while ORM-owned aside/fork query paths retain lifecycle and query observation.
+    - Queries made recursively by an on_query callback on the same Connection do not emit nested query events, including native async callbacks delivered after statement finalization.
     - Statements and iterators materialize into their birth RowScope; aside and forked queries are base-scoped and no longer block transaction start.
     - Transaction callbacks now distinguish local on_* queues from root-durable after_* queues, reject relative parent/root callbacks, enforce LIFO close, and never publish state from an unknown outcome.
     - Raw stored-field readers now preserve the exact database bytes, including JSON formatting and key order.
@@ -65,6 +68,11 @@
     Bug Fixes:
     - RAW() wrong-arity calls now reliably produce their intended diagnostic without depending on another module having loaded Carp.
     - A raw-value wrapper staged into an untyped Row field now reaches the database as its wrapped value; previously the wrapper object itself was stored as a stringified reference.
+    - Failed async construction drains active driver results with controlled driver diagnostics, unread aside destruction drains results and may block while delivering terminal query events, and reconnect guards release through failed replacement cleanup while preserving exact failures until explicit retry.
+    - Fatal warning handlers no longer let hook-failure diagnostics replace query outcomes, skip later hooks, or interrupt database-handle cleanup.
+    - Query observation contains every foreign stringification, so a hook failure or a bind value whose string overload dies degrades to fallback diagnostic text instead of replacing a successful query result.
+    - Connection, statement, and fork-child cleanup diagnostics contain foreign stringification too, so an error whose string overload dies cannot escape from handle release, reconnect quarantine, async statement cleanup, or a failed deferred construction, and cannot replace the deferred query error or the primary release failure it was diagnosing.
+    - A statement handle whose result callback fails now still releases its resources, so a private aside handle is disconnected through its hooks instead of being leaked.
     - Transaction setup recovery preserves facade-construction and rollback exceptions structurally instead of stringifying them.
     - dbh_call rejects PostgreSQL SET SESSION CHARACTERISTICS transaction control alongside the other transaction-management statements.
     - Retry context now says when a transaction committed and replay is inapplicable instead of implying that rollback provenance failed.

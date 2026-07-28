@@ -13,9 +13,10 @@ use DBIx::QuickORM::STH::Async;
 use DBIx::QuickORM::STH::Fork;
 
 package Local::Deferred::Handle {
-    sub new   { bless {state => $_[1], err => $_[2]}, $_[0] }
-    sub state { $_[0]->{state} }
-    sub err   { $_[0]->{err} }
+    sub new    { bless {state => $_[1], err => $_[2]}, $_[0] }
+    sub state  { $_[0]->{state} }
+    sub err    { $_[0]->{err} }
+    sub finish { $_[0]->{finished}++; return }
 }
 
 package Local::Deferred::Source {
@@ -34,10 +35,11 @@ package Local::Deferred::Dialect {
 }
 
 package Local::Deferred::Connection {
-    sub new         { bless {dialect => $_[1]}, $_[0] }
-    sub dialect     { $_[0]->{dialect} }
-    sub clear_async { $_[0]->{async_cleared}++; return }
-    sub clear_aside { $_[0]->{aside_cleared}++; return }
+    sub new                  { bless {dialect => $_[1]}, $_[0] }
+    sub dialect              { $_[0]->{dialect} }
+    sub clear_async          { $_[0]->{async_cleared}++;    return }
+    sub clear_aside          { $_[0]->{aside_cleared}++;    return }
+    sub _release_private_dbh { $_[0]->{private_released}++; return }
 }
 
 package Local::Deferred::ForeignError {

@@ -7,6 +7,8 @@ our $VERSION = '0.000029';
 use Carp qw/croak/;
 use Scalar::Util qw/blessed weaken/;
 
+use DBIx::QuickORM::Util qw/stringify_safely warn_safely/;
+
 use Role::Tiny::With qw/with/;
 
 with 'DBIx::QuickORM::Role::STH';
@@ -277,7 +279,9 @@ Pull one row from the fetch coderef, finalizing the handle when exhausted.
 =item $sth->set_done
 
 Finalize the handle: run any pending C<on_ready>, clear resources, and mark
-it done. Idempotent.
+it done. Idempotent. An C<on_ready> that throws still clears resources and
+finishes the handle, so a private database handle is released exactly once,
+before the callback's error is rethrown.
 
 =item $sth->DESTROY
 
@@ -307,8 +311,31 @@ sub set_done {
 
     return if $self->{+DONE};
 
-    # Do this to make sure on_ready runs if it has not already.
-    $self->_fetch;
+    # Do this to make sure on_ready runs if it has not already. A callback that
+    # throws must not skip cleanup: clear() releases the statement and, for a
+    # private aside handle, disconnects it through its disconnect hooks. Finish
+    # the handle first, then rethrow the original failure.
+    my ($ready_ok, $ready_error);
+    {
+        local $@;
+        $ready_ok    = eval { $self->_fetch; 1 };
+        $ready_error = $@;
+    }
+
+    unless ($ready_ok) {
+        my ($clear_ok, $clear_error);
+        {
+            local $@;
+            $clear_ok    = eval { $self->clear; 1 };
+            $clear_error = $@;
+        }
+        warn_safely('Failed to clear a statement handle after its on_ready callback failed: ' . stringify_safely($clear_error))
+            unless $clear_ok;
+
+        $self->{+DONE} = 1;
+        die $ready_error;
+    }
+
     $self->clear;
 
     $self->{+DONE} = 1;

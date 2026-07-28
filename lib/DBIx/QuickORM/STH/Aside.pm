@@ -9,6 +9,7 @@ our $VERSION = '0.000029';
 # into this package, shadowing the working STH::Async overrides.
 use parent 'DBIx::QuickORM::STH::Async';
 use Object::HashBase;
+use DBIx::QuickORM::Util qw/stringify_safely warn_safely/;
 
 =pod
 
@@ -33,6 +34,13 @@ the owning connection.
 
 =over 4
 
+=item $bool = $sth->cancel_on_destroy
+
+Always false. An aside query already owns an independent connection, so
+destruction drains its result and delivers the terminal query event instead of
+cancelling it. Destroying an unread handle may therefore block until the
+private connection's query finishes.
+
 =item $sth->clear
 
 Release the aside connection back to the owning connection.
@@ -41,7 +49,28 @@ Release the aside connection back to the owning connection.
 
 =cut
 
-sub clear { $_[0]->{+CONNECTION}->clear_aside($_[0]) }
+sub cancel_on_destroy { 0 }
+
+sub clear {
+    my $self = shift;
+    my $sth  = delete $self->{+STH};
+    if ($sth) {
+        my $ok;
+        my $error;
+        {
+            local $@;
+            $ok    = eval { $sth->finish; 1 };
+            $error = $@;
+        }
+        warn_safely('Failed to finish an aside statement during cleanup: ' . stringify_safely($error))
+            unless $ok;
+    }
+
+    my $dbh = delete $self->{+DBH};
+    $self->{+CONNECTION}->clear_aside($self);
+    $self->{+CONNECTION}->_release_private_dbh($dbh, 'aside', $self->{+OWNER_PID});
+    return;
+}
 
 1;
 

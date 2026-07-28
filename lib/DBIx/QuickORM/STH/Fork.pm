@@ -14,6 +14,7 @@ use Cpanel::JSON::XS qw/decode_json/;
 use Scalar::Util qw/weaken/;
 
 use DBIx::QuickORM::Exception::DB();
+use DBIx::QuickORM::Util qw/warn_safely/;
 
 use Object::HashBase qw{
     <connection
@@ -37,6 +38,8 @@ use Object::HashBase qw{
     <sent_values
     <row_scope
     <row_epoch
+    <query_observation
+    +query_event_fired
 };
 
 =pod
@@ -145,6 +148,13 @@ Weak reference to the base Row scope in which results are materialized.
 =item row_epoch
 
 Connection epoch captured when the forked statement was created.
+
+=item query_observation
+
+Private parent-side marker present only when this Connection has query hooks.
+The child returns execution PID, duration, statement, binds, and outcome in
+its normal result or error frame. The parent constructs and delivers the
+public event when it consumes that frame.
 
 =back
 
@@ -447,8 +457,7 @@ sub _decode_result {
 
     my ($data, $decode_error) = $self->_decode_message($msg);
     if ($data && exists $data->{result}) {
-        $self->{+SENT_VALUES} = $data->{sent_values} if exists $data->{sent_values};
-        return $data->{result};
+        return $self->_accept_result_frame($data);
     }
 
     # An error frame or EOF arrived where the result frame was expected.
@@ -478,22 +487,38 @@ sub _fail_stream {
 
     $self->{+TERMINATED} = 1;
     $self->{+CLEAN}      = 0;
-    $self->set_done;
 
-    $self->_croak_child_error($params{error_frame}) if exists $params{error_frame};
+    if (exists $params{error_frame}) {
+        my $error = $self->_child_error_value($params{error_frame});
+        $self->_finish_query_event($params{error_frame}->{query}, $error);
+        $self->set_done;
+        die $error if ref($error);
+        croak $error;
+    }
+
+    $self->set_done;
     croak $params{message};
 }
 
 =pod
 
-=item $sth->_croak_child_error(\%frame)
+=item $error = $sth->_child_error_value(\%frame)
 
-Reconstruct and throw a valid native database exception. Invalid structured
-records and all other child failures retain the generic fork-error behavior.
+Reconstruct a valid native database exception. Invalid structured records and
+all other child failures retain the generic fork-error text.
+
+=item $result = $sth->_accept_result_frame(\%frame)
+
+Store a child result and fire its parent-side query event.
+
+=item $sth->_finish_query_event(\%metadata, $error)
+
+Fire the forked query event once with parent Connection/source objects and
+child execution metadata.
 
 =cut
 
-sub _croak_child_error {
+sub _child_error_value {
     my $self = shift;
     my ($frame) = @_;
 
@@ -506,14 +531,39 @@ sub _croak_child_error {
             1;
         };
         my $record_error = $@;
-        die $exception if $ok;
+        return $exception if $ok;
 
         $err = 'unknown error' if !defined($err) || ref($err) || !length($err);
         $err .= "\nForked database exception metadata was invalid: $record_error";
     }
 
     $err = 'unknown error' if !defined($err) || ref($err) || !length($err);
-    croak "Forked query failed in the child process: $err";
+    return "Forked query failed in the child process: $err";
+}
+
+sub _accept_result_frame {
+    my $self = shift;
+    my ($frame) = @_;
+    $self->{+SENT_VALUES} = $frame->{sent_values}
+        if exists $frame->{sent_values};
+    $self->_finish_query_event($frame->{query}, undef);
+    return $frame->{result};
+}
+
+sub _finish_query_event {
+    my $self = shift;
+    my ($metadata, $error) = @_;
+    return unless $self->{+QUERY_OBSERVATION};
+    return unless $metadata;
+    return if $self->{+QUERY_EVENT_FIRED}++;
+
+    $self->{+CONNECTION}->_finish_query_event(
+        $self->{+QUERY_OBSERVATION},
+        metadata => $metadata,
+        source   => $self->{+SOURCE},
+        error    => $error,
+    );
+    return;
 }
 
 =pod
@@ -536,10 +586,11 @@ sub _drive_to_terminal {
         my ($data, $decode_error) = $self->_decode_message($msg);
 
         if ($data && exists $data->{result}) {
-            $self->{+GOT_RESULT}  = $data->{result};
-            $self->{+SENT_VALUES} = $data->{sent_values} if exists $data->{sent_values};
+            $self->{+GOT_RESULT} = $self->_accept_result_frame($data);
         }
         elsif ($data && exists $data->{error}) {
+            my $error = $self->_child_error_value($data);
+            $self->_finish_query_event($data->{query}, $error);
             return $self->_terminate_unclean($data->{error});
         }
         elsif (defined $decode_error) {
@@ -563,7 +614,11 @@ sub _drive_to_terminal {
             return;
         }
 
-        return $self->_terminate_unclean($frame->{error}) if exists $frame->{error};
+        if (exists $frame->{error}) {
+            my $error = $self->_child_error_value($frame);
+            $self->_finish_query_event($frame->{query}, $error);
+            return $self->_terminate_unclean($frame->{error});
+        }
 
         # Any stray row frames are discarded: a write streams none, and a
         # select abandoned here no longer has a consumer.
@@ -616,7 +671,7 @@ sub _terminate_unclean {
     $self->{+CLEAN}      = 0;
 
     my $detail = (defined($err) && length($err)) ? ": $err" : " (child died before completion)";
-    warn "Forked query did not complete cleanly$detail\n";
+    warn_safely("Forked query did not complete cleanly$detail\n");
 
     return;
 }

@@ -6,7 +6,14 @@ our $VERSION = '0.000029';
 
 use Carp qw/confess croak carp/;
 use Scalar::Util qw/blessed refaddr weaken/;
-use DBIx::QuickORM::Util qw/load_class normalize_bool/;
+use Time::HiRes qw/time/;
+use DBIx::QuickORM::Util qw/load_class normalize_bool stringify_safely warn_safely/;
+use DBIx::QuickORM::Util::Hooks qw{
+    normalize_hook_list
+    run_connect_hooks
+    run_disconnect_hooks
+    run_query_hooks
+};
 use DBIx::QuickORM::Handle;
 use DBIx::QuickORM::Connection::Transaction;
 use DBIx::QuickORM::Connection::Rows;
@@ -18,6 +25,7 @@ with 'DBIx::QuickORM::Role::RawValueFactory';
 use Object::HashBase qw{
     <orm
     +dbh
+    +connection_error
     <dialect
     <pid
     <schema
@@ -40,6 +48,11 @@ use Object::HashBase qw{
     +sql_builder_instances
     +sql_builder_owner_token
     <debug
+    +on_connect
+    +on_disconnect
+    +on_query
+    +query_hook_active
+    +reconnecting
 };
 
 =pod
@@ -162,6 +175,19 @@ Default handle class, normally L<DBIx::QuickORM::Handle>.
 True when additional extension-contract and invariant validation is enabled.
 The value is fixed for this connection's lifetime.
 
+=item on_connect
+
+=item on_disconnect
+
+The effective ordered lifecycle hooks inherited from the DB and ORM
+configuration.
+
+=item on_query
+
+The effective ordered native query-observer callbacks. The Connection owns a
+private copy so programmatic additions do not mutate its ORM or DB definition.
+These accessors return fresh arrayrefs; use C<add_query_hook> to append.
+
 =back
 
 =head1 PUBLIC METHODS
@@ -182,7 +208,6 @@ sub init {
         if exists($self->{manager}) || exists($self->{row_manager});
 
     my $orm = $self->{+ORM} or croak "An orm is required";
-    my $db  = $orm->db;
 
     $self->{+DEBUG} =
         exists($self->{+DEBUG})
@@ -194,31 +219,28 @@ sub init {
 
     $self->{+PID} = $$;
 
-    $self->{+DBH} = $db->new_dbh;
+    $self->_initialize_hooks;
+    $self->_establish_primary_dbh('primary');
 
-    $self->{+DIALECT} = $self->_build_dialect;
+    my $ok;
+    my $error;
+    {
+        local $@;
+        $ok    = eval { $self->_initialize_connected_state; 1 };
+        $error = $@;
+    }
+    return if $ok;
 
-    $self->{+ASIDES} = {};
-    $self->{+FORKS}  = {};
-
-    $self->{+DEFAULT_HANDLE_CLASS} //= $orm->default_handle_class // 'DBIx::QuickORM::Handle';
-
-    $self->{+SQL_BUILDER_CACHE}       = {};
-    $self->{+SQL_BUILDER_INSTANCES}   = {};
-    $self->{+SQL_BUILDER_OWNER_TOKEN} = [];
-    my $builder_config = $self->{+DEFAULT_SQL_BUILDER};
-    $builder_config = $orm->default_sql_builder unless defined $builder_config;
-    $builder_config //= 'Internal';
-    $self->{+DEFAULT_SQL_BUILDER} = $self->_resolve_sql_builder($builder_config);
-
-    $self->{+TRANSACTIONS} = [];
-    $self->{+SCHEMA}       = $self->_build_schema;
-
-    $self->{+DEDUP} = 1                       unless defined $self->{+DEDUP};
-    $self->{+CACHE} = $self->{+DEDUP} ? 1 : 0 unless defined $self->{+CACHE};
-    croak "Row caching requires deduplication" if $self->{+CACHE} && !$self->{+DEDUP};
-
-    $self->_initialize_rows;
+    my $cleanup_ok;
+    my $cleanup_error;
+    {
+        local $@;
+        $cleanup_ok    = eval { $self->_release_dbh; 1 };
+        $cleanup_error = $@;
+    }
+    warn_safely('Failed to release primary database handle after Connection initialization failed: ' . stringify_safely($cleanup_error))
+        unless $cleanup_ok;
+    die $error;
 }
 
 ########################
@@ -357,6 +379,10 @@ sub pid_and_async_check {
 sub pid_check {
     my $self = shift;
     confess "Connections cannot be used across multiple processes, you must reconnect post-fork" unless $$ == $self->{+PID};
+    croak "Connection is unavailable while reconnect is in progress"
+        if $self->{+RECONNECTING};
+    croak "Connection is unavailable because reconnect failed: $self->{+CONNECTION_ERROR}"
+        if exists $self->{+CONNECTION_ERROR};
     return 1;
 }
 
@@ -391,7 +417,8 @@ to C<do> are rejected; use C<txn> for those operations. Every accepted call is
 conservatively treated as database work, even a local-looking method such as
 C<quote>. QuickORM cannot infer which cached rows a raw write affects, so call
 C<invalidate_rows> afterward when needed. A raw statement handle returned by
-this method remains raw; its later calls are not promoted.
+this method remains raw; its later calls are not promoted. This explicit raw
+escape is outside C<on_query> observation.
 
 =cut
 
@@ -468,6 +495,9 @@ needs (rows matched, not rows changed). See L<DBIx::QuickORM::DB/cas_count_relia
 =item $dbh = $con->aside_dbh
 
 Returns a completely new and independent C<$dbh> connected to the database.
+The caller owns and must disconnect it. It is not registered with this
+Connection and receives no connect, disconnect, or query hooks. ORM-managed
+aside and fork queries use separate private paths which retain those hooks.
 
 =item @names = $con->volatile_free_tables
 
@@ -478,7 +508,7 @@ written values can be trusted without a re-read. Delegates to the schema.
 
 sub db                 { $_[0]->{+ORM}->db }
 sub cas_count_reliable { $_[0]->db->cas_count_reliable }
-sub aside_dbh          { $_[0]->{+ORM}->db->new_dbh }
+sub aside_dbh          { $_[0]->db->new_dbh }
 
 # The sorted names of tables that have no volatile columns (see the volatile
 # column marker) -- the tables whose written values can be trusted as-is.
@@ -515,6 +545,15 @@ a fork or a lost connection. Croaks if any ORM-managed transactions are open.
 Any in-progress async query is abandoned (it ran on the old handle), and the
 aside/forked query registries are cleared; those queries keep their own
 private connections but are no longer tracked by this connection.
+Releasing the old handle always ends its Row epoch. Establishing the
+replacement, retiring session-local schema facts, and rebinding SQL builders
+complete as one guarded transition. If any step fails, the Connection retains
+the primary error and rejects use until a later explicit C<reconnect> succeeds.
+The Connection rejects managed database operations beginning before
+old-handle disconnect hooks run and continuing throughout that transition.
+Pure construction of objects such as Handles does not access the database and
+is not guarded. Lifecycle callbacks should use their supplied DBH and context
+rather than calling back through the transitioning Connection.
 
 =cut
 
@@ -525,11 +564,34 @@ sub connected {
 
 sub _release_dbh {
     my $self = shift;
+    my ($release_ok, $release_error) = (1, undef);
 
     if (my $dbh = delete $self->{+DBH}) {
         if ($self->{+PID} == $$) {
             # Our own handle: close it cleanly.
-            $dbh->disconnect;
+            {
+                local $@;
+                my $ok    = eval { $self->_run_disconnect_hooks($dbh, 'primary'); 1 };
+                my $error = $@;
+                unless ($ok) {
+                    $release_ok    = 0;
+                    $release_error = $error;
+                }
+            }
+            {
+                local $@;
+                my $ok    = eval { $dbh->disconnect; 1 };
+                my $error = $@;
+                unless ($ok) {
+                    if ($release_ok) {
+                        $release_ok    = 0;
+                        $release_error = $error;
+                    }
+                    else {
+                        warn_safely('Failed to disconnect primary database handle after disconnect hook failure: ' . stringify_safely($error));
+                    }
+                }
+            }
         }
         else {
             # Inherited across a fork: the socket is shared with the parent.
@@ -555,18 +617,64 @@ sub _release_dbh {
     $self->{+ASIDES} = {};
     $self->{+FORKS}  = {};
 
+    die $release_error unless $release_ok;
+    return;
+}
+
+sub _release_primary_epoch {
+    my $self = shift;
+
+    my ($release_ok, $release_error);
+    {
+        local $@;
+        $release_ok    = eval { $self->_release_dbh; 1 };
+        $release_error = $@;
+    }
+
+    my ($epoch_ok, $epoch_error);
+    {
+        local $@;
+        $epoch_ok    = eval { $self->_advance_row_epoch; 1 };
+        $epoch_error = $@;
+    }
+
+    unless ($release_ok) {
+        warn_safely('Failed to advance the Row epoch after releasing the primary database handle failed: ' . stringify_safely($epoch_error))
+            unless $epoch_ok;
+        die $release_error;
+    }
+    die $epoch_error unless $epoch_ok;
+    return;
+}
+
+sub _quarantine_reconnect_failure {
+    my $self = shift;
+    my ($error) = @_;
+    $self->{+CONNECTION_ERROR} = $error;
+
+    my ($release_ok, $release_error);
+    {
+        local $@;
+        $release_ok    = eval { $self->_release_dbh; 1 };
+        $release_error = $@;
+    }
+    delete $self->{+DIALECT};
+    delete $self->{+RECONNECTING};
+    warn_safely('Failed to release replacement database handle after reconnect failed: ' . stringify_safely($release_error))
+        unless $release_ok;
     return;
 }
 
 sub disconnect {
     my $self = shift;
 
+    croak "Cannot disconnect while reconnect is in progress"
+        if $self->{+RECONNECTING};
     croak "Cannot disconnect while there are active ORM-managed transactions"
         if $self->{+PID} == $$ && grep { defined } @{$self->{+TRANSACTIONS} // []};
 
     $self->{+TRANSACTIONS} = [];
-    $self->_release_dbh;
-    $self->_advance_row_epoch;
+    $self->_release_primary_epoch;
 
     return;
 }
@@ -574,21 +682,45 @@ sub disconnect {
 sub reconnect {
     my $self = shift;
 
+    croak "Cannot reconnect while reconnect is in progress"
+        if $self->{+RECONNECTING};
     croak "Cannot reconnect while there are active ORM-managed transactions"
         if $self->{+PID} == $$ && grep { defined } @{$self->{+TRANSACTIONS} // []};
 
     $self->{+TRANSACTIONS} = [];
-    $self->_release_dbh;
-    $self->_advance_row_epoch;
+    $self->{+RECONNECTING} = 1;
+    my ($release_ok, $release_error);
+    {
+        local $@;
+        $release_ok    = eval { $self->_release_primary_epoch; 1 };
+        $release_error = $@;
+    }
+    unless ($release_ok) {
+        $self->{+PID} = $$;
+        $self->_quarantine_reconnect_failure($release_error);
+        die $release_error;
+    }
 
     $self->{+PID} = $$;
-    $self->{+DBH} = $self->{+ORM}->db->new_dbh;
 
-    # The dialect holds its own copy of the dbh and issues all transaction
-    # control statements (BEGIN/COMMIT/savepoints). It must be rebuilt so it
-    # does not keep operating on the dead handle.
-    $self->{+DIALECT} = $self->_build_dialect;
-    $self->_rebind_sql_builders;
+    my ($reconnect_ok, $reconnect_error);
+    {
+        local $@;
+        $reconnect_ok = eval {
+            $self->_establish_primary_dbh('reconnect');
+            $self->_rebind_sql_builders;
+            1;
+        };
+        $reconnect_error = $@;
+    }
+    unless ($reconnect_ok) {
+        $self->_quarantine_reconnect_failure($reconnect_error);
+        die $reconnect_error;
+    }
+
+    delete $self->{+CONNECTION_ERROR};
+    delete $self->{+RECONNECTING};
+    return;
 }
 
 #####################
@@ -1175,6 +1307,13 @@ directly as the handle rather than wrapped as a subquery source the way
 C<< handle() >> would treat it. A primary-key lookup over a derived table is
 not meaningful, so the handle is reused as-is.
 
+=item $con->add_query_hook($coderef)
+
+Append one query observer to this Connection. The callback receives a flat
+event hashref with C<statement>, C<binds>, C<duration>, C<source>,
+C<connection>, C<pid>, and C<error>. Bind values are sensitive application
+data. Callback failures warn and never replace the database result or error.
+
 =cut
 
 sub by_ids {
@@ -1190,6 +1329,20 @@ sub by_ids {
     }
 
     return $handle->by_ids(@ids);
+}
+
+sub on_connect    { [@{$_[0]->{+ON_CONNECT}}] }
+sub on_disconnect { [@{$_[0]->{+ON_DISCONNECT}}] }
+sub on_query      { [@{$_[0]->{+ON_QUERY}}] }
+
+sub add_query_hook {
+    my $self = shift;
+    croak 'add_query_hook() requires one coderef'
+        unless @_ == 1 && ref($_[0]) eq 'CODE';
+    my ($hook) = @_;
+    my $added = normalize_hook_list(on_query => $hook);
+    push @{$self->{+ON_QUERY}} => @$added;
+    return $self;
 }
 
 =pod
@@ -1353,8 +1506,9 @@ sub _assert_row_scope {
 }
 
 sub _assert_transaction_alignment {
-    my $self     = shift;
-    my %params   = @_;
+    my $self   = shift;
+    my %params = @_;
+    $self->pid_check;
     my $managed  = @{$self->{+ROW_SCOPES}} > 1 ? 1 : 0;
     my $database = $self->dialect->in_txn      ? 1 : 0;
 
@@ -1533,14 +1687,7 @@ sub _warn_retry {
     my $self = shift;
     my ($helper, $error, $next_attempt, $max_attempts) = @_;
 
-    my $display;
-    local $@;
-    my $ok = eval {
-        $display = "$error";
-        1;
-    };
-    my $string_error = $@;
-    $display = "Exception could not be stringified: $string_error" unless $ok;
+    my $display = stringify_safely($error);
     $display =~ s{\s+\z}{};
 
     warn "$helper will retry with attempt $next_attempt of $max_attempts. Exception was: $display\n";
@@ -1630,6 +1777,57 @@ dialect object.
 
 Remove collected weak builder entries from the connection registry.
 
+=item $con->_initialize_hooks
+
+Build private effective hook lists from DB, ORM, and direct Connection
+configuration.
+
+=item $con->_initialize_connected_state
+
+Initialize configured classes, builders, schema metadata, and Row state after
+the primary handle and connect hooks are ready.
+
+=item $dbh = $con->_establish_primary_dbh($purpose)
+
+=item $dbh = $con->_establish_private_dbh($purpose)
+
+Create a DBI handle, establish or reuse the dialect as appropriate, and run
+ordered connect hooks. A hook failure closes the unusable handle and rethrows.
+
+=item $con->_release_primary_epoch
+
+Release the primary handle and advance the Row epoch even when one operation
+fails.
+
+=item $con->_quarantine_reconnect_failure($error)
+
+Record the primary reconnect failure, release any replacement handle, and
+remove dialect state so partially transitioned Connections cannot be used.
+
+=item $con->_release_private_dbh($dbh, $purpose, $owner_pid)
+
+Run warning-safe disconnect hooks and release an owned aside or fork-child
+handle.
+
+=item $observation = $con->_begin_query_event
+
+=item $con->_pause_query_event($observation)
+
+=item $con->_resume_query_event($observation)
+
+=item $metadata = $con->_query_event_metadata($observation, $sql, %params)
+
+=item $con->_finish_query_event($observation, %params)
+
+Allocate timing state only when query hooks exist, produce transport-safe
+fork metadata when requested, and invoke each query hook exactly once in the
+parent process. Deferred execution pauses its timer while application code
+delays result collection.
+
+=item $bool = $con->_has_query_hooks
+
+True when this Connection needs query timing and event metadata.
+
 =item $schema = $con->_build_schema
 
 Introspects and merges the connection-local schema when autofill is enabled.
@@ -1639,6 +1837,268 @@ Introspects and merges the connection-local schema when autofill is enabled.
 Creates the first connection epoch, base RowScope, and row materializer.
 
 =cut
+
+sub _initialize_connected_state {
+    my $self = shift;
+    my $orm  = $self->{+ORM};
+
+    $self->{+ASIDES} = {};
+    $self->{+FORKS}  = {};
+
+    $self->{+DEFAULT_HANDLE_CLASS} //= $orm->default_handle_class // 'DBIx::QuickORM::Handle';
+
+    $self->{+SQL_BUILDER_CACHE}       = {};
+    $self->{+SQL_BUILDER_INSTANCES}   = {};
+    $self->{+SQL_BUILDER_OWNER_TOKEN} = [];
+    my $builder_config = $self->{+DEFAULT_SQL_BUILDER};
+    $builder_config = $orm->default_sql_builder unless defined $builder_config;
+    $builder_config //= 'Internal';
+    $self->{+DEFAULT_SQL_BUILDER} = $self->_resolve_sql_builder($builder_config);
+
+    $self->{+TRANSACTIONS} = [];
+    $self->{+SCHEMA}       = $self->_build_schema;
+    $self->{+DEDUP}        = 1                       unless defined $self->{+DEDUP};
+    $self->{+CACHE}        = $self->{+DEDUP} ? 1 : 0 unless defined $self->{+CACHE};
+    croak "Row caching requires deduplication" if $self->{+CACHE} && !$self->{+DEDUP};
+
+    $self->_initialize_rows;
+    return;
+}
+
+sub _initialize_hooks {
+    my $self = shift;
+    my $db   = $self->{+ORM}->db;
+    my %slot = (
+        on_connect    => ON_CONNECT(),
+        on_disconnect => ON_DISCONNECT(),
+        on_query      => ON_QUERY(),
+    );
+
+    for my $name (qw/on_connect on_disconnect on_query/) {
+        my $allow_sql = $name eq 'on_query' ? 0 : 1;
+        my @effective;
+        for my $source ($db, $self->{+ORM}) {
+            next unless $source->can($name);
+            my $entries = normalize_hook_list($name => $source->$name(), allow_sql => $allow_sql);
+            push @effective => @$entries;
+        }
+        my $local = normalize_hook_list($name => $self->{$slot{$name}}, allow_sql => $allow_sql);
+        push @effective => @$local;
+        $self->{$slot{$name}} = \@effective;
+    }
+    return;
+}
+
+sub _establish_primary_dbh {
+    my $self = shift;
+    my ($purpose) = @_;
+    my $dbh;
+
+    my $ok;
+    my $error;
+    {
+        local $@;
+        $ok = eval {
+            $dbh = $self->{+ORM}->db->new_dbh;
+            $self->{+DBH} = $dbh;
+
+            # Dialect construction performs all required internal setup before
+            # application connect hooks see this handle.
+            $self->{+DIALECT} = $self->_build_dialect;
+            run_connect_hooks($self->{+ON_CONNECT}, $dbh, $self->_hook_context($purpose));
+            1;
+        };
+        $error = $@;
+    }
+    unless ($ok) {
+        delete $self->{+DBH};
+        delete $self->{+DIALECT};
+        $self->_cleanup_failed_dbh($dbh, $purpose);
+        die $error;
+    }
+    delete $self->{+CONNECTION_ERROR}
+        unless $purpose eq 'reconnect';
+    return $dbh;
+}
+
+sub _establish_private_dbh {
+    my $self      = shift;
+    my ($purpose) = @_;
+    my $dbh       = $self->{+ORM}->db->new_dbh;
+
+    my $ok;
+    my $error;
+    {
+        local $@;
+        $ok = eval {
+            run_connect_hooks($self->{+ON_CONNECT}, $dbh, $self->_hook_context($purpose));
+            1;
+        };
+        $error = $@;
+    }
+    unless ($ok) {
+        $self->_cleanup_failed_dbh($dbh, $purpose);
+        die $error;
+    }
+    return $dbh;
+}
+
+sub _cleanup_failed_dbh {
+    my $self = shift;
+    my ($dbh, $purpose) = @_;
+    return unless $dbh;
+
+    my $ok;
+    my $error;
+    {
+        local $@;
+        $ok    = eval { $dbh->disconnect; 1 };
+        $error = $@;
+    }
+    warn_safely("Failed to disconnect unusable $purpose database handle after connect failure: " . stringify_safely($error))
+        unless $ok;
+    return;
+}
+
+sub _release_private_dbh {
+    my $self = shift;
+    my ($dbh, $purpose, $owner_pid) = @_;
+    return unless $dbh;
+
+    unless ($owner_pid == $$) {
+        $dbh->{InactiveDestroy} = 1;
+        return;
+    }
+
+    my ($hooks_ok, $hooks_error);
+    {
+        local $@;
+        $hooks_ok    = eval { $self->_run_disconnect_hooks($dbh, $purpose); 1 };
+        $hooks_error = $@;
+    }
+    warn_safely("Failed to run disconnect hooks for $purpose database handle: " . stringify_safely($hooks_error))
+        unless $hooks_ok;
+
+    my $ok;
+    my $error;
+    {
+        local $@;
+        $ok    = eval { $dbh->disconnect; 1 };
+        $error = $@;
+    }
+    warn_safely("Failed to disconnect $purpose database handle: " . stringify_safely($error))
+        unless $ok;
+    return;
+}
+
+sub _run_disconnect_hooks {
+    my $self = shift;
+    my ($dbh, $purpose) = @_;
+    return if ${^GLOBAL_PHASE} eq 'DESTRUCT';
+
+    my $active;
+    {
+        local $@;
+        my $ok = eval {
+            $active = $dbh->{Active} ? 1 : 0;
+            1;
+        };
+        # Cleanup cannot make a useful decision when a driver refuses to
+        # expose Active. Treat the handle as already unavailable.
+        return unless $ok;
+    }
+    return unless $active;
+
+    run_disconnect_hooks($self->{+ON_DISCONNECT}, $dbh, $self->_hook_context($purpose));
+    return;
+}
+
+sub _hook_context {
+    my $self = shift;
+    my ($purpose) = @_;
+    return {
+        dialect => $self->{+DIALECT},
+        db      => $self->{+ORM}->db,
+        purpose => $purpose,
+        pid     => $$,
+    };
+}
+
+sub _begin_query_event {
+    my $self = shift;
+    return undef unless $self->_has_query_hooks;
+    return undef if $self->{+QUERY_HOOK_ACTIVE};
+    return {duration => 0, started => time};
+}
+
+sub _pause_query_event {
+    my $self = shift;
+    my ($observation) = @_;
+    return unless $observation;
+    return unless exists $observation->{started};
+    $observation->{duration} += time - delete $observation->{started};
+    return;
+}
+
+sub _resume_query_event {
+    my $self = shift;
+    my ($observation) = @_;
+    return unless $observation;
+    $observation->{started} = time
+        unless exists $observation->{started};
+    return;
+}
+
+sub _has_query_hooks { @{$_[0]->{+ON_QUERY}} ? 1 : 0 }
+
+sub _query_event_metadata {
+    my $self = shift;
+    my ($observation, $sql) = @_;
+    return undef unless $observation;
+
+    return {
+        statement => $sql->{statement},
+        binds     => $self->_query_bind_values($sql),
+        duration  => $observation->{duration} + (exists($observation->{started}) ? time - $observation->{started} : 0),
+        pid       => $$,
+    };
+}
+
+sub _finish_query_event {
+    my $self = shift;
+    my ($observation, %params) = @_;
+    return unless $observation;
+    return if $observation->{finished}++;
+
+    my $metadata = $params{metadata} // $self->_query_event_metadata($observation, $params{sql});
+    my $event    = {
+        statement  => $metadata->{statement},
+        binds      => $metadata->{binds},
+        duration   => $metadata->{duration},
+        source     => $params{source},
+        connection => $self,
+        pid        => $metadata->{pid},
+        error      => $params{error},
+    };
+    local $self->{+QUERY_HOOK_ACTIVE} = ($self->{+QUERY_HOOK_ACTIVE} // 0) + 1;
+    run_query_hooks($self->{+ON_QUERY}, $event);
+    return;
+}
+
+sub _query_bind_values {
+    my $self = shift;
+    my ($sql) = @_;
+    my @binds;
+    for my $bind (@{$sql->{bind} // []}) {
+        my $value =
+            exists($bind->{sent_value})
+            ? $bind->{sent_value}
+            : $bind->{value};
+        $value = stringify_safely($value, 'Bind value') if defined($value) && ref($value);
+        push @binds => $value;
+    }
+    return \@binds;
+}
 
 sub _sql_builder_owner_token {
     my $self = shift;
