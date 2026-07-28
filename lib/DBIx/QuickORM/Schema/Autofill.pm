@@ -252,12 +252,6 @@ sub define_autorow {
     # column even when the column was installed by an earlier pass.
     my $columns = $self->{claimed}{$row_class} //= {};
 
-    # Relationship accessors installed during this pass. A second relationship
-    # wanting the same name in the same pass is a genuine collision; the same
-    # relationship reappearing in a later pass is already installed and simply
-    # skipped below.
-    my %links;
-
     for my $column ($table->columns) {
         my $field    = $column->name;
         my $accessor = $self->hook(field_accessor => {table => $table, name => $field, field => $field, column => $column}, $field);
@@ -283,9 +277,37 @@ sub define_autorow {
         *{"$row_class\::$accessor"} = sub { shift->field($field, @_) };
     }
 
+    $self->_define_autorow_links($row_class, $table, $columns);
+    return;
+}
+
+=pod
+
+=back
+
+=head1 PRIVATE METHODS TO GENERATE ROW ACCESSORS
+
+=over 4
+
+=item $autofill->_define_autorow_links($row_class, $table, \%column_claims)
+
+Install dynamic relationship accessors for one Table while detecting
+same-pass relationship and column collisions.
+
+=cut
+
+sub _define_autorow_links {
+    my $self = shift;
+    my ($row_class, $table, $columns) = @_;
+
+    # Relationship accessors installed during this pass. A second relationship
+    # wanting the same name in the same pass is a genuine collision; the same
+    # relationship reappearing in a later pass is already installed.
+    my %links;
     for my $link (@{$table->links}) {
-        my $to      = $link->other_table;
-        my $aliases = $link->aliases;
+        my $to               = $link->other_table;
+        my $declared_aliases = $link->aliases;
+        my $aliases          = $declared_aliases;
 
         $aliases = [$link->unique ? $to : "${to}s"] unless $aliases && @$aliases;
 
@@ -303,9 +325,24 @@ sub define_autorow {
             next if $row_class->can($accessor);
 
             $links{$accessor} = $self->_link_description($link);
-            *{"$row_class\::$accessor"} = $link->unique ? sub { shift->obtain($link) } : sub { shift->follow($link) };
+            *{"$row_class\::$accessor"} = sub {
+                my $row = shift;
+                my %lookup =
+                    @$declared_aliases
+                    ? (alias => $alias)
+                    : (
+                    table         => $link->other_table,
+                    columns       => $link->local_columns,
+                    other_columns => $link->other_columns,
+                    );
+                my $current = $row->source->resolve_link(%lookup, connection => $row->connection);
+                return $current->unique
+                    ? $row->obtain($current)
+                    : $row->follow($current);
+            };
         }
     }
+    return;
 }
 
 =pod

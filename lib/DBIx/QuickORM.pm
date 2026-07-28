@@ -36,6 +36,7 @@ my @EXPORT = qw{
      handle_class
      default_sql_builder
      qorm_debug
+     autoload_links
      on_connect
      on_disconnect
      on_query
@@ -218,27 +219,21 @@ sub quick {
     my $dialect     = delete $params{dialect};
     my $sql_builder = delete $params{default_sql_builder};
     my %hooks           = $class->_quick_hooks(\%params);
-    my ($only_tables_set, $only_tables) = (exists($params{only_tables}), delete($params{only_tables}));
-    my ($debug_set, $debug)             = (exists($params{debug}), delete($params{debug}));
+    my ($only_tables_set, $only_tables)       = (exists($params{only_tables}), delete($params{only_tables}));
+    my ($autoload_links_set, $autoload_links) = (exists($params{autoload_links}), delete($params{autoload_links}));
+    my ($debug_set, $debug)                   = (exists($params{debug}), delete($params{debug}));
     my $autorow = delete $params{autorow};            # 0 = off (default), 1 = generated namespace, or a class-name prefix
     my ($dedup_set, $cache_set) = (exists $params{dedup}, exists $params{cache});
     my $dedup       = delete $params{dedup};
     my $cache       = delete $params{cache};
     my $no_volatile = delete $params{no_volatile};    # 1 = every table, or an arrayref of table names
 
-    croak "Unknown parameter(s) to quick(): " . join(', ', sort keys %params) if keys %params;
+    $class->_validate_quick_args(\%params, $creds, $connect, $types);
 
     ($dedup, $cache, $debug) = $class->_quick_runtime_flags($dedup_set, $dedup, $cache_set, $cache, $debug_set, $debug);
 
     croak "'no_volatile' must be a true scalar (every table) or an arrayref of table names"
         if defined($no_volatile) && ref($no_volatile) && ref($no_volatile) ne 'ARRAY';
-
-    croak "quick() requires exactly one of 'credentials' or 'connect'"
-        unless (($creds ? 1 : 0) + ($connect ? 1 : 0)) == 1;
-
-    croak "'credentials' must be a hashref"  if $creds   && ref($creds) ne 'HASH';
-    croak "'connect' must be a coderef"      if $connect && ref($connect) ne 'CODE';
-    croak "'auto_types' must be an arrayref" if ref($types) ne 'ARRAY';
 
     my ($dialect_class, $db_name) = $class->_quick_detect($dialect, $creds, $connect);
 
@@ -277,8 +272,9 @@ sub quick {
         cache               => $cache,
         default_sql_builder => $sql_builder,
         %hooks,
-        ($only_tables_set ? (only_tables => normalize_table_selector($only_tables, name => 'quick() only_tables')) : ()),
-        ($debug_set       ? (debug       => $debug)                                                                : ()),
+        ($only_tables_set    ? (only_tables    => normalize_table_selector($only_tables, name => 'quick() only_tables')) : ()),
+        ($autoload_links_set ? (autoload_links => normalize_bool($autoload_links, "quick() 'autoload_links'"))           : ()),
+        ($debug_set          ? (debug          => $debug)                                                                : ()),
     );
 
     return $orm->connection;
@@ -302,6 +298,11 @@ false values.
 =item %hooks = $class->_quick_hooks(\%params)
 
 Extract and normalize ordered lifecycle and query hook lists.
+
+=item $class->_validate_quick_args(\%remaining, $credentials, $connect, $types)
+
+Validate the mutually exclusive connection source, type list, and any
+unconsumed quick-interface arguments.
 
 =back
 
@@ -346,6 +347,21 @@ sub _quick_runtime_flags {
     croak "Row caching requires deduplication"         if $cache && !$dedup;
     $debug = normalize_bool($debug, "quick() 'debug'") if $debug_set;
     return ($dedup, $cache, $debug);
+}
+
+sub _validate_quick_args {
+    my $class = shift;
+    my ($remaining, $creds, $connect, $types) = @_;
+
+    croak "Unknown parameter(s) to quick(): " . join(', ', sort keys %$remaining)
+        if keys %$remaining;
+    croak "quick() requires exactly one of 'credentials' or 'connect'"
+        unless (($creds ? 1 : 0) + ($connect ? 1 : 0)) == 1;
+    croak "'credentials' must be a hashref"  if $creds   && ref($creds) ne 'HASH';
+    croak "'connect' must be a coderef"      if $connect && ref($connect) ne 'CODE';
+    croak "'auto_types' must be an arrayref" if ref($types) ne 'ARRAY';
+
+    return;
 }
 
 sub _generate_autorow_base {
@@ -703,6 +719,14 @@ sub qorm_debug {
     my ($value) = @_;
     my $top     = $self->_in_builder(qw{orm});
     $top->{meta}->{debug} = normalize_bool($value, 'qorm_debug');
+    return;
+}
+
+sub autoload_links {
+    my $self    = shift;
+    my ($value) = @_;
+    my $top     = $self->_in_builder(qw{orm});
+    $top->{meta}->{autoload_links} = normalize_bool($value, 'autoload_links');
     return;
 }
 
@@ -1967,9 +1991,9 @@ You can also compose using databases or schemas you defined previously:
     };
 
 Used at the top level. Can contain C<db>, C<schema>, C<handle_class>,
-C<default_sql_builder>, C<qorm_debug>, C<on_connect>, C<on_disconnect>,
-C<on_query>, C<only_tables>, C<no_tables>, C<autofill>, plus C<alt>,
-C<plugin>, C<plugins>, C<meta>, and C<build_class>.
+C<default_sql_builder>, C<qorm_debug>, C<autoload_links>, C<on_connect>,
+C<on_disconnect>, C<on_query>, C<only_tables>, C<no_tables>, C<autofill>,
+plus C<alt>, C<plugin>, C<plugins>, C<meta>, and C<build_class>.
 
 =item C<< alt $VARIANT => sub { ... } >>
 
@@ -2985,6 +3009,21 @@ connections built by this ORM. Strict checking is observational: valid work
 uses the same producer and database path. When omitted, it defaults on only
 for an active, non-automated author test. The C<qorm_> prefix avoids colliding
 with commonly imported test and diagnostic functions named C<debug>.
+
+Can be nested under C<orm>.
+
+=item C<autoload_links 0>
+
+=item C<autoload_links 1>
+
+Control bounded relationship autoload for restricted schemas. It defaults on
+for a restricted connection and off otherwise. When enabled, a failed direct
+relationship traversal may load its one catalog-known target and retry once;
+it never probes an arbitrary unknown name or recursively loads a relationship
+closure.
+
+The same option is accepted by C<quick()> and
+L<DBIx::QuickORM::ORM/connect>.
 
 Can be nested under C<orm>.
 

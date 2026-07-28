@@ -694,6 +694,12 @@ sub _state {
     my %params = @_;
     return $self->{+DETACHED_STATE} if $self->{+DETACHED_STATE};
 
+    my $source = $self->{+SOURCE};
+    if ($source->can('retired_reason') && $source->retired_reason) {
+        return undef if $params{no_fatal};
+        $source->_assert_source_active;
+    }
+
     my $connection = $self->connection;
     return undef if !$connection && $params{no_fatal};
     croak "This row's connection is no longer available" unless $connection;
@@ -735,6 +741,7 @@ sub _detached { $_[0]->{+DETACHED_STATE} ? 1 : 0 }
 sub _stored_handle {
     my $self = shift;
     $self->_assert_mutable;
+    $self->_check_stale;
     $self->check_pk;
     croak "This row is not in the database yet" unless $self->is_stored;
     return $self->connection->handle($self);

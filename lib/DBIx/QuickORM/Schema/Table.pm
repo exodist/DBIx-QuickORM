@@ -35,6 +35,7 @@ use Object::HashBase qw{
     +fields_to_fetch
     +fields_to_omit
     +fields_list_all
+    <retired_reason
 };
 
 =pod
@@ -115,6 +116,11 @@ Arrayref of column names making up the primary key.
 True when this table's declared primary key is an intentional override.
 During a merge, a declared primary key that conflicts with the introspected
 one is an error unless this flag is set, in which case the declared key wins.
+
+=item retired_reason
+
+Reason this connection-local source was structurally unloaded or replaced.
+Retired sources reject later query use.
 
 =back
 
@@ -312,6 +318,31 @@ sub init {
         }
     }
 
+    $self->_validate_table_constraints($debug);
+    $self->{+UNIQUE}  //= {};
+    $self->{+LINKS}   //= [];
+    $self->{+INDEXES} //= [];
+}
+
+=pod
+
+=head1 PRIVATE METHODS TO VALIDATE TABLE METADATA
+
+=over 4
+
+=item $table->_validate_table_constraints($debug)
+
+Validate unique, index, and resolved-link container shapes after columns and
+the primary key have been checked.
+
+=back
+
+=cut
+
+sub _validate_table_constraints {
+    my $self = shift;
+    my ($debug) = @_;
+
     if (my $unique = $self->{+UNIQUE}) {
         croak "The 'unique' attribute must be a hashref${debug}" unless ref($unique) eq 'HASH';
         for my $ckey (sort keys %$unique) {
@@ -342,10 +373,7 @@ sub init {
             croak "Links must be 'DBIx::QuickORM::Link' instances, got '" . (defined($link) ? $link : 'undef') . "'${debug}";
         }
     }
-
-    $self->{+UNIQUE}  //= {};
-    $self->{+LINKS}   //= [];
-    $self->{+INDEXES} //= [];
+    return;
 }
 
 # {{{ Role::Source interface
@@ -397,8 +425,8 @@ callers skip name translation entirely when there is nothing to translate.
 
 =cut
 
-sub source_db_moniker { $_[0]->{+DB_NAME} }
-sub source_orm_name   { $_[0]->{+NAME} }
+sub source_db_moniker { $_[0]->_assert_source_active; $_[0]->{+DB_NAME} }
+sub source_orm_name   { $_[0]->_assert_source_active; $_[0]->{+NAME} }
 
 # row_class     # In HashBase at top of file
 # primary_key   # In HashBase at top of file
@@ -569,6 +597,15 @@ Internal accessor that fetches and clears the pending raw link definitions.
 
 Replace the resolved link list while a restricted Schema defers endpoints.
 
+=item $table->_retire($reason)
+
+Permanently reject later query use of this connection-local source.
+
+=item $table->_assert_source_active()
+
+Croak with the structural retirement reason when this source was unloaded or
+replaced.
+
 =item $pk = $table->_merge_primary_key($other, \%db_to_orm)
 
 Resolve the merged primary key (in ORM-name space) for C<merge>. When only
@@ -624,6 +661,19 @@ sub _replace_links {
     my ($links) = @_;
     $self->{+LINKS} = $links;
     return;
+}
+
+sub _retire {
+    my $self = shift;
+    my ($reason) = @_;
+    $self->{+RETIRED_REASON} = $reason // 'source metadata retired';
+    return;
+}
+
+sub _assert_source_active {
+    my $self = shift;
+    croak $self->{+RETIRED_REASON} if $self->{+RETIRED_REASON};
+    return 1;
 }
 
 sub _merge_primary_key {

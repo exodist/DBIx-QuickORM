@@ -28,6 +28,7 @@ use Object::HashBase qw{
     +rollback_only
     +work_started
     +savepoint
+    <loaded_sources
     +invalidations
     +invalidated_sources
     +invalidated_keys
@@ -135,6 +136,11 @@ True after database work occurs inside the scope.
 
 Database savepoint name for a real savepoint scope.
 
+=item loaded_sources
+
+Connection-local schema sources introduced by this scope, keyed by ORM name
+with C<explicit> or C<traversal> completion policy.
+
 =item invalidations
 
 Ordered source, identity, and global invalidations to publish on commit.
@@ -193,6 +199,7 @@ sub init {
     $self->{+ROWS}                = {};
     $self->{+ROW_OPERATIONS}      = 0;
     $self->{+EFFECTS}             = [];
+    $self->{+LOADED_SOURCES}      = {};
     $self->{+INVALIDATIONS}       = [];
     $self->{+INVALIDATED_SOURCES} = {};
     $self->{+INVALIDATED_KEYS}    = {};
@@ -502,8 +509,12 @@ sub closest_ancestor_state {
 
 =item $scope->invalidate_all($reason)
 
+=item $scope->retire_source($source, $reason)
+
 Invalidate cached state at source, key, or scope-wide granularity. Child
 invalidations shadow ancestors and reach the parent only after commit.
+C<retire_source> is structural instead: it invalidates local retained Rows
+and purges identity state without recording a scoped effect.
 
 =cut
 
@@ -557,6 +568,30 @@ sub invalidate_all {
     $self->{+INVALIDATED_ALL} = 1;
     $self->_invalidate_local_rows($reason, sub { 1 });
     $self->_record_invalidation({kind => 'all', reason => $reason});
+    return;
+}
+
+sub retire_source {
+    my $self = shift;
+    my ($source, $reason) = @_;
+    return unless $self->active;
+    $reason //= 'source metadata retired';
+
+    # Structural retirement must finish even when this scope is rollback-only.
+    # Do not use tombstone_identity(), whose ordinary transaction mutation
+    # contract rejects rollback-only scopes; purge_source() below removes every
+    # identity entry for the retired source in one non-scoped operation.
+    for my $row (values %{$self->{+ROWS}}) {
+        next unless $row;
+        my $state = $self->state_for($row) or next;
+        next unless $state->source == $source;
+        $state->invalidate($reason);
+    }
+
+    $self->{+IDENTITY_MAP}->purge_source($source);
+    delete $self->{+INVALIDATED_SOURCES}->{refaddr($source)};
+    @{$self->{+EFFECTS}}       = grep { !$_->{source} || $_->{source} != $source } @{$self->{+EFFECTS}};
+    @{$self->{+INVALIDATIONS}} = grep { !$_->{source} || $_->{source} != $source } @{$self->{+INVALIDATIONS}};
     return;
 }
 

@@ -31,6 +31,7 @@ use Object::HashBase qw{
     +on_disconnect
     +on_query
     <only_tables
+    <autoload_links
 
     +connection
 };
@@ -128,6 +129,11 @@ Ordered query-observer coderefs. Their events include sensitive bind values.
 An optional normalized list of exact names and C<qr//> patterns restricting
 the initial autofill scope. An empty list loads no tables.
 
+=item autoload_links
+
+Whether direct traversal may load one catalog-known target into a restricted
+schema. Defaults true for restricted connections and false otherwise.
+
 =item connection
 
 The active connection, created lazily and cached here.
@@ -187,6 +193,8 @@ sub init {
         if exists $self->{+ONLY_TABLES};
     croak "'only_tables' requires an autofilled ORM"
         if defined($self->{+ONLY_TABLES}) && !$self->{+AUTOFILL};
+    $self->{+AUTOLOAD_LINKS} = normalize_bool($self->{+AUTOLOAD_LINKS}, "ORM 'autoload_links'")
+        if exists $self->{+AUTOLOAD_LINKS};
 
     $self->{+ON_CONNECT}    = normalize_hook_list(on_connect    => $self->{+ON_CONNECT},    allow_sql => 1);
     $self->{+ON_DISCONNECT} = normalize_hook_list(on_disconnect => $self->{+ON_DISCONNECT}, allow_sql => 1);
@@ -224,29 +232,36 @@ sub db {
 
 =item $con = $orm->connect(only_tables => \@names_or_patterns)
 
+=item $con = $orm->connect(autoload_links => 0|1)
+
 Builds and returns a new unmanaged L<DBIx::QuickORM::Connection> for this ORM.
-The optional settings override this ORM's debug default or initial table
-restriction for that connection only. C<only_tables> accepts exact names,
-C<qr//> patterns, an empty arrayref for no tables, or sole C<undef>/C<*> for
-the unrestricted default. The ORM does not retain this connection, so the
-ORM's own C<disconnect> and C<reconnect> methods do not affect it. Croaks when
-no database has been set or an unknown option is supplied.
+The optional settings override this ORM's debug default, initial table
+restriction, or bounded relationship-autoload policy for that connection
+only. C<only_tables> accepts exact names, C<qr//> patterns, an empty arrayref
+for no tables, or sole C<undef>/C<*> for the unrestricted default. The ORM
+does not retain this connection, so the ORM's own C<disconnect> and
+C<reconnect> methods do not affect it. Croaks when no database has been set or
+an unknown option is supplied.
 
 =cut
 
 sub connect {
     my $self = shift;
     croak "connect() arguments must be key/value pairs" if @_ % 2;
-    my %options         = @_;
-    my $debug_set       = exists $options{debug};
-    my $debug           = delete $options{debug};
-    my $only_tables_set = exists $options{only_tables};
-    my $only_tables     = delete $options{only_tables};
+    my %options            = @_;
+    my $debug_set          = exists $options{debug};
+    my $debug              = delete $options{debug};
+    my $only_tables_set    = exists $options{only_tables};
+    my $only_tables        = delete $options{only_tables};
+    my $autoload_links_set = exists $options{autoload_links};
+    my $autoload_links     = delete $options{autoload_links};
     croak "Unknown parameter(s) to connect(): " . join(', ' => sort keys %options)
         if keys %options;
     $debug       = normalize_bool($debug, "connect() 'debug'") if $debug_set;
     $only_tables = normalize_table_selector($only_tables, name => "connect() 'only_tables'")
         if $only_tables_set;
+    $autoload_links = normalize_bool($autoload_links, "connect() 'autoload_links'")
+        if $autoload_links_set;
     croak "connect() 'only_tables' requires an autofilled ORM"
         if defined($only_tables) && !$self->{+AUTOFILL};
 
@@ -257,6 +272,8 @@ sub connect {
         debug       => $debug_set       ? $debug       : $self->{+DEBUG},
         only_tables => $only_tables_set ? $only_tables : $self->{+ONLY_TABLES},
     );
+    $params{autoload_links} = $autoload_links_set ? $autoload_links : $self->{+AUTOLOAD_LINKS}
+        if $autoload_links_set || defined $self->{+AUTOLOAD_LINKS};
 
     $params{+DEFAULT_HANDLE_CLASS} = $self->{+DEFAULT_HANDLE_CLASS};
     my $builder = $self->{+DEFAULT_SQL_BUILDER};

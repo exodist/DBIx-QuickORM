@@ -66,7 +66,8 @@ Hashref mapping each component alias to its sub-row.
 
 =item by_source
 
-Hashref mapping each source name to an arrayref of its sub-rows.
+Hashref mapping each component's authoritative Schema key to an arrayref of
+its sub-rows.
 
 =back
 
@@ -86,7 +87,11 @@ sub init {
         my $source = $item->{+SOURCE};
         my $row    = $con->_row_select(scope => $scope, source => $source, fetched => $item->{data});
         $self->{+BY_ALIAS}->{$item->{as}} = $row;
-        push @{$self->{+BY_SOURCE}->{$source->source_orm_name} //= []} => $row;
+
+        # Keyed by the authoritative Schema key so by_source() accepts the
+        # same names Schema lookup does, even when a key differs from the
+        # Table object's own name.
+        push @{$self->{+BY_SOURCE}->{$join->_component_key($source)} //= []} => $row;
     }
 
     return;

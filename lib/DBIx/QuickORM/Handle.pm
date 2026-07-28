@@ -666,7 +666,7 @@ sub _join {
         # contain colons but link names might.
         ($params{from}, $link) = ($1, $2) if defined($link) && !ref($link) && $link =~ m/^(.+?)\:(.+)$/;
 
-        $link = $source->resolve_link($link, %params);
+        $link = $source->resolve_link($link, %params, connection => $self->{+CONNECTION});
     }
 
     my $join;

@@ -112,7 +112,8 @@ sub new_orm {
         db       => $params{db} // new_db(),
         schema   => $params{schema},
         autofill => $params{autofill} // DBIx::QuickORM::Schema::Autofill->new,
-        (exists($params{only_tables}) ? (only_tables => $params{only_tables}) : ()),
+        (exists($params{only_tables})    ? (only_tables    => $params{only_tables})    : ()),
+        (exists($params{autoload_links}) ? (autoload_links => $params{autoload_links}) : ()),
     );
 }
 
@@ -174,12 +175,12 @@ subtest exact_alias_and_pending_links => sub {
     ok($schema->table_is_deferred('users'),  'physical spelling reaches the same deferred table');
     like(
         dies { $schema->table('member') },
-        qr/known but was not loaded by this restricted schema/,
+        qr/known but is not loaded.*load_tables/,
         'schema lookup distinguishes a known unloaded table',
     );
     like(
         dies { $con->handle('users') },
-        qr/known but was not loaded by this restricted schema/,
+        qr/known but is not loaded.*load_tables/,
         'connection lookup preserves the restricted diagnostic',
     );
     like(
@@ -219,6 +220,7 @@ subtest schema_key_is_the_declared_orm_name => sub {
     is($table->name,                           'internal_users', 'the Table object retains its independent name attribute');
     is($table->db_name,                        'users',          'the selected declaration retains its physical name');
     is($schema->maybe_table('internal_users'), undef,            'the Table name does not replace the authoritative Schema key');
+    ref_is($con->source('users'), $table, 'the unique physical spelling resolves to the Schema-keyed declaration');
 };
 
 subtest patterns_views_and_temporary_relations => sub {
@@ -315,10 +317,19 @@ subtest misses_autoskip_and_constructor_overrides => sub {
     );
 
     my $quick = DBIx::QuickORM->quick(
-        credentials => {dsn => $dsn, attrs => {PrintError => 0}},
-        only_tables => ['users'],
+        credentials    => {dsn => $dsn, attrs => {PrintError => 0}},
+        only_tables    => ['users'],
+        autoload_links => 0,
     );
     is(table_names($quick->schema), ['users'], 'quick() accepts only_tables');
+    ok(!$quick->autoload_links, 'quick() accepts autoload_links');
+
+    my $autoload_default = new_orm(only_tables => ['posts']);
+    ok($autoload_default->connection->autoload_links, 'restricted connections enable bounded traversal by default');
+    ok(
+        !$autoload_default->connect(autoload_links => 0)->autoload_links,
+        'connect() can override the traversal default without mutating the ORM',
+    );
 };
 
 {
@@ -376,12 +387,14 @@ subtest one_catalog_and_filtered_construction => sub {
         db 'restricted';
         autofill;
         no_tables;
+        autoload_links 0;
     };
 }
 
 subtest dsl_contract => sub {
     my $empty = Local::Restricted::DSL->can('orm')->('empty')->connection;
     is(table_names($empty->schema), [], 'no_tables is the unambiguous empty DSL scope');
+    ok(!$empty->autoload_links, 'autoload_links is available in the ORM DSL');
     like(
         dies { Local::Restricted::DSL->can('only_tables')->() },
         qr/requires at least one.*use no_tables/,

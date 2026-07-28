@@ -63,13 +63,16 @@ There are two distinct "reconnect" operations, and they behave differently.
     $con->reconnect;
 
 This swaps out the underlying C<DBI> handle for a fresh one B<on the same
-connection object>. The schema and C<$con> reference remain valid, but
-reconnect starts a new Row epoch. Rows and unfinished iterators from the old
-epoch cannot observe data through the new handle. Reconnect croaks while a
-managed transaction is active. The Connection's C<debug> setting is fixed for
-its lifetime and survives this in-place reconnect. The complete transition is
-guarded: failure while releasing the old handle, establishing the replacement,
-or rebinding SQL builders leaves the Connection unavailable with the original
+connection object>. The original permanent schema and C<$con> reference
+remain valid, but reconnect starts a new Row epoch. Rows and unfinished
+iterators from the old epoch cannot observe data through the new handle.
+Session-local relations and relations discovered after the initial schema
+snapshot are retired because they may not exist in the new database session.
+Reconnect croaks while a managed transaction is active. The Connection's
+C<debug> setting is fixed for its lifetime and survives this in-place
+reconnect. The complete transition is guarded: failure while releasing the old
+handle, establishing the replacement, retiring session-local metadata, or
+rebinding SQL builders leaves the Connection unavailable with the original
 error. The guard is active before old-handle disconnect hooks run; lifecycle
 hooks must use their supplied C<$dbh> and C<$context> rather than managed
 database operations. Pure construction of objects such as Handles does not

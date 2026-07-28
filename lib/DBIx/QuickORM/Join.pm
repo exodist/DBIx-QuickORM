@@ -153,8 +153,8 @@ sub init {
     $self->{+COMPONENTS} //= {};
 
     my $first = $self->{+JOIN_AS}++;
-    push @{$self->{+ORDER}}                                               => $first;
-    push @{$self->{+LOOKUP}->{$self->{+PRIMARY_SOURCE}->source_orm_name}} => $first;
+    push @{$self->{+ORDER}}                                                     => $first;
+    push @{$self->{+LOOKUP}->{$self->_component_key($self->{+PRIMARY_SOURCE})}} => $first;
     $self->{+COMPONENTS}->{$first} = {table => $self->{+PRIMARY_SOURCE}, as => $first};
 
     $self->{+ROW_CLASS} //= 'DBIx::QuickORM::Join::Row';
@@ -518,6 +518,11 @@ sub _join_params {
 
 Normalize and validate a join type.
 
+=item $key = $join->_component_key($source)
+
+The authoritative Schema key for a component source, so the component lookup
+shares one namespace with Schema lookups and Link endpoints.
+
 =item $alias = $join->_join_alias($requested)
 
 Validate or allocate an unused component alias.
@@ -556,6 +561,22 @@ sub _join_type {
     return $type;
 }
 
+sub _component_key {
+    my $self = shift;
+    my ($source) = @_;
+
+    # The authoritative Schema key for a component, so LOOKUP shares one
+    # namespace with Schema lookups and Link endpoints. The db_name spelling
+    # is the fallback for a source object that is not installed by identity
+    # (it is unique per Schema); the object's own name is last-resort only.
+    my $schema = $self->{+SCHEMA};
+    my $key    = $schema->_schema_key_for_source($source);
+    $key //= $schema->_canonical_table_spelling($source->db_name)
+        if $source->can('db_name');
+    $key //= $source->source_orm_name;
+    return $key;
+}
+
 sub _join_alias {
     my $self = shift;
     my ($as) = @_;
@@ -563,7 +584,7 @@ sub _join_alias {
     croak "Join alias '$as' may not contain a '.' (it delimits alias.field references)"
         if defined($as) && index($as, '.') >= 0;
 
-    until ($as) {
+    until (defined $as) {
         my $try = $self->{+JOIN_AS}++;
         next if $self->{+COMPONENTS}->{$try};
         $as = $try;
@@ -588,7 +609,7 @@ sub _linked_join_target {
     my $self = shift;
     my ($link, $from) = @_;
 
-    if ($from && !$self->{+COMPONENTS}->{$from}) {
+    if (defined($from) && !$self->{+COMPONENTS}->{$from}) {
         my $check = $self->{+LOOKUP}->{$from};
         croak "'$from' is not defined" unless $check && @$check;
         croak "'$from' source has multiple aliases: " . join(', ' => @$check)
@@ -596,7 +617,10 @@ sub _linked_join_target {
         ($from) = @$check;
     }
 
-    unless ($from) {
+    unless (defined $from) {
+        # Link endpoints and the component lookup are both keyed by
+        # authoritative Schema keys, so this resolution stays in one
+        # namespace even when a key differs from the Table object's name.
         my $local_table = $link->local_table;
         my $aliases     = $self->{+LOOKUP}->{$local_table};
 
@@ -605,7 +629,7 @@ sub _linked_join_target {
         if ($aliases && @$aliases == 1) {
             $from = $aliases->[0];
         }
-        elsif ($local_table eq $self->{+PRIMARY_SOURCE}->name) {
+        elsif ($local_table eq $self->_component_key($self->{+PRIMARY_SOURCE})) {
             $from = $self->{+ORDER}->[0];
         }
         else {
@@ -620,7 +644,7 @@ sub _cross_join_target {
     my $self = shift;
     my ($table) = @_;
 
-    croak "A 'table' is required for a link-less CROSS join" unless $table;
+    croak "A 'table' is required for a link-less CROSS join" unless defined $table;
     my $joined = blessed($table) ? $table : $self->schema->table($table);
     croak "A CROSS join table must be a table source, got a " . (blessed($joined) || ref($joined) || 'non-object')
         unless blessed($joined) && $joined->isa('DBIx::QuickORM::Schema::Table');
@@ -642,7 +666,7 @@ sub _join {
 
     push @{$self->{+ORDER}} => $as;
 
-    push @{$self->{+LOOKUP}->{$joined->source_orm_name}} => $as;
+    push @{$self->{+LOOKUP}->{$self->_component_key($joined)}} => $as;
 
     $self->{+COMPONENTS}->{$as} = {
         as    => $as,

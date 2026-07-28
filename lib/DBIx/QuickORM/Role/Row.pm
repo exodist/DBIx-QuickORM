@@ -349,7 +349,7 @@ sub follow {
     my $self = shift;
     my ($link) = @_;
 
-    $link = $self->source->resolve_link($link);
+    $link = $self->source->resolve_link($link, connection => $self->connection);
 
     my @pairs;
     my $pending = $self->raw_pending_fields;
@@ -389,7 +389,7 @@ sub obtain {
     my $self = shift;
     my ($link) = @_;
 
-    $link = $self->source->resolve_link($link);
+    $link = $self->source->resolve_link($link, connection => $self->connection);
     croak "The specified link does not point to a unique row" unless $link->unique;
 
     $self->follow($link)->one;
@@ -415,7 +415,7 @@ sub siblings {    # This includes the original
         $fields = $link_or_fields;
     }
     else {
-        my $link = $self->source->resolve_link($link_or_fields);
+        my $link = $self->source->resolve_link($link_or_fields, connection => $self->connection);
         $fields = $link->local_columns;
     }
 

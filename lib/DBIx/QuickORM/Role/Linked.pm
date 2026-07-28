@@ -99,6 +99,8 @@ dimension, pass it by keyword instead:
 
 C<alias> and C<table> resolve standalone; C<columns> (or a precomputed
 C<key>) is scoped to a table, so pass it together with C<table>.
+C<other_columns> may further disambiguate relationships that share the same
+local table, destination table, and local columns.
 
 =back
 
@@ -106,6 +108,7 @@ C<key>) is scoped to a table, so pass it together with C<table>.
 
 sub resolve_link {
     my $self = shift;
+    $self->_assert_source_active if $self->can('_assert_source_active');
 
     my %params;
     if (@_ % 2) {
@@ -122,7 +125,7 @@ sub resolve_link {
     my $spec = $params{spec};
     return $spec if $spec && blessed($spec) && $spec->isa('DBIx::QuickORM::Link');
 
-    if ($params{from}) {
+    if (defined $params{from}) {
         my $s = $self->from($params{from});
         return $s->resolve_link($spec, %params) if $s;
     }
@@ -133,7 +136,12 @@ sub resolve_link {
         connection => $params{connection} // $self->connection,
     ) if ref $spec;
 
-    my $found = $self->_link_from_name(%params) or croak "Could not resolve link";
+    my $found = $self->_link_from_name(%params);
+    if (!$found && $params{connection}) {
+        $params{connection}->_autoload_link($self, %params);
+        $found = $self->_link_from_name(%params);
+    }
+    croak "Could not resolve link" unless $found;
 
     return $found unless ref($found) eq 'ARRAY';
     return $found->[0] if @$found == 1;
@@ -157,8 +165,6 @@ Look a link up in the cached indexes by table, alias, key, or columns,
 building the indexes on first use. Returns a single link, an arrayref of
 candidates, or undef.
 
-=back
-
 =cut
 
 sub _link_from_name {
@@ -169,15 +175,12 @@ sub _link_from_name {
     $cache = $self->{+LINKS} = {CACHE_ID() => "$self"} unless $cache && $cache->{+CACHE_ID} eq "$self";
 
     unless ($cache->{+BUILT}) {
-        # Merge only true duplicates -- links that share local_table, other_table
-        # AND key (e.g. the same table's link appearing twice in a self-join, or
-        # links repeated across a join's components). Two links to the same
-        # target via same-named columns from *different* local tables (common
-        # audit/address_id columns across joined tables) are distinct
-        # relationships; Link::merge would croak on them, so they stay separate.
+        # Merge only true duplicates. Both sides' columns are part of the
+        # relationship: reverse links for two foreign keys can share their
+        # local columns while pointing at distinct columns on the same table.
         my %merged;
         for my $l (sort { $a->local_table cmp $b->local_table || $a->other_table cmp $b->other_table || $a->key cmp $b->key } @{$self->links}) {
-            my $fk = join("\0" => $l->local_table, $l->other_table, $l->key);
+            my $fk = join("\0" => $l->local_table, $l->other_table, $l->key, column_key(@{$l->other_columns}));
             my $f  = $merged{$fk};
             $merged{$fk} = $f ? $f->merge($l) : $l;
         }
@@ -203,28 +206,60 @@ sub _link_from_name {
         $cache->{+BUILT} = 1;
     }
 
-    my $spec    = $params{spec};
-    my $table   = $params{table};
-    my $alias   = $params{alias};
-    my $columns = $params{columns};
-    my $key     = $params{key} //= $columns ? column_key(@$columns) : undef;
+    my $spec          = $params{spec};
+    my $table         = $params{table};
+    my $alias         = $params{alias};
+    my $columns       = $params{columns};
+    my $key           = $params{key} //= $columns ? column_key(@$columns) : undef;
+    my $other_columns = $params{other_columns};
+
+    # Table names are Schema keys and aliases are caller strings; either may
+    # be a falsey string such as '0', so presence tests are defined-ness
+    # tests, never truthiness.
+    my $has_spec  = defined $spec;
+    my $has_table = defined $table;
+    my $has_alias = defined $alias;
+    my $has_key   = defined $key;
 
     my $out;
-    $out //= $cache->{+BY_TABLE_ALIAS}->{$table}->{$alias} if $table && $alias;
-    $out //= $cache->{+BY_TABLE_ALIAS}->{$table}->{$spec}  if $table && $spec  && !$alias;
-    $out //= $cache->{+BY_TABLE_ALIAS}->{$spec}->{$alias}  if $spec  && $alias && !$table;
+    $out //= $cache->{+BY_TABLE_ALIAS}->{$table}->{$alias} if $has_table && $has_alias;
+    $out //= $cache->{+BY_TABLE_ALIAS}->{$table}->{$spec}  if $has_table && $has_spec  && !$has_alias;
+    $out //= $cache->{+BY_TABLE_ALIAS}->{$spec}->{$alias}  if $has_spec  && $has_alias && !$has_table;
 
-    $out //= $cache->{+BY_TABLE_KEY}->{$table}->{$key}  if $table && $key;
-    $out //= $cache->{+BY_TABLE_KEY}->{$spec}->{$key}   if $key   && $spec && !$table;
-    $out //= $cache->{+BY_TABLE_KEY}->{$table}->{$spec} if $table && $spec && !$key;
+    $out //= $cache->{+BY_TABLE_KEY}->{$table}->{$key}  if $has_table && $has_key;
+    $out //= $cache->{+BY_TABLE_KEY}->{$spec}->{$key}   if $has_key   && $has_spec && !$has_table;
+    $out //= $cache->{+BY_TABLE_KEY}->{$table}->{$spec} if $has_table && $has_spec && !$has_key;
 
-    $out //= $cache->{+BY_ALIAS}->{$alias} if $alias;
-    $out //= $cache->{+BY_ALIAS}->{$spec}  if $spec && !$alias;
+    $out //= $cache->{+BY_ALIAS}->{$alias} if $has_alias;
+    $out //= $cache->{+BY_ALIAS}->{$spec}  if $has_spec && !$has_alias;
 
-    $out //= $cache->{+BY_TABLE}->{$table} if $table;
-    $out //= $cache->{+BY_TABLE}->{$spec}  if $spec && !$table;
+    $out //= $cache->{+BY_TABLE}->{$table} if $has_table;
+    $out //= $cache->{+BY_TABLE}->{$spec}  if $has_spec && !$has_table;
+
+    if ($out && $other_columns) {
+        my $other_key = column_key(@$other_columns);
+        my @found     = grep { column_key(@{$_->other_columns}) eq $other_key } ref($out) eq 'ARRAY' ? @$out : ($out);
+        $out = @found > 1 ? \@found : $found[0];
+    }
 
     return $out;
+}
+
+=pod
+
+=item $source->_reset_link_cache
+
+Discard the derived link indexes so the next resolution rebuilds them from
+the current link list.
+
+=back
+
+=cut
+
+sub _reset_link_cache {
+    my $self = shift;
+    delete $self->{+LINKS};
+    return;
 }
 
 1;

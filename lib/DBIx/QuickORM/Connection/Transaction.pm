@@ -41,6 +41,7 @@ use Object::HashBase qw{
     +retryable
     <pid
     <rollback_reason
+    <loaded_sources
 };
 
 =pod
@@ -165,6 +166,11 @@ Process that created this transaction facade.
 
 Reason supplied to an explicit C<rollback>, if any.
 
+=item loaded_sources
+
+Connection-local schema sources introduced by this boundary, keyed by name
+with C<explicit> or C<traversal> completion policy. Internal use only.
+
 =back
 
 =head1 PUBLIC METHODS
@@ -214,6 +220,7 @@ sub init {
     $self->{+STATUS}    = 'active';
     $self->{+RETRYABLE} = 0;
     $self->{+PID}       = $$;
+    $self->{+LOADED_SOURCES} //= {};
 
     $self->{+ON_SUCCESS}       = [$self->{+ON_SUCCESS}]       if 'CODE' eq ref($self->{+ON_SUCCESS});
     $self->{+ON_FAILURE}       = [$self->{+ON_FAILURE}]       if 'CODE' eq ref($self->{+ON_FAILURE});
@@ -691,7 +698,22 @@ sub _build_finalizer {
         return unless $class->_claim_finalization($connection, $txn, $scope, \$ran);
         my ($outcome, $plan) = $class->_classify_outcome($connection, $boundary, $scope, $txn, $body_ok, \@records);
         $class->_apply_scope_outcome($connection, $boundary, $scope, $outcome, $plan);
-        my $parent = $class->_pop_boundary($connection, $txn, $scope);
+        my $parent_scope = $scope->parent;
+        my $parent       = $class->_pop_boundary($connection, $txn, $scope);
+        my ($schema_ok, $schema_error);
+        {
+            local $@;
+            $schema_ok = eval {
+                $connection->_schema_txn_outcome($scope, $parent_scope, $outcome, $boundary->{mode});
+                1;
+            };
+            $schema_error = $@;
+        }
+        push @records => $class->_error_record(
+            value     => $schema_error,
+            phase     => 'cleanup',
+            operation => 'schema_cleanup',
+        ) unless $schema_ok;
         $class->_run_outcome_callbacks($boundary, $txn, $parent, $outcome, \@records);
 
         my $has_body_error  = grep { $_->{phase} eq 'body' } @records;
@@ -905,7 +927,7 @@ sub _primary_error_record {
     croak "Error records must be a non-empty arrayref"
         unless ref($records) eq 'ARRAY' && @$records;
 
-    my @superseding = grep { $_->{phase} =~ m{\A(?:alignment|scope|boundary|recovery)\z} } @$records;
+    my @superseding = grep { $_->{phase} =~ m{\A(?:alignment|scope|boundary|recovery|cleanup)\z} } @$records;
     return $superseding[-1] if @superseding;
 
     my ($body) = grep { $_->{phase} eq 'body' } @$records;

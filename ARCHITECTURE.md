@@ -192,8 +192,9 @@ run, so callbacks use their supplied DBH and context rather than managed
 database operations. Pure construction of objects such as Handles does not
 access the database and is not guarded. Releasing the old handle always ends
 its Row epoch, even when a disconnect hook or driver teardown fails.
-Establishing the replacement and rebinding owned SQL builders then complete in
-the same guarded transition. Failure at any point removes any installed
+Establishing the replacement, retiring session-local schema facts, and
+rebinding owned SQL builders then complete in the same guarded transition.
+Failure at any point removes any installed
 replacement handle and dialect, preserves the primary error, and quarantines
 the Connection until an explicit `reconnect` succeeds.
 
@@ -858,10 +859,10 @@ reconnect, abandons any in-progress async query (it ran on the dead handle),
 and clears the aside/forked registries — those queries hold their own private
 connections but belong to the pre-reconnect (possibly pre-fork) state.
 The old Row epoch ends even if releasing its handle reports an error.
-Replacement-handle setup and SQL-builder rebinding are one guarded transition;
-any failure releases the replacement, removes its dialect, preserves the
-primary error, and leaves only a later explicit reconnect able to restore the
-Connection.
+Replacement-handle setup, session-local schema retirement, and SQL-builder
+rebinding are one guarded transition; any failure releases the replacement,
+removes its dialect, preserves the primary error, and leaves only a later
+explicit reconnect able to restore the Connection.
 
 ## Addendum: Transaction finalize is recoverable until it succeeds
 
@@ -1391,9 +1392,12 @@ database operation.
 
 Raw writes cannot be detected automatically. `Row::invalidate`, connection
 source/key invalidation, and connection-wide `clear_row_cache` are retained.
-Invalidation is a scoped effect: commit publishes it and rollback discards it.
-Source and global invalidation reach existing local and ancestor identities,
-including identities for which the child had not yet created state.
+Write-driven invalidation is a scoped effect: commit publishes it and rollback
+discards it. Source and global invalidation reach existing local and ancestor
+identities, including identities for which the child had not yet created
+state. Explicit schema unload source retirement is a separate non-scoped
+structural operation described below; rollback cannot resurrect a source
+object removed from the connection schema.
 
 ### Joins
 
@@ -1806,3 +1810,88 @@ was excluded remain pending until both endpoints are available. Ordinary
 lookup distinguishes such a known unloaded endpoint from a true unknown
 name. Initial restricted construction does not itself grow or refresh the
 Schema; those operations are explicit Connection lifecycle APIs.
+
+## Addendum: Explicit connection-local schema lifecycle
+
+`load_tables` grows a connection schema without replacing its Connection.
+Exact names are idempotent when already loaded and otherwise select from the
+retained catalog or perform one live catalog probe, which permits newly
+created permanent tables/views and temporary tables/views. Regular
+expressions expand only the retained initial catalog. Every subset is selected
+from introspection results by physical `db_name`, merged with its pristine
+declaration, and integrated through the same canonical link and autorow path.
+Each physical relation may have only one ORM Table declaration; Schema
+construction and later table addition reject duplicate `db_name` ownership.
+Exact loading accepts either that declaration's authoritative Schema key or
+its unique physical name, and unloading plus later loading preserves that key
+independently of the Table object's `name`.
+Loading never recursively expands a relationship closure.
+
+`load_all` loads every remaining non-autoskipped initial-catalog relation and
+then requires all direct links to resolve before discarding restricted state.
+A failure retains restricted state so the caller can correct the database or
+configuration and retry. The Dialect owns a narrow schema-cache reset seam for
+memoized facts such as trigger catalogs; there is no general statement-cache
+flush.
+
+When `autoload_links` is enabled—by default only for an initially restricted
+Connection—the shared direct-link resolver may load one omitted,
+catalog-known target and retry once. It never probes an arbitrary unknown
+traversal spelling, loads a relationship closure, or affects ordinary table
+lookup and enumeration. An exact autoskipped target fails explicitly.
+
+`unload_tables` is metadata-only. It removes a source and dependent resolved
+links, retains definitions as pending where applicable, purges that exact
+source from every live Row identity map, and permanently retires the old
+source object. Retained Rows and Handles therefore report the structural
+unload reason and cannot attach to a later Table object with the same name.
+The complete retirement batch is preflighted against an independent candidate
+Schema before live Table objects or identity maps are changed. Link rebuilding
+and autorow planning must both succeed before the live transition is
+published.
+Unloading does not remove package-global methods already published by
+`autorow`; unload followed by another load is not a supported hot-schema
+refresh mechanism.
+Generated relationship accessors resolve their current Link dynamically by
+both sides' columns (or by an explicit alias), so an accessor cannot retain a
+removed Link object and distinct foreign keys are not collapsed merely because
+their local columns match.
+
+Schema growth is additive. Metadata for an already loaded relation is not
+re-introspected or replaced in place. Schema changes normally accompany Perl
+code changes and require a process restart; migration code establishes a fresh
+application lifecycle after its DDL completes. Temporary tables and views use
+distinct names rather than shadowing loaded permanent relations.
+
+Managed transactions permit only exact additive loading. Every source records
+the policy by which it first entered the transaction lineage. An explicit
+load promotes across committed savepoints but is unconditionally unloaded at
+outer completion. A source introduced by bounded traversal promotes across
+savepoints and survives outer commit, because successful traversal may have
+returned Rows or Handles, but unloads on rollback. A later traversal does not
+change an explicit source's policy. Pattern loading, `load_all`, and unloading
+a pre-existing source are prohibited inside a managed transaction.
+Structural retirement is non-scoped and occurs even as a RowScope is being
+discarded. Rollback cleanup also removes post-snapshot discovery facts and
+source-owned relationship definitions learned only within that failed
+boundary, leaving long-lived schema metadata unchanged. Successful completion
+retains relationships learned from the committed database as deferred facts.
+Application-declared relationships survive both rollback and reconnect as
+deferred facts; only discoveries owned by the failed boundary or former
+database session are discarded. An unexpected bookkeeping failure after a
+database boundary has resolved reports the already confirmed commit or
+rollback outcome rather than implying that the database operation failed.
+
+In-place reconnect preserves the original permanent Schema and restricted
+catalog while retiring every dialect-identified connection-local loaded
+source and every source discovered by an exact post-snapshot probe. Temporary
+facts are removed from the retained catalog, so later exact loading probes the
+new database session. When an application declaration still relates a
+retired session-local source to a surviving source, that endpoint remains
+known but unloaded and the Schema becomes restricted. An explicit
+`load_tables` call must validate that endpoint against the current session,
+but only a successful `load_all` completes and clears the restricted state. An
+unlinked session-local retirement does not make an otherwise eager Schema
+restricted. ORM-level reconnect still creates a new Connection from the ORM's
+configured initial restriction. Schema catalog reads use the primary handle
+and inherit the database's own transaction visibility rules.

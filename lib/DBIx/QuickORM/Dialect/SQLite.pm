@@ -196,9 +196,10 @@ sub dsn { my $self_or_class = shift; $self_or_class->_dsn_dbname_only(@_) }
 # {{{ Schema Builder Code
 ###############################################################################
 
-my %TABLE_TYPES = (
-    'table' => 'DBIx::QuickORM::Schema::Table',
-    'view'  => 'DBIx::QuickORM::Schema::View',
+# sqlite_master.type spelled as the normalized catalog vocabulary.
+my %CATALOG_TYPES = (
+    'table' => 'table',
+    'view'  => 'view',
 );
 
 # Permanent and temporary schema catalogs. A temporary object shadows a
@@ -244,12 +245,18 @@ sub table_catalog_from_db {
             next if $name =~ m/^sqlite_/;
             push @catalog => {
                 db_name => $name,
-                type    => $type,
+                type    => $CATALOG_TYPES{lc($type)} // 'table',
                 is_temp => $is_temp,
             };
         }
     }
     return \@catalog;
+}
+
+sub clear_schema_cache {
+    my $self = shift;
+    delete $self->{+ALL_TRIGGERS};
+    return;
 }
 
 sub build_tables_from_db {
@@ -285,7 +292,7 @@ sub build_tables_from_db {
         my $identity_col = $self->_rowid_alias_from($xinfo, $all_ddl->{$temp}{$tname});
 
         my $table = {name => $tname, db_name => $tname, is_temp => $temp};
-        my $class = $TABLE_TYPES{lc($type)} // 'DBIx::QuickORM::Schema::Table';
+        my $class = $self->_relation_class_for_type($type);
         $params{autofill}->hook(pre_table => {table => $table, class => \$class});
 
         $table->{columns} = $self->build_columns_from_db($tname, %params, column_rows => $xinfo, identity_col => $identity_col);

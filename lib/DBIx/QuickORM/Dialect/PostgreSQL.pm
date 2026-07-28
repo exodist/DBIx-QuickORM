@@ -238,16 +238,12 @@ sub db_version {
 # {{{ Schema Builder Code
 ###############################################################################
 
-my %TABLE_TYPES = (
-    'BASE TABLE'      => 'DBIx::QuickORM::Schema::Table',
-    'VIEW'            => 'DBIx::QuickORM::Schema::View',
-    'LOCAL TEMPORARY' => 'DBIx::QuickORM::Schema::Table',
-);
-
-my %TEMP_TYPES = (
-    'BASE TABLE'      => 0,
-    'VIEW'            => 0,
-    'LOCAL TEMPORARY' => 1,
+# information_schema.tables.table_type mapped to the normalized catalog
+# vocabulary plus the temporariness it implies.
+my %CATALOG_TYPES = (
+    'BASE TABLE'      => {type => 'table', is_temp => 0},
+    'VIEW'            => {type => 'view',  is_temp => 0},
+    'LOCAL TEMPORARY' => {type => 'table', is_temp => 1},
 );
 
 =pod
@@ -295,16 +291,23 @@ sub table_catalog_from_db {
     while (my ($tname, $type, $tschema) = $sth->fetchrow_array) {
         my $cur = $found{$tname};
         next if $cur && $rank{$cur->{schema}} <= $rank{$tschema};
+        my $facts = $CATALOG_TYPES{$type} // {type => 'table', is_temp => 0};
         $found{$tname} = {
             db_name     => $tname,
-            type        => $type,
+            type        => $facts->{type},
             schema      => $tschema,
             schema_rank => $rank{$tschema},
-            is_temp     => $TEMP_TYPES{$type} // 0,
+            is_temp     => $facts->{is_temp},
         };
     }
 
     return [map { $found{$_} } sort keys %found];
+}
+
+sub clear_schema_cache {
+    my $self = shift;
+    delete $self->{+ALL_TRIGGERS};
+    return;
 }
 
 sub build_tables_from_db {
@@ -340,7 +343,7 @@ sub build_tables_from_db {
         my $tschema = $entry->{schema};
 
         my $table = {name => $tname, db_name => $tname, is_temp => $entry->{is_temp}};
-        my $class = $TABLE_TYPES{$type} // 'DBIx::QuickORM::Schema::Table';
+        my $class = $self->_relation_class_for_type($type);
 
         $params{autofill}->hook(pre_table => {table => $table, class => \$class});
 

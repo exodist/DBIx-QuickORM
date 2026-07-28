@@ -14,7 +14,11 @@ use DBIx::QuickORM::Util::Hooks qw{
     run_disconnect_hooks
     run_query_hooks
 };
-use DBIx::QuickORM::Util::TableSelector qw/select_table_catalog/;
+use DBIx::QuickORM::Util::TableSelector qw{
+    normalize_table_selector
+    select_table_catalog
+    table_is_skipped
+};
 use DBIx::QuickORM::Handle;
 use DBIx::QuickORM::Connection::Transaction;
 use DBIx::QuickORM::Connection::Rows;
@@ -54,8 +58,10 @@ use Object::HashBase qw{
     +on_disconnect
     +on_query
     +query_hook_active
-    +reconnecting
     <only_tables
+    <autoload_links
+    +initial_tables
+    +reconnecting
 };
 
 =pod
@@ -195,6 +201,10 @@ These accessors return fresh arrayrefs; use C<add_query_hook> to append.
 
 The normalized initial table restriction inherited from the ORM or supplied
 to C<< ORM->connect >>.
+
+=item autoload_links
+
+Whether direct traversal may load one known omitted relationship target.
 
 =back
 
@@ -716,6 +726,7 @@ sub reconnect {
         local $@;
         $reconnect_ok = eval {
             $self->_establish_primary_dbh('reconnect');
+            $self->_cleanup_reconnected_schema;
             $self->_rebind_sql_builders;
             1;
         };
@@ -1155,13 +1166,126 @@ sub source {
         croak "Not sure what to do with '$r'";
     }
 
-    my $source = $self->schema->maybe_table($in);
+    my $canonical = $self->schema->_canonical_table_spelling($in);
+    my $source    = $self->schema->maybe_table($canonical);
     return $source if $source;
 
     return undef if $params{no_fatal};
     $self->schema->table($in)
         if $self->schema->table_is_deferred($in);
     croak "Could not find the '$in' table in the schema";
+}
+
+=pod
+
+=item @tables = $con->load_tables(@names_or_patterns)
+
+Load exact or catalog-pattern-selected relations into this connection's
+schema. Exact names absent from the initial restricted snapshot are probed
+live, allowing newly created tables, views, and temporary relations. Patterns
+remain bounded to the retained initial snapshot. Already loaded names are
+idempotent. Loading does not recursively expand a relationship closure.
+
+=item @tables = $con->load_all
+
+Load every remaining non-autoskipped relation from the retained catalog,
+require every direct link to resolve, and make the schema unrestricted.
+
+=item @tables = $con->unload_tables(@exact_names)
+
+Remove connection-local metadata without issuing DDL. Retained Rows and
+Handles using a removed source become permanently invalid.
+
+Pattern loading, C<load_all>, and removal of a pre-existing source are
+prohibited inside an ORM-managed transaction. One exact missing source may be
+loaded additively. An explicit transaction-local load is retired on outer
+completion whether the transaction commits or rolls back. A source introduced
+by bounded traversal survives outer commit but is retired on rollback.
+Savepoint commit promotes either policy to its parent.
+
+Schema growth is additive. QuickORM does not replace metadata for an already
+loaded relation: schema changes normally require matching application-code
+changes and a process restart. Temporary relations should use distinct names
+instead of shadowing loaded permanent relations.
+
+In-place C<reconnect> retains ordinary initial permanent metadata but retires
+dialect-identified connection-local sources and every relation discovered
+after the initial snapshot. Catalog visibility follows the database and
+driver's transaction rules; these methods do not claim a portable metadata
+snapshot beyond the retained initial name catalog.
+
+Restricted schemas are intended mainly for utility scripts and focused tests.
+Eager introspection remains preferable for long-lived request-serving
+processes because it validates the full schema before requests begin.
+
+=cut
+
+sub load_tables {
+    my $self = shift;
+    croak 'load_tables() requires at least one exact name or qr// pattern'
+        unless @_;
+    my $selectors = normalize_table_selector([@_], name => 'load_tables()');
+    croak "load_tables() does not accept '*' or undef; use load_all()"
+        unless defined $selectors;
+    return $self->_load_tables($selectors, mode => 'explicit');
+}
+
+sub load_all {
+    my $self = shift;
+    croak 'load_all() does not accept arguments' if @_;
+    $self->pid_and_async_check;
+    my $schema = $self->{+SCHEMA};
+    return $schema->tables unless $schema->restricted;
+    croak 'load_all() cannot run inside an ORM-managed transaction'
+        if @{$self->{+TRANSACTIONS}};
+
+    my $autofill = $self->{+ORM}->autofill;
+    my @all;
+    for my $db_name (sort keys %{$schema->table_catalog}) {
+        my $orm_name = $schema->_canonical_table_spelling($db_name);
+        next if table_is_skipped($autofill, $db_name, $orm_name);
+        push @all => $db_name;
+    }
+    $self->_load_tables(\@all, mode => 'load_all', snapshot_only => 1)
+        if @all;
+    $schema->_rebuild_links(strict => 1);
+    $schema->_define_autorows;
+    $schema->_finish_restriction;
+    return $schema->tables;
+}
+
+sub unload_tables {
+    my $self = shift;
+    croak 'unload_tables() requires at least one exact table name'
+        unless @_;
+    $self->pid_and_async_check;
+    croak 'unload_tables() accepts exact nonempty table names, not patterns'
+        if grep { !defined($_) || ref($_) || !length($_) } @_;
+
+    my (@names, %seen);
+    for my $input (@_) {
+        my $name   = $self->{+SCHEMA}->_canonical_table_spelling($input);
+        my $source = $self->{+SCHEMA}->maybe_table($name)
+            or croak "Table '$input' is not currently loaded";
+        croak "Table '$input' was specified more than once"
+            if $seen{$name}++;
+        if (@{$self->{+TRANSACTIONS}}) {
+            croak "Cannot unload pre-existing table '$input' inside an ORM-managed transaction"
+                unless $self->_txn_owns_loaded_source($name);
+        }
+        push @names => $name;
+    }
+
+    my @removed = $self->_retire_schema_sources([
+        map {
+            +{
+                name              => $_,
+                reason            => 'source unloaded from this connection',
+                begin_restriction => 1,
+            }
+        } @names
+    ]);
+    return wantarray ? @removed : $removed[-1];
 }
 
 #######################
@@ -1842,6 +1966,81 @@ True when this Connection needs query timing and event metadata.
 
 Introspects and merges the connection-local schema when autofill is enabled.
 
+=item $con->_cleanup_reconnected_schema
+
+Retire temporary and post-snapshot sources after a primary reconnect.
+
+=item $schema = $con->_build_restricted_schema($declared, $only_tables, %introspection)
+
+Build the initial restricted schema while retaining lightweight relation
+facts for later exact loading.
+
+=item @tables = $con->_load_tables(\@selectors, %params)
+
+Resolve, introspect, preflight, and install one bounded set of sources.
+
+=item ($catalog, $selected, $snapshot, $live) = $con->_catalog_for_table_selectors(\@selectors, %params)
+
+Resolve exact and pattern selectors against retained relation facts, probing
+the live database only for unknown exact names.
+
+=item $con->_select_table_pattern($pattern, \@snapshot, \%selected)
+
+=item ($db_name, $declared_name) = $con->_select_exact_table($name)
+
+Resolve one pattern or exact spelling under restricted schema and autoskip
+rules.
+
+=item $con->_preflight_loaded_tables(\@prepared)
+
+=item @tables = $con->_install_loaded_tables(\@prepared)
+
+Validate link rebuilding against a clone, then install and finalize prepared
+Table objects in the live connection schema.
+
+=item $tables = $con->_introspect_table_subset(\@catalog)
+
+=item %params = $con->_schema_introspection_params
+
+=item $table = $con->_table_result_by_db_name(\%tables, $db_name)
+
+=item ($schema_key, $table) = $con->_merge_declared_table($table, $declared_name)
+
+=item ($schema_key, $table) = $con->_declared_table_match($orm_name, $db_name)
+
+Build a table subset using the connection's normal introspection policy and
+merge the declaration selected by its exact ORM name or unique physical
+database name. The authoritative Schema key is carried separately from the
+Table object's C<name> attribute.
+
+=item $source = $con->_unload_table($name, $reason, %params)
+
+=item @sources = $con->_retire_schema_sources(\@items)
+
+=item $con->_apply_schema_retirement($schema, \@items)
+
+=item $con->_retire_source($source, $reason)
+
+Preflight and publish an atomic batch of connection-local schema retirements,
+then invalidate every live object that still refers to a retired Table
+instance. Internal rollback/reconnect cleanup may additionally discard
+source-owned definitions and discovery facts while preserving application
+declarations as deferred facts.
+
+=item $bool = $con->_autoload_link($source, %lookup)
+
+Load the one unambiguous catalog-known relationship endpoint when bounded
+relationship autoload is enabled.
+
+=item $con->_record_txn_loaded_source($name, $mode)
+
+=item $bool = $con->_txn_owns_loaded_source($name)
+
+=item $con->_schema_txn_outcome($scope, $parent_scope, $outcome, $boundary)
+
+Track transaction-local schema growth, promote nested ownership, and retire
+sources according to the outer transaction outcome.
+
 =item $con->_initialize_rows
 
 Creates the first connection epoch, base RowScope, and row materializer.
@@ -1867,8 +2066,25 @@ sub _initialize_connected_state {
 
     $self->{+TRANSACTIONS} = [];
     $self->{+SCHEMA}       = $self->_build_schema;
-    $self->{+DEDUP}        = 1                       unless defined $self->{+DEDUP};
-    $self->{+CACHE}        = $self->{+DEDUP} ? 1 : 0 unless defined $self->{+CACHE};
+    my %initial_tables = map {
+        my $entry = $_->[-1];
+        $entry->{db_name} => {%$entry};
+    } values %{$self->{+SCHEMA}->table_catalog // {}};
+    @initial_tables{map { $_->db_name } $self->{+SCHEMA}->tables} = map {
+        +{
+            db_name => $_->db_name,
+            type    => $_->is_view ? 'view' : 'table',
+            is_temp => $_->is_temp ? 1      : 0,
+        }
+    } $self->{+SCHEMA}->tables;
+    $self->{+INITIAL_TABLES} = \%initial_tables;
+    $self->{+AUTOLOAD_LINKS} =
+        exists($self->{+AUTOLOAD_LINKS})
+        ? normalize_bool($self->{+AUTOLOAD_LINKS}, "Connection 'autoload_links'")
+        : ($self->{+SCHEMA}->restricted ? 1 : 0);
+
+    $self->{+DEDUP} = 1                       unless defined $self->{+DEDUP};
+    $self->{+CACHE} = $self->{+DEDUP} ? 1 : 0 unless defined $self->{+CACHE};
     croak "Row caching requires deduplication" if $self->{+CACHE} && !$self->{+DEDUP};
 
     $self->_initialize_rows;
@@ -2020,6 +2236,64 @@ sub _run_disconnect_hooks {
     return unless $active;
 
     run_disconnect_hooks($self->{+ON_DISCONNECT}, $dbh, $self->_hook_context($purpose));
+    return;
+}
+
+sub _cleanup_reconnected_schema {
+    my $self       = shift;
+    my $schema     = $self->{+SCHEMA} or return;
+    my %discovered = %{$schema->discovered_tables // {}};
+
+    # Enumerate declaration pairs so each retirement item carries the
+    # authoritative Schema key. Recovering a name from the Table object would
+    # make Schema removal a no-op for a declaration whose key differs from
+    # the object's own name, leaving a loaded key pointing at a retired
+    # source that additive loading could not repair.
+    my @remove = grep {
+        my (undef, $source) = @$_;
+        $source->is_temp || $discovered{$source->db_name};
+    } $schema->_loaded_table_declarations;
+    my (@items, %seen);
+
+    for my $declaration (@remove) {
+        my ($name, $source) = @$declaration;
+        $seen{$name} = 1;
+        push @items => {
+            name             => $name,
+            source           => $source,
+            reason           => "connection-local source '$name' retired during reconnect",
+            drop_origin      => 1,
+            forget_discovery => 1,
+            forget_catalog   => $source->is_temp ? 1 : 0,
+        };
+    }
+
+    for my $entry (values %discovered) {
+        my $name = $schema->_canonical_table_spelling($entry->{db_name});
+        next if $seen{$name}++;
+        push @items => {
+            name             => $name,
+            entry            => $entry,
+            drop_origin      => 1,
+            forget_discovery => 1,
+        };
+    }
+
+    for my $entries (values %{$schema->table_catalog // {}}) {
+        for my $entry (grep { $_->{is_temp} } @$entries) {
+            my $name = $schema->_canonical_table_spelling($entry->{db_name});
+            next if $seen{$name}++;
+            push @items => {
+                name             => $name,
+                entry            => $entry,
+                drop_origin      => 1,
+                forget_discovery => 1,
+                forget_catalog   => 1,
+            };
+        }
+    }
+
+    $self->_retire_schema_sources(\@items) if @items;
     return;
 }
 
@@ -2180,34 +2454,22 @@ sub _reap_sql_builder_instances {
 }
 
 sub _build_schema {
-    my $self     = shift;
-    my $orm      = $self->{+ORM};
-    my $autofill = $orm->autofill or return $orm->schema->clone;
-
-    my %no_volatile;
-    if (my $configured = $autofill->no_volatile) {
-        if (ref($configured) eq 'ARRAY') { $no_volatile{$_} = 1 for @$configured }
-        else                             { $no_volatile{'*'} = 1 }
-    }
-
-    my $declared = $orm->schema;
-    if ($declared) {
-        for my $table ($declared->tables) {
-            $no_volatile{$table->name} = 1 if $table->can('no_volatile') && $table->no_volatile;
-        }
-    }
-
-    my %introspection = (
-        autofill    => $autofill,
-        no_volatile => \%no_volatile,
-    );
-
-    my $only_tables = $self->{+ONLY_TABLES};
+    my $self          = shift;
+    my $orm           = $self->{+ORM};
+    my $autofill      = $orm->autofill or return $orm->schema->clone;
+    my $declared      = $orm->schema;
+    my %introspection = $self->_schema_introspection_params;
+    my $only_tables   = $self->{+ONLY_TABLES};
     unless (defined $only_tables) {
         my $schema = $self->{+DIALECT}->build_schema_from_db(%introspection);
         return $declared ? $schema->merge($declared) : $schema->clone;
     }
+    return $self->_build_restricted_schema($declared, $only_tables, %introspection);
+}
 
+sub _build_restricted_schema {
+    my $self = shift;
+    my ($declared, $only_tables, %introspection) = @_;
     my %declared_tables =
         $declared
         ? map { @$_ } $declared->_table_declarations
@@ -2217,7 +2479,7 @@ sub _build_schema {
         $only_tables,
         $catalog,
         \%declared_tables,
-        $autofill,
+        $introspection{autofill},
     );
 
     my $introspected = $self->{+DIALECT}->build_table_subset_from_db(
@@ -2261,6 +2523,490 @@ sub _build_schema {
     return $declared
         ? $declared->clone(%schema_params)
         : DBIx::QuickORM::Schema->new(%schema_params);
+}
+
+sub _load_tables {
+    my $self = shift;
+    my ($selectors, %params) = @_;
+    $self->pid_and_async_check;
+    my $schema = $self->{+SCHEMA};
+    $self->{+ORM}->autofill
+        or croak 'Schema table loading requires an autofilled ORM';
+
+    my $has_pattern = grep { ref($_) eq 'Regexp' } @$selectors;
+    croak 'Pattern-based table loading cannot run inside an ORM-managed transaction'
+        if $has_pattern && @{$self->{+TRANSACTIONS}};
+    croak 'load_all() cannot run inside an ORM-managed transaction'
+        if $params{mode} eq 'load_all' && @{$self->{+TRANSACTIONS}};
+
+    my ($catalog, $selected_db, $snapshot_by_db, $live_by_db, $exact) = $self->_catalog_for_table_selectors($selectors, %params);
+    return unless @$catalog;
+
+    $self->{+DIALECT}->clear_schema_cache;
+    my $built = $self->_introspect_table_subset($catalog);
+    my @prepared;
+    for my $db_name (sort keys %$selected_db) {
+        my $table = $self->_table_result_by_db_name($built, $db_name, $catalog)
+            or croak "Introspection did not return database relation '$db_name'";
+        my $declared_name =
+              $exact->{$db_name}
+            ? $exact->{$db_name}->{declared_name}
+            : undef;
+        my ($name, $merged) = $self->_merge_declared_table($table, $declared_name);
+        next if $schema->maybe_table($name);
+        push @prepared => [
+            $name,
+            $merged,
+            (
+                  $live_by_db->{$db_name} && !$snapshot_by_db->{$db_name}
+                ? $live_by_db->{$db_name}->[-1]
+                : undef
+            ),
+        ];
+    }
+
+    $self->_preflight_loaded_tables(\@prepared);
+    my @loaded = $self->_install_loaded_tables(\@prepared);
+    if (@{$self->{+TRANSACTIONS}}) {
+        $self->_record_txn_loaded_source($_->[0], $params{mode})
+            for @prepared;
+    }
+    return wantarray ? @loaded : $loaded[-1];
+}
+
+sub _catalog_for_table_selectors {
+    my $self = shift;
+    my ($selectors, %params) = @_;
+    my $schema     = $self->{+SCHEMA};
+    my $discovered = $schema->discovered_tables // {};
+
+    my @snapshot = map { @{$schema->table_catalog->{$_}} }
+        sort keys %{$schema->table_catalog // {}};
+    push @snapshot => values %$discovered
+        if $params{snapshot_only};
+    my %snapshot_by_db;
+    push @{$snapshot_by_db{$_->{db_name}}} => $_ for @snapshot;
+
+    my (%selected_db, %exact, @unknown);
+    for my $selector (@$selectors) {
+        if (ref($selector) eq 'Regexp') {
+            $self->_select_table_pattern($selector, \@snapshot, \%selected_db);
+            next;
+        }
+        my ($db_name, $declared_name) = $self->_select_exact_table($selector);
+        next unless defined $db_name;
+        $exact{$db_name} = {
+            selector      => $selector,
+            declared_name => $declared_name,
+        };
+        $snapshot_by_db{$db_name} || $discovered->{$db_name}
+            ? $selected_db{$db_name} = 1
+            : push(@unknown => $db_name);
+    }
+
+    my %live_by_db;
+    if (keys(%selected_db) || (@unknown && !$params{snapshot_only})) {
+        $self->{+DIALECT}->clear_schema_cache;
+        my $live = $self->{+DIALECT}->table_catalog_from_db;
+        push @{$live_by_db{$_->{db_name}}} => $_ for @$live;
+    }
+
+    unless ($params{snapshot_only}) {
+        for my $db_name (@unknown) {
+            next unless $live_by_db{$db_name};
+            $selected_db{$db_name} = 1;
+        }
+    }
+
+    my @missing = grep { !$selected_db{$_} } @unknown;
+    for my $db_name (keys %selected_db) {
+        next if $live_by_db{$db_name};
+        if (exists($exact{$db_name})) {
+            push @missing => $db_name;
+        }
+        delete $selected_db{$db_name};
+    }
+    my %missing;
+    @missing = grep { !$missing{$_}++ } @missing;
+    croak 'Unknown database relation(s): ' . join(', ' => map { "'" . (exists($exact{$_}) ? $exact{$_}->{selector} : $_) . "'" } @missing)
+        if @missing;
+
+    my @catalog;
+    for my $db_name (sort keys %selected_db) {
+        push @catalog => @{$live_by_db{$db_name}};
+    }
+    return (\@catalog, \%selected_db, \%snapshot_by_db, \%live_by_db, \%exact);
+}
+
+sub _select_table_pattern {
+    my $self = shift;
+    my ($selector, $snapshot, $selected) = @_;
+    my $schema   = $self->{+SCHEMA};
+    my $autofill = $self->{+ORM}->autofill;
+    for my $entry (@$snapshot) {
+        my $db_name  = $entry->{db_name};
+        my $orm_name = $schema->_canonical_table_spelling($db_name);
+        next unless $db_name =~ $selector || $orm_name =~ $selector;
+        next if table_is_skipped($autofill, $db_name, $orm_name);
+        next if $schema->maybe_table($orm_name);
+        $selected->{$db_name} = 1;
+    }
+    return;
+}
+
+sub _select_exact_table {
+    my $self       = shift;
+    my ($selector) = @_;
+    my $schema     = $self->{+SCHEMA};
+    my $autofill   = $self->{+ORM}->autofill;
+    my $orm_name   = $schema->_canonical_table_spelling($selector);
+    return undef if $schema->maybe_table($orm_name);
+
+    my ($declared_name, $declared);
+    if (my $declared_schema = $self->{+ORM}->schema) {
+        my @declarations = $declared_schema->_table_declarations;
+        my ($match)      = grep { $_->[0] eq $selector } @declarations;
+        ($match) = grep { $_->[0] eq $orm_name } @declarations
+            if !$match && $orm_name ne $selector;
+        ($match) = grep { $_->[1]->db_name eq $selector } @declarations
+            unless $match;
+        ($declared_name, $declared) = @$match if $match;
+    }
+
+    my $db_name = $declared ? $declared->db_name : $selector;
+    croak "Table '$selector' is excluded by autoskip and cannot be loaded exactly"
+        if table_is_skipped($autofill, $selector, $orm_name, $db_name);
+    return ($db_name, $declared_name);
+}
+
+sub _preflight_loaded_tables {
+    my $self       = shift;
+    my ($prepared) = @_;
+    my $candidate  = $self->{+SCHEMA}->clone;
+    for my $item (@$prepared) {
+        $candidate->_install_table($item->[0], $item->[1]->clone);
+        $candidate->_record_discovered_table($item->[2]) if $item->[2];
+    }
+    $candidate->_rebuild_links;
+    return;
+}
+
+sub _install_loaded_tables {
+    my $self       = shift;
+    my ($prepared) = @_;
+    my $schema     = $self->{+SCHEMA};
+    my @loaded;
+    for my $item (@$prepared) {
+        my ($name, $table, $discovered) = @$item;
+        $schema->_install_table($name, $table);
+        $schema->_record_discovered_table($discovered) if $discovered;
+        push @loaded => $table;
+    }
+    $schema->_rebuild_links;
+    $schema->_define_autorows;
+    return @loaded;
+}
+
+sub _introspect_table_subset {
+    my $self          = shift;
+    my ($catalog)     = @_;
+    my %introspection = $self->_schema_introspection_params;
+    my $tables        = $self->{+DIALECT}->build_table_subset_from_db(
+        $catalog,
+        %introspection,
+    );
+    $self->{+DIALECT}->_finalize_tables_from_db($tables, %introspection);
+    return $tables;
+}
+
+sub _schema_introspection_params {
+    my $self     = shift;
+    my $orm      = $self->{+ORM};
+    my $autofill = $orm->autofill
+        or croak 'Schema introspection requires an autofilled ORM';
+
+    my %no_volatile;
+    if (my $configured = $autofill->no_volatile) {
+        if (ref($configured) eq 'ARRAY') { $no_volatile{$_} = 1 for @$configured }
+        else                             { $no_volatile{'*'} = 1 }
+    }
+    if (my $declared = $orm->schema) {
+        for my $declaration ($declared->_table_declarations) {
+            my ($name, $table) = @$declaration;
+            next unless $table->can('no_volatile') && $table->no_volatile;
+            $no_volatile{$_} = 1 for $name, $table->name, $table->db_name;
+        }
+    }
+    return (
+        autofill    => $autofill,
+        no_volatile => \%no_volatile,
+    );
+}
+
+sub _table_result_by_db_name {
+    my $self = shift;
+    my ($tables, $db_name, $catalog) = @_;
+    my @matches = grep { $_->db_name eq $db_name } values %$tables;
+    return $matches[0] if @matches == 1;
+
+    my ($wanted) = reverse grep { $_->{db_name} eq $db_name } @{$catalog // []};
+    if ($wanted) {
+        my @exact = grep { ($_->is_temp ? 1 : 0) == ($wanted->{is_temp} ? 1 : 0) && ($_->is_view ? 'view' : 'table') eq ($wanted->{type} // 'table') } @matches;
+        return $exact[0] if @exact == 1;
+    }
+
+    return undef unless @matches;
+    croak "Introspection returned ambiguous relation '$db_name' as: " . join(', ' => map { "'" . $_->name . "'" } sort { $a->name cmp $b->name } @matches);
+}
+
+sub _merge_declared_table {
+    my $self = shift;
+    my ($table, $declared_name) = @_;
+    my ($name,  $match)         = $self->_declared_table_match($declared_name // $table->name, $table->db_name);
+    return ($match ? $name : $table->name, $match ? $table->merge($match->clone) : $table);
+}
+
+sub _declared_table_match {
+    my $self = shift;
+    my ($orm_name, $db_name) = @_;
+    my $declared = $self->{+ORM}->schema or return undef;
+
+    my @declarations = $declared->_table_declarations;
+    my ($match)      = grep { $_->[0] eq $orm_name && $_->[1]->db_name eq $db_name } @declarations;
+    ($match) = grep { $_->[1]->db_name eq $db_name } @declarations
+        unless $match;
+    return $match ? @$match : ();
+}
+
+sub _unload_table {
+    my $self = shift;
+    my ($name, $reason, %params) = @_;
+    return $self->_retire_schema_sources([
+        {
+            name   => $name,
+            reason => $reason,
+            %params,
+        },
+    ]);
+}
+
+sub _retire_schema_sources {
+    my $self = shift;
+    my ($items) = @_;
+    return unless @$items;
+
+    my $schema = $self->{+SCHEMA};
+    my (@prepared, %seen);
+    for my $item (@$items) {
+        my $name = $schema->_canonical_table_spelling($item->{name});
+        croak "Schema retirement contains duplicate source '$name'"
+            if $seen{$name}++;
+
+        my $source = $item->{source};
+        $source //= $schema->maybe_table($name)
+            if defined $item->{reason};
+        croak "Table '$item->{name}' is not currently loaded"
+            if defined($item->{reason}) && !$source;
+
+        my $entry = $item->{entry};
+        $entry = {
+            db_name => $source->db_name,
+            type    => $source->is_view ? 'view' : 'table',
+            is_temp => $source->is_temp ? 1      : 0,
+        } if $source;
+        $entry = {%$entry} if $entry;
+
+        push @prepared => {
+            %$item,
+            name   => $name,
+            source => $source,
+            entry  => $entry,
+        };
+    }
+
+    my $candidate = $schema->clone;
+    $candidate->_begin_restriction;
+    $self->_apply_schema_retirement($candidate, \@prepared);
+    $candidate->_rebuild_links;
+    my $autorow_plans = $candidate->_plan_autorows;
+    my $restrict =
+           $schema->restricted
+        || (grep { $_->{begin_restriction} } @prepared)
+        || @{$candidate->pending_links};
+
+    $schema->_begin_restriction if $restrict && !$schema->restricted;
+    $self->_apply_schema_retirement($schema, \@prepared);
+    $schema->_rebuild_links;
+    $schema->_install_autorow_plans($autorow_plans);
+
+    my @retired;
+    for my $item (@prepared) {
+        my $source = $item->{source} or next;
+        $self->_retire_source($source, $item->{reason});
+        push @retired => $source;
+    }
+    return wantarray ? @retired : $retired[-1];
+}
+
+sub _apply_schema_retirement {
+    my $self = shift;
+    my ($schema, $items) = @_;
+
+    $schema->_clear_materialized_links;
+    for my $item (@$items) {
+        $schema->_drop_link_origin($item->{name})
+            if $item->{drop_origin};
+    }
+    $schema->_retain_declared_link_definitions($self->{+ORM}->schema)
+        if grep { $_->{drop_origin} } @$items;
+    $schema->remove_table($_->{name})
+        for grep { $_->{source} } @$items;
+
+    for my $item (@$items) {
+        my $name    = $item->{name};
+        my $entry   = $item->{entry};
+        my $db_name = $entry ? $entry->{db_name} : $name;
+
+        $schema->_forget_discovery_entries($name)
+            if $item->{forget_discovery};
+        $schema->_forget_catalog_entry($entry)
+            if $item->{forget_catalog} && $entry;
+
+        my ($declared_name, $match) = $self->_declared_table_match($name, $db_name);
+        $schema->_defer_declared_table($declared_name, $match) if $match;
+
+        my $remember_initial = $entry ? 1 : 0;
+        $remember_initial &&= !$item->{forget_catalog};
+        $remember_initial &&= $self->{+INITIAL_TABLES}->{$entry->{db_name}} ? 1 : 0
+            if $entry;
+        $schema->_remember_catalog_entry($entry)
+            if $remember_initial;
+        $schema->_record_discovered_table({%$entry})
+            if !$remember_initial && $entry && !$item->{forget_discovery};
+
+        $schema->_remember_table_spelling($name, $db_name);
+
+        my $remember_linked = $entry ? 1 : 0;
+        $remember_linked &&= $schema->restricted;
+        $remember_linked &&= $schema->_link_definitions_reference_table($name);
+        $remember_linked &&= !$schema->table_is_deferred($name);
+        $schema->_remember_catalog_entry($entry)
+            if $remember_linked;
+    }
+    return;
+}
+
+sub _retire_source {
+    my $self = shift;
+    my ($source, $reason) = @_;
+    $source->_retire($reason);
+    $_->retire_source($source, $reason)
+        for grep { $_->active } @{$self->{+ROW_SCOPES}};
+    return;
+}
+
+sub _autoload_link {
+    my $self = shift;
+    my ($source, %params) = @_;
+    return 0 unless $self->{+AUTOLOAD_LINKS};
+    my $target = $self->{+SCHEMA}->_pending_link_target($source, %params)
+        or return 0;
+    $self->_load_tables(
+        [$target],
+        mode          => 'traversal',
+        snapshot_only => 1,
+    );
+    return 1;
+}
+
+sub _record_txn_loaded_source {
+    my $self = shift;
+    my ($name, $mode) = @_;
+    my $scope = $self->{+ROW_SCOPES}->[-1];
+    return unless $scope && $scope->kind ne 'base';
+    $mode = $mode eq 'traversal' ? 'traversal' : 'explicit';
+    $scope->loaded_sources->{$name} //= $mode;
+    return;
+}
+
+sub _txn_owns_loaded_source {
+    my $self = shift;
+    my ($name) = @_;
+    for my $scope (reverse @{$self->{+ROW_SCOPES}}) {
+        next     if $scope->kind eq 'base';
+        return 1 if exists $scope->loaded_sources->{$name};
+    }
+    return 0;
+}
+
+sub _schema_txn_outcome {
+    my $self = shift;
+    my ($scope, $parent, $outcome, $boundary) = @_;
+    my $loaded = $scope->loaded_sources;
+
+    if ($boundary ne 'root' && $parent && $outcome eq 'committed') {
+        for my $name (keys %$loaded) {
+            $parent->loaded_sources->{$name} //= $loaded->{$name};
+        }
+        return;
+    }
+
+    my @remove =
+        $boundary eq 'root' && $outcome eq 'committed'
+        ? grep { $loaded->{$_} eq 'explicit' } keys %$loaded
+        : keys %$loaded;
+    my @items;
+    for my $name (@remove) {
+        my $schema     = $self->{+SCHEMA};
+        my $catalog    = $schema->table_catalog     // {};
+        my $discovered = $schema->discovered_tables // {};
+        my $source     = $schema->maybe_table($name);
+        next if !$source && $outcome eq 'committed';
+
+        my $entry;
+        if ($source) {
+            my $wanted = {
+                db_name => $source->db_name,
+                type    => $source->is_view ? 'view' : 'table',
+                is_temp => $source->is_temp ? 1      : 0,
+            };
+            ($entry) = grep { $schema->_catalog_entries_match($_, $wanted) } @{$catalog->{$source->db_name} // []};
+        }
+        unless ($entry) {
+            ($entry) = map { $discovered->{$_} }
+                grep { $schema->_canonical_table_spelling($_) eq $name }
+                sort keys %$discovered;
+        }
+        unless ($entry) {
+            ($entry) = grep { $schema->_canonical_table_spelling($_->{db_name}) eq $name }
+                map { @{$catalog->{$_}} }
+                sort keys %$catalog;
+        }
+        push @items => {
+            name   => $name,
+            source => $source,
+            entry  => $entry,
+            (
+                $source
+                ? (
+                    reason => $outcome eq 'committed'
+                    ? "transaction-local source '$name' retired after transaction completion"
+                    : "transaction-local source '$name' retired after transaction rollback",
+                    )
+                : ()
+            ),
+            (
+                $outcome eq 'committed'
+                ? ()
+                : (
+                    drop_origin      => 1,
+                    forget_discovery => 1,
+                )
+            ),
+        };
+    }
+    $self->_retire_schema_sources(\@items) if @items;
+    return;
 }
 
 sub _initialize_rows {
@@ -2375,6 +3121,7 @@ sub _new_txn_facade {
         boundary         => $boundary->{mode},
         scope            => $scope,
         trace            => $trace,
+        loaded_sources   => $scope->loaded_sources,
         on_failure       => $params->{on_failure},
         on_success       => $params->{on_success},
         on_completion    => $params->{on_completion},
@@ -2648,6 +3395,7 @@ sub _unwind_abandoned_scopes {
             ($outcome) = $self->_txn_resolve_boundary($boundary, 'rolled_back');
         }
         $outcome eq 'rolled_back' ? $scope->finish_rollback : $scope->finish_unknown;
+        $self->_schema_txn_outcome($scope, $scope->parent, $outcome, $boundary->{mode});
         pop @$txns;
         pop @$scopes;
         if ($outcome eq 'unknown') {

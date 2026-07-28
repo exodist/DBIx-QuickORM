@@ -287,11 +287,18 @@ sub dsn { my $self_or_class = shift; $self_or_class->_dsn_dbname_only(@_) }
 # {{{ Schema Builder Code
 ###############################################################################
 
-my %TABLE_TYPES = (
-    'BASE TABLE'      => 'DBIx::QuickORM::Schema::Table',
-    'LOCAL TEMPORARY' => 'DBIx::QuickORM::Schema::Table',
-    'VIEW'            => 'DBIx::QuickORM::Schema::View',
+# information_schema.tables.table_type mapped to the normalized catalog
+# vocabulary plus the temporariness it implies. DuckDB spells a temporary TABLE
+# 'LOCAL TEMPORARY' but a temporary VIEW plain 'VIEW', so the type alone cannot
+# decide temporariness -- the catalog the relation lives in ('temp') can, and
+# the query reads it.
+my %CATALOG_TYPES = (
+    'BASE TABLE'      => {type => 'table', is_temp => 0},
+    'LOCAL TEMPORARY' => {type => 'table', is_temp => 1},
+    'VIEW'            => {type => 'view',  is_temp => 0},
 );
+
+my $TEMP_CATALOG = 'temp';
 
 =pod
 
@@ -314,18 +321,20 @@ sub table_catalog_from_db {
     my $self = shift;
 
     my $sth = $self->{+DBH}->prepare(<<'    EOT');
-        SELECT table_name, table_type
+        SELECT table_name, table_type, table_catalog
           FROM information_schema.tables
          WHERE table_schema = current_schema()
     EOT
     $sth->execute();
 
     my @catalog;
-    while (my ($name, $type) = $sth->fetchrow_array) {
+    while (my ($name, $type, $catalog) = $sth->fetchrow_array) {
+        my $facts   = $CATALOG_TYPES{$type} // {type => 'table', is_temp => 0};
+        my $is_temp = $facts->{is_temp} || lc($catalog // '') eq $TEMP_CATALOG;
         push @catalog => {
             db_name => $name,
-            type    => $type,
-            is_temp => $type eq 'LOCAL TEMPORARY' ? 1 : 0,
+            type    => $facts->{type},
+            is_temp => $is_temp ? 1 : 0,
         };
     }
     return \@catalog;
@@ -363,7 +372,7 @@ sub build_tables_from_db {
         next if $params{autofill}->skip(table => $tname);
 
         my $table = {name => $tname, db_name => $tname, is_temp => $row->{is_temp}};
-        my $class = $TABLE_TYPES{$type} // 'DBIx::QuickORM::Schema::Table';
+        my $class = $self->_relation_class_for_type($type);
         $params{autofill}->hook(pre_table => {table => $table, class => \$class});
 
         $table->{columns} = $self->build_columns_from_db($tname, %params, column_rows => ($all_columns->{$tname} // []), generated => ($all_generated->{$tname} // {}));

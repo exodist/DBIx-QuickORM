@@ -13,6 +13,8 @@ use DBIx::QuickORM::Util qw/load_class/;
 use DBIx::QuickORM::Util::DBError qw/db_error_category/;
 
 use DBIx::QuickORM::Schema;
+use DBIx::QuickORM::Schema::Table;
+use DBIx::QuickORM::Schema::View;
 use DBIx::QuickORM::Exception::DB;
 
 use DBIx::QuickORM::Affinity qw/affinity_from_type affinity_from_sql_type_code/;
@@ -560,6 +562,8 @@ sub triggers_for_table {
 
 =item $tables = $dialect->build_table_subset_from_db($catalog, %params)
 
+=item $dialect->clear_schema_cache()
+
 =item ($pk, $unique, $links) = $dialect->build_table_keys_from_db($table, %params)
 
 =item $columns = $dialect->build_columns_from_db($table, %params)
@@ -568,10 +572,15 @@ sub triggers_for_table {
 
 Per-table introspection helpers. Stubs; subclasses override.
 
-C<table_catalog_from_db> enumerates relation names and the flavor-specific
-facts required to build them. C<build_table_subset_from_db> applies the same
-table construction path to a caller-selected catalog subset without creating
-a second Schema.
+C<table_catalog_from_db> enumerates relation names and the facts required to
+build them. Each entry carries at least C<db_name>, C<is_temp>, and a C<type>
+of C<'table'> or C<'view'>: the engine's own relation-type vocabulary is
+normalized to those two values by the dialect that produced it, so catalog
+entries from different flavors compare and match identically.
+C<build_table_subset_from_db> applies the same table construction path to a
+caller-selected catalog subset without creating a second Schema.
+C<clear_schema_cache> drops only memoized introspection facts whose values may
+change before an explicit introspection request.
 
 =item $affinity = $dialect->affinity_from_db_type(@type_names)
 
@@ -609,10 +618,22 @@ sub build_table_subset_from_db {
     return $self->build_tables_from_db(%params, table_catalog => $catalog);
 }
 
+my %RELATION_CLASSES = (
+    table => 'DBIx::QuickORM::Schema::Table',
+    view  => 'DBIx::QuickORM::Schema::View',
+);
+
+sub _relation_class_for_type {
+    my $self = shift;
+    my ($type) = @_;
+    return $RELATION_CLASSES{$type // ''} // 'DBIx::QuickORM::Schema::Table';
+}
+
 sub build_tables_from_db     { my $self = shift; confess "Not Implemented" }
 sub build_table_keys_from_db { my $self = shift; confess "Not Implemented" }
 sub build_columns_from_db    { my $self = shift; confess "Not Implemented" }
 sub build_indexes_from_db    { my $self = shift; confess "Not Implemented" }
+sub clear_schema_cache       { return }
 
 sub column_is_volatile_by_metadata {
     my $self = shift;
@@ -876,6 +897,11 @@ asking for a ticket so it can be added.
 Normalize a C<no_volatile> value (a true scalar meaning "every table", an
 arrayref of names, or a hashref) into a hashref set. A C<'*'> key means every
 table is asserted volatile-free.
+
+=item $class = $dialect->_relation_class_for_type($type)
+
+Map a normalized catalog relation type (C<'table'> or C<'view'>) to the Schema
+class that represents it. Anything else builds a plain table.
 
 =item $dialect->_apply_trigger_volatility(\%tables, \%params)
 

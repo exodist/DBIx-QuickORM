@@ -76,6 +76,9 @@ C<< $con->handle('people') >> queries the C<populace> table; every C<SELECT>,
 C<INSERT>, C<UPDATE>, and C<DELETE> names it C<populace> in the SQL.
 
 A B<view> behaves exactly like a table here - the same C<db_name> rule applies.
+Within one Schema, only one ORM Table declaration may name a given physical
+table or view. Define another physical relation when a second ORM Table needs
+independent metadata or behavior.
 
 =head2 COLUMNS
 

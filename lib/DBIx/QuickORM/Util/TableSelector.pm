@@ -10,6 +10,7 @@ use Importer Importer => 'import';
 our @EXPORT_OK = qw{
     normalize_table_selector
     select_table_catalog
+    table_is_skipped
 };
 
 =pod
@@ -49,6 +50,11 @@ unrestricted C<undef> or C<*> selector, and a fresh arrayref otherwise.
 
 Select catalog entries and declared tables. Exact unknown or autoskipped names
 croak; regexp selectors may match nothing and silently omit autoskipped names.
+
+=item $bool = table_is_skipped($autofill, @spellings)
+
+True when any supplied spelling is excluded by the autofill table skip
+configuration.
 
 =back
 
@@ -109,27 +115,13 @@ sub select_table_catalog {
     }
 
     my (%selected_db, @unknown);
-    for my $selector (@$selectors) {
-        if (ref($selector) eq 'Regexp') {
-            for my $spelling (sort keys %spelling_to_db) {
-                next unless $spelling =~ $selector;
-                my $db_name = $spelling_to_db{$spelling};
-                next if _table_is_skipped($autofill, $spelling, $db_name);
-                $selected_db{$db_name} = 1;
-            }
-            next;
-        }
-
-        my $db_name = $spelling_to_db{$selector};
-        unless (defined $db_name) {
-            push @unknown => $selector;
-            next;
-        }
-
-        croak "Table '$selector' is excluded by autoskip and cannot be selected exactly"
-            if _table_is_skipped($autofill, $selector, $db_name);
-        $selected_db{$db_name} = 1;
-    }
+    _select_catalog_entries(
+        $selectors,
+        $autofill,
+        \%spelling_to_db,
+        \%selected_db,
+        \@unknown,
+    );
 
     croak 'Unknown table name(s) in only_tables: ' . join(', ' => map { "'$_'" } @unknown)
         if @unknown;
@@ -163,10 +155,53 @@ sub select_table_catalog {
     };
 }
 
-sub _table_is_skipped {
-    my ($autofill, $spelling, $db_name) = @_;
-    return 1 if $autofill->skip(table => $db_name);
-    return 1 if $spelling ne $db_name && $autofill->skip(table => $spelling);
+=pod
+
+=head1 PRIVATE FUNCTIONS
+
+=over 4
+
+=item _select_catalog_entries($selectors, $autofill, \%spellings, \%selected, \@unknown)
+
+Apply normalized exact and pattern selectors to the shared spelling map.
+
+=back
+
+=cut
+
+sub _select_catalog_entries {
+    my ($selectors, $autofill, $spelling_to_db, $selected_db, $unknown) = @_;
+
+    for my $selector (@$selectors) {
+        if (ref($selector) eq 'Regexp') {
+            for my $spelling (sort keys %$spelling_to_db) {
+                next unless $spelling =~ $selector;
+                my $db_name = $spelling_to_db->{$spelling};
+                next if table_is_skipped($autofill, $spelling, $db_name);
+                $selected_db->{$db_name} = 1;
+            }
+            next;
+        }
+
+        my $db_name = $spelling_to_db->{$selector};
+        unless (defined $db_name) {
+            push @$unknown => $selector;
+            next;
+        }
+
+        croak "Table '$selector' is excluded by autoskip and cannot be selected exactly"
+            if table_is_skipped($autofill, $selector, $db_name);
+        $selected_db->{$db_name} = 1;
+    }
+
+    return;
+}
+
+sub table_is_skipped {
+    my ($autofill, @spellings) = @_;
+    for my $spelling (@spellings) {
+        return 1 if $autofill->skip(table => $spelling);
+    }
     return 0;
 }
 

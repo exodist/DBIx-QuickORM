@@ -99,8 +99,10 @@ Cached compiled form of the link.
 sub init {
     my $self = shift;
 
-    croak "'local_table' is a required attribute" unless $self->{+LOCAL_TABLE};
-    croak "'other_table' is a required attribute" unless $self->{+OTHER_TABLE};
+    # Table identifiers are Schema keys, which may be falsey strings such as
+    # '0', so requirements are defined-ness tests, never truthiness.
+    croak "'local_table' is a required attribute" unless defined $self->{+LOCAL_TABLE};
+    croak "'other_table' is a required attribute" unless defined $self->{+OTHER_TABLE};
     croak "'unique' is a required attribute"      unless defined $self->{+UNIQUE};
 
     croak "'local_columns' is a required attribute" unless $self->{+LOCAL_COLUMNS};
@@ -140,8 +142,11 @@ sub merge {
     croak "Links do not have the same 'other' table ($self->{+OTHER_TABLE} vs $other->{+OTHER_TABLE})"
         unless $self->{+OTHER_TABLE} eq $other->{+OTHER_TABLE};
 
-    croak "Links do not have the same columns ([$self->{+KEY}] vs [$other->{+KEY}])"
-        unless $self->{+KEY} eq $other->{+KEY};
+    my $self_other  = column_key(@{$self->{+OTHER_COLUMNS}});
+    my $other_other = column_key(@{$other->{+OTHER_COLUMNS}});
+    croak "Links do not have the same columns ([$self->{+KEY}] -> [$self_other] vs [$other->{+KEY}] -> [$other_other])"
+        unless $self->{+KEY} eq $other->{+KEY}
+        && $self_other eq $other_other;
 
     my $new = {%$self, %$other};
     $new->{+UNIQUE} = ($self->{+UNIQUE} || $other->{+UNIQUE}) ? 1 : 0;
@@ -278,13 +283,28 @@ sub parse {
 
     unless (defined $local_table) {
         croak "No local_table or source provided" unless $source;
-        # A Join source has no single local table, so it provides no name();
-        # tell the caller to be explicit rather than dying on a missing method.
-        croak "Cannot infer local_table from this source; pass local_table or from"
-            unless $source->can('name');
-        $local_table = $source->name;
+
+        # Recover the authoritative Schema key for this exact source object.
+        # The Table object's own name is not a Schema identifier and may
+        # differ from the key the declaration is stored under; the physical
+        # db_name is unique per Schema, so its canonical spelling is a sound
+        # fallback for a source that is not installed by identity.
+        if ($schema) {
+            $local_table = $schema->_schema_key_for_source($source);
+            $local_table //= $schema->_canonical_table_spelling($source->db_name)
+                if $source->can('db_name');
+        }
+
+        unless (defined $local_table) {
+            # A Join source has no single local table, so it provides no
+            # name(); tell the caller to be explicit rather than dying on a
+            # missing method.
+            croak "Cannot infer local_table from this source; pass local_table or from"
+                unless $source->can('name');
+            $local_table = $source->name;
+        }
     }
-    croak "no other_table provided" unless $other_table;
+    croak "no other_table provided" unless defined $other_table;
 
     my ($local, $other);
     if ($schema) {

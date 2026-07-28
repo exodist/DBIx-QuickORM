@@ -26,7 +26,7 @@
     - Insert and upsert reject ordinary WHERE state or unrelated mandatory criteria instead of silently broadening the write.
     - Standalone qorm_where() rejects pagination instead of silently discarding it.
     - Add ORM debug and qorm_debug configuration for observational producer validation, defaulting on only in active, non-automated author tests; producers own fresh execution-envelope containers.
-    - ORM connect() accepts debug and initial table-selection overrides and rejects unknown options.
+    - ORM connect() accepts debug, initial table-selection, and bounded-link-autoload overrides and rejects unknown options.
     - Join and other non-writable sources reject insert, update, delete, and compare-and-set before SQL construction.
     - Unbound Row-returning queries with a known field list must select every primary-key field; use data_only for intentionally partial results.
     - The bare-name form of fields() is idempotent: appending a name the effective list already carries keeps the first occurrence instead of selecting it twice, under either column spelling.
@@ -36,6 +36,7 @@
     - Add a SQL-builder manual covering producer selection, reusable extensions, literal writes, Internal JSON, and custom partial builders.
 
     Features:
+    - Add explicit table load, bounded relationship autoload, metadata unload, transaction-local source ownership, and reconnect cleanup.
     - Add initial table restrictions with shared ORM, quick(), and connect selection semantics while retaining deferred declarations and links.
     - Add ordered connection lifecycle hooks and parent-side query observation across synchronous, asynchronous, aside, and forked execution. The DB and ORM hook-list readers hand out copies, as the Connection's already did, so nothing done to a returned list changes what later Connections inherit.
     - Structural query sources may now materialize canonical Rows through an explicitly validated row_source, while opaque result shapes remain detached for both ordinary and derived Handles.
@@ -54,6 +55,7 @@
 
     Behavior Changes:
     - Breaking: move the per-value raw wrapper to DBIx::QuickORM::Type::Raw, add raw()/RAW() factories, and reject it as a schema column type.
+    - Breaking: require every physical database relation to have only one ORM Table declaration in a Schema.
     - quick() now configures row reuse and query caching with dedup/cache booleans; row_manager, manager, RowData frame APIs, for_txn, and per-handle internal-transaction switches have been removed.
     - One managed Row facade now resolves base, root, savepoint, and joined state directly; rows without complete primary keys are immutable detached snapshots.
     - Public aside_dbh handles are unmanaged conveniences which bypass Connection hooks, while ORM-owned aside/fork query paths retain lifecycle and query observation.
@@ -74,6 +76,13 @@
     - Query observation contains every foreign stringification, so a hook failure or a bind value whose string overload dies degrades to fallback diagnostic text instead of replacing a successful query result.
     - Connection, statement, and fork-child cleanup diagnostics contain foreign stringification too, so an error whose string overload dies cannot escape from handle release, reconnect quarantine, async statement cleanup, or a failed deferred construction, and cannot replace the deferred query error or the primary release failure it was diagnosing.
     - A statement handle whose result callback fails now still releases its resources, so a private aside handle is disconnected through its hooks instead of being leaked.
+    - Schema growth and retirement now preflight complete batches, preserve authoritative Schema keys and trustworthy deferred relationships, select catalog facts deterministically, and report retirement from retained Rows.
+    - Every dialect reports one normalized relation type for its catalog facts, so on PostgreSQL, MySQL/MariaDB, and DuckDB a temporary relation that vanished across a reconnect is forgotten (leaving load_all() working and the dead name genuinely unknown instead of permanently unloadable) and unloading a relation no longer appends a duplicate catalog entry.
+    - A DuckDB temporary view is recognized as temporary too: DuckDB spells one plain 'VIEW' and records its temporariness elsewhere, so such a view used to survive a reconnect that destroyed it and leave behind a name load_all() could never satisfy.
+    - A transaction-local schema cleanup failure is recorded and rethrown as the exact value caught, so an exception that is boolean-false can no longer turn a failed cleanup into a silent success and one whose string overload dies cannot replace it; the confirmed database outcome is unchanged.
+    - Reconnect retirement, link-definition collection, pending-link targets, join component addressing, and volatile-free table listings identify declarations by their authoritative Schema keys, so a declaration whose key differs from its Table object's name survives reconnect, resolves and autoloads links, and stays addressable in joins.
+    - Falsey Schema keys such as '0' now work as link endpoints, link lookups, join component addresses, cross-join tables, and join aliases; presence checks on keys and aliases are defined-ness tests.
+    - A Schema key equal to a different declaration's physical relation name is rejected at Schema construction, so spelling-map lookups cannot become order-dependent.
     - Transaction setup recovery preserves facade-construction and rollback exceptions structurally instead of stringifying them.
     - dbh_call rejects PostgreSQL SET SESSION CHARACTERISTICS transaction control alongside the other transaction-management statements.
     - Retry context now says when a transaction committed and replay is inapplicable instead of implying that rollback provenance failed.

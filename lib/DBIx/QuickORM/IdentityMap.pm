@@ -196,6 +196,11 @@ sub assert_installable {
 Removes an identity. When C<$row> is supplied, a different live facade is not
 removed.
 
+=item $map->purge_source($source)
+
+Remove every identity and strong source reference for one structurally
+retired source.
+
 =cut
 
 sub remove {
@@ -209,6 +214,21 @@ sub remove {
     delete $self->{+TOMBSTONES}->{$key};
     $self->_tick;
     return 1;
+}
+
+sub purge_source {
+    my $self      = shift;
+    my ($source)  = @_;
+    my $source_id = refaddr($source);
+    my $prefix    = join '' => map { $self->_encode_part($_) } ($self->{+EPOCH}, ref($source), $source_id);
+
+    delete $self->{+ENTRIES}->{$_}
+        for grep { index($_, $prefix) == 0 } keys %{$self->{+ENTRIES}};
+    delete $self->{+TOMBSTONES}->{$_}
+        for grep { index($_, $prefix) == 0 } keys %{$self->{+TOMBSTONES}};
+    delete $self->{+SOURCES}->{$source_id};
+    $self->_tick;
+    return;
 }
 
 =pod
@@ -429,6 +449,7 @@ sub _diagnostic_summary {
         live       => $live,
         dead       => $dead,
         tombstones => scalar(keys %{$self->{+TOMBSTONES}}),
+        sources    => scalar(keys %{$self->{+SOURCES}}),
     };
 }
 
