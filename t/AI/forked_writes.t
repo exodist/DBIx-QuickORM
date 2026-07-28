@@ -65,8 +65,8 @@ do_for_all_dbs {
         ok(!$row->is_desynced, "row is not left desynced");
 
         my $again = $orm->handle('example', where => {id => $id})->one;
-        ref_is($again, $row, "still the single cached row object");
-        is($again->field('name'), 'updated', "cached row reflects the forked update");
+        ref_is($again->row_identity, $row->row_identity, "still the same cached Row identity");
+        is($again->field('name'), 'updated', "shared Row state reflects the forked update");
 
         my $fresh = $orm->handle('example', where => {id => $id})->data_only->one;
         is($fresh->{name}, 'updated', "database reflects the forked update");

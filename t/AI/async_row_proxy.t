@@ -12,6 +12,7 @@ BEGIN {
 }
 
 require DBIx::QuickORM;
+require DBIx::QuickORM::Join::Row;
 require DBIx::QuickORM::Row;
 require DBIx::QuickORM::Row::Async;
 
@@ -62,6 +63,11 @@ package My::Independent::Row {
 
 package main;
 
+ok(
+    !My::Independent::Row->can('P'),
+    'consuming Role::Row does not add the concrete Row Mixin constructor',
+);
+
 my $dir  = tempdir(CLEANUP => 1);
 my $file = "$dir/async.sqlite";
 my $dsn  = "dbi:SQLite:dbname=$file";
@@ -81,7 +87,8 @@ sub mock_proxy {
     my $rows       = delete $params{rows}       // [];
     my $query      = delete $params{source}     // $source;
     my $row_source = delete $params{row_source} // $query->row_source;
-    my $identity   = delete $params{row_identity};
+    $params{row_class} //= 'DBIx::QuickORM::Row';
+    my $identity = delete $params{row_identity};
     $identity = 1 unless defined $identity;
     my $async = My::Mock::Async->new(
         connection   => $con,
@@ -94,15 +101,30 @@ sub mock_proxy {
     return ($proxy, $async);
 }
 
-subtest pending_proxy_without_row_class => sub {
-    my ($proxy, $async) = mock_proxy(rows => [{item_id => 1, name => 'one'}]);
+subtest row_class_is_required => sub {
+    my $async = My::Mock::Async->new(
+        connection   => $con,
+        source       => $source,
+        row_source   => $source,
+        row_identity => 1,
+        rows         => [],
+    );
+    like(
+        dies { DBIx::QuickORM::Row::Async->new(async => $async) },
+        qr/You must specify a 'row_class'/,
+        'construction rejects an unknown eventual Row class',
+    );
+};
 
-    ok(lives { $proxy->isa('Some::Other::Class') },         "isa does not crash without row_class");
-    ok(lives { $proxy->can('nonexistent_method') },         "can does not crash without row_class");
-    ok(lives { $proxy->DOES('DBIx::QuickORM::Role::Row') }, "DOES does not crash without row_class");
-
-    ok($proxy->isa('DBIx::QuickORM::Row'), "proxy claims to be a row");
-    ok($proxy,                             "pending proxy is true in boolean context");
+subtest pending_proxy_with_join_row_class => sub {
+    my $proxy = DBIx::QuickORM::Row::Async->new(
+        async     => My::Mock::Async->new,
+        row_class => 'DBIx::QuickORM::Join::Row',
+    );
+    ok(
+        $proxy->DOES('DBIx::QuickORM::Role::JoinRow'),
+        'an async single-row proxy accepts and advertises the JoinRow contract',
+    );
 };
 
 subtest pending_proxy_with_row_class => sub {
@@ -114,11 +136,20 @@ subtest pending_proxy_with_row_class => sub {
 };
 
 subtest pending_proxy_uses_exact_independent_row_class => sub {
-    my ($proxy) = mock_proxy(row_class => 'My::Independent::Row');
+    my ($proxy) = mock_proxy(
+        row_class  => 'My::Independent::Row',
+        row_method => '_custom_row_materializer',
+    );
 
     ok($proxy->isa('My::Independent::Row'),       'isa reports the exact eventual Row class');
     ok(!$proxy->isa('DBIx::QuickORM::Row'),       'isa does not claim the unrelated default Row class');
     ok($proxy->DOES('DBIx::QuickORM::Role::Row'), 'DOES reports the shared Row role');
+
+    like(
+        dies { mock_proxy(row_class => 'My::Independent::Row') },
+        qr/default async Row materialization.*subclass DBIx::QuickORM::Row/i,
+        'the default materializer rejects a representation-incompatible role consumer early',
+    );
 };
 
 subtest materialized_proxy_forwards => sub {
@@ -147,8 +178,8 @@ subtest materialization_uses_explicit_row_source => sub {
     ref_is($async->source, $query_source, 'mock retains its distinct query source');
     ref_is($row->source,   $source,       'async Row materialization uses the explicit Row source');
     ref_is(
-        $row,
-        $con->handle($source)->one({item_id => 3}),
+        $row->row_identity,
+        $con->handle($source)->one({item_id => 3})->row_identity,
         'async Row is placed in the effective source identity map',
     );
 

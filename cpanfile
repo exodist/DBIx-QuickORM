@@ -10,6 +10,7 @@ requires "DBI" => "1.628";
 requires "Data::Dumper" => "2.171";
 requires "DateTime" => "0";
 requires "DateTime::Format::SQLite" => "0";
+requires "Digest::SHA" => "0";
 requires "Importer" => "0.025";
 requires "List::Util" => "1.56";
 requires "Module::Pluggable" => "5.1";

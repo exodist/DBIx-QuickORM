@@ -123,6 +123,11 @@ Return the exact source object materialized Rows carry. The default is the
 query source itself. Structural read-only sources may override this only when
 their Projection proves that their output is compatible with another source.
 
+=item $reason = $source->retired_reason
+
+Returns C<undef> for ordinary sources. Connection-local table metadata
+overrides this after retirement.
+
 =back
 
 =cut
@@ -137,11 +142,18 @@ sub is_writable { 1 }
 
 sub row_source { $_[0] }
 
+sub retired_reason { undef }
+
 =pod
 
 =head1 PRIVATE METHODS TO DESCRIBE SELECT PROJECTIONS
 
 =over 4
+
+=item $source->_assert_source_active
+
+No-op for ordinary sources. Connection-local table metadata overrides this to
+croak after retirement.
 
 =item $projection = $source->_projection($fields, $dialect)
 
@@ -152,6 +164,8 @@ metadata override this method.
 =back
 
 =cut
+
+sub _assert_source_active { return }
 
 sub _projection {
     my $self = shift;

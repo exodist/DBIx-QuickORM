@@ -350,7 +350,7 @@ subtest synchronous_query_events => sub {
 
     my $timing = $con->_begin_query_event;
     $con->_pause_query_event($timing);
-    sleep 0.05;
+    Time::HiRes::sleep(0.05);
     $con->_resume_query_event($timing);
     $con->_pause_query_event($timing);
     my $timing_metadata = $con->_query_event_metadata(
@@ -1070,7 +1070,7 @@ subtest hook_failures_and_no_hook_fast_path => sub {
     };
 }
 
-subtest dsl_quick_and_build_plugin_configuration => sub {
+subtest dsl_quick_and_plugin_configuration => sub {
     @My::HookTest::DSL::ORDER = ();
     my $dsl_con = My::HookTest::DSL->can('orm')->('hook_orm')->connection;
     is(
@@ -1079,6 +1079,14 @@ subtest dsl_quick_and_build_plugin_configuration => sub {
         'repeated DSL and build-time plugin contributions append in effective order',
     );
 
+    my $before   = [@My::HookTest::DSL::ORDER];
+    my $composed = ref($dsl_con)->P({marker => sub { 'composed' }});
+    is($composed->marker, 'composed', 'runtime class composition remains available');
+    is(
+        \@My::HookTest::DSL::ORDER,
+        $before,
+        'ad-hoc runtime plugin activation does not replay lifecycle hooks',
+    );
     is(
         scalar(@{$dsl_con->orm->on_connect}),
         2,

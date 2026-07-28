@@ -26,7 +26,7 @@ do_for_all_dbs {
     my $h = $orm->handle('example');
 
     ok(my $row = $h->insert({name => 'a'}), "Inserted a row");
-    ref_is($h->one({id => 1}), $row, "Can fetch row");
+    ref_is($h->one({id => 1})->row_identity, $row->row_identity, "Can fetch the Row identity");
     is($row->field('id'), 1, "Got generated primary key");
     ok($row->in_storage, "stored");
 
@@ -56,7 +56,7 @@ do_for_all_dbs {
         is($_->field('id'),   2,   "New id");
         is($_->field('name'), 'c', "Name is c");
     }
-    ref_is($rowx, $row, "Same ref (Cache was updated)");
+    ref_is($rowx->row_identity, $row->row_identity, "Same Row identity (cache was updated)");
 
     $row->update(name => 'xyz');
     is($row->field('name'), 'xyz', "Updated via row method");

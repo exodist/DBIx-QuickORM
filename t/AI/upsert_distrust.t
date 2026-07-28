@@ -40,7 +40,7 @@ subtest volatile_conflict_distrusted => sub {
     is($row->field('guard'), 'old', "the retained row starts with the caller-sent guard");
 
     my $upserted = $con->handle('docs')->upsert({id => 1, name => 'v1'});
-    ref_is($upserted, $row, "the upsert reused the retained identity-mapped row");
+    ref_is($upserted->row_identity, $row->row_identity, "the upsert reused the retained Row identity");
     is($row->field('name'),  'v1',    "the upsert change landed on the reused row");
     is($row->field('guard'), 'DB:v1', "the trigger-updated volatile column re-fetches fresh");
     is(
@@ -67,7 +67,7 @@ subtest forked_conflict_threads_distrust => sub {
     my $upserted = $con->handle('docs')->forked->upsert({id => 3, name => 'f1'});
     isa_ok($upserted, ['DBIx::QuickORM::Row::Async'], "the forked upsert returned an asynchronous row");
     is($upserted->field('name'), 'f1', "the forked upsert materialized its conflict result");
-    ref_is($upserted, $row, "materialization reused the retained identity-mapped row");
+    ref_is($upserted->row_identity, $row->row_identity, "materialization reused the retained Row identity");
     is($row->field('guard'), 'DB:f1', "the asynchronous state path cleared and re-fetched the volatile field");
 };
 

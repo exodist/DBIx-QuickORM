@@ -6,6 +6,7 @@ our $VERSION = '0.000029';
 
 use Carp();
 use Scalar::Util();
+use Role::Tiny ();
 
 use overload (
     'bool' => sub {
@@ -36,9 +37,12 @@ no data or is cancelled the proxy becomes invalid: boolean context is false
 and method calls croak.
 
 Construction requires an C<async> handle implementing
-L<DBIx::QuickORM::Role::Async>. Optional C<auto_refresh> refreshes the row once
-materialized; C<row_method> (default C<_row_select>) and C<row_args>
-control how the connection builds the row.
+L<DBIx::QuickORM::Role::Async> and the exact eventual ordinary Row or JoinRow
+C<row_class>. Optional C<auto_refresh> refreshes the row once materialized;
+C<row_method> (default C<_row_select>) and C<row_args> control how the
+connection builds the row. The default materializer requires the corresponding
+native Row or JoinRow representation; a custom materializer may use another
+class implementing the matching role.
 
 =head1 SYNOPSIS
 
@@ -96,7 +100,7 @@ sub can {
             return $_[0]->can($check) unless Scalar::Util::refaddr($orig) == Scalar::Util::refaddr($_[0]);
         }
 
-        return $this->{row_class}->can($check) if $this->{row_class};
+        return $this->{row_class}->can($check);
     }
 
     return $this->SUPER::can($check);
@@ -122,16 +126,15 @@ sub DOES {
         return $_[0]->DOES($check) unless Scalar::Util::refaddr($orig) == Scalar::Util::refaddr($_[0]);
     }
 
-    return $this->{row_class}->DOES($check) if $this->{row_class};
-    return undef;
+    return $this->{row_class}->DOES($check);
 }
 
 =pod
 
 =item $row = DBIx::QuickORM::Row::Async->new(async => $async, ...)
 
-Construct a placeholder around an async handle. Requires C<async>; accepts
-C<auto_refresh>, C<row_method>, and C<row_args>.
+Construct a placeholder around an async handle. Requires C<async> and
+C<row_class>; accepts C<auto_refresh>, C<row_method>, and C<row_args>.
 
 =cut
 
@@ -146,6 +149,23 @@ sub new {
 
     $self->{row_method} //= '_row_select';
     $self->{row_args}   //= [];
+
+    my $row_class = $self->{row_class} // Carp::croak("You must specify a 'row_class'");
+    my $role =
+          !ref($row_class) && Role::Tiny::does_role($row_class, 'DBIx::QuickORM::Role::Row')     ? 'DBIx::QuickORM::Role::Row'
+        : !ref($row_class) && Role::Tiny::does_role($row_class, 'DBIx::QuickORM::Role::JoinRow') ? 'DBIx::QuickORM::Role::JoinRow'
+        :                                                                                          undef;
+    Carp::croak("'row_class' must name a class implementing DBIx::QuickORM::Role::Row or DBIx::QuickORM::Role::JoinRow")
+        unless $role;
+
+    if ($self->{row_method} eq '_row_select') {
+        my $native =
+            $role eq 'DBIx::QuickORM::Role::Row'
+            ? 'DBIx::QuickORM::Row'
+            : 'DBIx::QuickORM::Join::Row';
+        Carp::croak("Default async Row materialization requires 'row_class' to subclass $native")
+            unless $row_class->isa($native);
+    }
 
     return $self;
 }
@@ -167,12 +187,22 @@ Whether the materialized row will be refreshed.
 Validity of the row; both swap the proxy out first and delegate to the
 materialized row when one exists.
 
+=item $row->P(@plugins)
+
+Croak because an async proxy cannot be recomposed. Select the eventual class
+with C<rows_as()> before starting the query.
+
 =cut
 
 # {{{ accessors
 
 sub async        { $_[0]->{async} }
 sub auto_refresh { $_[0]->{auto_refresh} }
+
+sub P {
+    my $self = shift;
+    Carp::croak("P() cannot compose an async Row proxy; select rows_as() before starting the query");
+}
 
 sub is_valid { $_[0]->is_invalid ? 0 : 1 }
 
@@ -247,13 +277,26 @@ sub row {
     @scope = (scope => $async->row_scope)
         if $async->can('row_scope');
 
-    my $meth = $self->{row_method};
-    my $row  = $self->{row} = $async->connection->$meth(
+    my $meth                  = $self->{row_method};
+    my @identity_snapshot     = ();
+    my $has_identity_snapshot = $meth eq '_row_select';
+    $has_identity_snapshot &&= $async->can('row_identity_cell');
+    $has_identity_snapshot &&= $async->can('row_primary_key');
+    if ($has_identity_snapshot) {
+        my $cell = $async->row_identity_cell;
+        @identity_snapshot = (
+            row_identity_cell => $cell,
+            row_primary_key   => $async->row_primary_key,
+        ) if $cell;
+    }
+    my $row = $self->{row} = $async->connection->$meth(
         @{$self->{row_args}},
         @scope,
-        source   => $async->row_source,
-        detached => $async->row_identity ? 0 : 1,
-        fetched  => $data,
+        source    => $async->row_source,
+        detached  => $async->row_identity ? 0 : 1,
+        fetched   => $data,
+        row_class => $self->{row_class},
+        @identity_snapshot,
     );
 
     $row->refresh if $auto_refresh;

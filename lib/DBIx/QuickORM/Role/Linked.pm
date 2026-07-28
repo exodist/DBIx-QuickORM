@@ -108,7 +108,7 @@ local table, destination table, and local columns.
 
 sub resolve_link {
     my $self = shift;
-    $self->_assert_source_active if $self->can('_assert_source_active');
+    $self->_assert_source_active;
 
     my %params;
     if (@_ % 2) {
@@ -130,11 +130,15 @@ sub resolve_link {
         return $s->resolve_link($spec, %params) if $s;
     }
 
-    return DBIx::QuickORM::Link->parse(
-        source     => $self,
-        link       => $spec,
-        connection => $params{connection} // $self->connection,
-    ) if ref $spec;
+    if (ref $spec) {
+        my $connection = $params{connection};
+        $connection //= $self->connection;
+        return DBIx::QuickORM::Link->parse(
+            source     => $self,
+            link       => $spec,
+            connection => $connection,
+        );
+    }
 
     my $found = $self->_link_from_name(%params);
     if (!$found && $params{connection}) {

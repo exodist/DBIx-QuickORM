@@ -5,6 +5,7 @@ use warnings;
 our $VERSION = '0.000029';
 
 use Carp qw/croak/;
+use DBIx::QuickORM::Plugin::Factory ();
 use DBIx::QuickORM::Util qw/load_class/;
 use DBIx::QuickORM::Util::Type qw/assert_column_type/;
 
@@ -237,25 +238,91 @@ each.
 sub define_autorow {
     my $self = shift;
     my ($row_class, $table) = @_;
+    my $plan = $self->_plan_autorow($row_class, $table);
+    $self->_install_autorow_plan($plan);
+    return;
+}
 
-    unless (load_class($row_class)) {
-        my $err = $@;
-        die $err unless $err =~ m/Can't locate.*in \@INC/;
-        my $row_file = $row_class;
-        $row_file =~ s{::}{/}g;
-        $row_file .= ".pm";
-        $INC{$row_file} = __FILE__;
+=pod
+
+=back
+
+=head1 PRIVATE METHODS TO GENERATE ROW ACCESSORS
+
+=over 4
+
+=item $plan = $autofill->_plan_autorow($row_class, $table, $state)
+
+=item $autofill->_install_autorow_plan($plan)
+
+Plan and then install dynamic accessors. Planning performs every collision and
+generated-descendant check without modifying a package or the Autofill claim
+registry. A shared C<$state> lets a complete candidate Schema be checked as one
+atomic batch.
+
+=item $autofill->_plan_autorow_columns($plan, $table)
+
+=item $autofill->_plan_autorow_links($plan, $table)
+
+Add column and relationship accessors to an installation plan.
+
+=item $state = $autofill->_new_autorow_plan_state($row_class)
+
+Create isolated claim and planned-method state for one Row class.
+
+=cut
+
+sub _plan_autorow {
+    my $self = shift;
+    my ($row_class, $table, $state) = @_;
+    $self->_load_autorow_class($row_class);
+
+    $state //= $self->_new_autorow_plan_state($row_class);
+    my $plan = {
+        row_class => $row_class,
+        claims    => $state->{claims},
+        provided  => $state->{provided},
+        methods   => [],
+    };
+    $self->_plan_autorow_columns($plan, $table);
+    $self->_plan_autorow_links($plan, $table);
+    return $plan;
+}
+
+sub _new_autorow_plan_state {
+    my $self = shift;
+    my ($row_class) = @_;
+    return {
+        claims   => {%{$self->{claimed}{$row_class} // {}}},
+        provided => {},
+    };
+}
+
+sub _install_autorow_plan {
+    my $self      = shift;
+    my ($plan)    = @_;
+    my $row_class = $plan->{row_class};
+    $self->{claimed}{$row_class} = {%{$plan->{claims}}};
+
+    no strict 'refs';
+    for my $method (@{$plan->{methods}}) {
+        my $name = $method->{name};
+        *{"${row_class}::$name"} = $method->{code};
     }
+    return;
+}
 
-    # Column accessors installed for this row class, remembered across autofill
-    # passes so the link loop below can detect a relationship colliding with a
-    # column even when the column was installed by an earlier pass.
-    my $columns = $self->{claimed}{$row_class} //= {};
+sub _plan_autorow_columns {
+    my $self = shift;
+    my ($plan, $table) = @_;
+    my $row_class = $plan->{row_class};
+    my $columns   = $plan->{claims};
 
     for my $column ($table->columns) {
         my $field    = $column->name;
         my $accessor = $self->hook(field_accessor => {table => $table, name => $field, field => $field, column => $column}, $field);
         next unless $accessor;
+        $self->_assert_unreserved_row_accessor($row_class, $accessor, "column '$field'", 'field_accessor');
 
         my $desc = "the '$field' column accessor";
         if (my $claimed_by = $columns->{$accessor}) {
@@ -270,35 +337,28 @@ sub define_autorow {
                 "Provide an 'autoname field_accessor' name hook that returns a distinct name for each column.";
         }
 
-        no strict 'refs';
-        next if $row_class->can($accessor);
+        next if $row_class->can($accessor) || $plan->{provided}->{$accessor};
 
+        DBIx::QuickORM::Plugin::Factory->assert_method_growth(
+            $row_class,
+            $accessor,
+            "autorow column '$field'",
+        );
         $columns->{$accessor} = $desc;
-        *{"$row_class\::$accessor"} = sub { shift->field($field, @_) };
+        $plan->{provided}->{$accessor} = $desc;
+        push @{$plan->{methods}} => {
+            name => $accessor,
+            code => sub { shift->field($field, @_) },
+        };
     }
-
-    $self->_define_autorow_links($row_class, $table, $columns);
     return;
 }
 
-=pod
-
-=back
-
-=head1 PRIVATE METHODS TO GENERATE ROW ACCESSORS
-
-=over 4
-
-=item $autofill->_define_autorow_links($row_class, $table, \%column_claims)
-
-Install dynamic relationship accessors for one Table while detecting
-same-pass relationship and column collisions.
-
-=cut
-
-sub _define_autorow_links {
+sub _plan_autorow_links {
     my $self = shift;
-    my ($row_class, $table, $columns) = @_;
+    my ($plan, $table) = @_;
+    my $row_class = $plan->{row_class};
+    my $columns   = $plan->{claims};
 
     # Relationship accessors installed during this pass. A second relationship
     # wanting the same name in the same pass is a genuine collision; the same
@@ -314,6 +374,7 @@ sub _define_autorow_links {
         for my $alias (@$aliases) {
             my $accessor = $self->hook(link_accessor => {table => $table, linked_table => $link->other_table, name => $alias, link => $link}, $alias);
             next unless $accessor;
+            $self->_assert_unreserved_row_accessor($row_class, $accessor, "relationship alias '$alias'", 'link_accessor');
 
             croak $self->_autorow_collision_error($row_class, $accessor, $columns->{$accessor}, $link)
                 if $columns->{$accessor};
@@ -321,28 +382,69 @@ sub _define_autorow_links {
             croak $self->_autorow_collision_error($row_class, $accessor, $links{$accessor}, $link)
                 if $links{$accessor};
 
-            no strict 'refs';
-            next if $row_class->can($accessor);
+            next if $row_class->can($accessor) || $plan->{provided}->{$accessor};
 
+            DBIx::QuickORM::Plugin::Factory->assert_method_growth(
+                $row_class,
+                $accessor,
+                "autorow relationship '$alias'",
+            );
             $links{$accessor} = $self->_link_description($link);
-            *{"$row_class\::$accessor"} = sub {
-                my $row = shift;
-                my %lookup =
-                    @$declared_aliases
-                    ? (alias => $alias)
-                    : (
-                    table         => $link->other_table,
-                    columns       => $link->local_columns,
-                    other_columns => $link->other_columns,
-                    );
-                my $current = $row->source->resolve_link(%lookup, connection => $row->connection);
-                return $current->unique
-                    ? $row->obtain($current)
-                    : $row->follow($current);
+            $plan->{provided}->{$accessor} = $links{$accessor};
+            push @{$plan->{methods}} => {
+                name => $accessor,
+                code => sub {
+                    my $row = shift;
+                    my %lookup =
+                        @$declared_aliases
+                        ? (alias => $alias)
+                        : (
+                        table         => $link->other_table,
+                        columns       => $link->local_columns,
+                        other_columns => $link->other_columns,
+                        );
+                    my $current = $row->source->resolve_link(%lookup, connection => $row->connection);
+                    return $current->unique
+                        ? $row->obtain($current)
+                        : $row->follow($current);
+                },
             };
         }
     }
     return;
+}
+
+sub _load_autorow_class {
+    my $self = shift;
+    my ($row_class) = @_;
+    return if load_class($row_class);
+
+    my $error = $@;
+    die $error unless $error =~ m/Can't locate.*in \@INC/;
+    my $row_file = $row_class;
+    $row_file =~ s{::}{/}g;
+    $row_file .= '.pm';
+    $INC{$row_file} = __FILE__;
+    return;
+}
+
+=pod
+
+=item $autofill->_assert_unreserved_row_accessor(...)
+
+Reject an autorow field or relationship name that would replace the native Row
+plugin or raw-value construction surface.
+
+=cut
+
+sub _assert_unreserved_row_accessor {
+    my $self = shift;
+    my ($row_class, $accessor, $description, $hook) = @_;
+    return unless $accessor eq 'P' || $accessor eq 'RAW';
+
+    croak join "\n",
+        "Cannot generate reserved Row method '$accessor' on row class '$row_class' for $description.",
+        "Provide an 'autoname $hook' name hook that returns a different accessor name.";
 }
 
 =pod

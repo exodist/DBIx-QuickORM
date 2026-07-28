@@ -28,10 +28,10 @@ do_for_all_dbs {
     is($row->field('id'), 1, "Got generated primary key");
 
     my $row_clone = $h->one({id => 1});
-    ref_is($row_clone, $row, "Got the same ref using one({id => 1})");
+    ref_is($row_clone->row_identity, $row->row_identity, "Got the same Row identity using one({id => 1})");
 
     my $row_clone2 = $h->one(id => 1);
-    ref_is($row_clone2, $row, "Got the same ref using one(id => 1)");
+    ref_is($row_clone2->row_identity, $row->row_identity, "Got the same Row identity using one(id => 1)");
 
     my $weak = $row;
     weaken($weak);
@@ -103,4 +103,3 @@ do_for_all_dbs {
 };
 
 done_testing;
-

@@ -14,14 +14,9 @@ BEGIN {
 
 require DBIx::QuickORM;
 use DBIx::QuickORM::RowScope;
+use DBIx::QuickORM::RowIdentity;
 use DBIx::QuickORM::RowState qw/STORED/;
 use DBIx::QuickORM::Test::RowScopeProbe qw/scope_summary weak_state/;
-
-{
-
-    package Local::ScopeRow;
-    use Object::HashBase;
-}
 
 my $dir = tempdir(CLEANUP => 1);
 my $dsn = "dbi:SQLite:dbname=$dir/row-scope.sqlite";
@@ -29,9 +24,19 @@ my $dbh = DBI->connect($dsn, '', '', {RaiseError => 1, PrintError => 0});
 $dbh->do('CREATE TABLE artists (id INTEGER PRIMARY KEY, name TEXT, note TEXT)');
 $dbh->disconnect;
 
-my $connection = DBIx::QuickORM->quick(credentials => {dsn => $dsn});
-my $source     = $connection->schema->table('artists');
-my $next_id    = 0;
+my $connection   = DBIx::QuickORM->quick(credentials => {dsn => $dsn});
+my $source       = $connection->schema->table('artists');
+my $next_id      = 0;
+my $next_lineage = 0;
+
+sub build_cell {
+    return DBIx::QuickORM::RowIdentity->new(
+        connection => $connection,
+        source     => $source,
+        lineage    => ++$next_lineage,
+        epoch      => 1,
+    );
+}
 
 sub build_scope {
     return DBIx::QuickORM::RowScope->new(
@@ -53,7 +58,7 @@ sub build_state {
 
 subtest weak_state_retention => sub {
     my $base  = build_scope(kind => 'base');
-    my $row   = Local::ScopeRow->new;
+    my $row   = build_cell();
     my $state = build_state({id => 1, name => 'Ada'});
     $base->install_state($row, 'lineage-1', $state);
 
@@ -71,7 +76,7 @@ subtest weak_lineage_sweep_is_bounded => sub {
     my $base  = build_scope(kind => 'base');
     my $count = 2_000;
     for my $id (1 .. $count) {
-        my $row = Local::ScopeRow->new;
+        my $row = build_cell();
         $base->install_state($row, "churn-$id", build_state());
     }
 
@@ -87,7 +92,7 @@ subtest weak_identity_sweep_is_bounded => sub {
     my $base  = build_scope(kind => 'base');
     my $count = 2_000;
     for my $id (1 .. $count) {
-        my $row = Local::ScopeRow->new;
+        my $row = build_cell();
         $base->register_identity($source, [$id], $row);
     }
 
@@ -102,7 +107,7 @@ subtest weak_identity_sweep_is_bounded => sub {
 subtest repeated_identity_reads_keep_one_effect => sub {
     my $base  = build_scope(kind => 'base');
     my $child = build_scope(kind => 'root', parent => $base);
-    my $row   = Local::ScopeRow->new;
+    my $row   = build_cell();
 
     $child->register_identity($source, [1], $row) for 1 .. 2_000;
     is(scope_summary($child)->{effects}, 1, 'repeated reads do not grow duplicate install effects');
@@ -119,7 +124,7 @@ subtest base_identity_tombstones_do_not_accumulate => sub {
         'base identity removals do not retain tombstones',
     );
 
-    my $row = Local::ScopeRow->new;
+    my $row = build_cell();
     $base->register_identity($source, [0], $row);
     $base->move_identity($source, [$_ - 1], [$_], $row) for 1 .. $count;
 
@@ -136,7 +141,7 @@ subtest base_identity_tombstones_do_not_accumulate => sub {
 
 subtest identity_ancestry_and_rollback => sub {
     my $base  = build_scope(kind => 'base');
-    my $row   = Local::ScopeRow->new;
+    my $row   = build_cell();
     my $child = build_scope(kind => 'root', parent => $base);
     $base->register_identity($source, [1], $row);
 
@@ -153,7 +158,7 @@ subtest identity_ancestry_and_rollback => sub {
 subtest transaction_inheritance_stops_before_base => sub {
     my $base  = build_scope(kind => 'base');
     my $root  = build_scope(kind => 'root', parent => $base);
-    my $row   = Local::ScopeRow->new;
+    my $row   = build_cell();
     my $state = build_state({id => 1, name => 'base only'});
     $base->install_state($row, 'base-lineage', $state);
 
@@ -174,9 +179,35 @@ subtest transaction_inheritance_stops_before_base => sub {
     );
 };
 
+subtest visible_state_respects_invalidation_barriers => sub {
+    my $base  = build_scope(kind => 'base');
+    my $root  = build_scope(kind => 'root', parent => $base);
+    my $row   = build_cell();
+    my $state = build_state({id => 1, name => 'base observation'});
+    $base->install_state($row, 'visible-lineage', $state);
+
+    ref_is(
+        $root->visible_state_for($row),
+        $state,
+        'the nearest unmasked ancestor state is visible',
+    );
+
+    $root->invalidate_key($source, [1], 'transaction-local invalidation');
+    is(
+        $root->visible_state_for($row),
+        undef,
+        'an intervening identity invalidation hides ancestor state',
+    );
+    ref_is(
+        $root->recoverable_state_for($row),
+        $state,
+        're-query recovery may use an older valid ancestor identity',
+    );
+};
+
 subtest exact_state_commit => sub {
     my $base         = build_scope(kind => 'base');
-    my $row          = Local::ScopeRow->new;
+    my $row          = build_cell();
     my $parent_state = build_state({id => 1, name => 'Ada', note => 'parent only'});
     $base->install_state($row, 'lineage-2', $parent_state);
 
@@ -203,7 +234,7 @@ subtest exact_state_commit => sub {
 
 subtest rollback_discards_state => sub {
     my $base         = build_scope(kind => 'base');
-    my $row          = Local::ScopeRow->new;
+    my $row          = build_cell();
     my $parent_state = build_state({id => 1, name => 'Ada'});
     $base->install_state($row, 'lineage-3', $parent_state);
 
@@ -220,7 +251,7 @@ subtest rollback_discards_state => sub {
 
 subtest identity_effect_commit => sub {
     my $base  = build_scope(kind => 'base');
-    my $row   = Local::ScopeRow->new;
+    my $row   = build_cell();
     my $child = build_scope(kind => 'root', parent => $base);
     $base->register_identity($source, [1], $row);
 
@@ -235,7 +266,7 @@ subtest identity_effect_commit => sub {
 
 subtest invalidated_claim_apply_matches_preflight => sub {
     my $base         = build_scope(kind => 'base');
-    my $old_row      = Local::ScopeRow->new;
+    my $old_row      = build_cell();
     my $parent_state = build_state({id => 7, name => 'old'});
     $base->install_state($old_row, 'lineage-old-claim', $parent_state);
     $base->register_identity($source, [7], $old_row);
@@ -244,7 +275,7 @@ subtest invalidated_claim_apply_matches_preflight => sub {
     my $child = build_scope(kind => 'root', parent => $base);
     $child->invalidate_all('fresh transaction observation');
 
-    my $fresh_row   = Local::ScopeRow->new;
+    my $fresh_row   = build_cell();
     my $fresh_state = build_state({id => 7, name => 'fresh'});
     $child->install_state($fresh_row, 'lineage-fresh-claim', $fresh_state);
     $child->register_identity($source, [7], $fresh_row);
@@ -257,8 +288,8 @@ subtest invalidated_claim_apply_matches_preflight => sub {
 
 subtest deferred_identity_transitions => sub {
     my $base  = build_scope(kind => 'base');
-    my $row_a = Local::ScopeRow->new;
-    my $row_b = Local::ScopeRow->new;
+    my $row_a = build_cell();
+    my $row_b = build_cell();
     $base->register_identity($source, [1], $row_a);
     $base->register_identity($source, [2], $row_b);
 
@@ -279,7 +310,7 @@ subtest deferred_identity_transitions => sub {
 
 subtest nested_effects_reach_base => sub {
     my $base = build_scope(kind => 'base');
-    my $row  = Local::ScopeRow->new;
+    my $row  = build_cell();
     $base->register_identity($source, [1], $row);
 
     my $root = build_scope(kind => 'root', parent => $base);
@@ -296,7 +327,7 @@ subtest nested_effects_reach_base => sub {
 
 subtest invalidation_is_transactional => sub {
     my $base  = build_scope(kind => 'base');
-    my $row   = Local::ScopeRow->new;
+    my $row   = build_cell();
     my $state = build_state({id => 1, name => 'Ada'});
     $base->install_state($row, 'lineage-invalidation', $state);
     $base->register_identity($source, [1], $row);
@@ -320,7 +351,7 @@ subtest invalidation_is_transactional => sub {
 
 subtest unknown_outcome_discards_child => sub {
     my $base  = build_scope(kind => 'base');
-    my $row   = Local::ScopeRow->new;
+    my $row   = build_cell();
     my $child = build_scope(kind => 'root', parent => $base);
     $child->install_state($row, 'lineage-4', build_state({id => 4, name => 'unknown'}));
     $child->finish_unknown;

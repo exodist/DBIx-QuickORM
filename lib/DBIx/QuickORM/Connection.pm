@@ -7,7 +7,7 @@ our $VERSION = '0.000029';
 use Carp qw/confess croak carp/;
 use Scalar::Util qw/blessed refaddr weaken/;
 use Time::HiRes qw/time/;
-use DBIx::QuickORM::Util qw/load_class merge_hash_of_objs normalize_bool stringify_safely warn_safely/;
+use DBIx::QuickORM::Util qw/load_class load_class_for_method merge_hash_of_objs normalize_bool stringify_safely valid_raw_primary_key warn_safely/;
 use DBIx::QuickORM::Util::Hooks qw{
     normalize_hook_list
     run_connect_hooks
@@ -20,8 +20,10 @@ use DBIx::QuickORM::Util::TableSelector qw{
     table_is_skipped
 };
 use DBIx::QuickORM::Handle;
+use DBIx::QuickORM::Iterator;
 use DBIx::QuickORM::Connection::Transaction;
 use DBIx::QuickORM::Connection::Rows;
+use DBIx::QuickORM::Plugin::Factory ();
 use DBIx::QuickORM::RowScope;
 use DBIx::QuickORM::Schema;
 
@@ -45,6 +47,7 @@ use Object::HashBase qw{
     <forks
     <default_sql_builder
     <default_handle_class
+    <default_iterator_class
     +_lineage_counter
     +row_epoch
     +row_scope_counter
@@ -54,6 +57,7 @@ use Object::HashBase qw{
     +sql_builder_instances
     +sql_builder_owner_token
     <debug
+    <plugin_factory
     +on_connect
     +on_disconnect
     +on_query
@@ -151,7 +155,8 @@ Arrayref forming the active transaction/savepoint stack. Internal use only.
 
 =item dedup
 
-Whether this connection reuses live Row facades by database identity.
+Whether this connection reuses canonical RowIdentity cells and scoped state by
+database identity.
 
 =item cache
 
@@ -183,6 +188,10 @@ Default handle class, normally L<DBIx::QuickORM::Handle>.
 
 True when additional extension-contract and invariant validation is enabled.
 The value is fixed for this connection's lifetime.
+
+=item plugin_factory
+
+The owning ORM's runtime Mixin subclass factory.
 
 =item on_connect
 
@@ -226,6 +235,8 @@ sub init {
         if exists($self->{manager}) || exists($self->{row_manager});
 
     my $orm = $self->{+ORM} or croak "An orm is required";
+    $self->{+PLUGIN_FACTORY} //= $orm->_qorm_plugin_factory
+        or croak 'A plugin factory is required';
 
     $self->{+DEBUG} =
         exists($self->{+DEBUG})
@@ -1149,7 +1160,6 @@ source directly to make queries, look at the C<handle()> method instead.
 sub source {
     my $self = shift;
     my ($in, %params) = @_;
-
     if (blessed($in)) {
         return $in   if $in->DOES('DBIx::QuickORM::Role::Source');
         return undef if $params{no_fatal};
@@ -1330,6 +1340,31 @@ the object:
 
 sub handle {
     my $self = shift;
+    return $self->_new_handle(@_);
+}
+
+=pod
+
+=back
+
+=head1 PRIVATE METHODS TO CONSTRUCT CONFIGURED HANDLES
+
+=over 4
+
+=item $handle = $con->_new_handle(...)
+
+Construct a Handle using the configured application base and Mixins.
+
+=item $result = $con->_call_handle($method, \@handle_args, \@method_args)
+
+Invoke a public Connection convenience operation through a configured Handle.
+
+=back
+
+=cut
+
+sub _new_handle {
+    my $self = shift;
     my ($in) = @_;
 
     croak "handle() requires a source, a handle, or handle constructor arguments; got undef" unless defined $in;
@@ -1342,7 +1377,18 @@ sub handle {
     return $self->{+DEFAULT_HANDLE_CLASS}->handle(connection => $self, @_);
 }
 
+sub _call_handle {
+    my $self = shift;
+    my ($method, $handle_args, $method_args) = @_;
+    my $handle = $self->_new_handle(@$handle_args);
+    return $handle->$method(@$method_args);
+}
+
 =pod
+
+=head1 PUBLIC METHODS
+
+=over 4
 
 =item $h = $con->async(@handle_constructor_args)
 
@@ -1392,26 +1438,33 @@ See the methods in L<DBIx::QuickORM::Handle> for more info.
 
 =cut
 
-sub async  { my $self = shift; $self->handle(@_)->async }
-sub aside  { my $self = shift; $self->handle(@_)->aside }
-sub forked { my $self = shift; $self->handle(@_)->forked }
+sub async  { my $self = shift; $self->_call_handle(async  => [@_], []) }
+sub aside  { my $self = shift; $self->_call_handle(aside  => [@_], []) }
+sub forked { my $self = shift; $self->_call_handle(forked => [@_], []) }
 
-sub all      { my $self = shift; $self->handle(@_)->all }
-sub iterator { my $self = shift; $self->handle(@_)->iterator }
-sub any      { my $self = shift; $self->handle(@_)->any }
-sub first    { my $self = shift; $self->handle(@_)->first }
-sub one      { my $self = shift; $self->handle(@_)->one }
-sub count    { my $self = shift; $self->handle(@_)->count }
-sub delete   { my $self = shift; $self->handle(@_)->delete }
+sub all      { my $self = shift; $self->_call_handle(all      => [@_], []) }
+sub iterator { my $self = shift; $self->_call_handle(iterator => [@_], []) }
+sub any      { my $self = shift; $self->_call_handle(any      => [@_], []) }
+sub first    { my $self = shift; $self->_call_handle(first    => [@_], []) }
+sub one      { my $self = shift; $self->_call_handle(one      => [@_], []) }
+sub count    { my $self = shift; $self->_call_handle(count    => [@_], []) }
+sub delete   { my $self = shift; $self->_call_handle(delete   => [@_], []) }
 
-sub by_id   { my $self = shift; my $arg = pop; $self->handle(@_)->by_id($arg) }
-sub iterate { my $self = shift; my $arg = pop; $self->handle(@_)->iterate($arg) }
-sub insert  { my $self = shift; my $arg = pop; $self->handle(@_)->insert($arg) }
-sub vivify  { my $self = shift; my $arg = pop; $self->handle(@_)->vivify($arg) }
-sub update  { my $self = shift; my $arg = pop; $self->handle(@_)->update($arg) }
+sub by_id   { my $self = shift; my $arg = pop; $self->_call_handle(by_id   => [@_], [$arg]) }
+sub iterate { my $self = shift; my $arg = pop; $self->_call_handle(iterate => [@_], [$arg]) }
+sub insert  { my $self = shift; my $arg = pop; $self->_call_handle(insert  => [@_], [$arg]) }
+sub vivify  { my $self = shift; my $arg = pop; $self->_call_handle(vivify  => [@_], [$arg]) }
+sub update  { my $self = shift; my $arg = pop; $self->_call_handle(update  => [@_], [$arg]) }
 
-sub update_or_insert { my $self = shift; my $arg = pop; $self->handle(@_)->upsert($arg) }
-sub find_or_insert { my $self = shift; my $arg = pop; my $h = $self->handle(@_); $h->one($arg) // $h->insert($arg) }
+sub update_or_insert { my $self = shift; my $arg = pop; $self->_call_handle(upsert => [@_], [$arg]) }
+
+sub find_or_insert {
+    my $self = shift;
+    my $arg  = pop;
+    my $h    = $self->_new_handle(@_);
+    my $row  = $h->one($arg) // $h->insert($arg);
+    return $row;
+}
 
 =pod
 
@@ -1441,6 +1494,12 @@ directly as the handle rather than wrapped as a subquery source the way
 C<< handle() >> would treat it. A primary-key lookup over a derived table is
 not meaningful, so the handle is reused as-is.
 
+=item $class = DBIx::QuickORM::Connection->P(@plugins)
+
+Compose and return a generated Connection subclass. Calling C<P()> on a
+Connection instance croaks because its class must be selected before
+construction.
+
 =item $con->add_query_hook($coderef)
 
 Append one query observer to this Connection. The callback receives a flat
@@ -1453,13 +1512,12 @@ data. Callback failures warn and never replace the database result or error.
 sub by_ids {
     my $self = shift;
     my ($from, @ids) = @_;
-
     my $handle;
     if (blessed($from) && $from->isa('DBIx::QuickORM::Handle')) {
         $handle = $from;
     }
     else {
-        $handle = $self->handle(source => $from);
+        $handle = $self->_new_handle(source => $from);
     }
 
     return $handle->by_ids(@ids);
@@ -1468,6 +1526,11 @@ sub by_ids {
 sub on_connect    { [@{$_[0]->{+ON_CONNECT}}] }
 sub on_disconnect { [@{$_[0]->{+ON_DISCONNECT}}] }
 sub on_query      { [@{$_[0]->{+ON_QUERY}}] }
+
+sub P {
+    my $invocant = shift;
+    return DBIx::QuickORM::Plugin::Factory->compose($invocant, @_);
+}
 
 sub add_query_hook {
     my $self = shift;
@@ -1480,6 +1543,28 @@ sub add_query_hook {
 }
 
 =pod
+
+=back
+
+=head1 PRIVATE METHODS FOR RUNTIME MIXIN COMPOSITION
+
+=over 4
+
+=item $factory = $con->_qorm_plugin_factory
+
+Return the owning ORM's runtime Mixin class factory.
+
+=back
+
+=cut
+
+sub _qorm_plugin_factory { $_[0]->{+PLUGIN_FACTORY} }
+
+=pod
+
+=head1 PUBLIC METHODS
+
+=over 4
 
 =item $con->invalidate_rows($source)
 
@@ -1520,7 +1605,7 @@ sub invalidate_rows {
         $primary_key = [$primary_key];
     }
     croak "Incorrect primary key field count" unless @$primary_key == @$fields;
-    croak "Undefined primary key value" if grep { !defined($_) || ref($_) } @$primary_key;
+    croak "Undefined primary key value"       unless valid_raw_primary_key($primary_key);
     $self->_current_row_scope->invalidate_key($source, $primary_key);
     return;
 }
@@ -1542,13 +1627,31 @@ sub _row_insert     { my $self = shift; $self->{+ROWS}->insert(@_) }
 sub _row_select     { my $self = shift; $self->{+ROWS}->select(@_) }
 sub _row_update     { my $self = shift; $self->{+ROWS}->update(@_) }
 sub _row_vivify     { my $self = shift; $self->{+ROWS}->vivify(@_) }
+sub _row_clone      { my $self = shift; $self->{+ROWS}->clone_row(@_) }
 sub _row_invalidate { my $self = shift; $self->{+ROWS}->invalidate(@_) }
 sub _row_cas_state  { my $self = shift; $self->{+ROWS}->cas_state_for(@_) }
 sub _row_cas_lost   { my $self = shift; $self->{+ROWS}->cas_lost(@_) }
+sub _row_class      { my $self = shift; $self->{+ROWS}->_row_class(@_) }
+sub _recompose_row  { my $self = shift; $self->{+ROWS}->_recompose(@_) }
+
+sub _iterator_class {
+    my $self    = shift;
+    my ($exact) = @_;
+    my $class   = $exact // $self->{+DEFAULT_ITERATOR_CLASS};
+    my $loaded  = load_class_for_method($class, 'from_generator');
+    my $error   = $@;
+    croak "Could not load Iterator class '$class': $error"
+        unless $loaded;
+    croak "Iterator class '$class' must implement DBIx::QuickORM::Role::Iterator"
+        unless $class->DOES('DBIx::QuickORM::Role::Iterator');
+    croak "Iterator class '$class' must provide from_generator()"
+        unless $class->can('from_generator');
+    return $class;
+}
 
 sub _row_cache_lookup {
     my $self = shift;
-    my ($in, $pk) = @_;
+    my ($in, $pk, $row_class) = @_;
 
     $self->_assert_transaction_alignment;
 
@@ -1559,7 +1662,7 @@ sub _row_cache_lookup {
         $pk = [map { $pk->{$_} } @$fields];
     }
 
-    return $self->{+ROWS}->cache_lookup($source, $pk);
+    return $self->{+ROWS}->cache_lookup($source, $pk, undef, $row_class);
 }
 
 #######################
@@ -1602,7 +1705,8 @@ Returns the primary-connection async statement, if any.
 
 =item $state = $con->_row_state(%params)
 
-Resolves a stable facade through the active RowScope.
+Resolves canonical identity and state through the active RowScope, returning a
+facade of the requested class.
 
 =item $detached = $con->_snapshot_row($row)
 
@@ -2054,7 +2158,12 @@ sub _initialize_connected_state {
     $self->{+ASIDES} = {};
     $self->{+FORKS}  = {};
 
-    $self->{+DEFAULT_HANDLE_CLASS} //= $orm->default_handle_class // 'DBIx::QuickORM::Handle';
+    my $handle_base = $self->{+DEFAULT_HANDLE_CLASS} // $orm->default_handle_class // 'DBIx::QuickORM::Handle';
+    $self->{+DEFAULT_HANDLE_CLASS} = $self->{+PLUGIN_FACTORY}->configured_class(Handle => $handle_base);
+
+    my $iterator_base = $self->{+DEFAULT_ITERATOR_CLASS} // $orm->default_iterator_class // 'DBIx::QuickORM::Iterator';
+    $self->{+DEFAULT_ITERATOR_CLASS} = $self->{+PLUGIN_FACTORY}->configured_class(Iterator => $iterator_base);
+    $self->_iterator_class;
 
     $self->{+SQL_BUILDER_CACHE}       = {};
     $self->{+SQL_BUILDER_INSTANCES}   = {};
@@ -2565,8 +2674,8 @@ sub _load_tables {
         ];
     }
 
-    $self->_preflight_loaded_tables(\@prepared);
-    my @loaded = $self->_install_loaded_tables(\@prepared);
+    my $autorow_plans = $self->_preflight_loaded_tables(\@prepared);
+    my @loaded        = $self->_install_loaded_tables(\@prepared, $autorow_plans);
     if (@{$self->{+TRANSACTIONS}}) {
         $self->_record_txn_loaded_source($_->[0], $params{mode})
             for @prepared;
@@ -2688,13 +2797,13 @@ sub _preflight_loaded_tables {
         $candidate->_record_discovered_table($item->[2]) if $item->[2];
     }
     $candidate->_rebuild_links;
-    return;
+    return $candidate->_plan_autorows;
 }
 
 sub _install_loaded_tables {
-    my $self       = shift;
-    my ($prepared) = @_;
-    my $schema     = $self->{+SCHEMA};
+    my $self = shift;
+    my ($prepared, $autorow_plans) = @_;
+    my $schema = $self->{+SCHEMA};
     my @loaded;
     for my $item (@$prepared) {
         my ($name, $table, $discovered) = @$item;
@@ -2703,7 +2812,7 @@ sub _install_loaded_tables {
         push @loaded => $table;
     }
     $schema->_rebuild_links;
-    $schema->_define_autorows;
+    $schema->_install_autorow_plans($autorow_plans);
     return @loaded;
 }
 

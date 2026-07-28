@@ -8,7 +8,9 @@ use Carp qw/confess croak carp/;
 use Sub::Util qw/set_subname/;
 use List::Util qw/mesh/;
 use Scalar::Util qw/blessed refaddr weaken/;
-use DBIx::QuickORM::Util qw{debug literal_write_value warn_safely};
+use mro ();
+use DBIx::QuickORM::Util qw{debug literal_write_value valid_raw_primary_key warn_safely};
+use DBIx::QuickORM::Plugin::Factory      ();
 use DBIx::QuickORM::SQLBuilder::Criteria ();
 use DBIx::QuickORM::Role::SQLBuilder     ();
 use DBIx::QuickORM::Type::Raw            ();
@@ -32,6 +34,9 @@ with 'DBIx::QuickORM::Role::Handle';
 with 'DBIx::QuickORM::Role::Source';
 with 'DBIx::QuickORM::Role::RawValueFactory';
 
+# ROW_IDENTITY_CACHE records whether the selected projection contains enough
+# compatible identity data to materialize a managed Row. It is unrelated to
+# RowIdentity objects or their public comparison tokens.
 use Object::HashBase qw{
     +connection
     +source
@@ -66,6 +71,10 @@ use Object::HashBase qw{
     +projection
     +row_source_cache
     +row_identity_cache
+    +row_class_cache
+
+    +rows_as
+    +iterators_as
 };
 
 =pod
@@ -213,11 +222,22 @@ The pending insert/update/upsert data or target for the next operation.
 
 Return the L<DBIx::QuickORM::Dialect> object for the connection.
 
+=item $class_or_handle = $h->P(@plugins)
+
+Compose runtime plugin Mixins into a generated Handle subclass. Called on a
+class it returns the generated class name. Called on a Handle it returns an
+equivalent Handle blessed into that class.
+
 =back
 
 =cut
 
 sub dialect { $_[0]->{+CONNECTION}->dialect }
+
+sub P {
+    my $invocant = shift;
+    return DBIx::QuickORM::Plugin::Factory->compose($invocant, @_);
+}
 
 ########################################
 # {{{ Initialization and normalization #
@@ -273,6 +293,11 @@ otherwise conflicting advertised builders croak.
 Return a clone with the supplied equality criteria appended to any existing
 mandatory criteria.
 
+=item $new_h = $h->_clone_private(%slots)
+
+Clone the Handle while setting or clearing private storage slots without
+exposing them through constructor argument parsing.
+
 =item $criteria = $h->_combined_qorm_criteria(%params)
 
 Combine frozen relationship criteria with other mandatory criteria. The
@@ -287,6 +312,11 @@ Row, and raw write values.
 
 Reject a relationship scope moved to another connection or unrelated source.
 
+=item $h->_prepare_result_classes
+
+Resolve and validate the effective Row and Iterator classes, caching the Row
+class used by result materialization.
+
 =back
 
 =cut
@@ -298,6 +328,7 @@ sub init {
     delete $self->{+PROJECTION};
     delete $self->{+ROW_SOURCE_CACHE};
     delete $self->{+ROW_IDENTITY_CACHE};
+    delete $self->{+ROW_CLASS_CACHE};
 
     croak "async, aside, and forked are exclusive options, only one may be selected" if 1 < grep { $_ } @{$self}{ASYNC(), ASIDE(), FORKED()};
 
@@ -354,6 +385,23 @@ sub init {
         }
     }
 
+    $self->_prepare_result_classes;
+    return;
+}
+
+sub _prepare_result_classes {
+    my $self       = shift;
+    my $row_source = $self->_result_row_source;
+    if (my $row = $self->{+ROW}) {
+        croak "A Handle bound to a " . ref($row) . " Row cannot select a different rows_as class"
+            if defined($self->{+ROWS_AS}) && $self->{+ROWS_AS} ne ref($row);
+        $self->{+ROW_CLASS_CACHE} = ref($row);
+    }
+    else {
+        $self->{+ROW_CLASS_CACHE} = $self->{+CONNECTION}->_row_class($row_source, $self->{+ROWS_AS});
+    }
+    $self->{+CONNECTION}->_iterator_class($self->{+ITERATORS_AS})
+        if defined $self->{+ITERATORS_AS};
     return;
 }
 
@@ -480,6 +528,21 @@ sub _with_equality_criteria {
     return $self->clone(QORM_CRITERIA() => $new);
 }
 
+sub _clone_private {
+    my $self  = shift;
+    my %slots = @_;
+    my %clone = %$self;
+    for my $slot (keys %slots) {
+        defined($slots{$slot})
+            ? $clone{$slot} = $slots{$slot}
+            : delete $clone{$slot};
+    }
+    my $out = bless(\%clone, blessed($self));
+    $out->init;
+    DBIx::QuickORM::Plugin::Factory->run_lifecycle($out, reinit => $self);
+    return $out;
+}
+
 sub _combined_qorm_criteria {
     my $self   = shift;
     my %params = @_;
@@ -540,7 +603,7 @@ sub _with_relationship_scope {
         pairs       => \@frozen,
         write_error => $params{write_error},
     };
-    return $self->clone(QORM_RELATIONSHIP_SCOPE() => $scope);
+    return $self->_clone_private(QORM_RELATIONSHIP_SCOPE() => $scope);
 }
 
 sub _check_relationship_scope {
@@ -981,6 +1044,30 @@ my %VALID_HANDLE_FLAG = map { $_ => 1 } qw{
     unknown_object unknown_ref unknown_arg unknown
     array hash integer scalar
 };
+my %PUBLIC_HANDLE_ATTRIBUTE = map { $_ => 1 } qw{
+    connection
+    source
+    sql_builder
+    subquery_alias
+    row
+    qorm_criteria
+    where
+    order_by
+    limit
+    offset
+    fields
+    omit
+    distinct
+    async
+    aside
+    forked
+    auto_refresh
+    data_only
+    target
+    rows_as
+    iterators_as
+};
+my %HANDLE_ATTRIBUTE_CACHE;
 
 sub new { my $proto = shift; $proto->handle(@_) }
 
@@ -1004,7 +1091,13 @@ sub clone { my $self = shift; $self->handle(@_) }
 
 =item $class->_resolve_handle_tables(...)
 
+=item $metadata_class = $class->_handle_attribute_class
+
+=item $attributes = $class->_handle_attributes
+
 Parse constructor arguments and resolve deferred table names for C<handle>.
+The metadata helper selects the nearest Object::HashBase-aware class for
+subclasses which add methods without declaring new attributes.
 
 =back
 
@@ -1030,7 +1123,6 @@ sub _handle_flags {
 sub _handle_object_arg {
     my $class = shift;
     my ($clone, $arg, $flags, $set) = @_;
-
     if ($arg->DOES('DBIx::QuickORM::Role::Source')) {
         $flags->{bad_override}->($clone, SOURCE() => $clone->{+SOURCE}, $arg) if $clone->{+SOURCE} && !$flags->{allow_override};
         if ($set->{+ROW}) {
@@ -1111,9 +1203,9 @@ sub _handle_ref_arg {
 sub _handle_named_arg {
     my $class = shift;
     my ($clone, $arg, $args, $flags, $set) = @_;
-    my $const = $class->can(uc($arg)) or return 0;
-    my $val   = shift @$args;
-    my $key   = $const->();
+    my $attributes = $class->_handle_attributes;
+    my $key        = $attributes->{lc($arg)} or return 0;
+    my $val        = shift @$args;
 
     $flags->{bad_override}->($clone, $key => $clone->{$key}, $val)
         if defined($clone->{$key}) && !$flags->{allow_override};
@@ -1135,6 +1227,29 @@ sub _handle_named_arg {
         delete $clone->{+WHERE};
     }
     return 1;
+}
+
+sub _handle_attribute_class {
+    my $class = shift;
+    for my $candidate (@{mro::get_linear_isa($class)}) {
+        return $candidate
+            if ($Object::HashBase::VERSION{$candidate} // 0) >= 0.004;
+    }
+    croak "'$class' does not inherit Object::HashBase attribute metadata";
+}
+
+sub _handle_attributes {
+    my $class          = shift;
+    my $metadata_class = $class->_handle_attribute_class;
+    return $HANDLE_ATTRIBUTE_CACHE{$metadata_class}
+        if $HANDLE_ATTRIBUTE_CACHE{$metadata_class};
+
+    my %metadata = map { lc($_) => $_ } Object::HashBase::attr_list($metadata_class);
+    croak "'$metadata_class' does not define public Handle attribute '$_'"
+        for grep { !exists $metadata{$_} } keys %PUBLIC_HANDLE_ATTRIBUTE;
+
+    my %attributes = map { $_ => $metadata{$_} } keys %PUBLIC_HANDLE_ATTRIBUTE;
+    return $HANDLE_ATTRIBUTE_CACHE{$metadata_class} = \%attributes;
 }
 
 sub _handle_scalar_arg {
@@ -1234,6 +1349,10 @@ sub handle {
 
     my $new = bless($clone, $class);
     $new->init();
+    DBIx::QuickORM::Plugin::Factory->run_lifecycle(
+        $new,
+        $self ? (reinit => $self) : (init => undef),
+    );
     return $new;
 }
 
@@ -1474,6 +1593,23 @@ handle that uses a new source.
 Can be used to get the row bound to a handle, or to create a clone of the
 handle that uses a new row.
 
+=item $class = $h->rows_as()
+
+=item $new_h = $h->rows_as($class)
+
+Get the effective public Row class, or create an immutable successor which
+uses one exact Row class. Passing C<undef> clears an explicit choice and
+restores the source/configured default. A Handle already bound to a Row cannot
+select a different class from that Row's facade class.
+
+=item $class = $h->iterators_as()
+
+=item $new_h = $h->iterators_as($class)
+
+Get the effective Iterator class, or create an immutable successor which uses
+one exact class implementing L<DBIx::QuickORM::Role::Iterator>. Passing
+C<undef> restores the configured default.
+
 =item $fields = $h->fields()
 
 =item $new_h = $h->fields(\@fields)
@@ -1592,6 +1728,35 @@ sub row {
     croak "Must not be called in void context" unless defined wantarray;
     return $self->{+ROW}                       unless @_;
     return $self->clone(ROW() => $_[0], WHERE() => undef);
+}
+
+sub rows_as {
+    my $self = shift;
+    croak "Must not be called in void context" unless defined wantarray;
+
+    if (@_) {
+        my $class = $_[0];
+        return $self->clone(ROWS_AS() => $class);
+    }
+
+    return ref($self->{+ROW}) if $self->{+ROW};
+    return $self->{+ROW_CLASS_CACHE}
+        if exists $self->{+ROW_CLASS_CACHE};
+    my ($row_source) = $self->_row_materialization;
+    return $self->{+ROW_CLASS_CACHE} =
+        $self->{+CONNECTION}->_row_class($row_source, $self->{+ROWS_AS});
+}
+
+sub iterators_as {
+    my $self = shift;
+    croak "Must not be called in void context" unless defined wantarray;
+
+    if (@_) {
+        my $class = $_[0];
+        return $self->clone(ITERATORS_AS() => $class);
+    }
+
+    return $self->{+CONNECTION}->_iterator_class($self->{+ITERATORS_AS});
 }
 
 sub fields {
@@ -1758,8 +1923,14 @@ sub source_orm_name { my $self = shift; return $self->{+SUBQUERY_ALIAS} // 'subq
 # A derived table is read-only; writes through it must croak cleanly.
 sub is_writable { 0 }
 
-sub primary_key        { my $self = shift; return undef }
-sub row_class          { my $self = shift; return undef }
+sub primary_key { my $self = shift; return undef }
+
+sub row_class {
+    my $self = shift;
+    croak "row_class() is source metadata; use rows_as() to select the class returned by this Handle"
+        if @_;
+    return undef;
+}
 sub source_has_aliases { my $self = shift; return 0 }
 sub field_is_generated { my $self = shift; return 0 }
 sub fields_to_fetch    { my $self = shift; return $self->_derived_projection_fields }
@@ -2113,6 +2284,18 @@ name.
 
 Build a statement handle for the corresponding execution mode.
 
+=item ($identity_cell, $raw_primary_key) = $h->_row_identity_snapshot($operation)
+
+Capture the bound Row identity and exact primary-key tuple used to build a
+statement. C<$operation> customizes the caller-facing diagnostic and defaults
+to C<query>.
+
+=item $h->_require_row_bound_primary_key($operation)
+
+Reject a read through a Row-bound Handle whose source has no primary key, which
+would have no derivable criteria at all. C<$operation> selects between the read
+and C<count> wordings.
+
 =item $h->_cleanup_deferred_construction_failure($dbh, $sth, $observation, $sql, $error, $label)
 
 Drain and finish a deferred statement, then complete its query observation,
@@ -2128,6 +2311,38 @@ sub _has_pk {
     my $pk_fields = $self->{+SOURCE}->row_source->primary_key;
     my $has_pk    = $pk_fields && @$pk_fields;
     return $has_pk ? $pk_fields : 0;
+}
+
+# A handle bound to a row whose table has no primary key has no derivable WHERE
+# clause, so a read would silently scan the whole table (and return the wrong
+# row). The write side already guards this; guard reads too.
+sub _require_row_bound_primary_key {
+    my $self = shift;
+    my ($operation) = @_;
+    return unless $self->{+ROW};
+    return if $self->_has_pk;
+
+    croak(
+        ($operation // '') eq 'count'
+        ? 'Cannot count through a row-bound handle when its table has no primary key'
+        : 'Cannot read a row bound to a handle when its table has no primary key'
+    );
+}
+
+sub _row_identity_snapshot {
+    my $self = shift;
+    my ($operation) = @_;
+    $operation //= 'query';
+    my $row    = $self->{+ROW}  or return;
+    my $fields = $self->_has_pk or return;
+    croak "Row-bound $operation requires a managed Row with an established primary-key identity"
+        if $row->_detached;
+
+    my $values      = $row->primary_key_hashref;
+    my $primary_key = [@{$values}{@$fields}];
+    croak "Row-bound $operation requires an established primary-key identity"
+        unless valid_raw_primary_key($primary_key);
+    return ($row->_identity_cell, $primary_key);
 }
 
 sub _make_sth {
@@ -2154,7 +2369,6 @@ sub _make_sth {
     else {
         ($params{row_source}, $params{row_identity}) = $self->_row_materialization;
     }
-
     return $self->_make_async_sth($sql, %params)  if $self->{+ASYNC} || $self->{+ASIDE};
     return $self->_make_forked_sth($sql, %params) if $self->{+FORKED};
     return $self->_make_sync_sth($sql, %params);
@@ -2451,7 +2665,7 @@ sub _make_async_sth {
     my ($dbh, $class, $meth, $sth, $result, $observation);
     if ($self->{+ASIDE}) {
         $meth  = 'add_aside';
-        $dbh   = $con->aside_dbh;
+        $dbh   = $con->_establish_private_dbh('aside');
         $class = 'DBIx::QuickORM::STH::Aside';
 
         my ($out, $ok, $error);
@@ -2798,11 +3012,11 @@ exists in the database, use C<find_or_insert> or C<update_or_insert>.
 sub by_id {
     my $id   = pop;
     my $self = shift;
-    $self = $self->clone(QORM_RELATIONSHIP_SCOPE() => undef)
+    $self = $self->_clone_private(QORM_RELATIONSHIP_SCOPE() => undef)
         if defined $self->{+QORM_RELATIONSHIP_SCOPE};
     $self = $self->handle(@_);
 
-    $self = $self->clone(
+    $self = $self->_clone_private(
         WHERE()                   => undef,
         ROW()                     => undef,
         QORM_CRITERIA()           => undef,
@@ -2846,9 +3060,13 @@ sub by_id {
 
     $self->{+CONNECTION}->pid_check;
 
-    my $row = $cacheable ? $self->{+CONNECTION}->_row_cache_lookup($source, $id) : undef;
+    my $row =
+          $cacheable
+        ? $self->{+CONNECTION}->_row_cache_lookup($source, $id, $self->rows_as)
+        : undef;
     return $row->raw_fields if $row && $self->{+DATA_ONLY};
-    return $row //= $self->_with_equality_criteria($where)->one();
+    $row //= $self->_with_equality_criteria($where)->one();
+    return $row;
 }
 
 sub by_ids {
@@ -2868,10 +3086,12 @@ sub vivify {
 
     $self->{+CONNECTION}->pid_check;
 
-    return $self->{+CONNECTION}->_row_vivify(
-        source  => $self->{+SOURCE},
-        fetched => $data,
+    my $row = $self->{+CONNECTION}->_row_vivify(
+        source    => $self->{+SOURCE},
+        fetched   => $data,
+        row_class => $self->rows_as,
     );
+    return $row;
 }
 
 =pod
@@ -2891,8 +3111,21 @@ same-producer derived-source roles use this public boundary.
 
 sub sql_builder_request {
     my $self = shift;
+
+    # Embedding a Row-bound Handle builds the same identity criteria a direct
+    # read builds, so it preflights the same managed-identity contract, with the
+    # same diagnostics, before any SQL exists.
+    $self->_require_row_bound_primary_key;
+    my (undef, $row_primary_key) = $self->_row_identity_snapshot;
+
     return {
-        %{$self->_builder_args},
+        %{
+            $self->_builder_args(
+                $row_primary_key
+                ? (row_primary_key => $row_primary_key)
+                : (),
+            )
+        },
         projection => $self->_select_projection,
     };
 }
@@ -2940,15 +3173,25 @@ via the named setter, returning the handle unchanged when no args are given.
 =cut
 
 sub _builder_args {
-    my $self   = shift;
-    my %params = @_;
+    my $self            = shift;
+    my %params          = @_;
+    my $row_primary_key = delete $params{row_primary_key};
 
     my $criteria = $self->_combined_qorm_criteria(%params);
     if (!$params{no_row_identity} && (my $row = $self->{+ROW})) {
         my $pk_fields = $self->_has_pk;
         if ($pk_fields) {
+            my $values;
+            if ($row_primary_key) {
+                confess "Row identity snapshot has the wrong number of primary-key values"
+                    unless @$row_primary_key == @$pk_fields;
+                @{$values}{@$pk_fields} = @$row_primary_key;
+            }
+            else {
+                $values = $row->primary_key_hashref;
+            }
             my $identity = DBIx::QuickORM::SQLBuilder::Criteria->from_hash(
-                $row->primary_key_hashref,
+                $values,
                 fields         => $pk_fields,
                 representation => 'raw',
             );
@@ -3112,24 +3355,32 @@ row's view of the generated column reflects the database-computed value.
 
 sub upsert {
     my $self = shift->_row_or_hashref(TARGET() => @_);
-    return $self->_insert_and_refresh(upsert => 1) if $self->{+AUTO_REFRESH} || $self->_write_has_literal;
-    return $self->_insert(upsert => 1);
+    my $row =
+          $self->{+AUTO_REFRESH} || $self->_write_has_literal
+        ? $self->_insert_and_refresh(upsert => 1)
+        : $self->_insert(upsert => 1);
+    return $row;
 }
 
 sub upsert_and_refresh {
     my $self = shift->_row_or_hashref(TARGET() => @_);
-    return $self->_insert_and_refresh(upsert => 1);
+    my $row  = $self->_insert_and_refresh(upsert => 1);
+    return $row;
 }
 
 sub insert {
     my $self = shift->_row_or_hashref(TARGET() => @_);
-    return $self->_insert_and_refresh() if $self->{+AUTO_REFRESH} || $self->_write_has_literal;
-    return $self->_insert();
+    my $row =
+          $self->{+AUTO_REFRESH} || $self->_write_has_literal
+        ? $self->_insert_and_refresh()
+        : $self->_insert();
+    return $row;
 }
 
 sub insert_and_refresh {
     my $self = shift->_row_or_hashref(TARGET() => @_);
-    return $self->_insert_and_refresh();
+    my $row  = $self->_insert_and_refresh();
+    return $row;
 }
 
 =pod
@@ -3442,16 +3693,18 @@ sub _insert {
     if ($sth->DOES('DBIx::QuickORM::Role::Async')) {
         return DBIx::QuickORM::Row::Async->new(
             async      => $sth,
+            row_class  => $self->_async_row_class($sth),
             row_method => '_row_insert',
             row_args   => [row => $self->{+ROW}, @row_state_args, (@$stored_clear ? (stored_clear => $stored_clear) : ())],
         );
     }
 
     my $row = $self->{+CONNECTION}->_row_insert(
-        scope   => $sth->row_scope,
-        source  => $source,
-        fetched => $sth->next,
-        row     => $self->{+ROW},
+        scope     => $sth->row_scope,
+        source    => $source,
+        fetched   => $sth->next,
+        row       => $self->{+ROW},
+        row_class => $self->rows_as,
         @row_state_args,
         (@$stored_clear ? (stored_clear => $stored_clear) : ()),
     );
@@ -3655,13 +3908,17 @@ statement's Row scope.
 
 sub delete {
     my $self = shift->_row_or_hashref(WHERE() => @_);
+
+    # Process/async guards run before the identity preflight so identical
+    # misuse yields identical diagnostics across update() and delete().
+    my $con = $self->{+CONNECTION};
+    $con->pid_and_async_check;
+
     $self->_require_writable_source('delete');
     croak "Cannot delete rows using a handle with data_only set" if $self->{+DATA_ONLY};
     croak "Cannot delete a row bound to a handle when its table has no primary key (no WHERE clause can be derived)"
         if $self->{+ROW} && !$self->_has_pk;
-
-    my $con = $self->{+CONNECTION};
-    $con->pid_and_async_check;
+    $self->_row_identity_snapshot('delete') if $self->{+ROW};
     my $row_scope = $con->_row_scope_for_query($self);
     weaken($row_scope);
 
@@ -3737,6 +3994,7 @@ sub _update_context {
     croak "update() with distinct set is not currently supported"         if $self->{+DISTINCT};
     croak "Cannot update a row bound to a handle when its table has no primary key (no WHERE clause can be derived)"
         if $self->{+ROW} && !$self->_has_pk;
+    $self->_row_identity_snapshot('update') if $self->{+ROW};
 
     my $row = $self->{+ROW};
     if ($changes && $row) {
@@ -4121,7 +4379,6 @@ sub _cas_for_row {
 sub _cas_inputs {
     my $self = shift;
     my ($input) = @_;
-
     if (my $row = $self->{+ROW}) {
         my $ref = ref $input;
         return ($row, $input, undef)    if $ref eq 'HASH';
@@ -4354,6 +4611,10 @@ defaults to C<select>; C<builder_args> adds semantic producer parameters.
 Materialize one fetched result using the statement's explicit Row source,
 identity-completeness fact, and birth RowScope.
 
+=item $class = $h->_async_row_class($sth)
+
+Resolve the exact Row class an asynchronous statement will materialize.
+
 =back
 
 =cut
@@ -4366,23 +4627,30 @@ sub _do_select {
     croak '_do_select builder_args must be a hashref'
         unless ref($extra_args) eq 'HASH';
 
-    # A handle bound to a row whose table has no primary key has no derivable
-    # WHERE clause, so a read would silently scan the whole table (and return
-    # the wrong row). The write side already guards this; guard reads too.
-    if ($self->{+ROW} && !$self->_has_pk) {
-        croak $operation eq 'count'
-            ? 'Cannot count through a row-bound handle when its table has no primary key'
-            : 'Cannot read a row bound to a handle when its table has no primary key';
-    }
+    $self->_require_row_bound_primary_key($operation);
 
     my $con = $self->{+CONNECTION};
     $con->pid_and_async_check;
 
+    my ($row_identity_cell, $row_primary_key) = $self->_row_identity_snapshot;
     my $source       = $self->{+SOURCE};
-    my $builder_args = {%{$self->_builder_args}, %$extra_args};
+    my $builder_args = {
+        %{
+            $self->_builder_args(
+                $row_primary_key
+                ? (row_primary_key => $row_primary_key)
+                : (),
+            )
+        },
+        %$extra_args,
+    };
     if ($operation eq 'select') {
         $self->_assert_select_row_materialization;
         $builder_args->{projection} = $self->_select_projection;
+        if ($row_identity_cell) {
+            $params{row_identity_cell} = $row_identity_cell;
+            $params{row_primary_key}   = $row_primary_key;
+        }
     }
     else {
         $params{row_source}   = $self->_result_row_source;
@@ -4411,12 +4679,28 @@ sub _row_from_sth {
     my ($sth, $fetched) = @_;
 
     return $self->{+CONNECTION}->_row_select(
-        scope    => $sth->row_scope,
-        source   => $sth->row_source,
-        detached => $sth->row_identity ? 0 : 1,
-        fetched  => $fetched,
-        row      => $self->{+ROW},
+        scope     => $sth->row_scope,
+        source    => $sth->row_source,
+        detached  => $sth->row_identity ? 0 : 1,
+        fetched   => $fetched,
+        row       => $self->{+ROW},
+        row_class => $self->rows_as,
+        (
+            $sth->row_identity_cell
+            ? (
+                row_identity_cell => $sth->row_identity_cell,
+                row_primary_key   => $sth->row_primary_key,
+                )
+            : ()
+        ),
     );
+}
+
+sub _async_row_class {
+    my $self = shift;
+    my ($sth) = @_;
+    return ref($self->{+ROW}) if $self->{+ROW};
+    return $self->rows_as;
 }
 
 =pod
@@ -4496,18 +4780,21 @@ sub one {
     my $sth = $self->_do_select(only_one => 1);
 
     if ($sth->DOES('DBIx::QuickORM::Role::Async')) {
-        return DBIx::QuickORM::Row::Async->new(
+        my $row = DBIx::QuickORM::Row::Async->new(
             async      => $sth,
+            row_class  => $self->_async_row_class($sth),
             row_method => '_row_select',
             row_args   => [row => $self->{+ROW}],
         );
+        return $row;
     }
 
     my $fetched = $sth->next or return undef;
 
     return $fetched if $self->{+DATA_ONLY};
 
-    return $self->_row_from_sth($sth, $fetched);
+    my $row = $self->_row_from_sth($sth, $fetched);
+    return $row;
 }
 
 sub first {
@@ -4518,18 +4805,21 @@ sub first {
     my $sth = $self->_do_select();
 
     if ($sth->DOES('DBIx::QuickORM::Role::Async')) {
-        return DBIx::QuickORM::Row::Async->new(
+        my $row = DBIx::QuickORM::Row::Async->new(
             async      => $sth,
+            row_class  => $self->_async_row_class($sth),
             row_method => '_row_select',
             row_args   => [row => $self->{+ROW}],
         );
+        return $row;
     }
 
     my $fetched = $sth->next or return undef;
 
     return $fetched if $self->{+DATA_ONLY};
 
-    return $self->_row_from_sth($sth, $fetched);
+    my $row = $self->_row_from_sth($sth, $fetched);
+    return $row;
 }
 
 sub all {
@@ -4548,7 +4838,8 @@ sub all {
 
     my @out;
     while (my $fetched = $sth->next) {
-        push @out => $self->_row_from_sth($sth, $fetched);
+        my $row = $self->_row_from_sth($sth, $fetched);
+        push @out => $row;
     }
 
     return @out;
@@ -4559,18 +4850,20 @@ sub iterator {
 
     my $sth = $self->_do_select();
 
-    return DBIx::QuickORM::Iterator->new(
-        sub { $sth->next },
-        sub { $sth->ready },
-    ) if $self->{+DATA_ONLY};
+    if ($self->{+DATA_ONLY}) {
+        return $self->iterators_as->from_generator(
+            generator => sub { $sth->next },
+            ready     => sub { $sth->ready },
+        );
+    }
 
-    return DBIx::QuickORM::Iterator->new(
-        sub {
+    return $self->iterators_as->from_generator(
+        generator => sub {
             my $fetched = $sth->next or return;
 
             return $self->_row_from_sth($sth, $fetched);
         },
-        sub { $sth->ready },
+        ready => sub { $sth->ready },
     );
 }
 
@@ -4645,6 +4938,22 @@ sub iterate {
 
     return;
 }
+
+=pod
+
+=head1 PRIVATE METHODS FOR RUNTIME MIXIN SELECTION
+
+=over 4
+
+=item $factory = $h->_qorm_plugin_factory
+
+Return the runtime Mixin factory owned by this Handle's Connection.
+
+=back
+
+=cut
+
+sub _qorm_plugin_factory { $_[0]->{+CONNECTION}->_qorm_plugin_factory }
 
 ########################
 # }}} Results Fetchers #

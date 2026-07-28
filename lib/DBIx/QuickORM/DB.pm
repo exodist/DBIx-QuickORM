@@ -121,6 +121,7 @@ each database handle it owns.
 =item on_query
 
 Ordered query-observer coderefs inherited by Connections using this database.
+These configured hooks are separate from runtime C<P()> Mixin composition.
 
 =back
 

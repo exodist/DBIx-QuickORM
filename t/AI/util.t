@@ -13,6 +13,7 @@ use DBIx::QuickORM::Util qw{
     merge_hash_of_objs
     clone_hash_of_objs
     parse_conflate_args
+    valid_raw_primary_key
 };
 
 # A minimal object that records merge()/clone() calls, used to prove the
@@ -28,7 +29,7 @@ use DBIx::QuickORM::Util qw{
 subtest exports => sub {
     can_ok(
         __PACKAGE__,
-        [qw/column_key literal_write_value load_class find_modules merge_hash_of_objs clone_hash_of_objs parse_conflate_args/],
+        [qw/column_key literal_write_value load_class find_modules merge_hash_of_objs clone_hash_of_objs parse_conflate_args valid_raw_primary_key/],
         "requested functions imported",
     );
 };
@@ -42,6 +43,14 @@ subtest column_key => sub {
 
     # Sorting is plain string sort.
     is(column_key('Z', 'a', 'B'), 'B, Z, a', "ASCII-betical sort");
+};
+
+subtest valid_raw_primary_key => sub {
+    ok(valid_raw_primary_key([0, '', 'abc']), 'defined falsey and nonempty plain scalar values are valid');
+    ok(!valid_raw_primary_key([]),            'an empty tuple is invalid');
+    ok(!valid_raw_primary_key(undef),         'a non-array value is invalid');
+    ok(!valid_raw_primary_key([1, undef]),    'an undefined tuple member is invalid');
+    ok(!valid_raw_primary_key([1, []]),       'a reference tuple member is invalid');
 };
 
 subtest literal_write_value => sub {

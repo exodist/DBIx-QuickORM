@@ -21,6 +21,8 @@ use Object::HashBase qw{
     <source
     <row_source
     <row_identity
+    <row_identity_cell
+    <row_primary_key
 
     only_one
     no_rows
@@ -105,6 +107,14 @@ The exact source object materialized Rows carry.
 True when the selected Projection proves whether a complete primary key is
 present. False forces fetched Rows to remain detached because an opaque shape
 cannot safely authorize identity-map placement.
+
+=item row_identity_cell
+
+=item row_primary_key
+
+For a Row-bound query, the exact canonical identity cell and raw primary-key
+tuple used to build the statement criteria. They are absent together for
+unbound queries.
 
 =item only_one
 
@@ -202,6 +212,7 @@ sub init {
     croak "'sth' is a required attribute"          unless $self->{+STH};
     croak "'dbh' is a required attribute"          unless $self->{+DBH};
     croak "'result' is a required attribute"       unless exists($self->{+RESULT}) || $self->deferred_result;
+    $self->_validate_row_identity_snapshot;
     $self->{+ROW_EPOCH} //= $self->{+ROW_SCOPE}->epoch if $self->{+ROW_SCOPE};
 
     # The process that owns this handle. An inherited copy in a forked child

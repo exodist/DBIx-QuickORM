@@ -8,7 +8,8 @@ use Carp qw/croak/;
 use Scalar::Util qw/blessed/;
 
 use DBIx::QuickORM::Connection;
-use DBIx::QuickORM::Util qw/normalize_bool/;
+use DBIx::QuickORM::Plugin::Factory;
+use DBIx::QuickORM::Util qw/normalize_bool stringify_safely warn_safely/;
 use DBIx::QuickORM::Util::Hooks qw/normalize_hook_list/;
 use DBIx::QuickORM::Util::TableSelector qw/normalize_table_selector/;
 
@@ -23,10 +24,16 @@ use Object::HashBase qw{
     <created
     <compiled
     <default_handle_class
+    <default_connection_class
+    <default_iterator_class
     <default_sql_builder
     <dedup
     <cache
     <debug
+    <row_plugins
+    <handle_plugins
+    <connection_plugins
+    <iterator_plugins
     +on_connect
     +on_disconnect
     +on_query
@@ -34,6 +41,7 @@ use Object::HashBase qw{
     <autoload_links
 
     +connection
+    +plugin_factory
 };
 
 =pod
@@ -89,7 +97,12 @@ Provenance metadata describing where this ORM came from.
 
 =item default_handle_class
 
-Optional default handle class passed through to new connections.
+=item default_connection_class
+
+=item default_iterator_class
+
+Optional application base classes for generated Handle, Connection, and
+Iterator subclasses.
 
 =item default_sql_builder
 
@@ -98,7 +111,8 @@ prototype for a fresh connection-owned copy on each connection.
 
 =item dedup
 
-Whether a connection reuses a live Row facade for the same database identity.
+Whether a connection reuses canonical Row identity cells and scoped state for
+the same database identity.
 
 =item cache
 
@@ -108,6 +122,18 @@ Whether an adequate scoped Row observation may satisfy a lookup without SQL.
 
 Whether additional extension-contract and invariant validation is enabled.
 When omitted it defaults on only in an active, non-automated author test.
+
+=item row_plugins
+
+=item handle_plugins
+
+=item connection_plugins
+
+=item iterator_plugins
+
+Independent runtime plugin specifications for each public object kind. Each
+is an arrayref containing an optional leading composition hash followed by
+plugin class-name strings.
 
 =item on_connect
 
@@ -199,6 +225,15 @@ sub init {
     $self->{+ON_CONNECT}    = normalize_hook_list(on_connect    => $self->{+ON_CONNECT},    allow_sql => 1);
     $self->{+ON_DISCONNECT} = normalize_hook_list(on_disconnect => $self->{+ON_DISCONNECT}, allow_sql => 1);
     $self->{+ON_QUERY}      = normalize_hook_list(on_query      => $self->{+ON_QUERY});
+
+    $self->{+PLUGIN_FACTORY} = DBIx::QuickORM::Plugin::Factory->new(
+        defaults => {
+            Row        => $self->{+ROW_PLUGINS}        // [],
+            Handle     => $self->{+HANDLE_PLUGINS}     // [],
+            Connection => $self->{+CONNECTION_PLUGINS} // [],
+            Iterator   => $self->{+ITERATOR_PLUGINS}   // [],
+        },
+    );
 }
 
 =pod
@@ -234,7 +269,8 @@ sub db {
 
 =item $con = $orm->connect(autoload_links => 0|1)
 
-Builds and returns a new unmanaged L<DBIx::QuickORM::Connection> for this ORM.
+Builds and returns a new unmanaged configured
+L<DBIx::QuickORM::Connection> for this ORM.
 The optional settings override this ORM's debug default, initial table
 restriction, or bounded relationship-autoload policy for that connection
 only. C<only_tables> accepts exact names, C<qr//> patterns, an empty arrayref
@@ -247,47 +283,7 @@ an unknown option is supplied.
 
 sub connect {
     my $self = shift;
-    croak "connect() arguments must be key/value pairs" if @_ % 2;
-    my %options            = @_;
-    my $debug_set          = exists $options{debug};
-    my $debug              = delete $options{debug};
-    my $only_tables_set    = exists $options{only_tables};
-    my $only_tables        = delete $options{only_tables};
-    my $autoload_links_set = exists $options{autoload_links};
-    my $autoload_links     = delete $options{autoload_links};
-    croak "Unknown parameter(s) to connect(): " . join(', ' => sort keys %options)
-        if keys %options;
-    $debug       = normalize_bool($debug, "connect() 'debug'") if $debug_set;
-    $only_tables = normalize_table_selector($only_tables, name => "connect() 'only_tables'")
-        if $only_tables_set;
-    $autoload_links = normalize_bool($autoload_links, "connect() 'autoload_links'")
-        if $autoload_links_set;
-    croak "connect() 'only_tables' requires an autofilled ORM"
-        if defined($only_tables) && !$self->{+AUTOFILL};
-
-    croak "'db' has not been set" unless $self->{+DB};
-
-    my %params = (
-        orm         => $self,
-        debug       => $debug_set       ? $debug       : $self->{+DEBUG},
-        only_tables => $only_tables_set ? $only_tables : $self->{+ONLY_TABLES},
-    );
-    $params{autoload_links} = $autoload_links_set ? $autoload_links : $self->{+AUTOLOAD_LINKS}
-        if $autoload_links_set || defined $self->{+AUTOLOAD_LINKS};
-
-    $params{+DEFAULT_HANDLE_CLASS} = $self->{+DEFAULT_HANDLE_CLASS};
-    my $builder = $self->{+DEFAULT_SQL_BUILDER};
-    if (blessed($builder)) {
-        croak "Default SQL Builder '$builder' does not implement the 'DBIx::QuickORM::Role::SQLBuilder' role"
-            unless $builder->DOES('DBIx::QuickORM::Role::SQLBuilder');
-        $builder = $builder->_qorm_connection_copy;
-    }
-    $params{+DEFAULT_SQL_BUILDER} = $builder;
-
-    $params{dedup} = $self->{+DEDUP};
-    $params{cache} = $self->{+CACHE};
-
-    return DBIx::QuickORM::Connection->new(%params);
+    return $self->_new_connection(@_);
 }
 
 =pod
@@ -328,13 +324,114 @@ sub reconnect {
 
 sub connection {
     my $self = shift;
-    return $self->{+CONNECTION} //= $self->connect;
+    return $self->{+CONNECTION} //= $self->_new_connection;
 }
 
 sub handle {
     my $self = shift;
     return $self->connection->handle(@_);
 }
+
+=pod
+
+=head1 PRIVATE METHODS
+
+=over 4
+
+=item $con = $orm->_new_connection(...)
+
+Construct an unmanaged Connection using the configured application base and
+Mixins.
+
+=back
+
+=cut
+
+sub _new_connection {
+    my $self = shift;
+    croak "connect() arguments must be key/value pairs" if @_ % 2;
+    my %options            = @_;
+    my $debug_set          = exists $options{debug};
+    my $debug              = delete $options{debug};
+    my $only_tables_set    = exists $options{only_tables};
+    my $only_tables        = delete $options{only_tables};
+    my $autoload_links_set = exists $options{autoload_links};
+    my $autoload_links     = delete $options{autoload_links};
+    croak "Unknown parameter(s) to connect(): " . join(', ' => sort keys %options)
+        if keys %options;
+    $debug       = normalize_bool($debug, "connect() 'debug'") if $debug_set;
+    $only_tables = normalize_table_selector($only_tables, name => "connect() 'only_tables'")
+        if $only_tables_set;
+    $autoload_links = normalize_bool($autoload_links, "connect() 'autoload_links'")
+        if $autoload_links_set;
+    croak "connect() 'only_tables' requires an autofilled ORM"
+        if defined($only_tables) && !$self->{+AUTOFILL};
+
+    croak "'db' has not been set" unless $self->{+DB};
+
+    my %params = (
+        orm         => $self,
+        debug       => $debug_set       ? $debug       : $self->{+DEBUG},
+        only_tables => $only_tables_set ? $only_tables : $self->{+ONLY_TABLES},
+    );
+    $params{autoload_links} = $autoload_links_set ? $autoload_links : $self->{+AUTOLOAD_LINKS}
+        if $autoload_links_set || defined $self->{+AUTOLOAD_LINKS};
+
+    $params{+DEFAULT_HANDLE_CLASS} = $self->{+DEFAULT_HANDLE_CLASS};
+    $params{default_iterator_class} = $self->{+DEFAULT_ITERATOR_CLASS};
+    my $builder = $self->{+DEFAULT_SQL_BUILDER};
+    if (blessed($builder)) {
+        croak "Default SQL Builder '$builder' does not implement the 'DBIx::QuickORM::Role::SQLBuilder' role"
+            unless $builder->DOES('DBIx::QuickORM::Role::SQLBuilder');
+        $builder = $builder->_qorm_connection_copy;
+    }
+    $params{+DEFAULT_SQL_BUILDER} = $builder;
+
+    $params{dedup} = $self->{+DEDUP};
+    $params{cache} = $self->{+CACHE};
+
+    $params{plugin_factory} = $self->{+PLUGIN_FACTORY};
+    my $base       = $self->{+DEFAULT_CONNECTION_CLASS} // 'DBIx::QuickORM::Connection';
+    my $class      = $self->{+PLUGIN_FACTORY}->configured_class(Connection => $base);
+    my $connection = $class->new(%params);
+    my $error;
+    {
+        local $@;
+        my $ok = eval {
+            DBIx::QuickORM::Plugin::Factory->run_lifecycle($connection, init => undef);
+            1;
+        };
+        my $init_error = $@;
+        return $connection if $ok;
+        $error = $init_error;
+    }
+
+    my ($cleanup_ok, $cleanup_error);
+    {
+        local $@;
+        $cleanup_ok    = eval { $connection->_release_dbh; 1 };
+        $cleanup_error = $@;
+    }
+    warn_safely('Failed to release primary database handle after Connection Mixin initialization failed: ' . stringify_safely($cleanup_error))
+        unless $cleanup_ok;
+    die $error;
+}
+
+=pod
+
+=head1 PRIVATE METHODS FOR RUNTIME MIXIN SELECTION
+
+=over 4
+
+=item $factory = $orm->_qorm_plugin_factory
+
+Return this ORM's runtime Mixin subclass factory.
+
+=back
+
+=cut
+
+sub _qorm_plugin_factory { $_[0]->{+PLUGIN_FACTORY} }
 
 1;
 

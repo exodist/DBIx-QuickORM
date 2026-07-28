@@ -14,27 +14,32 @@ DBIx::QuickORM::Manual::Caching - Row identity, scoped state, and caching.
 
 =head1 DESCRIPTION
 
-By default, one connection returns the same live Row object for a database
-identity and may satisfy a lookup from already observed data. These are
-separate behaviors: C<dedup> controls Row identity, while C<cache> controls
-whether a query may be skipped.
+By default, one connection retains one live canonical Row identity and scoped
+state for a database identity, and may satisfy a lookup from already observed
+data. Public Row facades are not canonical and may use different application
+or generated subclasses. These are separate behaviors: C<dedup> controls the
+shared identity cell, while C<cache> controls whether a query may be skipped.
 
 For the broader picture see L<DBIx::QuickORM::Manual::Concepts> and the
 documentation hub at L<DBIx::QuickORM::Manual>.
 
 =head1 ROW IDENTITY
 
-When you fetch the same database row twice through one connection, you get back
-the I<same> Perl row object both times, not two copies of the same data:
+When you fetch the same database row twice through one connection, both public
+facades resolve through the same internal identity cell and RowState:
 
     my $a = $handle->one(id => 1);
     my $b = $handle->one(id => 1);
 
-    # Same object: $a and $b are identical references.
+    if ($a->row_identity == $b->row_identity) {
+        # Same canonical database identity and scoped state.
+    }
 
-Changes made through one reference are visible through every reference to that
-object. Transaction-specific values do not require transaction-specific Row
-objects; the stable Row resolves its data through the appropriate transaction
+Facade reference equality is not a Row identity test. Two Handles may select
+different Row subclasses and return different facades over one identity.
+Changes made through one facade are visible through every facade for that
+identity. Transaction-specific values do not require transaction-specific Row
+objects; each facade resolves its data through the appropriate transaction
 scope.
 
 Identity uses the source and its complete raw primary key. Sources without a
@@ -50,13 +55,19 @@ used to observe data through the new database handle.
 
 =head1 WEAK REFERENCES: NO LEAKS
 
-Identity entries and scope indexes hold Rows weakly. They reuse a Row while
-application code retains it, but do not keep it alive. Once the last strong
-reference is dropped, the Row and its top-level state can be collected.
+Identity entries and scope indexes hold Row identity cells weakly. A public
+facade retains its cell, but the indexes do not keep either alive. Once the
+last facade and other strong reference to a cell are dropped, the cell and its
+top-level state can be collected.
 
-A consequence: identity is only guaranteed for as long as you hold a reference.
-If you drop every reference to a row and fetch it again, you may get a fresh
-object - but it will still be the only one, so the one-copy guarantee holds.
+A consequence: identity is only guaranteed for as long as a facade or another
+operation retains the cell. If every reference is dropped and the row is
+fetched again, QuickORM may create a fresh identity cell.
+
+The opaque value returned by C<row_identity> does not retain the identity cell,
+Row state, facade, or Connection. Keeping only that token cannot extend the
+cache lifetime. A later fetch after every facade and identity-cell reference
+has gone away may therefore return a different token.
 
 =head1 TRANSACTION-SCOPED STATE
 
@@ -91,9 +102,9 @@ key, its scoped identity.
 
 =item update
 
-An updated Row keeps its facade. A primary-key change moves its identity when
-the scope commits. Identity swaps within one transaction are validated and
-applied together.
+An updated Row keeps its identity cell. A primary-key change moves that
+identity when the scope commits. Identity swaps within one transaction are
+validated and applied together.
 
 =item delete
 
@@ -111,17 +122,19 @@ C<< DBIx::QuickORM->quick >> accepts two booleans:
 
 =item C<< dedup => 1, cache => 1 >>
 
-The default. Reuse live Row facades and allow adequate state to skip queries.
+The default. Reuse live canonical Row identity/state and allow adequate state
+to skip queries.
 
 =item C<< dedup => 1, cache => 0 >>
 
-Reuse live Row facades, but execute lookups even when state is already present.
-The returned observation updates the facade in the query's scope.
+Reuse live canonical Row identity/state, but execute lookups even when state
+is already present. The returned observation updates shared state in the
+query's scope.
 
 =item C<< dedup => 0, cache => 0 >>
 
-Build a distinct Row facade for each result and never satisfy a lookup from
-Row state.
+Build distinct Row identity/state for each result and never satisfy a lookup
+from retained Row state.
 
 =item C<< dedup => 0, cache => 1 >>
 
@@ -131,7 +144,7 @@ Invalid. Query caching depends on a stable identity, so construction croaks.
 
 =head1 INVALIDATION AND RAW SQL
 
-C<< $row->invalidate >> invalidates one live facade. Use
+C<< $row->invalidate >> invalidates the shared live identity. Use
 C<< $connection->invalidate_rows($source) >> for a source,
 C<< $connection->invalidate_rows($source, $primary_key) >> for one identity,
 or C<< $connection->clear_row_cache >> for all current identities. Invalidation

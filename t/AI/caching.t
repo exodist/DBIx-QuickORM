@@ -46,8 +46,8 @@ subtest default_policy => sub {
 
 subtest supported_policies => sub {
     for my $case (
-        [1, 1, 1, 'dedup and cache reuse one facade without a second query'],
-        [1, 0, 2, 'dedup without cache reuses one facade after a second query'],
+        [1, 1, 1, 'dedup and cache reuse one Row identity without a second query'],
+        [1, 0, 2, 'dedup without cache reuses one Row identity after a second query'],
         [0, 0, 2, 'no dedup and no cache queries and constructs each time'],
         )
     {
@@ -58,8 +58,8 @@ subtest supported_policies => sub {
         my $first  = $con->handle('users')->by_id(1);
         my $second = $con->handle('users')->by_id(1);
 
-        if ($dedup) { ref_is($second, $first, $name) }
-        else        { ref_is_not($second, $first, $name) }
+        if ($dedup) { ref_is($second->row_identity, $first->row_identity, $name) }
+        else        { ref_is_not($second->row_identity, $first->row_identity, $name) }
         is(scalar(grep { m/^SELECT\b/i } @sql), $queries, 'query count follows cache policy');
     }
 
@@ -72,17 +72,21 @@ subtest supported_policies => sub {
     );
 };
 
-subtest identity_same_object => sub {
+subtest identity_cell_is_shared => sub {
     my $con = connect_orm();
 
     my $a = $con->handle('users')->one(user_id => 1);
     my $b = $con->handle('users')->one(user_id => 1);
 
     ok($a, "fetched a row");
-    ref_is($a, $b, "fetching the same primary key twice returns the SAME object");
+    ref_is(
+        $a->row_identity,
+        $b->row_identity,
+        "fetching the same primary key twice returns facades over the same Row identity",
+    );
 
     my $c = $con->handle('users')->one(user_id => 2);
-    ref_is_not($a, $c, "different primary keys are different objects");
+    ref_is_not($a->row_identity, $c->row_identity, "different primary keys have different Row identities");
 };
 
 subtest identity_preserved_across_update => sub {
@@ -92,8 +96,8 @@ subtest identity_preserved_across_update => sub {
     $a->update(name => 'bobby');
 
     my $b = $con->handle('users')->one(user_id => 1);
-    ref_is($a, $b, "row keeps identity after an update");
-    is($b->field('name'), 'bobby', "the updated value is visible through the cached object");
+    ref_is($a->row_identity, $b->row_identity, "row keeps identity after an update");
+    is($b->field('name'), 'bobby', "the updated value is visible through shared Row state");
 };
 
 subtest cache_entry_moves_on_pk_change => sub {
@@ -106,12 +110,16 @@ subtest cache_entry_moves_on_pk_change => sub {
     is($a->field('user_id'), 200, "primary key changed on the row");
 
     my $by_new = $con->handle('users')->one(user_id => 200);
-    ref_is($a, $by_new, "cache entry moved to the new primary key");
+    ref_is($a->row_identity, $by_new->row_identity, "cache entry moved to the new primary key");
 
     my $by_old = $con->handle('users')->one(user_id => 2);
     ok(!$by_old, "no row remains under the old primary key in the database");
 
-    ref_is($con->handle('users')->by_id(200), $a, 'new primary key resolves to the retained facade');
+    ref_is(
+        $con->handle('users')->by_id(200)->row_identity,
+        $a->row_identity,
+        'new primary key resolves to the retained Row identity',
+    );
 };
 
 subtest delete_uncaches => sub {
@@ -138,7 +146,7 @@ subtest no_pk_not_cached => sub {
         my $l = $_;
         grep { $l == $_ } @again
     } @logs;
-    is($same, 0, "pk-less rows are never deduplicated into the same object");
+    is($same, 0, "pk-less rows are never returned as the same facade");
 
     ok($_->_detached, 'primary-key-less results are detached') for @logs, @again;
 };

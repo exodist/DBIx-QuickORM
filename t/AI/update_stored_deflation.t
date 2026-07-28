@@ -149,7 +149,11 @@ subtest bound_primary_key_update_uses_set_bind => sub {
     is($row->raw_stored_field('track_id'), 20,    'the cached primary key is the new SET value');
     is(db_rating(20),                      90,    'the database row moved to the new primary key');
     is(db_rating(2),                       undef, 'the old guarded primary key no longer exists');
-    ref_is($con->by_id(tracks => 20), $row, 'the identity cache moved to the new primary key');
+    ref_is(
+        $con->by_id(tracks => 20)->row_identity,
+        $row->row_identity,
+        'the identity cache moved to the new primary key',
+    );
 };
 
 subtest cas_win => sub {

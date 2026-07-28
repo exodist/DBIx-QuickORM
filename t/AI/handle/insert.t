@@ -69,7 +69,11 @@ subtest non_returning_insert_preserves_supplied_pk => sub {
     is($row->field('id'), 'abc', "non-returning insert preserves a caller-supplied text primary key");
 
     my $again = $h2->by_id('abc');
-    ref_is($again, $row, "identity cache is keyed under the supplied primary key");
+    ref_is(
+        $again->row_identity,
+        $row->row_identity,
+        "identity cache is keyed under the supplied primary key",
+    );
     is($h2->count, 1, "only the inserted row exists");
 
     my @sql;
@@ -105,7 +109,11 @@ subtest pk_update_to_zero_rekeys_cache => sub {
     $h2->where({id => 50})->update({id => 0});
 
     is($h2->by_id(50), undef, 'old primary key is absent after a change to zero');
-    ref_is($h2->by_id(0), $row, 'zero primary key resolves to the retained facade');
+    ref_is(
+        $h2->by_id(0)->row_identity,
+        $row->row_identity,
+        'zero primary key resolves to the retained Row identity',
+    );
     is($row->field('id'), 0, "row identity reflects the new pk 0");
 };
 

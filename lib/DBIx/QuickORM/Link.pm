@@ -213,33 +213,9 @@ than C<parse>.
 
 sub parse {
     my $class = shift;
-    my ($schema, $connection, $source, $link);
-
-    while (my $r = ref($_[0])) {
-        my $item = shift @_;
-
-        if (blessed($item)) {
-            if    ($item->isa(__PACKAGE__))                     { return $item }
-            elsif ($item->isa('DBIx::QuickORM::Schema'))        { $schema = $item; next }
-            elsif ($item->isa('DBIx::QuickORM::Connection'))    { $connection = $item; next }
-            elsif ($item->DOES('DBIx::QuickORM::Role::Source')) { $source = $item; next }
-        }
-        else {
-            if ($r eq 'HASH') { $link = $item; next }
-        }
-
-        croak "Not sure what to do with arg '$item'";
-    }
-
-    my %params = @_;
-
-    $link       //= delete $params{link};
-    $schema     //= delete $params{schema};
-    $connection //= delete $params{connection};
-    $source     //= delete $params{source};
-    $schema     //= $connection->schema if $connection;
-
-    $link = {%{$link // {}}, %params};
+    my $input = $class->_parse_inputs(\@_);
+    return $input->{existing} if $input->{existing};
+    my ($schema, $connection, $source, $link) = @{$input}{qw/schema connection source link/};
 
     my $local_table = delete $link->{+LOCAL_TABLE};
     my $other_table = delete $link->{+OTHER_TABLE} // delete $link->{table};
@@ -250,29 +226,7 @@ sub parse {
     my $unique        = delete $link->{+UNIQUE};
     my $aliases       = delete $link->{+ALIASES};
 
-    my @keys = keys %$link;
-    if (@keys == 1 && !defined $other_table) {
-        ($other_table) = @keys;
-        my $val = delete $link->{$other_table};
-
-        croak "You must provide an arrayref of columns" unless $val;
-
-        my $cref = ref($val);
-        unless ($cref) {
-            $val  = [$val];
-            $cref = 'ARRAY';
-        }
-
-        if ($cref eq 'ARRAY') {
-            $local_columns //= $val;
-            $other_columns //= $val;
-        }
-        elsif ($cref eq 'HASH') {
-            %$link         = (%$link, %$val);
-            $local_columns = delete $link->{+LOCAL_COLUMNS} // delete $link->{local_fields} // delete $link->{local};
-            $other_columns = delete $link->{+OTHER_COLUMNS} // delete $link->{other_fields} // delete $link->{other};
-        }
-    }
+    ($other_table, $local_columns, $other_columns) = $class->_parse_short_spec($link, $other_table, $local_columns, $other_columns);
 
     # Drop link-object-internal keys a spec might carry, then reject anything
     # genuinely unknown so a typo is surfaced rather than silently ignored or
@@ -336,6 +290,99 @@ sub parse {
         UNIQUE()        => $unique,
         ALIASES()       => $aliases // [],
     );
+}
+
+=pod
+
+=head1 PRIVATE METHODS
+
+=over 4
+
+=item $input = $class->_parse_inputs(\@args)
+
+Normalize positional and named schema, Connection, source, and link inputs.
+
+=item @parts = $class->_parse_short_spec(...)
+
+Expand the one-key shorthand link specification.
+
+=back
+
+=cut
+
+sub _parse_inputs {
+    my $class = shift;
+    my ($args) = @_;
+    my ($schema, $connection, $source, $link);
+
+    while (my $type = ref($args->[0])) {
+        my $item = shift @$args;
+        if (blessed($item)) {
+            return {existing => $item} if $item->isa(__PACKAGE__);
+            if ($item->isa('DBIx::QuickORM::Schema')) {
+                $schema = $item;
+                next;
+            }
+            if ($item->isa('DBIx::QuickORM::Connection')) {
+                $connection = $item;
+                next;
+            }
+            if ($item->DOES('DBIx::QuickORM::Role::Source')) {
+                $source = $item;
+                next;
+            }
+            croak "Not sure what to do with arg '$item'";
+        }
+        if ($type eq 'HASH') {
+            $link = $item;
+            next;
+        }
+        croak "Not sure what to do with arg '$item'";
+    }
+
+    croak "Link named arguments must be key/value pairs" if @$args % 2;
+    my %params = @$args;
+    $link       //= delete $params{link};
+    $schema     //= delete $params{schema};
+    $connection //= delete $params{connection};
+    $source     //= delete $params{source};
+    $schema     //= $connection->schema if $connection;
+
+    return {
+        schema     => $schema,
+        connection => $connection,
+        source     => $source,
+        link       => {%{$link // {}}, %params},
+    };
+}
+
+sub _parse_short_spec {
+    my $class = shift;
+    my ($link, $other_table, $local_columns, $other_columns) = @_;
+    my @keys = keys %$link;
+    return ($other_table, $local_columns, $other_columns)
+        unless @keys == 1 && !defined $other_table;
+
+    ($other_table) = @keys;
+    my $value = delete $link->{$other_table};
+    croak "You must provide an arrayref of columns" unless $value;
+
+    my $type = ref($value);
+    unless ($type) {
+        $value = [$value];
+        $type  = 'ARRAY';
+    }
+    if ($type eq 'ARRAY') {
+        $local_columns //= $value;
+        $other_columns //= $value;
+    }
+    elsif ($type eq 'HASH') {
+        %$link         = (%$link, %$value);
+        $local_columns = delete $link->{+LOCAL_COLUMNS} // delete $link->{local_fields} // delete $link->{local};
+        $other_columns = delete $link->{+OTHER_COLUMNS} // delete $link->{other_fields} // delete $link->{other};
+    }
+
+    return ($other_table, $local_columns, $other_columns);
 }
 
 1;

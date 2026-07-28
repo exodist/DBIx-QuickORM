@@ -6,9 +6,10 @@ our $VERSION = '0.000029';
 
 use Carp qw/croak/;
 use List::Util qw/first/;
+use DBIx::QuickORM::Plugin::Factory ();
 
 use Role::Tiny::With qw/with/;
-with 'DBIx::QuickORM::Role::Row';
+with 'DBIx::QuickORM::Role::JoinRow';
 
 use Object::HashBase qw{
     +source
@@ -29,7 +30,8 @@ DBIx::QuickORM::Join::Row - A row representing a fetched join result.
 
 =head1 DESCRIPTION
 
-A row (see L<DBIx::QuickORM::Role::Row>) produced by fetching from a
+A joined-result facade implementing L<DBIx::QuickORM::Role::JoinRow> and
+produced by fetching from a
 L<DBIx::QuickORM::Join>. The flat join result is fractured into one underlying
 row per joined component; this object holds those sub-rows and delegates field
 and state queries to them, prefixing field names with their component alias
@@ -103,6 +105,11 @@ sub init {
 
 =over 4
 
+=item $class = DBIx::QuickORM::Join::Row->P(@plugins)
+
+Return a generated JoinRow subclass carrying the selected Mixins. Calling
+C<P()> on an instance croaks.
+
 =item $join = $row->source
 
 The join source this row came from.
@@ -112,6 +119,11 @@ The join source this row came from.
 The owning connection.
 
 =cut
+
+sub P {
+    my $invocant = shift;
+    return DBIx::QuickORM::Plugin::Factory->compose($invocant, @_);
+}
 
 sub source     { $_[0]->{+SOURCE}->() }
 sub connection { $_[0]->{+CONNECTION}->() }

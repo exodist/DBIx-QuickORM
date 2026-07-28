@@ -32,8 +32,8 @@ do_for_all_dbs {
     isnt($row->stored_data->{uuid}, $uuid, "Sanity check that original uuid and binary do not match");
     is($row->field('uuid'), $uuid, "Round trip returned the original UUID, no loss");
 
-    ref_is($s->one({uuid => $uuid}),     $row, "Found a by UUID string");
-    ref_is($s->one({uuid => $uuid_bin}), $row, "Found a by UUID binary");
+    ref_is($s->one({uuid => $uuid})->row_identity,     $row->row_identity, "Found a by UUID string");
+    ref_is($s->one({uuid => $uuid_bin})->row_identity, $row->row_identity, "Found a by UUID binary");
 
     my $uuid2 = DBIx::QuickORM::Type::UUID->new;
 

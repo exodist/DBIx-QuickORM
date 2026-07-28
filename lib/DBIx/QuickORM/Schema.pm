@@ -5,7 +5,7 @@ use warnings;
 our $VERSION = '0.000029';
 
 use Carp qw/confess croak/;
-use Scalar::Util qw/blessed/;
+use Scalar::Util qw/blessed refaddr/;
 
 use DBIx::QuickORM::Util qw/merge_hash_of_objs column_key/;
 
@@ -442,6 +442,13 @@ or undef when the lookup is unknown or ambiguous.
 
 Regenerate applicable Row accessors for all loaded sources.
 
+=item $plans = $schema->_plan_autorows()
+
+=item $schema->_install_autorow_plans($plans)
+
+Validate all Row accessor growth without modifying packages, then install a
+successfully validated batch.
+
 =item $schema->_drop_link_origin($table_name)
 
 Remove direct-link definitions owned by one unloaded table. Definitions also
@@ -831,10 +838,29 @@ sub _pending_concrete_lookup_matches {
 
 sub _define_autorows {
     my $self = shift;
+    return $self->_install_autorow_plans($self->_plan_autorows);
+}
+
+sub _plan_autorows {
+    my $self = shift;
+    my (%state, @plans);
     for my $table ($self->tables) {
-        my $autofill = $table->row_class_autofill or next;
-        $autofill->define_autorow($table->row_class, $table);
+        my $autofill  = $table->row_class_autofill or next;
+        my $row_class = $table->row_class;
+        my $key       = join ':' => refaddr($autofill), $row_class;
+        $state{$key} //= $autofill->_new_autorow_plan_state($row_class);
+        push @plans => [
+            $autofill,
+            $autofill->_plan_autorow($row_class, $table, $state{$key}),
+        ];
     }
+    return \@plans;
+}
+
+sub _install_autorow_plans {
+    my $self = shift;
+    my ($plans) = @_;
+    $_->[0]->_install_autorow_plan($_->[1]) for @$plans;
     return;
 }
 

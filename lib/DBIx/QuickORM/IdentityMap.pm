@@ -7,6 +7,7 @@ our $VERSION = '0.000029';
 use Carp qw/croak/;
 use Encode qw/encode_utf8/;
 use Scalar::Util qw/blessed refaddr weaken/;
+use DBIx::QuickORM::RowIdentity ();
 
 use Object::HashBase qw{
     +epoch
@@ -22,11 +23,11 @@ use Object::HashBase qw{
 
 =head1 NAME
 
-DBIx::QuickORM::IdentityMap - Weak database-identity index for row facades.
+DBIx::QuickORM::IdentityMap - Weak database-identity index for Row identities.
 
 =head1 DESCRIPTION
 
-An IdentityMap indexes live row facades by connection epoch, source object,
+An IdentityMap indexes live RowIdentity cells by connection epoch, source object,
 and complete raw primary-key tuple. Keys use length-prefixed bytes, so binary
 values and composite-key boundaries cannot collide. Entries are weak; a
 tombstone is stored separately and remains distinguishable from a collected
@@ -35,7 +36,7 @@ weak entry.
 =head1 SYNOPSIS
 
     my $map = DBIx::QuickORM::IdentityMap->new(epoch => 1);
-    $map->install($source, [$raw_id], $row);
+    $map->install($source, [$raw_id], $cell);
 
     my $same = $map->lookup($source, [$raw_id]);
 
@@ -49,7 +50,7 @@ Positive connection-epoch identifier included in every identity key.
 
 =item entries
 
-Hash of encoded identities to weak row facades.
+Hash of encoded identities to weak RowIdentity cells.
 
 =item tombstones
 
@@ -112,9 +113,9 @@ sub identity_key {
 
 =pod
 
-=item $row = $map->lookup($source, \@raw_primary_key)
+=item $cell = $map->lookup($source, \@raw_primary_key)
 
-Returns the live facade, or nothing for a missing, collected, or tombstoned
+Returns the live identity cell, or nothing for a missing, collected, or tombstoned
 identity. Looking up a collected entry removes its dead slot.
 
 =cut
@@ -147,28 +148,29 @@ sub entry_status {
 
 =pod
 
-=item $row = $map->install($source, \@raw_primary_key, $row, %params)
+=item $cell = $map->install($source, \@raw_primary_key, $cell, %params)
 
-Installs a weak facade. A different live facade at the same identity is an
-error. C<revive> permits replacing a tombstone.
+Installs a weak identity cell. A different live cell at the same identity is
+an error. C<revive> permits replacing a tombstone.
 
 =cut
 
 sub install {
     my $self = shift;
-    my ($source, $primary_key, $row, %params) = @_;
-    my $key = $self->assert_installable($source, $primary_key, $row, %params);
+    my ($source, $primary_key, $cell, %params) = @_;
+    $cell = $self->_identity_cell($cell);
+    my $key = $self->assert_installable($source, $primary_key, $cell, %params);
 
     delete $self->{+TOMBSTONES}->{$key};
-    $self->{+ENTRIES}->{$key} = $row;
+    $self->{+ENTRIES}->{$key} = $cell;
     weaken($self->{+ENTRIES}->{$key});
     $self->_tick;
-    return $row;
+    return $cell;
 }
 
 =pod
 
-=item $key = $map->assert_installable($source, \@raw_primary_key, $row, %params)
+=item $key = $map->assert_installable($source, \@raw_primary_key, $cell, %params)
 
 Validates an installation without changing the map and returns its encoded
 key. This supports transaction merge preflight.
@@ -177,23 +179,23 @@ key. This supports transaction merge preflight.
 
 sub assert_installable {
     my $self = shift;
-    my ($source, $primary_key, $row, %params) = @_;
-    croak "A blessed row facade is required" unless blessed($row);
+    my ($source, $primary_key, $cell, %params) = @_;
+    $cell = $self->_identity_cell($cell);
 
     my $key = $self->identity_key($source, $primary_key);
     croak "Cannot install a tombstoned database identity" if $self->{+TOMBSTONES}->{$key} && !$params{revive};
 
     my $current = $self->{+ENTRIES}->{$key};
-    croak "A different live row facade already has this database identity"
-        if $current && $current != $row;
+    croak "A different live Row identity cell already has this database identity"
+        if $current && $current != $cell;
     return $key;
 }
 
 =pod
 
-=item $map->remove($source, \@raw_primary_key, $row)
+=item $map->remove($source, \@raw_primary_key, $cell)
 
-Removes an identity. When C<$row> is supplied, a different live facade is not
+Removes an identity. When C<$cell> is supplied, a different live cell is not
 removed.
 
 =item $map->purge_source($source)
@@ -205,11 +207,12 @@ retired source.
 
 sub remove {
     my $self = shift;
-    my ($source, $primary_key, $row) = @_;
+    my ($source, $primary_key, $cell) = @_;
+    $cell = $self->_identity_cell($cell) if $cell;
     my $key = $self->identity_key($source, $primary_key);
 
     my $current = $self->{+ENTRIES}->{$key};
-    return 0 if $row && $current && $current != $row;
+    return 0 if $cell && $current && $current != $cell;
     delete $self->{+ENTRIES}->{$key};
     delete $self->{+TOMBSTONES}->{$key};
     $self->_tick;
@@ -233,17 +236,18 @@ sub purge_source {
 
 =pod
 
-=item $map->tombstone($source, \@raw_primary_key, $row)
+=item $map->tombstone($source, \@raw_primary_key, $cell)
 
-Hides an identity in this map. When C<$row> is supplied, a different live
-facade is not replaced.
+Hides an identity in this map. When C<$cell> is supplied, a different live
+cell is not replaced.
 
 =cut
 
 sub tombstone {
     my $self = shift;
-    my ($source, $primary_key, $row) = @_;
-    my $key = $self->assert_tombstonable($source, $primary_key, $row);
+    my ($source, $primary_key, $cell) = @_;
+    $cell = $self->_identity_cell($cell) if $cell;
+    my $key = $self->assert_tombstonable($source, $primary_key, $cell);
     delete $self->{+ENTRIES}->{$key};
     $self->{+TOMBSTONES}->{$key} = 1;
     $self->_tick;
@@ -252,7 +256,7 @@ sub tombstone {
 
 =pod
 
-=item $key = $map->assert_tombstonable($source, \@raw_primary_key, $row)
+=item $key = $map->assert_tombstonable($source, \@raw_primary_key, $cell)
 
 Validates a tombstone without changing the map and returns its encoded key.
 
@@ -260,43 +264,45 @@ Validates a tombstone without changing the map and returns its encoded key.
 
 sub assert_tombstonable {
     my $self = shift;
-    my ($source, $primary_key, $row) = @_;
+    my ($source, $primary_key, $cell) = @_;
+    $cell = $self->_identity_cell($cell) if $cell;
     my $key = $self->identity_key($source, $primary_key);
 
     my $current = $self->{+ENTRIES}->{$key};
-    croak "The database identity belongs to a different live facade"
-        if $row && $current && $current != $row;
+    croak "The database identity belongs to a different live Row identity cell"
+        if $cell && $current && $current != $cell;
     return $key;
 }
 
 =pod
 
-=item $map->move($source, \@old_key, \@new_key, $row)
+=item $map->move($source, \@old_key, \@new_key, $cell)
 
-Moves a facade to a new identity and tombstones the old one. Validation is
+Moves a cell to a new identity and tombstones the old one. Validation is
 completed before either index is changed.
 
 =cut
 
 sub move {
     my $self = shift;
-    my ($source, $old_primary_key, $new_primary_key, $row) = @_;
-    my ($old_key, $new_key) = $self->assert_movable($source, $old_primary_key, $new_primary_key, $row);
+    my ($source, $old_primary_key, $new_primary_key, $cell) = @_;
+    $cell = $self->_identity_cell($cell);
+    my ($old_key, $new_key) = $self->assert_movable($source, $old_primary_key, $new_primary_key, $cell);
 
     delete $self->{+TOMBSTONES}->{$new_key};
-    $self->{+ENTRIES}->{$new_key} = $row;
+    $self->{+ENTRIES}->{$new_key} = $cell;
     weaken($self->{+ENTRIES}->{$new_key});
     if ($old_key ne $new_key) {
         delete $self->{+ENTRIES}->{$old_key};
         $self->{+TOMBSTONES}->{$old_key} = 1;
     }
     $self->_tick;
-    return $row;
+    return $cell;
 }
 
 =pod
 
-=item ($old_key, $new_key) = $map->assert_movable($source, \@old_key, \@new_key, $row)
+=item ($old_key, $new_key) = $map->assert_movable($source, \@old_key, \@new_key, $cell)
 
 Validates a rekey without changing the map and returns both encoded keys.
 
@@ -304,18 +310,18 @@ Validates a rekey without changing the map and returns both encoded keys.
 
 sub assert_movable {
     my $self = shift;
-    my ($source, $old_primary_key, $new_primary_key, $row) = @_;
-    croak "A blessed row facade is required" unless blessed($row);
+    my ($source, $old_primary_key, $new_primary_key, $cell) = @_;
+    $cell = $self->_identity_cell($cell);
 
     my $old_key = $self->identity_key($source, $old_primary_key);
     my $new_key = $self->identity_key($source, $new_primary_key);
     my $old_row = $self->{+ENTRIES}->{$old_key};
     my $new_row = $self->{+ENTRIES}->{$new_key};
 
-    croak "The old database identity belongs to a different live facade"
-        if $old_row && $old_row != $row;
-    croak "The new database identity belongs to a different live facade"
-        if $new_row && $new_row != $row;
+    croak "The old database identity belongs to a different live Row identity cell"
+        if $old_row && $old_row != $cell;
+    croak "The new database identity belongs to a different live Row identity cell"
+        if $new_row && $new_row != $cell;
     return ($old_key, $new_key);
 }
 
@@ -361,7 +367,7 @@ sub _encode_part {
 
 =pod
 
-=item $row = $map->_lookup_key($key)
+=item $cell = $map->_lookup_key($key)
 
 Looks up an already encoded key.
 
@@ -382,7 +388,7 @@ sub _lookup_key {
 
 =pod
 
-=item $map->_move_deferred($source, \@old_key, \@new_key, $row)
+=item $map->_move_deferred($source, \@old_key, \@new_key, $cell)
 
 Moves an identity inside an active RowScope while permitting temporary
 displacement during a deferred-constraint key swap. RowScope merge preflight
@@ -392,22 +398,27 @@ validates the final identities.
 
 sub _move_deferred {
     my $self = shift;
-    my ($source, $old_primary_key, $new_primary_key, $row) = @_;
-    croak "A blessed row facade is required" unless blessed($row);
+    my ($source, $old_primary_key, $new_primary_key, $cell) = @_;
+    $cell = $self->_identity_cell($cell);
 
     my $old_key = $self->identity_key($source, $old_primary_key);
     my $new_key = $self->identity_key($source, $new_primary_key);
     my $old_row = $self->{+ENTRIES}->{$old_key};
 
     delete $self->{+TOMBSTONES}->{$new_key};
-    $self->{+ENTRIES}->{$new_key} = $row;
+    $self->{+ENTRIES}->{$new_key} = $cell;
     weaken($self->{+ENTRIES}->{$new_key});
-    if ($old_key ne $new_key && (!$old_row || $old_row == $row)) {
+    if ($old_key ne $new_key && (!$old_row || $old_row == $cell)) {
         delete $self->{+ENTRIES}->{$old_key};
         $self->{+TOMBSTONES}->{$old_key} = 1;
     }
     $self->_tick;
-    return $row;
+    return $cell;
+}
+
+sub _identity_cell {
+    my $self = shift;
+    return DBIx::QuickORM::RowIdentity->coerce(@_);
 }
 
 =pod

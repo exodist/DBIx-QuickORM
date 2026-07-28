@@ -170,7 +170,7 @@ subtest malformed_relationship_scope_is_quietly_rejected => sub {
     my $error;
     my $warnings = warnings {
         $error = dies {
-            $base->clone(
+            $base->_clone_private(
                 DBIx::QuickORM::Handle::QORM_RELATIONSHIP_SCOPE() => {},
             );
         };

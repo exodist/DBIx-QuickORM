@@ -6,6 +6,7 @@ our $VERSION = '0.000029';
 
 use Data::Dumper;
 use Scalar::Util qw/blessed refaddr/;
+use Sub::Util qw/set_subname subname/;
 use Carp qw/croak confess/;
 use Role::Tiny ();
 
@@ -24,6 +25,7 @@ use Importer Importer => 'import';
 
 our @EXPORT_OK = qw{
     load_class
+    load_class_for_method
     find_modules
     merge_hash_of_objs
     clone_hash_of_objs
@@ -31,11 +33,14 @@ our @EXPORT_OK = qw{
     column_key
     debug
     normalize_bool
+    valid_raw_primary_key
     parse_conflate_args
     mask
     unmask
     masked
     literal_write_value
+    named_sub
+    validate_method_name
     warn_safely
     stringify_safely
     screen_dbi_result
@@ -64,6 +69,20 @@ Nothing is exported by default; request the functions you need by name.
 =cut
 
 sub column_key { return join ', ' => sort @_ }
+
+sub valid_raw_primary_key {
+    my ($key) = @_;
+    return 0 unless ref($key) eq 'ARRAY' && @$key;
+    return 0 if grep { !defined($_) || ref($_) } @$key;
+    return 1;
+}
+
+sub named_sub {
+    my ($name, $code) = @_;
+    my $current = subname($code) // '__ANON__';
+    return $code unless $current =~ m{(?:^|::)__ANON__\z};
+    return set_subname($name => $code);
+}
 
 sub warn_safely {
     my ($message) = @_;
@@ -113,6 +132,15 @@ sub screen_dbi_result {
     my $reported = $dbh->errstr;
     return $reported if defined($reported) && length($reported);
     return $fallback;
+}
+
+sub validate_method_name {
+    my ($method, $label) = @_;
+    croak "Invalid $label name"
+        if !defined($method)
+        || ref($method)
+        || $method !~ m{\A[A-Za-z_][A-Za-z0-9_]*\z};
+    return;
 }
 
 # True when a write value (an insert/update/cas/upsert column value) is an
@@ -179,6 +207,12 @@ sub load_class {
     $file .= ".pm";
 
     eval { require $file; $class };
+}
+
+sub load_class_for_method {
+    my ($class, $method) = @_;
+    return $class if $class->can($method);
+    return load_class($class);
 }
 
 sub find_modules {
@@ -361,11 +395,28 @@ Loads the class, optionally prefixing it with C<$prefix> (a leading C<+>
 on C<$class> suppresses the prefix). On success it returns the class
 name. On failure it returns false and C<$@> is set to the error.
 
+=item $class_or_false = load_class_for_method($class, $method)
+
+Return an inline or already loaded class when it provides C<$method>;
+otherwise load its module. A successfully loaded class is returned even when
+it does not provide the method so the caller can report its own contract
+diagnostic. Load failures return false and leave the exception in C<$@>.
+
 =item $string = column_key(@column_names)
 
 Returns a stable key string for a set of column names by sorting them
 and joining with C<', '>. The same set of names always yields the same
 key regardless of input order.
+
+=item $bool = valid_raw_primary_key(\@values)
+
+Return true for a nonempty raw primary-key tuple containing only defined plain
+scalars.
+
+=item $code = named_sub($name, $code)
+
+Give an anonymous coderef the supplied fully qualified name while preserving
+the existing name of a named sub.
 
 =item $emitted = warn_safely($message)
 
@@ -388,6 +439,10 @@ it in the handle's own error state: undef when C<$result> is defined, otherwise
 the handle's C<errstr>, or C<$fallback> when the driver describes nothing at all.
 Only for calls that cannot return undef on success, because a successful undef
 return is reported as a failure.
+
+=item validate_method_name($method, $label)
+
+Croak unless C<$method> is a plain Perl method identifier.
 
 =item @modules = find_modules(@prefixes)
 

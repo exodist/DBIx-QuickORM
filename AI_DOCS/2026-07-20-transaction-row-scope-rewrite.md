@@ -14,12 +14,13 @@ RowManager and RowData APIs was intentionally not preserved.
 
 ## Decisions
 
-### Stable facades with scoped state
+### Stable identities with scoped state
 
-A managed Row is now a stable facade identified by connection epoch, source,
-and lineage. A RowScope owns the RowState for that lineage at one base, root,
-savepoint, or joined boundary. Existing Row references work naturally inside a
-transaction; no `for_txn` conversion exists.
+A managed Row facade now references a canonical RowIdentity cell identified by
+connection epoch, source, and lineage. A RowScope owns the RowState for that
+cell at one base, root, savepoint, or joined boundary. Any number of public
+facades, including different subclasses, may share it. Existing Row references
+work naturally inside a transaction; no `for_txn` conversion exists.
 
 The first ordinary use of an existing lineage in a root transaction queries the
 database. Savepoint and joined children copy the nearest safe ancestor state.
@@ -29,11 +30,11 @@ database success; rollback and unknown outcomes discard the child.
 Stored inflated values use a sparse field cache. Observations evict only
 affected fields; there is no row-state generation counter.
 
-The main alternative was one Row instance per scope. That made transaction
-ownership visually explicit, but made common operations such as carrying a row
-into a transaction or performing CAS surprising and required conversion APIs.
-The stable facade keeps the public model simple while RowScope keeps mutable
-observations isolated.
+The main alternative was one Row identity/state instance per scope. That made
+transaction ownership visually explicit, but made common operations such as
+carrying a row into a transaction or performing CAS surprising and required
+conversion APIs. A stable identity cell keeps the public model simple while
+RowScope keeps mutable observations isolated.
 
 ### Primary-key-less results
 
@@ -53,8 +54,8 @@ rekeys and swaps apply atomically.
 Identity reuse and query skipping are separate policies:
 
 - `dedup => 1, cache => 1` is the default;
-- `dedup => 1, cache => 0` reuses facades but always queries;
-- `dedup => 0, cache => 0` returns independent facades;
+- `dedup => 1, cache => 0` reuses identity/state but always queries;
+- `dedup => 0, cache => 0` returns independent identity/state cells;
 - caching without deduplication is rejected.
 
 Defining a replaceable RowScope role was deferred. There is no known alternate
@@ -107,7 +108,7 @@ invalidation.
 ## Module changes
 
 - `DBIx::QuickORM::RowState` is flat and scope-owned.
-- `DBIx::QuickORM::IdentityMap` owns collision-safe weak identity entries.
+- `DBIx::QuickORM::IdentityMap` owns collision-safe weak RowIdentity entries.
 - `DBIx::QuickORM::RowScope` owns state, identity effects, invalidation, and
   commit preflight/merge.
 - `DBIx::QuickORM::Connection::Rows` constructs stable/detached Rows and routes

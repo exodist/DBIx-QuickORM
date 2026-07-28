@@ -2,7 +2,7 @@ use Test2::V0 -target => 'DBIx::QuickORM', '!meta', '!pass';
 use DBIx::QuickORM;
 
 use Scalar::Util qw/blessed/;
-use Time::HiRes qw/sleep/;
+use Time::HiRes ();
 
 use lib 't/lib';
 use DBIx::QuickORM::Test;
@@ -67,14 +67,14 @@ do_for_all_dbs {
     my $start = Time::HiRes::time();
     my $ready;
     until ($ready = $forked->ready) {
-        sleep 0.1;
+        Time::HiRes::sleep(0.1);
     }
     my $elapsed = Time::HiRes::time() - $start;
 
     my $startC = Time::HiRes::time();
     my $readyC;
     until ($readyC = $forkedC->ready) {
-        sleep 0.1;
+        Time::HiRes::sleep(0.1);
     }
     my $elapsedC = Time::HiRes::time() - $startC;
 
@@ -89,17 +89,17 @@ do_for_all_dbs {
     ok($forked->async->pid, "got a pid");
 
     isa_ok($ready, ['DBIx::QuickORM::Row'], "Row was returned from ready()");
-    ref_is($ready, $row, "same ref");
+    ref_is_not($ready->row_identity, $row->row_identity, "an opaque projection returns a detached Row identity");
 
     isa_ok($readyC, ['DBIx::QuickORM::Row'], "Row was returned from ready()");
-    ref_is($readyC, $row, "same ref");
+    ref_is_not($readyC->row_identity, $row->row_identity, "a concurrent opaque projection is also detached");
 
     is(blessed($forked), 'DBIx::QuickORM::Row::Async', "Still async");
     my $copy = $forked->row;
     is($forked->field('name'), 'a',                   "Can get value");
     is(blessed($forked),       'DBIx::QuickORM::Row', "Not async anymore!");
-    ref_is($forked, $row, "Same ref");
-    ref_is($copy,   $row, "Same ref");
+    ref_is($forked,             $copy,                "proxy and row() resolve to the same facade");
+    ref_is($copy->row_identity, $ready->row_identity, "materialized facade retains the detached Row identity");
 
     my $forked2 = $orm->handle(example => (where => {name => 'b'}))->forked->one;
     is($forked2->field('name'), 'b', "Got b");
@@ -107,7 +107,7 @@ do_for_all_dbs {
     my $forked3 = $orm->handle(example => (where => {}))->forked->one;
 
     like(
-        dies { sleep 0.1 until $forked3->ready },
+        dies { Time::HiRes::sleep(0.1) until $forked3->ready },
         qr/Expected only 1 row, but got more than one/,
         "used one() but got multiple rows"
     );

@@ -34,11 +34,14 @@
     Documentation:
     - Add a classified-errors guide covering portable catches, exact DBI calls, multi-error propagation, and safe retry policy.
     - Add a SQL-builder manual covering producer selection, reusable extensions, literal writes, Internal JSON, and custom partial builders.
+    - Add an extensions guide covering runtime Mixin subclasses, Row facade identity, connection hooks, query observation, and additive schema growth.
 
     Features:
     - Add explicit table load, bounded relationship autoload, metadata unload, transaction-local source ownership, and reconnect cleanup.
     - Add initial table restrictions with shared ORM, quick(), and connect selection semantics while retaining deferred declarations and links.
     - Add ordered connection lifecycle hooks and parent-side query observation across synchronous, asynchronous, aside, and forked execution. The DB and ORM hook-list readers hand out copies, as the Connection's already did, so nothing done to a returned list changes what later Connections inherit.
+    - Add generated runtime Mixin subclasses with per-kind class defaults, rows_as()/iterators_as() selection, and explicit construction/recomposition lifecycle callbacks.
+    - Store canonical managed Row identity and scoped state behind public facades so different Row subclasses can represent the same database row.
     - Structural query sources may now materialize canonical Rows through an explicitly validated row_source, while opaque result shapes remain detached for both ordinary and derived Handles.
     - Automatic retry now uses transient database categories plus confirmed transaction provenance, supports retry_if overrides, and rethrows exact final errors with native retry context.
     - Managed transaction and savepoint failures are classified, exact single errors retain identity, and independent body, boundary, recovery, or callback failures propagate as structured aggregates.
@@ -56,8 +59,9 @@
     Behavior Changes:
     - Breaking: move the per-value raw wrapper to DBIx::QuickORM::Type::Raw, add raw()/RAW() factories, and reject it as a schema column type.
     - Breaking: require every physical database relation to have only one ORM Table declaration in a Schema.
+    - Breaking: deduplication guarantees one canonical Row identity and state, but public facades may be different references; compare row_identity tokens instead of Row references.
     - quick() now configures row reuse and query caching with dedup/cache booleans; row_manager, manager, RowData frame APIs, for_txn, and per-handle internal-transaction switches have been removed.
-    - One managed Row facade now resolves base, root, savepoint, and joined state directly; rows without complete primary keys are immutable detached snapshots.
+    - Managed Row facades resolve shared canonical identity and base, root, savepoint, and joined state directly; unbound results without complete primary keys are immutable detached snapshots, while Row-bound partial projections retain established identity.
     - Public aside_dbh handles are unmanaged conveniences which bypass Connection hooks, while ORM-owned aside/fork query paths retain lifecycle and query observation.
     - Queries made recursively by an on_query callback on the same Connection do not emit nested query events, including native async callbacks delivered after statement finalization.
     - Statements and iterators materialize into their birth RowScope; aside and forked queries are base-scoped and no longer block transaction start.
@@ -69,6 +73,8 @@
     - Classes consuming Role::Row must now provide inflated_field and literal_field in addition to the existing field accessors.
 
     Bug Fixes:
+    - Row-bound reads, counts, updates, and deletes now preflight established managed identity before SQL, retain their launch identity, and reject invalidated, rekeyed, or mismatched materialization. Embedding a Row-bound Handle as a derived (subquery) source preflights the same contract with the same diagnostics.
+    - Row Mixin init callbacks see usable pre-delete state before unconditional cache invalidation, even across child scopes or callback failure, and run after other Row construction state is fully installed.
     - RAW() wrong-arity calls now reliably produce their intended diagnostic without depending on another module having loaded Carp.
     - A raw-value wrapper staged into an untyped Row field now reaches the database as its wrapped value; previously the wrapper object itself was stored as a stringified reference.
     - Failed async construction drains active driver results with controlled driver diagnostics, unread aside destruction drains results and may block while delivering terminal query events, and reconnect guards release through failed replacement cleanup while preserving exact failures until explicit retry.
@@ -83,6 +89,11 @@
     - Reconnect retirement, link-definition collection, pending-link targets, join component addressing, and volatile-free table listings identify declarations by their authoritative Schema keys, so a declaration whose key differs from its Table object's name survives reconnect, resolves and autoloads links, and stays addressable in joins.
     - Falsey Schema keys such as '0' now work as link endpoints, link lookups, join component addresses, cross-join tables, and join aliases; presence checks on keys and aliases are defined-ness tests.
     - A Schema key equal to a different declaration's physical relation name is rejected at Schema construction, so spelling-map lookups cannot become order-dependent.
+    - Runtime Mixin construction safely recognizes optimized inherited constants, rejects malformed plugin prefixes, closes Connections after init failures (containing foreign stringification in that cleanup diagnostic so it cannot replace the Mixin init error), and runs Iterator init exactly once around custom from_generator implementations.
+    - Two runtime Mixins declaring the same attribute name now croak at composition, naming both Mixins, instead of silently sharing one storage slot.
+    - Iterator->P() now works when only DBIx::QuickORM::Iterator has been loaded; the module loads the plugin factory itself.
+    - delete() runs its process and async guards before the Row-bound identity preflight, matching update(), so identical misuse yields identical diagnostics.
+    - Preflight autorow method growth atomically so failed table loads cannot partially change the live Schema.
     - Transaction setup recovery preserves facade-construction and rollback exceptions structurally instead of stringifying them.
     - dbh_call rejects PostgreSQL SET SESSION CHARACTERISTICS transaction control alongside the other transaction-management statements.
     - Retry context now says when a transaction committed and replay is inapplicable instead of implying that rollback provenance failed.

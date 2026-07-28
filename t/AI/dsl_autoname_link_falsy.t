@@ -37,13 +37,22 @@ do_for_all_dbs {
     # name ('foo'), installed as an obtain()-backed method on the row class.
     my $got_foo;
     ok(lives { $got_foo = $hf->foo }, "default unique-link accessor 'foo' still installed") or note $@;
-    is($got_foo, $foo, "\$has_foo->foo returned the linked foo row");
+    ref_is(
+        $got_foo->row_identity,
+        $foo->row_identity,
+        "\$has_foo->foo returned the linked foo Row identity",
+    );
 
     # foo -> has_foo is non-unique: the default accessor is the pluralized table
     # name ('has_foos'), installed as a follow()-backed method.
     my @got_hf;
     ok(lives { @got_hf = $foo->has_foos->all }, "default non-unique-link accessor 'has_foos' still installed") or note $@;
-    is(\@got_hf, [$hf], "\$foo->has_foos returned the related has_foo row");
+    is(scalar(@got_hf), 1, "\$foo->has_foos returned one related has_foo row");
+    ref_is(
+        $got_hf[0]->row_identity,
+        $hf->row_identity,
+        "\$foo->has_foos returned the related has_foo Row identity",
+    );
 }
 'sqlite';
 

@@ -34,10 +34,10 @@ subtest composite_keys_with_separator_and_backslash => sub {
     my $row_c = $h->insert({k1 => "x\\",       k2 => "${sep}y",  val => 'C'});
     my $row_d = $h->insert({k1 => "x\\${sep}", k2 => "y",        val => 'D'});
 
-    ref_is($h->by_id({k1 => "a${sep}b",  k2 => "c"}),        $row_a, "row A found under its own key");
-    ref_is($h->by_id({k1 => "a",         k2 => "b${sep}c"}), $row_b, "row B found under its own key");
-    ref_is($h->by_id({k1 => "x\\",       k2 => "${sep}y"}),  $row_c, "row C found under its own key");
-    ref_is($h->by_id({k1 => "x\\${sep}", k2 => "y"}),        $row_d, "row D found under its own key");
+    ref_is($h->by_id({k1 => "a${sep}b",  k2 => "c"})->row_identity,        $row_a->row_identity, "row A found under its own key");
+    ref_is($h->by_id({k1 => "a",         k2 => "b${sep}c"})->row_identity, $row_b->row_identity, "row B found under its own key");
+    ref_is($h->by_id({k1 => "x\\",       k2 => "${sep}y"})->row_identity,  $row_c->row_identity, "row C found under its own key");
+    ref_is($h->by_id({k1 => "x\\${sep}", k2 => "y"})->row_identity,        $row_d->row_identity, "row D found under its own key");
 };
 
 subtest dead_facades_are_not_retained => sub {

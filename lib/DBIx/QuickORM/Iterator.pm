@@ -5,6 +5,7 @@ use warnings;
 our $VERSION = '0.000029';
 
 use Carp qw/croak/;
+use DBIx::QuickORM::Plugin::Factory ();
 
 sub new;
 
@@ -16,6 +17,9 @@ use Object::HashBase qw{
     +ready
     +is_ready
 };
+
+use Role::Tiny::With qw/with/;
+with 'DBIx::QuickORM::Role::Iterator';
 
 =pod
 
@@ -70,11 +74,25 @@ Optional coderef returning true once results are available.
 
 sub new {
     my $class = shift;
-    my ($gen, $ready) = @_;
+    my ($generator, $ready) = @_;
+    return $class->from_generator(
+        generator => $generator,
+        ready     => $ready,
+    );
+}
 
-    my $self = bless({GENERATOR() => $gen, READY() => $ready}, $class);
+sub from_generator {
+    my $class  = shift;
+    my %params = @_;
+
+    my $self = bless(
+        {
+            GENERATOR() => $params{generator},
+            READY()     => $params{ready},
+        },
+        $class,
+    );
     $self->init;
-
     return $self;
 }
 
@@ -177,6 +195,12 @@ sub list {
 True when results are available. Always true unless a readiness coderef
 was supplied.
 
+=item $class = DBIx::QuickORM::Iterator->P(@plugins)
+
+Return a generated Iterator subclass carrying the selected Mixins. Calling
+C<P()> on an Iterator instance croaks; select the composed class on a Handle
+before constructing the Iterator.
+
 =back
 
 =cut
@@ -187,8 +211,25 @@ sub ready {
     return $self->{+IS_READY} ||= $cb->();
 }
 
-# Pull one more item from the generator into the cache; returns true if an
-# item was added, false once the generator is exhausted.
+sub P {
+    my $invocant = shift;
+    return DBIx::QuickORM::Plugin::Factory->compose($invocant, @_);
+}
+
+=pod
+
+=head1 PRIVATE METHODS
+
+=over 4
+
+=item $bool = $iter->_grow
+
+Pull one more native item into the Iterator cache.
+
+=back
+
+=cut
+
 sub _grow {
     my $self = shift;
 

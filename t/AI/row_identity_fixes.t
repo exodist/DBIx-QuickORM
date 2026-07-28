@@ -56,7 +56,7 @@ subtest vivify_of_loaded_row_returns_existing => sub {
     my $count = warns {
         $hit = $h->vivify({gadget_id => $pk, name => 'loaded', color => 'red'});
     };
-    ref_is($hit, $row, "vivify returned the already-loaded row");
+    ref_is($hit->row_identity, $row->row_identity, "vivify reused the already-loaded Row identity");
     is($count, 0, "no warning when nothing is dropped (matching values)");
 
     # Differing non-pk data would be silently lost, so vivify warns and still
@@ -69,7 +69,7 @@ subtest vivify_of_loaded_row_returns_existing => sub {
         [qr/returned an already-loaded row.*'color', 'name'.*was not applied/s],
         "vivify warns when the supplied data differs and would be dropped",
     );
-    ref_is($hit, $row, "vivify still returned the already-loaded row");
+    ref_is($hit->row_identity, $row->row_identity, "vivify still reused the already-loaded Row identity");
     is($row->field('color'), 'red', "the loaded row's data was not touched");
 
     ok(lives { $h->vivify({name => 'unloaded', color => 'green'}) }, "vivify without a conflicting primary key still works");
@@ -85,7 +85,7 @@ subtest find_or_insert => sub {
     is($made->field('color'), 'black',    "row has the supplied data");
 
     my $found = $con->find_or_insert('gadgets', {name => 'felix', color => 'black'});
-    ref_is($found, $made, "second call found the existing row instead of inserting");
+    ref_is($found->row_identity, $made->row_identity, "second call found the existing Row identity instead of inserting");
     is(db_count(), $count + 1, "no extra database row");
 };
 

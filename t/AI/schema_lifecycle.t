@@ -11,12 +11,23 @@ BEGIN {
 use DBIx::QuickORM::DB;
 use DBIx::QuickORM::Dialect::SQLite;
 use DBIx::QuickORM::ORM;
+use DBIx::QuickORM::PluginMixin ();
+use DBIx::QuickORM::Row;
 use DBIx::QuickORM::Schema;
 use DBIx::QuickORM::Schema::Autofill;
 use DBIx::QuickORM::Schema::Table;
 use DBIx::QuickORM::Schema::Table::Column;
 
 {
+
+    package Local::AtomicAutorow::Row;
+    use DBIx::QuickORM::PluginMixin;
+
+    inject clash => sub { 'mixin' };
+
+    package Local::AtomicAutorowBase;
+    use parent 'DBIx::QuickORM::Row';
+
     package Local::PendingSchemaAsync;
 
     sub done { 0 }
@@ -311,6 +322,44 @@ subtest load_all_completion_is_strict => sub {
     ok(lives { $skipped->load_all },             'load_all honors autoskip under a declared ORM table name');
     ok(!$skipped->schema->maybe_table('events'), 'the autoskipped declared alias remains absent');
     ok(!$skipped->schema->restricted,            'omitting the autoskipped alias still completes the schema');
+};
+
+subtest autorow_growth_is_atomic => sub {
+    my $autofill = DBIx::QuickORM::Schema::Autofill->new;
+    my $declared = DBIx::QuickORM::Schema->new(
+        tables => {
+            map {
+                $_ => DBIx::QuickORM::Schema::Table->new(
+                    name               => $_,
+                    db_name            => $_,
+                    row_class          => 'Local::AtomicAutorowBase',
+                    row_class_autofill => $autofill,
+                )
+            } qw/atomic_load/
+        },
+    );
+    my $con = new_orm(
+        autofill    => $autofill,
+        only_tables => [],
+        schema      => $declared,
+    )->connection;
+    my $generated = Local::AtomicAutorowBase->P('+Local::AtomicAutorow');
+    ok($generated->can('clash'), 'the generated descendant publishes the colliding method');
+
+    $con->dbh->do('CREATE TEMP TABLE atomic_load (id INTEGER PRIMARY KEY, clash TEXT)');
+    like(
+        dies { $con->load_tables('atomic_load') },
+        qr/Cannot install autorow column 'clash'/,
+        'late loading rejects a generated-descendant autorow collision',
+    );
+    ok(!$con->schema->maybe_table('atomic_load'), 'failed autorow preflight installs no source');
+    like(
+        dies { $con->load_tables('atomic_load') },
+        qr/Cannot install autorow column 'clash'/,
+        'retry does not turn a prior partial installation into an idempotent success',
+    );
+    ok(!$con->schema->maybe_table('atomic_load'), 'failed retry still leaves the Schema unchanged');
+
 };
 
 subtest bounded_traversal_autoload => sub {
@@ -746,8 +795,12 @@ subtest transaction_traversal_policy => sub {
         $commit_row    = $commit_handle->by_id(1);
     });
     ok($commit->schema->maybe_table('users'), 'traversal-loaded metadata survives an outer commit');
-    is($commit_row->field('name'), 'Ada',       'a Row obtained through committed traversal remains valid');
-    is($commit_handle->by_id(1),   $commit_row, 'a Handle obtained through committed traversal remains valid');
+    is($commit_row->field('name'), 'Ada', 'a Row obtained through committed traversal remains valid');
+    ref_is(
+        $commit_handle->by_id(1)->row_identity,
+        $commit_row->row_identity,
+        'a Handle obtained through committed traversal retains the same Row identity',
+    );
 
     my $rollback = new_orm(only_tables => ['posts'])->connection;
     my ($rollback_handle, $rollback_row);

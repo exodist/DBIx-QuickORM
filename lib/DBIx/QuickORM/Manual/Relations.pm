@@ -109,6 +109,30 @@ C<resolve_link>, which the source uses internally before each traversal. If a
 spec is ambiguous (for example, two links to the same table and no alias to
 disambiguate) it croaks and lists the candidates.
 
+=head2 Links in a restricted schema
+
+A restricted autofilled Connection may know from its initial catalog that one
+direct link endpoint exists without having loaded that endpoint's Table
+metadata. Bounded relationship autoload is enabled by default for such a
+Connection. A failed direct traversal may load that one catalog-known target
+and retry once:
+
+    my $con = DBIx::QuickORM->quick(
+        credentials => \%credentials,
+        only_tables => ['book'],
+    );
+
+    my $author = $con->one(book => {book_id => 10})->obtain('author');
+
+This never probes an arbitrary unknown name, recursively loads a relationship
+closure, or changes ordinary table lookup. Disable it with
+C<< autoload_links => 0 >> and call
+C<< $con->load_tables('author') >> explicitly when that boundary should remain
+fully application-controlled.
+
+See L<DBIx::QuickORM::Manual::Connections> for transaction and reconnect
+behavior of sources introduced by traversal.
+
 =head1 FOLLOWING LINKS BETWEEN ROWS
 
 The row-level relation methods live in L<DBIx::QuickORM::Role::Row>. In each

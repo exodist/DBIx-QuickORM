@@ -14,10 +14,11 @@ covers structure and behavior only.
 - **The database is canonical.** Table/column/index/key metadata is
   introspected from the live database. User-provided declarations fill
   gaps and win on conflict, but introspection is the source of truth.
-- **Stable rows, scoped state.** With deduplication enabled, one connection
-  epoch reuses a live `Row` facade for each `(source, primary key)`. Each
-  transaction boundary owns independent `RowState`; confirmed commit replaces
-  parent state and rollback discards child state.
+- **Stable row identities, scoped state.** With deduplication enabled, one
+  connection epoch reuses an internal `RowIdentity` cell for each
+  `(source, primary key)`. Any number of public Row facades may reference the
+  cell. Each transaction boundary owns independent `RowState`; confirmed
+  commit replaces parent state and rollback discards child state.
 - **Hand-written SQL on `DBI`.** No `DBIx::Class`. SQL generation goes
   through a pluggable, language-owning producer. The default is
   `Internal`, the maintained SQL::Abstract-core-compatible engine plus stable
@@ -50,7 +51,8 @@ covers structure and behavior only.
   query layer              Handle (immutable builder) ── SQLBuilder ── STH (sync/Async/Aside/Fork)
                               |                                          |
                               v                                          v
-  rows                     Row facade ── scoped RowState (raw/pending/inflated)
+  rows                     Row facade ── RowIdentity ── scoped RowState
+                                                            (raw/pending/inflated)
                                                                          Iterator / Row::Async
                               |
   value conversion         Affinity + Role::Type (JSON, UUID, ...)
@@ -82,7 +84,10 @@ defines, `db($name)` fetches, `db('server.dbname')` references a server DB.
   `db_name`.
 - **Schema/table/column:** `column`, `columns`, `omit`, `nullable`,
   `not_null`, `identity`, `affinity`, `type`, `sql`, `default`,
-  `primary_key`, `unique`, `index`, `link`, `row_class`, `handle_class`.
+  `primary_key`, `unique`, `index`, `link`, `row_class`.
+- **Runtime classes and Mixins:** `connection_class`, `handle_class`,
+  `iterator_class`, `connection_plugins`, `handle_plugins`, `row_plugins`,
+  `iterator_plugins`.
 - **Autofill:** `autofill`, `autotype`, `autohook`, `autoskip`, `autorow`,
   `autoname`.
 - **ORM runtime:** `handle_class`, `default_sql_builder`, `qorm_debug`.
@@ -194,9 +199,9 @@ access the database and is not guarded. Releasing the old handle always ends
 its Row epoch, even when a disconnect hook or driver teardown fails.
 Establishing the replacement, retiring session-local schema facts, and
 rebinding owned SQL builders then complete in the same guarded transition.
-Failure at any point removes any installed
-replacement handle and dialect, preserves the primary error, and quarantines
-the Connection until an explicit `reconnect` succeeds.
+Failure at any point removes any installed replacement handle and dialect,
+preserves the primary error, and quarantines the Connection until an explicit
+`reconnect` succeeds.
 
 Connection reconnect preserves its `debug` value and propagates it when
 rebinding owned SQL builders. ORM reconnect replaces the managed Connection
@@ -1205,11 +1210,12 @@ frames.
 Every ORM and connection has two boolean policies:
 
 - `dedup => 1, cache => 1` is the default. A complete database identity reuses
-  its live facade, and an adequate scoped observation may avoid SQL.
-- `dedup => 1, cache => 0` reuses facades but never skips a lookup because state
-  is present.
-- `dedup => 0, cache => 0` constructs a facade for each result and always runs
-  lookups.
+  its live RowIdentity cell and scoped state, and an adequate observation may
+  avoid SQL.
+- `dedup => 1, cache => 0` reuses identity/state but never skips a lookup
+  because state is present.
+- `dedup => 0, cache => 0` constructs an identity/state cell for each result
+  and always runs lookups.
 - `dedup => 0, cache => 1` is invalid because cache hits require stable
   identity.
 
@@ -1236,22 +1242,26 @@ tombstoned, and absent entries. Transaction merge plans validate all identity
 changes before database commit so composite keys, binary values, rekeys, and
 identity swaps cannot partially corrupt the parent map.
 
-### Row facades and detached snapshots
+### Row identities, facades, and detached snapshots
 
-A managed Row is a stable, thin facade containing its connection, source, and
-lineage. Its accessors resolve the appropriate RowState at call time. The same
-facade therefore works before, during, and after a transaction. A Row subclass
-uses the same mechanism.
+A managed Row is a thin public facade over a canonical internal RowIdentity
+cell. The cell holds its connection, source, lineage, epoch, and an opaque
+comparison token. Its accessors resolve the appropriate RowState at call time.
+Any number of facades, including different application or generated
+subclasses, may reference the same cell and therefore work before, during,
+and after a transaction. `$row->row_identity` returns the opaque token for
+comparing this underlying identity without relying on facade reference
+equality.
 
 A result without a complete primary key cannot be tracked coherently. It is an
 immutable detached snapshot that owns one RowState directly. It may be read and
 cloned for insertion, but cannot refresh, stage changes, update, delete, save,
 CAS, or participate in deduplication.
 
-Top-level RowState remains alive only while a facade references its lineage.
-Active child scopes retain the compact merge and invalidation information
-needed to resolve their boundary, but weak identity indexes do not retain
-otherwise unused Rows.
+Top-level RowState remains alive only while a facade or active operation
+references its RowIdentity cell. Active child scopes retain the compact merge
+and invalidation information needed to resolve their boundary, but weak
+identity indexes do not retain otherwise unused cells or Rows.
 
 ### RowState and first use
 
@@ -1401,8 +1411,9 @@ object removed from the connection schema.
 
 ### Joins
 
-`Join::Row` remains a composite facade. Each present component is resolved
-through the same connection and query birth scope as the join result. Missing
+`Join::Row` remains a composite facade and implements the distinct
+`Role::JoinRow`, not `Role::Row`. Each present component is resolved through
+the same connection and query birth scope as the join result. Missing
 outer-join components remain absent. Component Rows retain their normal source
 subclasses and all save/delete ordering rules operate on those managed
 components.
@@ -1701,14 +1712,123 @@ metadata. Every unbound Row query using a complete shape must include every
 primary-key member and is rejected before statement execution otherwise.
 Data-only and no-row operations do not materialize Rows and therefore do not
 require identity fields. A Row-bound operation may use primary-key values from
-that Row while fetching a partial shape. Such an observation replaces the
-known stored-field set with the projected fields plus the established primary
-key; unrelated omitted fields are not retained as though they were fetched. A
-genuinely opaque shape cannot prove identity completeness, so fetched data
-becomes a detached snapshot even if it happens to contain primary-key-looking
-values. Row-bound operations always authorize compatibility by exact effective
-source-object identity; equal display names are diagnostic text, never
-identity.
+that Row while fetching a partial shape. The statement freezes the exact
+RowIdentity cell and raw primary-key tuple used to build its criterion.
+Materialization completes or verifies the result with that tuple and rejects
+it if the cell was invalidated or rekeyed after launch; it never rediscovers
+an earlier query's identity from later mutable Row state. Such an observation
+replaces the known stored-field set with the projected fields plus the
+established primary key; unrelated omitted fields are not retained as though
+they were fetched. A genuinely opaque shape cannot prove identity completeness,
+so fetched data becomes a detached snapshot even if it happens to contain
+primary-key-looking values. Row-bound operations always authorize
+compatibility by exact effective source-object identity; equal display names
+are diagnostic text, never identity.
+
+## Addendum: Mixin-composed runtime subclasses and canonical Row identities
+
+This addendum supersedes the abandoned generic-wrapper design. Runtime
+composition uses real generated subclasses and a deliberately limited Mixin
+facility. The only indirection retained is the RowIdentity cell required to
+let multiple public Row facade classes share one canonical database identity
+and scoped state.
+
+Build-time DSL plugins and runtime object plugins are independent extension
+channels. `plugin` and `plugins` construct objects whose `munge` methods modify
+build frames. Runtime `P()` accepts plugin prefixes, never those instances, and
+does not run `munge`.
+
+A runtime prefix conventionally provides `Connection`, `Handle`, `Row`,
+`Iterator`, and/or `JoinRow` Mixin packages. Short prefixes resolve below
+`DBIx::QuickORM::Plugin`; a leading `+` names an exact external prefix.
+Ordinary kinds require every explicitly requested prefix to provide their
+Mixin. A configured Row prefix is accepted when it provides Row, JoinRow, or
+both, and each Mixin applies only to its matching result kind.
+
+Runtime Mixins use `DBIx::QuickORM::PluginMixin`, not Role::Tiny. Import
+arguments declare simple Object::HashBase attributes. `inject` supplies a
+method only when it is absent at that point in ordered composition. `override`
+supplies a method only when it is present and receives the prior coderef as
+its first argument. A Mixin may declare both forms for portability. Anonymous
+implementations receive meaningful names with `Sub::Util::set_subname`.
+PluginMixin is deliberately not a general role system: ordinary QuickORM
+contracts continue to use Role::Tiny.
+
+The process-global factory validates the configured/application base, creates
+a namespace with that base in `@ISA`, aggregates Object::HashBase attributes,
+installs a leading explicit composition map, applies Mixins in order, and
+publishes immutable metadata only after successful construction. A Mixin base
+must subclass the corresponding native QuickORM class. A contract-only
+Iterator class may be selected exactly without subclassing when no Mixin must
+be applied. Generated classes are cached by kind, original base, ordered
+normalized prefixes and resolved Mixins, and explicit composition identity.
+The registry retains generated namespaces for the process lifetime. Reusing
+the same coderefs reuses a class; each fresh anonymous closure is a distinct
+composition and creates a distinct namespace.
+
+Mixin attributes are ordinary generated-object state. There is no delegate,
+plugin-state hash, `AUTOLOAD`, `unwrap`, return classifier, autowrap, or
+autoimmu behavior. A Mixin override participates in ordinary Perl polymorphism
+and must preserve the contract of any native method it replaces. QuickORM does
+not guess which return values need changing or recursively rewrite returned
+containers. Contract-breaking compatibility behavior must use new method
+names.
+
+Lifecycle declarations are purpose-specific. `init` runs after a freshly
+constructed object is usable. `recompose` runs after instance `P()` creates a
+Handle or Row of another generated class. `reinit` runs after an immutable
+Handle successor copies and resets ordinary state. Callbacks run in Mixin order
+and return values are ignored. One lifecycle does not imply another. Failure
+of a configured Connection `init` releases the already established primary
+database handle through the normal disconnect lifecycle before propagating the
+initialization error.
+
+`P()` is a class operation for Connection, Handle, Row, Iterator, and JoinRow.
+It returns the generated class. Handle and Row also support instance `P()`.
+Handle composition creates an immutable successor and Row composition creates
+a new facade over the exact same RowIdentity cell. Connection, Iterator, and
+JoinRow instances reject `P()` because their composed class must be selected
+before construction.
+
+ORM configuration has independent application bases and ordered default
+plugin specifications for Connection, Handle, Row, and Iterator. Table
+`row_class` remains the Row application base. Handle's `rows_as` and
+`iterators_as` immucessors select exact result classes and accept `undef` to
+clear back to configured defaults. An exact selection wins without silently
+adding configured Mixins. `row_class` remains source metadata and rejects an
+argument with a suggestion to use `rows_as`.
+
+Handle Mixins do not activate Row Mixins automatically. Row Mixins never apply
+to JoinRow; a plugin supplies the distinct JoinRow Mixin when joined-result
+behavior is wanted. Outer JoinRow Mixins do not propagate to fractured
+component Rows. Dynamic Handle Mixins follow that Handle's immutable successor
+lineage but do not become ambient defaults for independent Handles.
+
+Deduplication, RowScope, and identity maps retain RowIdentity cells rather than
+public facades. One cell identifies a live Row lineage within a connection
+epoch; any number of facade classes may reference it. RowScope owns managed
+RowState, while a detached cell owns its immutable snapshot state. Facade-local
+Mixin attributes remain outside shared identity and state. The public
+`row_identity` method returns an opaque token suitable for reference comparison
+between facades.
+
+`Row::Async` carries the exact eventual Row class chosen by its Handle.
+Relationship traversal uses the target Handle/source class selection rather
+than inheriting Mixin state from the originating facade. Iterator construction
+uses the `Role::Iterator` contract and its stable `from_generator` entry point.
+Every generated Iterator class owns a constructor shim around the effective
+application-base or Mixin implementation, validates that it returned an
+instance of the selected generated class, and runs Mixin `init` exactly once.
+The native Iterator constructor does not itself dispatch Mixin lifecycle, so
+an application base may override `from_generator` without bypassing or
+duplicating initialization.
+
+Already published generated classes cannot safely observe methods later added
+to their base, because a generated Mixin method could mask the new accessor.
+Schema autorow growth asks the factory to reject such collisions before
+installing a new base-class method. Table growth validates a complete autorow
+installation plan against a candidate Schema before changing the live Schema
+or installing package methods.
 
 ## Addendum: Ordered connection lifecycle and query hooks
 
@@ -1718,7 +1838,8 @@ one-element list, repeated DSL declarations append without mutating a caller's
 array, and build-time plugins may append the same normalized metadata while
 compiling a frame. Effective Connection lists place database entries before
 ORM entries. Lifecycle lists accept nonempty SQL strings and coderefs; query
-lists accept coderefs only.
+lists accept coderefs only. Ad-hoc runtime `P()` composition remains a separate
+extension channel and never replays lifecycle hooks.
 
 Every database handle owned by a Connection runs its connect list after DBI
 attributes and required dialect setup have completed. The callback context is

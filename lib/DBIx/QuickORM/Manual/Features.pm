@@ -53,6 +53,12 @@ DSL reference in L<DBIx::QuickORM>.
 Populate the schema from the live database with C<autofill>; the database is
 canonical. See L<DBIx::QuickORM::Manual::Schema>.
 
+=item Restricted and incremental schema introspection
+
+Start with a selected set of tables and explicitly load or unload
+connection-local metadata. See L<DBIx::QuickORM::Manual::Schema> and
+L<DBIx::QuickORM::Manual::Connections>.
+
 =item Automatic row classes
 
 Generate per-table row classes with C<autorow>. See
@@ -74,7 +80,8 @@ L<DBIx::QuickORM::Manual::Schema>.
 
 =item Plugins
 
-Extend the builder. See L<DBIx::QuickORM/plugin> and L<DBIx::QuickORM::Plugin>.
+Extend build frames with plugin objects, or compose ordered runtime Mixins
+into native subclasses. See L<DBIx::QuickORM::Manual::Extensions>.
 
 =back
 
@@ -120,8 +127,14 @@ L<DBIx::QuickORM::Manual::Async>.
 
 =item Caching / row identity
 
-One in-memory copy of each row per connection. See
+One in-memory canonical identity and scoped state per row and connection. See
 L<DBIx::QuickORM::Manual::Caching>.
+
+=item Connection and query hooks
+
+Run ordered database-handle lifecycle setup/teardown and observe completed
+generated data statements. See L<DBIx::QuickORM::Manual::Extensions> and
+L<DBIx::QuickORM::Manual::Connections>.
 
 =back
 

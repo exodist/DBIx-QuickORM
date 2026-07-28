@@ -27,8 +27,10 @@ hooks are ordinary ordered build-frame metadata, a build-time plugin may
 append C<on_connect>, C<on_disconnect>, or C<on_query> entries while munging a
 database or ORM frame.
 
-This build-time mechanism does not replay connection lifecycle hooks on an
-already-connected object.
+This build-time mechanism is independent from runtime Mixin composition. A
+prefix used by C<< $object->P(...) >> resolves conventional per-kind Mixin
+packages and does not have C<munge> called. Activating such a Mixin cannot
+replay connection lifecycle hooks on an already-connected object.
 
 =head1 SYNOPSIS
 

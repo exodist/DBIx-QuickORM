@@ -122,8 +122,10 @@ Return a handle scoped to this row's source and row.
 =cut
 
 sub handle {
-    my $self = shift;
-    $self->connection->handle(source => $self->source, row => $self)->handle(@_);
+    my $self       = shift;
+    my $connection = $self->connection;
+    my $handle     = $connection->_new_handle(source => $self->source, row => $self)->handle(@_);
+    return $handle;
 }
 
 =pod
@@ -247,7 +249,7 @@ sub insert {
     croak "This row is already in the database" if $self->is_stored;
     croak "This row has no data to write" unless $self->has_pending;
 
-    $self->connection->insert($self->source, $self);
+    $self->connection->_new_handle($self->source)->insert($self);
 
     return $self;
 }
@@ -263,7 +265,7 @@ sub save {
 
     return $self unless $self->has_pending;
 
-    $self->connection->update($self->source, $self);
+    $self->connection->_new_handle($self->source)->update($self);
 
     return $self;
 }
@@ -275,7 +277,7 @@ sub delete {
 
     croak "This row is not in the database yet" unless $self->is_stored;
 
-    $self->connection->delete($self->source, $self);
+    $self->connection->_new_handle($self->source)->delete($self);
 }
 
 ############################
@@ -377,12 +379,14 @@ sub follow {
         push @pairs => \%pair;
     }
 
-    return $self->connection->handle($link->other_table)->_with_relationship_scope(
+    my $connection = $self->connection;
+    my $handle     = $connection->_new_handle($link->other_table)->_with_relationship_scope(
         row         => $self,
         link        => $link,
         pairs       => \@pairs,
         write_error => $write_error,
     );
+    return $handle;
 }
 
 sub obtain {
@@ -420,8 +424,10 @@ sub siblings {    # This includes the original
     }
 
     $self->_require_detached_field($_) for @$fields;
-    my $where = +{map { $_ => $self->field($_) } @$fields};
-    return $self->connection->handle($self->source)->_with_equality_criteria($where);
+    my $where      = +{map { $_ => $self->field($_) } @$fields};
+    my $connection = $self->connection;
+    my $handle     = $connection->_new_handle($self->source)->_with_equality_criteria($where);
+    return $handle;
 }
 
 =pod

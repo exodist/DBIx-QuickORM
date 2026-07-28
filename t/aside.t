@@ -2,7 +2,7 @@ use Test2::V0 -target => 'DBIx::QuickORM', '!meta', '!pass';
 use DBIx::QuickORM;
 
 use Scalar::Util qw/blessed/;
-use Time::HiRes qw/sleep/;
+use Time::HiRes ();
 
 use lib 't/lib';
 use DBIx::QuickORM::Test;
@@ -58,14 +58,14 @@ do_for_all_dbs {
     my $start = Time::HiRes::time();
     my $ready;
     until ($ready = $aside->ready) {
-        sleep 0.1;
+        Time::HiRes::sleep(0.1);
     }
     my $elapsed = Time::HiRes::time() - $start;
 
     my $startC = Time::HiRes::time();
     my $readyC;
     until ($readyC = $asideC->ready) {
-        sleep 0.1;
+        Time::HiRes::sleep(0.1);
     }
     my $elapsedC = Time::HiRes::time() - $startC;
 
@@ -76,17 +76,17 @@ do_for_all_dbs {
     ok($elapsedC <= $elapsed, "The second async result resolved no slower than the first (${elapsedC}s)");
 
     isa_ok($ready, ['DBIx::QuickORM::Row'], "Row was returned from ready()");
-    ref_is($ready, $row, "same ref");
+    ref_is_not($ready->row_identity, $row->row_identity, "an opaque projection returns a detached Row identity");
 
     isa_ok($readyC, ['DBIx::QuickORM::Row'], "Row was returned from ready()");
-    ref_is($readyC, $row, "same ref");
+    ref_is_not($readyC->row_identity, $row->row_identity, "a concurrent opaque projection is also detached");
 
     is(blessed($aside), 'DBIx::QuickORM::Row::Async', "Still async");
     my $copy = $aside->row;
     is($aside->field('name'), 'a',                   "Can get value");
     is(blessed($aside),       'DBIx::QuickORM::Row', "Not async anymore!");
-    ref_is($aside, $row, "Same ref");
-    ref_is($copy,  $row, "Same ref");
+    ref_is($aside,              $copy,                "proxy and row() resolve to the same facade");
+    ref_is($copy->row_identity, $ready->row_identity, "materialized facade retains the detached Row identity");
 
     my $aside2 = $orm->aside(example => (where => {name => 'b'}))->one;
     is($aside2->field('name'), 'b', "Got b");
@@ -94,7 +94,7 @@ do_for_all_dbs {
     my $aside3 = $orm->aside(example => (where => {}))->one;
 
     like(
-        dies { sleep 0.1 until $aside3->ready },
+        dies { Time::HiRes::sleep(0.1) until $aside3->ready },
         qr/Expected only 1 row, but got more than one/,
         "used one() but got multiple rows"
     );

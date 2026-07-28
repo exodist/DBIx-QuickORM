@@ -14,7 +14,7 @@ use Role::Tiny ();
 
 use DBIx::QuickORM::Schema::Autofill();
 
-use DBIx::QuickORM::Util qw/load_class find_modules normalize_bool/;
+use DBIx::QuickORM::Util qw/load_class load_class_for_method find_modules normalize_bool/;
 use DBIx::QuickORM::Util::Hooks qw/normalize_hook_list/;
 use DBIx::QuickORM::Util::TableSelector qw/normalize_table_selector/;
 use DBIx::QuickORM::Util::Type qw/assert_column_type/;
@@ -34,9 +34,15 @@ my @EXPORT = qw{
     meta
     orm
      handle_class
+     connection_class
+     iterator_class
      default_sql_builder
      qorm_debug
      autoload_links
+     row_plugins
+     handle_plugins
+     connection_plugins
+     iterator_plugins
      on_connect
      on_disconnect
      on_query
@@ -213,12 +219,16 @@ sub quick {
     my $class  = shift;
     my %params = @_;
 
-    my $creds       = delete $params{credentials};
-    my $connect     = delete $params{connect};
-    my $types       = delete $params{auto_types} // [];
-    my $dialect     = delete $params{dialect};
-    my $sql_builder = delete $params{default_sql_builder};
-    my %hooks           = $class->_quick_hooks(\%params);
+    my $creds            = delete $params{credentials};
+    my $connect          = delete $params{connect};
+    my $types            = delete $params{auto_types} // [];
+    my $dialect          = delete $params{dialect};
+    my $sql_builder      = delete $params{default_sql_builder};
+    my $handle_class     = delete $params{handle_class};
+    my $connection_class = delete $params{connection_class};
+    my $iterator_class   = delete $params{iterator_class};
+    my %runtime_plugins  = $class->_quick_runtime_plugins(\%params);
+    my %hooks            = $class->_quick_hooks(\%params);
     my ($only_tables_set, $only_tables)       = (exists($params{only_tables}), delete($params{only_tables}));
     my ($autoload_links_set, $autoload_links) = (exists($params{autoload_links}), delete($params{autoload_links}));
     my ($debug_set, $debug)                   = (exists($params{debug}), delete($params{debug}));
@@ -237,22 +247,7 @@ sub quick {
 
     my ($dialect_class, $db_name) = $class->_quick_detect($dialect, $creds, $connect);
 
-    require DBIx::QuickORM::DB;
-    my %db_params = (dialect => $dialect_class, db_name => $db_name);
-    if ($creds) {
-        if (my @bad = grep { $_ !~ /^(?:dsn|user|pass|attrs|dbd)$/ } keys %$creds) {
-            croak "Unknown credentials key(s): " . join(', ' => sort @bad) . " (valid: dsn, user, pass, attrs, dbd)";
-        }
-        $db_params{dsn}        = $creds->{dsn}   if defined $creds->{dsn};
-        $db_params{user}       = $creds->{user}  if defined $creds->{user};
-        $db_params{pass}       = $creds->{pass}  if defined $creds->{pass};
-        $db_params{attributes} = $creds->{attrs} if defined $creds->{attrs};
-        $db_params{dbi_driver} = $creds->{dbd}   if defined $creds->{dbd};
-    }
-    else {
-        $db_params{connect} = $connect;
-    }
-    my $db = DBIx::QuickORM::DB->new(%db_params);
+    my $db = $class->_quick_db($dialect_class, $db_name, $creds, $connect);
 
     my ($type_map, $affinities) = $class->_quick_types($types);
 
@@ -264,6 +259,8 @@ sub quick {
     }
     my $autofill = DBIx::QuickORM::Schema::Autofill->new(%autofill_args);
 
+    my %class_params = $class->_quick_classes($handle_class, $connection_class, $iterator_class);
+
     require DBIx::QuickORM::ORM;
     my $orm = DBIx::QuickORM::ORM->new(
         db                  => $db,
@@ -271,6 +268,8 @@ sub quick {
         dedup               => $dedup,
         cache               => $cache,
         default_sql_builder => $sql_builder,
+        %class_params,
+        %runtime_plugins,
         %hooks,
         ($only_tables_set    ? (only_tables    => normalize_table_selector($only_tables, name => 'quick() only_tables')) : ()),
         ($autoload_links_set ? (autoload_links => normalize_bool($autoload_links, "quick() 'autoload_links'"))           : ()),
@@ -290,10 +289,28 @@ sub quick {
 
 Load and register the requested quick-interface column types.
 
+=item $db = $class->_quick_db(...)
+
+Build the database definition from the validated quick-interface connection
+parameters.
+
+=item %classes = $class->_quick_classes(...)
+
+Load the configured application base classes.
+
+=item $class_name = $class->_load_object_class($prototype, $prefix, $label, $method)
+
+Resolve a short or exact object class, accepting an already declared inline
+class without requiring a matching file. C<$method> defaults to C<new>.
+
 =item ($dedup, $cache, $debug) = $class->_quick_runtime_flags(...)
 
 Resolve and validate the C<quick()> runtime booleans while preserving explicit
 false values.
+
+=item %plugins = $class->_quick_runtime_plugins(\%params)
+
+Extract and validate the four per-kind runtime plugin specifications.
 
 =item %hooks = $class->_quick_hooks(\%params)
 
@@ -321,6 +338,77 @@ sub _quick_types {
     }
 
     return (\%type_map, \%affinities);
+}
+
+sub _quick_db {
+    my $class = shift;
+    my ($dialect, $db_name, $creds, $connect) = @_;
+
+    require DBIx::QuickORM::DB;
+    my %params = (dialect => $dialect, db_name => $db_name);
+    if ($creds) {
+        if (my @bad = grep { $_ !~ /^(?:dsn|user|pass|attrs|dbd)$/ } keys %$creds) {
+            croak "Unknown credentials key(s): " . join(', ' => sort @bad) . " (valid: dsn, user, pass, attrs, dbd)";
+        }
+        $params{dsn}        = $creds->{dsn}   if defined $creds->{dsn};
+        $params{user}       = $creds->{user}  if defined $creds->{user};
+        $params{pass}       = $creds->{pass}  if defined $creds->{pass};
+        $params{attributes} = $creds->{attrs} if defined $creds->{attrs};
+        $params{dbi_driver} = $creds->{dbd}   if defined $creds->{dbd};
+    }
+    else {
+        $params{connect} = $connect;
+    }
+    return DBIx::QuickORM::DB->new(%params);
+}
+
+sub _quick_classes {
+    my $class = shift;
+    my ($handle, $connection, $iterator) = @_;
+    my %out;
+
+    for my $selection (
+        [$handle,     default_handle_class     => 'DBIx::QuickORM::Handle',     'new'],
+        [$connection, default_connection_class => 'DBIx::QuickORM::Connection', 'new'],
+        [$iterator,   default_iterator_class   => 'DBIx::QuickORM::Iterator',   'from_generator'],
+        )
+    {
+        my ($proto, $name, $prefix, $method) = @$selection;
+        next unless defined $proto;
+        $out{$name} = $class->_load_object_class($proto, $prefix, $name, $method);
+    }
+    return %out;
+}
+
+sub _load_object_class {
+    my $class = shift;
+    my ($proto, $prefix, $label, $method) = @_;
+    $method //= 'new';
+
+    croak "$label must be a class name"
+        if !defined($proto) || ref($proto) || !length($proto);
+
+    my $resolved = $proto;
+    my $exact    = $resolved =~ s/^\+//;
+    $resolved = "${prefix}::${resolved}"
+        unless $exact || $resolved =~ m/^\Q$prefix\E\b/;
+    my $loaded = load_class_for_method($resolved, $method);
+    my $error  = $@;
+    croak "Could not load $label '$proto': $error" unless $loaded;
+    return $loaded;
+}
+
+sub _quick_runtime_plugins {
+    my $class = shift;
+    my ($params) = @_;
+    my %out;
+    for my $kind (qw/row handle connection iterator/) {
+        my $name = "${kind}_plugins";
+        my $spec = delete($params->{$name}) // [];
+        croak "'$name' must be an arrayref" unless ref($spec) eq 'ARRAY';
+        $out{$name} = $spec;
+    }
+    return %out;
 }
 
 sub _quick_hooks {
@@ -686,8 +774,27 @@ sub handle_class {
 
     my $top = $self->_in_builder(qw{orm});
 
-    $top->{meta}->{default_handle_class} = load_class($proto, 'DBIx::QuickORM::Handle') or croak "Could not load handle class '$proto': $@";
+    $top->{meta}->{default_handle_class} =
+        $self->_load_object_class($proto, 'DBIx::QuickORM::Handle', 'handle class');
 
+    return;
+}
+
+sub connection_class {
+    my $self    = shift;
+    my ($proto) = @_;
+    my $top     = $self->_in_builder(qw{orm});
+    $top->{meta}->{default_connection_class} =
+        $self->_load_object_class($proto, 'DBIx::QuickORM::Connection', 'connection class');
+    return;
+}
+
+sub iterator_class {
+    my $self    = shift;
+    my ($proto) = @_;
+    my $top     = $self->_in_builder(qw{orm});
+    $top->{meta}->{default_iterator_class} =
+        $self->_load_object_class($proto, 'DBIx::QuickORM::Iterator', 'iterator class', 'from_generator');
     return;
 }
 
@@ -730,6 +837,11 @@ sub autoload_links {
     return;
 }
 
+sub row_plugins        { shift->_runtime_plugins(row        => @_) }
+sub handle_plugins     { shift->_runtime_plugins(handle     => @_) }
+sub connection_plugins { shift->_runtime_plugins(connection => @_) }
+sub iterator_plugins   { shift->_runtime_plugins(iterator   => @_) }
+
 sub on_connect    { shift->_ordered_hooks(on_connect    => 1, @_) }
 sub on_disconnect { shift->_ordered_hooks(on_disconnect => 1, @_) }
 sub on_query      { shift->_ordered_hooks(on_query      => 0, @_) }
@@ -748,6 +860,31 @@ sub no_tables {
     croak 'no_tables() does not accept arguments' if @_;
     my $top = $self->_in_builder(qw{orm});
     $top->{meta}->{only_tables} = [];
+    return;
+}
+
+sub _runtime_plugins {
+    my $self = shift;
+    my ($kind, @spec) = @_;
+    my $top = $self->_in_builder(qw{orm});
+    croak "${kind}_plugins() requires at least one plugin or a nonempty composition hash"
+        unless @spec;
+
+    my $compose = ref($spec[0]) eq 'HASH' ? shift(@spec) : {};
+    croak "${kind}_plugins() accepts only a leading composition hash followed by plugin class strings"
+        if grep { ref($_) || !defined($_) || !length($_) } @spec;
+    croak "${kind}_plugins({}) requires at least one plugin"
+        if !keys(%$compose) && !@spec;
+
+    my $key             = "${kind}_plugins";
+    my @current         = @{$top->{meta}->{$key} // []};
+    my $current_compose = ref($current[0]) eq 'HASH' ? shift(@current) : {};
+    my %combined        = (%$current_compose, %$compose);
+    $top->{meta}->{$key} = [
+        (keys(%combined) ? (\%combined) : ()),
+        @current,
+        @spec,
+    ];
     return;
 }
 
@@ -1990,10 +2127,12 @@ You can also compose using databases or schemas you defined previously:
         schema 'myschema1';
     };
 
-Used at the top level. Can contain C<db>, C<schema>, C<handle_class>,
-C<default_sql_builder>, C<qorm_debug>, C<autoload_links>, C<on_connect>,
-C<on_disconnect>, C<on_query>, C<only_tables>, C<no_tables>, C<autofill>,
-plus C<alt>, C<plugin>, C<plugins>, C<meta>, and C<build_class>.
+Used at the top level. Can contain C<db>, C<schema>, C<connection_class>,
+C<handle_class>, C<iterator_class>, C<default_sql_builder>, C<qorm_debug>,
+C<autoload_links>, C<row_plugins>, C<handle_plugins>, C<connection_plugins>,
+C<iterator_plugins>, C<on_connect>, C<on_disconnect>, C<on_query>,
+C<only_tables>, C<no_tables>, C<autofill>, plus C<alt>, C<plugin>,
+C<plugins>, C<meta>, and C<build_class>.
 
 =item C<< alt $VARIANT => sub { ... } >>
 
@@ -2985,6 +3124,26 @@ is assumed.
 
 Can be nested under C<orm>.
 
+=item C<connection_class '+My::Connection::Class'>
+
+=item C<connection_class 'MyConnectionClass'>
+
+Set the application base class for Connections. Short names resolve below
+C<DBIx::QuickORM::Connection>; a leading C<+> selects an exact class. Runtime
+Connection Mixins are composed onto this base before construction.
+
+Can be nested under C<orm>.
+
+=item C<iterator_class '+My::Iterator::Class'>
+
+=item C<iterator_class 'MyIteratorClass'>
+
+Set the application base class for Iterators. Short names resolve below
+C<DBIx::QuickORM::Iterator>; a leading C<+> selects an exact class. Runtime
+Iterator Mixins are composed onto this base before construction.
+
+Can be nested under C<orm>.
+
 =item C<default_sql_builder 'LiteralSQL'>
 
 =item C<default_sql_builder '+My::SQLBuilder'>
@@ -3024,6 +3183,39 @@ closure.
 
 The same option is accepted by C<quick()> and
 L<DBIx::QuickORM::ORM/connect>.
+
+Can be nested under C<orm>.
+
+=item C<< row_plugins(@plugin_classes) >>
+
+=item C<< handle_plugins(@plugin_classes) >>
+
+=item C<< connection_plugins(@plugin_classes) >>
+
+=item C<< iterator_plugins(@plugin_classes) >>
+
+Configure independent ordered runtime-Mixin defaults for public Rows, Handles,
+Connections, and Iterators. Each accepts plugin-prefix strings and an optional
+leading composition hash:
+
+    handle_plugins(
+        {delete => \&My::Policy::delete},
+        'Audit',
+        '+My::Application::Policy',
+    );
+
+Short names resolve under C<DBIx::QuickORM::Plugin>. A leading C<+> selects an
+exact external prefix. Repeated declarations append in order and merge their
+composition hashes.
+
+These functions are separate from C<plugin> and C<plugins>. Those existing
+builders construct build-time plugin objects which modify schema and DSL
+frames. Runtime declarations do not construct plugin objects or run C<munge>,
+and selecting a build-time plugin does not activate runtime Mixins.
+
+The same configuration is accepted by C<quick()> and direct
+L<DBIx::QuickORM::ORM> construction as arrayrefs named C<row_plugins>,
+C<handle_plugins>, C<connection_plugins>, and C<iterator_plugins>.
 
 Can be nested under C<orm>.
 

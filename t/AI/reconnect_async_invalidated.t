@@ -69,7 +69,7 @@ subtest finalize_is_clean => sub {
     $sth->mark_invalidated;
 
     my @warns;
-    local $SIG{__WARN__} = sub { push @warns, @_ };
+    local $SIG{__WARN__} = sub { push @warns => @_ };
 
     ok(lives { $sth->finalize_invalidated }, "finalize_invalidated does not touch the dead driver");
     ok($sth->done,                           "handle is marked done");
@@ -79,7 +79,7 @@ subtest finalize_is_clean => sub {
 
 subtest destroy_is_clean => sub {
     my @warns;
-    local $SIG{__WARN__} = sub { push @warns, @_ };
+    local $SIG{__WARN__} = sub { push @warns => @_ };
 
     my $con;
     {
