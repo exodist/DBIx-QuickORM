@@ -4,6 +4,7 @@ use warnings;
 
 our $VERSION = '0.000029';
 
+use Carp qw/croak/;
 use Time::HiRes qw/sleep/;
 use Role::Tiny;
 
@@ -21,12 +22,39 @@ DBIx::QuickORM::Role::Async - Role for asynchronous statement handles.
 
 Extends L<DBIx::QuickORM::Role::STH> for statement handles whose results
 arrive asynchronously (driver-level async or a forked child). Provides
-C<wait> (poll C<ready> until the result is available) and a C<DESTROY> that
-cancels or drains an unfinished handle so it never leaks an in-flight query.
+C<wait> (poll C<ready> until the result is available), C<assert_owner_process>
+(the process-ownership guard for operations that reach the driver or pipe),
+and a C<DESTROY> that cancels or drains an unfinished handle so it never leaks
+an in-flight query.
+
+=head1 PUBLIC METHODS
+
+=over 4
+
+=item $sth->wait
+
+Poll C<ready> until the result is available.
+
+=item $sth->assert_owner_process
+
+Croak unless the calling process is the one that created this handle. An
+inherited copy in a forked child shares the owner's driver socket or result
+pipe, so driving it there would corrupt the owner's connection or steal its
+result frames. Operations that only report already-collected local state do
+not need the guard.
+
+=back
 
 =cut
 
 sub wait { sleep 0.1 until $_[0]->ready }
+
+sub assert_owner_process {
+    my $self = shift;
+    croak "Cannot use an asynchronous statement handle from a different process than the one that created it"
+        unless $self->in_owner_process;
+    return 1;
+}
 
 sub DESTROY {
     my $self = shift;

@@ -2251,6 +2251,20 @@ throwing so execution slots are always released. Statements invalidated
 by reconnect/disconnect refuse further use and finalize without touching
 the dead handle.
 
+A statement handle also belongs to the process that created it. For a
+native-async or aside handle, a copy inherited by a forked child croaks on
+each operation that reaches the shared driver socket: `ready`, `result`,
+`wait`, `cancel`, pulling a row (`next`, whose fetch runs against the
+owner's handle even when the result was collected before the fork), and
+the fork read path. State the owner already collected — a cached result, a
+stored failure, a settled ready flag, exhaustion — still reads locally, and
+destruction off-owner stays a silent no-op (§16.6). A forked handle guards
+the same reads of the owner's result pipe, but its `cancel` off-owner is a
+deliberate silent no-op rather than a croak, so a later fork's child cannot
+signal the owner's child or release its slot; that no-op marks the inherited
+copy spent, so a row pull after it also returns without touching the pipe
+(§16.4).
+
 ### 16.1 Synchronous
 
 The default. Executes immediately on the primary handle; the query event

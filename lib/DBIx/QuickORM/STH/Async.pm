@@ -37,6 +37,12 @@ blocks until the result arrives. Finalizing the handle releases the async
 slot on the owning connection, and (where the dialect supports it) an
 in-flight query can be cancelled.
 
+The handle belongs to the process that created it. A copy inherited by a
+forked child shares the owner's driver socket, so C<ready>, C<result>,
+C<wait>, C<cancel>, and pulling rows croak there rather than driving the
+query over the owner's connection; only already-collected local state is
+still readable.
+
 =head1 SYNOPSIS
 
     $sth->wait;
@@ -152,6 +158,8 @@ sub cancel {
 
     return if $self->{+DONE};
 
+    $self->assert_owner_process;
+
     unless ($self->ready && defined $self->result) {
         my $dialect = $self->dialect;
         croak "cancel() is not supported" unless $dialect->async_cancel_supported;
@@ -210,6 +218,8 @@ sub result {
     return $self->{+GOT_RESULT} if exists $self->{+GOT_RESULT};
     die $self->{+RESULT_ERROR}  if exists $self->{+RESULT_ERROR};
 
+    $self->assert_owner_process;
+
     croak "This asynchronous statement handle was invalidated by a database reconnect and can no longer be used"
         if $self->{+INVALIDATED};
 
@@ -265,6 +275,8 @@ sub ready {
     die $self->{+RESULT_ERROR} if exists $self->{+RESULT_ERROR};
     return $self->{+READY}     if $self->{+READY};
 
+    $self->assert_owner_process;
+
     croak "This asynchronous statement handle was invalidated by a database reconnect and can no longer be used"
         if $self->{+INVALIDATED};
 
@@ -304,6 +316,13 @@ sub ready {
 
 =over 4
 
+=item $row_hr = $sth->_next
+
+Guard the row fetch: pulling a row runs the fetch callback against the
+owner's driver handle even when the result itself was collected earlier, so a
+non-owner process croaks here as it does for C<ready>, C<result>, and
+C<cancel>. A finished handle still reports its exhaustion locally.
+
 =item $sth->_throw_deferred_error($error, $operation, $observe)
 
 Cache an exact deferred failure, release the async slot, and rethrow it. A
@@ -318,6 +337,15 @@ and the primary async slot has been released.
 =back
 
 =cut
+
+sub _next {
+    my $self = shift;
+    return if $self->{+DONE};
+
+    $self->assert_owner_process;
+
+    return $self->SUPER::_next(@_);
+}
 
 sub _throw_deferred_error {
     my $self = shift;
