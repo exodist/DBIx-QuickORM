@@ -9,7 +9,7 @@ use Cpanel::JSON::XS();
 
 our $VERSION = '0.000029';
 
-use DBIx::QuickORM::Util qw/load_class stringify_safely warn_safely/;
+use DBIx::QuickORM::Util qw/load_class screen_dbi_result stringify_safely warn_safely/;
 use DBIx::QuickORM::Util::DBError qw/db_error_category/;
 
 use DBIx::QuickORM::Schema;
@@ -26,6 +26,7 @@ use Object::HashBase qw{
     +affinity_cache
     +db_type_code_map
     +warned_types
+    +trigger_catalog_failed
 };
 
 =pod
@@ -778,6 +779,17 @@ Invoke exactly one method on a supplied DBI handle while preserving caller
 context. A plain failure is promoted using immediately captured driver
 metadata; a reference failure is rethrown unchanged.
 
+=item ($error, $result) = $dialect->_screen_dbi_call($dbh, $callback, $fallback)
+
+Run one DBI call on C<$dbh> and describe a failure the driver may only have
+recorded in its own error state: a call that dies reports its exception, and a
+call that returns nothing reports the handle's C<errstr>, or C<$fallback> when
+the driver describes nothing at all. C<$error> is undef only when the call
+succeeded, so a rejection is detected identically whether the driver raises it
+or not, and the caller decides whether to throw or degrade. C<$callback> runs in
+scalar context, and only a call that cannot return undef on success may be
+screened this way, because a successful undef return is reported as a failure.
+
 =item $dsn = $dialect->_dsn_dbname_only($db)
 
 Builds a C<dbi:$driver:dbname=$name> DSN for embedded, file-backed engines
@@ -898,6 +910,21 @@ sub _dbi_call {
     return $want ? @list : $scalar;
 }
 
+sub _screen_dbi_call {
+    my $self = shift;
+    my ($dbh, $callback, $fallback) = @_;
+
+    my $result;
+    my $ok    = eval { $result = $callback->(); 1 };
+    my $error = $@;
+
+    return ($error, undef) unless $ok;
+
+    $error = screen_dbi_result($dbh, $result, $fallback);
+
+    return ($error, $result);
+}
+
 sub _dsn_dbname_only {
     my $self_or_class = shift;
     my ($db) = @_;
@@ -974,6 +1001,15 @@ is seen to assign (C<NEW.col => ...> or C<UPDATE ... SET col => ...>).
 
 Warn that a table has an insert/update trigger whose column effects could not be
 resolved.
+
+=item $rows = $dialect->_query_trigger_catalog($sql, @binds)
+
+Run one trigger-catalog query for a dialect whose engine keeps its triggers in a
+server-side catalog. Reading that catalog is best-effort: an installation that
+cannot read it degrades to "no triggers known". Because the failure repeats on
+every schema build, the driver's own reporting is silenced for this one query
+and the failure is described once per connection instead, whether the driver
+reported it by dying or only through its own error state.
 
 =cut
 
@@ -1125,6 +1161,35 @@ sub _warn_trigger_volatility {
     my ($table) = @_;
 
     carp "Table '$table' has an insert/update trigger, and QuickORM cannot " . "reliably determine which columns the trigger modifies, so a column it " . "changes may hold a stale value in memory after a write. Mark the " . "affected columns 'volatile', or assert the table has no volatile " . "columns (no_volatile) to silence this warning.";
+}
+
+sub _query_trigger_catalog {
+    my $self = shift;
+    my ($sql, @binds) = @_;
+
+    my $dbh          = $self->dbh;
+    my $print_errors = $dbh->{PrintError};
+    $dbh->{PrintError} = 0;
+
+    # The driver's own reporting was just silenced, so a failure it only recorded
+    # in its error state would otherwise never be mentioned by anything.
+    my ($error, $rows) = $self->_screen_dbi_call(
+        $dbh,
+        sub { $dbh->selectall_arrayref($sql, {Slice => {}}, @binds) },
+        'the driver reported neither rows nor an error',
+    );
+
+    $dbh->{PrintError} = $print_errors;
+
+    return $rows if $rows;
+
+    my $why = stringify_safely($error);
+    chomp($why);
+    warn_safely(
+        "Could not read the trigger catalog for database '" . ($self->{+DB_NAME} // '') . "' ($why); columns a trigger changes will not be detected automatically on this connection, mark them 'volatile' if that matters.",
+    ) unless $self->{+TRIGGER_CATALOG_FAILED}++;
+
+    return [];
 }
 
 =pod

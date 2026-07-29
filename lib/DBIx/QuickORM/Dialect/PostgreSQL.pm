@@ -559,7 +559,9 @@ sub triggers_for_table {
 
 All non-internal triggers keyed by table name, fetched once per dialect from the
 C<pg_catalog> trigger/function catalogs (scoped to the search-path schemas and
-cached), so trigger detection adds a single query rather than one per table.
+cached), so trigger detection adds a single query rather than one per table. An
+installation that cannot read those catalogs warns once per connection and
+reports no triggers rather than failing schema introspection.
 
 =item $by_schema = $dialect->_fetch_all_columns($schemas)
 
@@ -614,7 +616,7 @@ sub _all_triggers {
                AND n.nspname IN ($in)
         SQL
 
-        my $rows = eval { $self->dbh->selectall_arrayref($sql, {Slice => {}}, @$schemas) } || [];
+        my $rows = $self->_query_trigger_catalog($sql, @$schemas);
         for my $r (@$rows) {
             next unless defined $r->{tbl};
             push @{$map{$r->{tbl}}} => {event => $r->{event}, body => $r->{body}};

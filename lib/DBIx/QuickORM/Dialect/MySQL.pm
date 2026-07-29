@@ -747,7 +747,7 @@ sub _all_triggers {
          WHERE trigger_schema = ?
     SQL
 
-    my $rows = eval { $self->dbh->selectall_arrayref($sql, {Slice => {}}, $self->{+DB_NAME}) } || [];
+    my $rows = $self->_query_trigger_catalog($sql, $self->{+DB_NAME});
     for my $r (@$rows) {
         next unless defined $r->{tbl};
         push @{$map{$r->{tbl}}} => {event => $r->{event}, body => $r->{body}};
