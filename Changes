@@ -28,6 +28,7 @@
     - Add ORM debug and qorm_debug configuration for observational producer validation, defaulting on only in active, non-automated author tests; producers own fresh execution-envelope containers.
     - ORM connect() accepts debug, initial table-selection, and bounded-link-autoload overrides and rejects unknown options.
     - Join and other non-writable sources reject insert, update, delete, and compare-and-set before SQL construction.
+    - Literal SQL sources are non-writable: insert, upsert, update, delete, and compare-and-set through one now croak before SQL instead of rewriting or emptying the named relation.
     - Unbound Row-returning queries with a known field list must select every primary-key field; use data_only for intentionally partial results.
     - The bare-name form of fields() is idempotent: appending a name the effective list already carries keeps the first occurrence instead of selecting it twice, under either column spelling.
 
