@@ -382,7 +382,10 @@ sub follow {
     }
 
     my $connection = $self->connection;
-    my $handle     = $connection->_new_handle($link->other_table)->_with_relationship_scope(
+
+    # The target is addressed by name: a positional digit-only string is always
+    # a limit, so a Schema key like '2024' must travel as source => $key.
+    my $handle = $connection->_new_handle(source => $link->other_table)->_with_relationship_scope(
         row         => $self,
         link        => $link,
         pairs       => \@pairs,
@@ -414,7 +417,8 @@ sub siblings {    # This includes the original
     my $self = shift;
     my ($link_or_fields) = @_;
 
-    croak "You must specify a link or arrayref of fields to search on" unless $link_or_fields;
+    my $have_spec = ref($link_or_fields) || (defined($link_or_fields) && length($link_or_fields));
+    croak "You must specify a link or arrayref of fields to search on" unless $have_spec;
 
     my $fields;
     if (ref($link_or_fields) eq 'ARRAY') {

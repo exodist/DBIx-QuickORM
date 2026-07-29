@@ -1919,7 +1919,11 @@ field accessors; `DBIx::QuickORM::Row` sets `track_desync` true.
   `P`, `RAW`, `row_identity`.
 - Relationships: `follow($link)` (Handle, frozen scope — §11.7),
   `obtain($link)` (`follow` + `one` for a unique link; croaks
-  non-unique), `insert_related`, `siblings`.
+  non-unique), `insert_related`, `siblings`. Traversal builds the target
+  Handle with the target's authoritative Schema key as a **named** source,
+  so a digit-only key is never re-read as a limit (§11.1); every link spec
+  the resolver accepts, including the falsey alias `'0'`, reaches
+  `siblings` too (§2.2).
 
 ### 12.11 Join rows
 
