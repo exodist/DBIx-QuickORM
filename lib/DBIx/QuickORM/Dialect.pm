@@ -118,6 +118,23 @@ True if the dialect supports a C<RETURNING> clause on the relevant statement.
 True if the dialect supports PostgreSQL/SQLite-style C<ON CONFLICT> clauses.
 The conservative base implementation returns false.
 
+=item $how = $dialect->supports_writable_views
+
+How, if at all, the database can write through a view: C<'native'> when simple
+views are updatable on their own, C<'trigger'> when a write needs an
+C<INSTEAD OF> trigger on the view, and false when the flavor has no path at
+all. Whether one particular view accepts one particular write is still the
+database's decision; this only reports whether any path exists. The
+conservative base implementation returns false.
+
+=item $bool = $dialect->source_write_is_trigger_handled($source)
+
+True when a write through C<$source> is not performed by the statement itself
+but by an C<INSTEAD OF> trigger, so the statement reports the trigger's own
+view of the operation: an affected-row count that says nothing about the rows
+the trigger stored, and a C<RETURNING> clause describing the view's pseudo-row
+rather than stored data. The base implementation returns false.
+
 =item $bool = $dialect->returning_reflects_write($source)
 
 True if a write's C<RETURNING> clause can be trusted to reflect the final stored
@@ -125,7 +142,8 @@ row for C<$source>. On every engine C<RETURNING> is computed before AFTER
 triggers run, so this returns false for a source with triggers (unless it is
 asserted volatile-free): such a write reads its row back with a follow-up fetch
 instead, so the in-memory result is consistent with engines that lack
-C<RETURNING>.
+C<RETURNING>. A trigger-handled write (see above) is never trusted at all, since
+its clause describes a pseudo-row rather than anything stored.
 
 =item $stype = $dialect->supports_type($type)
 
@@ -180,6 +198,7 @@ sub supports_returning_update { 0 }
 sub supports_returning_insert { 0 }
 sub supports_returning_delete { 0 }
 sub supports_on_conflict      { 0 }
+sub supports_writable_views   { 0 }
 
 sub identifier_quote_char {
     my $self = shift;
@@ -191,6 +210,8 @@ sub identifier_quote_char {
     return '"' unless $quote =~ m/\S/;
     return $quote;
 }
+
+sub source_write_is_trigger_handled { return 0 }
 
 sub returning_reflects_write {
     my $self = shift;
@@ -204,8 +225,11 @@ sub returning_reflects_write {
     # a follow-up fetch instead, exactly as on engines without RETURNING, so the
     # result is consistent across flavors. A table asserted volatile-free
     # (no_volatile) declares its triggers change nothing, so RETURNING stays
-    # trustworthy for it.
+    # trustworthy for it. A write an INSTEAD OF trigger performs is different in
+    # kind: the clause describes the pseudo-row the statement was given, not any
+    # stored row, so no volatility assertion can make it trustworthy.
     return 1 unless $source;
+    return 0 if $self->source_write_is_trigger_handled($source);
     return 1 if $source->can('no_volatile')  && $source->no_volatile;
     return 0 if $source->can('has_triggers') && $source->has_triggers;
     return 1;
@@ -529,18 +553,6 @@ sub _finalize_tables_from_db {
     my $self = shift;
     my ($tables, %params) = @_;
 
-    # Volatile is a write-time concern, and views are not written through, so a
-    # view column that merely inherits a base column's default/identity during
-    # introspection should not carry the volatile flag. Clear it before the
-    # trigger pass (which does not touch views).
-    for my $table (values %$tables) {
-        next unless $table->can('is_view') && $table->is_view && $table->can('column_names');
-        for my $cname ($table->column_names) {
-            my $col = $table->column($cname) or next;
-            $col->clear_volatile if $col->can('clear_volatile');
-        }
-    }
-
     # Best-effort: flag columns a trigger is seen to modify as volatile, and warn
     # once per table when a table has an insert/update trigger whose effects we
     # cannot resolve (unless the table is asserted volatile-free).
@@ -599,13 +611,17 @@ type, warns once (asking for a ticket so the type can be added) and defaults to
 C<string>. Always returns a defined affinity. Accepts more than one candidate
 name (e.g. a driver's concrete and standard names) and tries each in turn.
 
-=item $bool = $dialect->column_is_volatile_by_metadata(\%col, default => $raw, on_update => $bool)
+=item $bool = $dialect->column_is_volatile_by_metadata(\%col, default => $raw, on_update => $bool, relation_class => $class)
 
 Returns true when a column should be auto-marked volatile from its declarative
 metadata: it is generated, identity/sequence-backed, carries a server-side
 default, or has an on-update clause. Only the existence of a default matters, not
 its value; a bare C<NULL> default (including MySQL's literal C<'NULL'> string) is
-not treated as a default. Trigger effects are handled separately.
+not treated as a default. A view's column reports the underlying column's default
+(sometimes an invented one), so a C<relation_class> that is a view stops a
+default -- and only a default -- from marking it; an on-update clause,
+generated/identity metadata, triggers, and explicit markers all still do. Trigger
+effects are handled separately.
 
 =cut
 
@@ -670,8 +686,17 @@ sub column_is_volatile_by_metadata {
     # (they are not statically resolvable in general).
     return 1 if $col->{generated};
     return 1 if $col->{identity};
-    return 1 if $self->_has_real_default($sig{default});
     return 1 if $sig{on_update};
+
+    # A default read through a view is the one signal that is not the view's own
+    # fact: engines report the underlying column's default there, and
+    # MySQL/MariaDB invent one (0) for a NOT NULL column that has none, so it
+    # proves nothing about the write. Every other signal a view does report is
+    # the engine's own report about the view and marks the column.
+    my $class = $sig{relation_class};
+    return 0 if $class && $class->isa('DBIx::QuickORM::Schema::View');
+
+    return 1 if $self->_has_real_default($sig{default});
     return 0;
 }
 

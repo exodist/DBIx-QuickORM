@@ -73,6 +73,8 @@ DuckDB has no async query support; the C<async_*> methods C<croak>.
 
 =item $bool = $dialect->supports_on_conflict
 
+=item $how = $dialect->supports_writable_views
+
 =item $bool = $dialect->async_supported
 
 =item $bool = $dialect->async_cancel_supported
@@ -80,7 +82,8 @@ DuckDB has no async query support; the C<async_*> methods C<croak>.
 =item $mode = $dialect->nested_txn_mode
 
 Feature flags and constants describing the DuckDB dialect. DuckDB does not
-support async queries or savepoints. Nested ORM transactions use a logical
+support async queries, savepoints, or writing through a view (it has no
+C<INSTEAD OF> triggers). Nested ORM transactions use a logical
 boundary that dooms the enclosing transaction if inner work fails.
 
 =item $dialect->async_prepare_args
@@ -110,6 +113,7 @@ sub supports_returning_update { 1 }
 sub supports_returning_insert { 1 }
 sub supports_returning_delete { 1 }
 sub supports_on_conflict      { 1 }
+sub supports_writable_views   { 0 }
 sub nested_txn_mode           { 'join_doom_parent' }
 
 # DuckDB binds binary data as BLOB; SQL_BINARY (the base default) makes
@@ -375,7 +379,7 @@ sub build_tables_from_db {
         my $class = $self->_relation_class_for_type($type);
         $params{autofill}->hook(pre_table => {table => $table, class => \$class});
 
-        $table->{columns} = $self->build_columns_from_db($tname, %params, column_rows => ($all_columns->{$tname} // []), generated => ($all_generated->{$tname} // {}));
+        $table->{columns} = $self->build_columns_from_db($tname, %params, relation_class => $class, column_rows => ($all_columns->{$tname} // []), generated => ($all_generated->{$tname} // {}));
         $params{autofill}->hook(columns => {columns => $table->{columns}, table => $table});
 
         $table->{indexes} = $self->build_indexes_from_db($tname, %params, constraint_rows => ($all_constraints->{$tname} // []), index_rows => ($all_indexes->{$tname} // []));
@@ -471,7 +475,7 @@ sub build_columns_from_db {
             if $res->{pk} && defined($res->{dflt_value}) && $res->{dflt_value} =~ /nextval/i;
 
         $col->{generated} = 1  if $generated->{lc $res->{name}};
-        $col->{volatile} //= 1 if $self->column_is_volatile_by_metadata($col, default => $res->{dflt_value});
+        $col->{volatile} //= 1 if $self->column_is_volatile_by_metadata($col, default => $res->{dflt_value}, relation_class => $params{relation_class});
 
         my $type = $res->{type};
         $type =~ s/\(.*$//;

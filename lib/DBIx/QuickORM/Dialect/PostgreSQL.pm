@@ -57,11 +57,15 @@ queries, and maps logical types (such as C<uuid>) to native ones.
 
 =item $bool = $dialect->supports_on_conflict
 
+=item $how = $dialect->supports_writable_views
+
 =item $bool = $dialect->async_supported
 
 =item $bool = $dialect->async_cancel_supported
 
-Feature flags and constants describing the PostgreSQL dialect.
+Feature flags and constants describing the PostgreSQL dialect. PostgreSQL
+writes through a simple view without help; the server decides which views
+qualify.
 
 =item $dialect->async_prepare_args
 
@@ -88,6 +92,7 @@ sub supports_returning_update { 1 }
 sub supports_returning_insert { 1 }
 sub supports_returning_delete { 1 }
 sub supports_on_conflict      { 1 }
+sub supports_writable_views   { 'native' }
 
 sub async_supported        { 1 }
 sub async_cancel_supported { 1 }
@@ -347,7 +352,7 @@ sub build_tables_from_db {
 
         $params{autofill}->hook(pre_table => {table => $table, class => \$class});
 
-        $table->{columns} = $self->build_columns_from_db($tname, %params, table_schema => $tschema, column_rows => ($all_columns->{$tschema}{$tname} // []));
+        $table->{columns} = $self->build_columns_from_db($tname, %params, relation_class => $class, table_schema => $tschema, column_rows => ($all_columns->{$tschema}{$tname} // []));
         $params{autofill}->hook(columns => {columns => $table->{columns}, table => $table});
 
         $table->{indexes} = $self->build_indexes_from_db($tname, %params, table_schema => $tschema, index_rows => ($all_indexes->{$tschema}{$tname} // []));
@@ -459,7 +464,7 @@ sub build_columns_from_db {
         # otherwise; _col_field_to_bool treats 'NEVER' as false.
         $col->{generated} = 1 if $self->_col_field_to_bool($res->{is_generated});
 
-        $col->{volatile} //= 1 if $self->column_is_volatile_by_metadata($col, default => $res->{column_default});
+        $col->{volatile} //= 1 if $self->column_is_volatile_by_metadata($col, default => $res->{column_default}, relation_class => $params{relation_class});
 
         $col->{affinity} //= affinity_from_type($res->{udt_name}) // affinity_from_type($res->{data_type});
         $col->{affinity} //= 'string'  if grep { $self->_col_field_to_bool($res->{$_}) } grep { m/character/ } keys %$res;

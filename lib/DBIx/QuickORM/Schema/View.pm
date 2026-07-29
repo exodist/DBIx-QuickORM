@@ -21,6 +21,10 @@ A view behaves exactly like a L<DBIx::QuickORM::Schema::Table> (columns,
 links, etc.); the only difference is that C<is_view> returns true, so code
 can distinguish a view from a real table.
 
+A view is a writable source: writes are built and issued as ordinary SQL, and
+the database decides whether that particular view accepts them. Databases with
+no way to write to a view at all reject the write before any SQL is built.
+
 =cut
 
 sub is_view { 1 }

@@ -57,12 +57,22 @@ and savepoints via the SQLite driver, and reports SQLite's feature set
 
 =item $bool = $dialect->supports_on_conflict
 
+=item $how = $dialect->supports_writable_views
+
 =item $bool = $dialect->async_supported
 
 =item $bool = $dialect->async_cancel_supported
 
 Feature flags and constants describing the SQLite dialect. SQLite does not
-support async queries.
+support async queries. A write through a view needs an C<INSTEAD OF> trigger
+on that view.
+
+=item $bool = $dialect->source_write_is_trigger_handled($source)
+
+True for every view source: SQLite has no updatable views, so a write a view
+accepts at all was performed by an C<INSTEAD OF> trigger, and the statement
+reports zero affected rows and a C<RETURNING> pseudo-row regardless of what the
+trigger stored.
 
 =item $attributes = $dialect->default_dbi_attributes
 
@@ -171,9 +181,17 @@ sub supports_returning_update { 1 }
 sub supports_returning_insert { 1 }
 sub supports_returning_delete { 1 }
 sub supports_on_conflict      { 1 }
+sub supports_writable_views   { 'trigger' }
 
 sub async_supported        { 0 }
 sub async_cancel_supported { 0 }
+
+sub source_write_is_trigger_handled {
+    my $self = shift;
+    my ($source) = @_;
+    return 0 unless $source && $source->can('is_view');
+    return $source->is_view ? 1 : 0;
+}
 
 sub db_version { my $self = shift; $self->dbh->{sqlite_version} }
 
@@ -295,7 +313,7 @@ sub build_tables_from_db {
         my $class = $self->_relation_class_for_type($type);
         $params{autofill}->hook(pre_table => {table => $table, class => \$class});
 
-        $table->{columns} = $self->build_columns_from_db($tname, %params, column_rows => $xinfo, identity_col => $identity_col);
+        $table->{columns} = $self->build_columns_from_db($tname, %params, relation_class => $class, column_rows => $xinfo, identity_col => $identity_col);
         $params{autofill}->hook(columns => {columns => $table->{columns}, table => $table});
 
         $table->{indexes} = $self->build_indexes_from_db($tname, %params, index_rows => ($all_indexes->{$temp}{$tname} // []), pk_fallback => \@pk);
@@ -459,7 +477,7 @@ sub build_columns_from_db {
         $col->{order}     = $res->{cid} + 1;
         $col->{identity}  = 1 if defined($identity_col) && $res->{name} eq $identity_col;
         $col->{generated} = 1 if $hidden >= 2;
-        $col->{volatile} //= 1 if $self->column_is_volatile_by_metadata($col, default => $res->{dflt_value});
+        $col->{volatile} //= 1 if $self->column_is_volatile_by_metadata($col, default => $res->{dflt_value}, relation_class => $params{relation_class});
 
         my $type = $res->{type};
         $type =~ s/\(.*$//;

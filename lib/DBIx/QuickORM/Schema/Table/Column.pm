@@ -213,9 +213,10 @@ sub affinity {
 
 =item $col->clear_volatile
 
-Set or clear the column's volatile flag. Used by schema introspection (e.g. to
-flag a column a trigger modifies, or to clear an inherited flag from a view
-column, which is never written through).
+Set or clear the column's volatile flag. Schema introspection marks a column it
+sees a trigger modify; a C<column> or C<table> autofill hook, which receives the
+constructed objects, can clear a mark when it knows better than what
+introspection derived.
 
 =cut
 

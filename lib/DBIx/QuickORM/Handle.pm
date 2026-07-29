@@ -281,7 +281,8 @@ equal. Unknown names pass through, and an alias-free source costs nothing.
 
 =item $h->_require_writable_source($operation)
 
-Croak when the current source does not support C<$operation>.
+Croak when the current source does not support C<$operation>, including a view
+on a database flavor with no path for writing to views at all.
 
 =item ($builder, $origin) = $h->_query_sql_builder_selection
 
@@ -535,8 +536,17 @@ sub _require_writable_source {
     my $self = shift;
     my ($operation) = @_;
 
-    return if $self->{+SOURCE}->is_writable;
-    croak "Cannot use $operation() through a non-writable source";
+    my $source = $self->{+SOURCE};
+    croak "Cannot use $operation() through a non-writable source" unless $source->is_writable;
+
+    # Whether a specific view accepts writes is the database's decision, so no
+    # preflight happens where the engine has any path at all. A flavor with no
+    # path fails every time, and saying so before building SQL is clearer than
+    # relaying a driver message about an unsupported statement.
+    return unless $source->can('is_view') && $source->is_view;
+    my $dialect = $self->{+CONNECTION}->dialect or return;
+    return if $dialect->supports_writable_views;
+    croak "Cannot use $operation() through a view, the '" . $dialect->dialect_name . "' database flavor does not support writing to views";
 }
 
 sub _query_sql_builder_selection {
@@ -3561,10 +3571,17 @@ write value (a scalar ref or C<[\'sql ?', @binds]>) and the source has a primary
 key. Such writes route through the refresh path so the database-computed value
 replaces the literal in the row's cached state.
 
+=item $bool = $h->_write_is_trigger_handled
+
+True when the dialect performs a write through this source with an C<INSTEAD OF>
+trigger, so neither the affected-row count nor a C<RETURNING> clause describes
+what was stored.
+
 =item $row = $h->_insert_and_refresh(%params)
 
 Insert and then refresh the row, using 'returning on insert' when available or
-a fetch (wrapped in a transaction for sync handles) otherwise.
+a fetch (wrapped in a transaction for sync handles) otherwise. A trigger-handled
+write always takes the fetch path so it stays atomic and reads stored data.
 
 =item $row = $h->_insert(%params)
 
@@ -3594,13 +3611,23 @@ sub _write_has_literal {
     return scalar grep { literal_write_value($_) } values %$data;
 }
 
+sub _write_is_trigger_handled {
+    my $self    = shift;
+    my $dialect = $self->dialect or return 0;
+    return $dialect->source_write_is_trigger_handled($self->{+SOURCE}) ? 1 : 0;
+}
+
 sub _insert_and_refresh {
     my $self   = shift;
     my %params = @_;
 
     croak "Cannot refresh a row without a primary key" unless $self->_has_pk;
 
-    return $self->handle(AUTO_REFRESH() => 1)->_insert(%params) if $self->dialect->supports_returning_insert;
+    # A write an INSTEAD OF trigger performs cannot use RETURNING for the stored
+    # row, so it takes the write-then-fetch path even on a RETURNING dialect,
+    # which also keeps the two statements in one transaction.
+    return $self->handle(AUTO_REFRESH() => 1)->_insert(%params)
+        if $self->dialect->supports_returning_insert && !$self->_write_is_trigger_handled;
 
     if ($self->is_sync) {
         return $self->_internal_txn(
@@ -3655,6 +3682,13 @@ sub _volatile_field_names {
 =item $callback = $h->_insert_fetcher(...)
 
 Prepare insert input, SQL, cache invalidation, and statement result handling.
+
+=item $h->_require_supplied_identity($data, $has_pk, $upsert)
+
+Croak before SQL when a trigger-handled write would need the database to report
+a primary key it cannot report -- a missing key field, or one whose value is
+literal SQL the database computes -- naming the fields the caller must supply as
+plain values.
 
 =back
 
@@ -3782,9 +3816,12 @@ sub _prepare_insert_sql {
     }
 
     $builder_args->{insert} = $data;
-    my @omit_volatile = $self->_omitted_volatile_field_names;
-    my $ret_trusted   = $dialect->returning_reflects_write($source);
-    if ($has_ret && $has_pk) {
+    my @omit_volatile   = $self->_omitted_volatile_field_names;
+    my $ret_trusted     = $dialect->returning_reflects_write($source);
+    my $trigger_handled = $self->_write_is_trigger_handled;
+    $self->_require_supplied_identity($data, $has_pk, $upsert) if $trigger_handled;
+
+    if ($has_ret && $has_pk && !$trigger_handled) {
         my %seen;
         $builder_args->{returning} = [
             grep { !$seen{$_}++ } @$has_pk,
@@ -3795,7 +3832,24 @@ sub _prepare_insert_sql {
     my @stored_clear = $self->_insert_stored_clear($upsert, $data, $has_pk, $ret_trusted, $builder_args->{returning});
     my $operation    = $upsert ? 'upsert' : 'insert';
     my ($sql, $builder) = $self->_build_sql_with_builder($operation, %$builder_args);
-    return ($sql, $builder, $builder_args, $has_pk, $has_ret, $ret_trusted, \@omit_volatile, \@stored_clear);
+    return ($sql, $builder, $builder_args, $has_pk, $ret_trusted, \@omit_volatile, \@stored_clear);
+}
+
+sub _require_supplied_identity {
+    my $self = shift;
+    my ($data, $has_pk, $upsert) = @_;
+
+    return unless $has_pk;
+
+    # The write must supply a key the refresh that completes it can use. A
+    # literal-SQL value is computed by the database, which is exactly what a
+    # trigger-handled write cannot report back, so it is as unusable as a
+    # missing one.
+    my @missing = grep { !defined($data->{$_}) || literal_write_value($data->{$_}) } @$has_pk;
+    return unless @missing;
+
+    my $operation = $upsert ? 'upsert' : 'insert';
+    croak "Cannot $operation() through a view without a complete primary key: this database writes a view through an INSTEAD OF trigger, and cannot report a key it generated or computed. Provide plain values for " . join(', ' => map { "'$_'" } @missing) . ", or write through the table the view selects from";
 }
 
 sub _insert_fetcher {
@@ -3840,7 +3894,7 @@ sub _insert {
     my %params = @_;
     my $upsert = $params{upsert};
     my $data   = $self->_prepare_insert_data($upsert);
-    my ($sql, $builder, $builder_args, $has_pk, $has_ret, $ret_trusted, $omit_volatile, $stored_clear) = $self->_prepare_insert_sql($data, $upsert);
+    my ($sql, $builder, $builder_args, $has_pk, $ret_trusted, $omit_volatile, $stored_clear) = $self->_prepare_insert_sql($data, $upsert);
     my $source        = $self->{+SOURCE};
     my @pending_clear = keys %$data;
     my @row_state_args =
@@ -3874,7 +3928,7 @@ sub _insert {
         (@$stored_clear ? (stored_clear => $stored_clear) : ()),
     );
 
-    $row->refresh if blessed($row) && $self->{+AUTO_REFRESH} && $has_ret && !$ret_trusted;
+    $row->refresh if blessed($row) && $self->{+AUTO_REFRESH} && $builder_args->{returning} && !$ret_trusted;
     return $row;
 }
 
@@ -4679,6 +4733,12 @@ sub _cas_resolver {
             $self->_cas_sync_row($row, $changes, $pk_fields, $sql, $sth->row_scope, $guard_facts);
         }
         elsif ($count == 0) {
+            # A write the database performed with an INSTEAD OF trigger reports
+            # nothing about the rows the trigger stored, so its zero is not a
+            # confirmed loss; report the outcome as unknown and leave the Row
+            # alone.
+            return -1 if $self->_write_is_trigger_handled;
+
             $self->{+CONNECTION}->_row_cas_lost(
                 scope  => $sth->row_scope,
                 row    => $row,

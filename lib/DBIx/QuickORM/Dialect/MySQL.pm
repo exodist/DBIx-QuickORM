@@ -123,9 +123,16 @@ sub cas_count_reliable {
 
 Returns C<'MySQL'>.
 
+=item $how = $dialect->supports_writable_views
+
+Returns C<'native'>. The MySQL family writes through a simple view without
+help; the server decides which views qualify.
+
 =cut
 
 sub dialect_name { 'MySQL' }
+
+sub supports_writable_views { 'native' }
 
 =pod
 
@@ -507,7 +514,7 @@ sub build_tables_from_db {
         my $class = $self->_relation_class_for_type($type);
         $params{autofill}->hook(pre_table => {table => $table, class => \$class});
 
-        $table->{columns} = $self->build_columns_from_db($tname, %params, column_rows => $all_columns->{$tname} // []);
+        $table->{columns} = $self->build_columns_from_db($tname, %params, relation_class => $class, column_rows => $all_columns->{$tname} // []);
         $params{autofill}->hook(columns => {columns => $table->{columns}, table => $table});
 
         $table->{indexes} = $self->build_indexes_from_db($tname, %params, index_rows => $all_indexes->{$tname} // []);
@@ -602,8 +609,9 @@ sub build_columns_from_db {
 
         $col->{volatile} //= 1 if $self->column_is_volatile_by_metadata(
             $col,
-            default   => $res->{COLUMN_DEFAULT},
-            on_update => ($res->{EXTRA} && $res->{EXTRA} =~ m/\bon update\b/i) ? 1 : 0,
+            default        => $res->{COLUMN_DEFAULT},
+            on_update      => ($res->{EXTRA} && $res->{EXTRA} =~ m/\bon update\b/i) ? 1 : 0,
+            relation_class => $params{relation_class},
         );
 
         $col->{affinity} //= affinity_from_type($res->{DATA_TYPE});

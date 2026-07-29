@@ -646,7 +646,7 @@ dead handle. The `DB` holds the dialect **class**; the Connection holds the
 | Identity | `dialect_name`, `dbi_driver`, `db_version` (and MySQL-branch `db_vendor`). |
 | DSN | `dsn`, database-name and socket field hooks. |
 | Quoting and binds | `identifier_quote_char`, `identifier_name_separator`, `quote_binary_data`. |
-| Feature flags | `supports_returning_insert`/`_update`/`_delete`, `supports_on_conflict`, `returning_reflects_write($source)`, `supports_type`, `supports_json_operation`, `cas_count_reliable`, `nested_txn_mode`, `default_dbi_attributes`, `datetime_formatter`, `async_supported`, `async_cancel_supported`. |
+| Feature flags | `supports_returning_insert`/`_update`/`_delete`, `supports_on_conflict`, `supports_writable_views`, `source_write_is_trigger_handled($source)`, `returning_reflects_write($source)`, `supports_type`, `supports_json_operation`, `cas_count_reliable`, `nested_txn_mode`, `default_dbi_attributes`, `datetime_formatter`, `async_supported`, `async_cancel_supported`. |
 | JSON rendering | Bind, path, and containment expression builders (consumed by the Internal producer, §10.5). |
 | Upsert | Conflict-clause statement and the no-op assignment form. |
 | Transactions | `start_txn`, `commit_txn`, `rollback_txn`, `create_savepoint`, `commit_savepoint`, `rollback_savepoint`, `in_txn`. |
@@ -665,6 +665,12 @@ table — PostgreSQL spells both `LOCAL TEMPORARY` — the entry reports
 `type => 'table'`; its `is_temp` is still exact. Catalog
 facts are compared, forgotten, and remembered by `{db_name, type, is_temp}`
 (§7.1, §7.9), so a flavor-specific vocabulary would silently never match.
+
+`supports_writable_views` is graded rather than boolean: `'native'`
+(PostgreSQL, MySQL family), `'trigger'` (SQLite needs an `INSTEAD OF` trigger
+on the view), or false (DuckDB, and the conservative base default). It reports
+only whether the flavor has any path; the database still decides each
+individual view (§7.2).
 
 `nested_txn_mode` is the single decision point for transaction nesting:
 `savepoint` (the base default), `join_doom_parent` (a joined logical child
@@ -763,7 +769,39 @@ Lookup surface:
 `no_volatile`, `has_triggers`, and `retired_reason`. Construction validates
 the column-namespace rules (§2.4) and that primary-key columns exist and
 are not `omit`-marked. `Schema::View` is a `Schema::Table` whose `is_view`
-is true; views are read-only source metadata.
+is true.
+
+**Views are writable sources, and the database adjudicates.** A View keeps
+`is_writable` true (§8.1), so `insert`/`upsert`/`update`/`delete`/`cas` build
+and issue ordinary SQL against it. PostgreSQL and the MySQL family write a
+simple view natively; SQLite writes a view only through an `INSTEAD OF`
+trigger on it; DuckDB has no path at all. Whether one particular view accepts
+one particular write is the engine's decision, reported as the engine's own
+classified error (§18.3) — the ORM never preflights where a path exists, and
+never replaces or wraps that error. The one exception is categorical: a write
+through a View on a flavor whose `supports_writable_views` (§6.1) is false
+croaks before SQL, naming the flavor, because that write can never succeed.
+Write-readback, volatile, and trust rules apply to a view exactly as to a
+table (§7.3, §11.3): an introspected view usually has no primary key, so it is
+not cachable, while a declared `primary_key` on a view makes it both cachable
+and writable like any other source. A column a view's trigger changes is as
+volatile as one a table's trigger changes, and an explicit marker on a view
+column survives introspection (§7.3).
+
+**Trigger-handled writes report nothing about what was stored.** Where the
+flavor's `supports_writable_views` is `'trigger'`, the write a view accepts is
+performed by an `INSTEAD OF` trigger, and the statement's own results describe
+the pseudo-row it was handed: the affected-row count says nothing about the rows
+the trigger stored, and `RETURNING` reflects neither generated identity nor
+trigger-transformed values. `Dialect::source_write_is_trigger_handled($source)`
+(§6.1) reports that as explicit per-flavor metadata, and three rules follow from
+it: `returning_reflects_write` is false regardless of any `no_volatile`
+assertion; a zero affected-row count is reported as `unknown` rather than a
+confirmed loss (§11.4); and an insert must carry a complete declared primary key
+in plain values the completing refresh can use, croaking before SQL when a key
+field is missing or carries literal SQL the database would compute, then
+completing as write-plus-refresh in one internal transaction so a refresh
+failure cannot leave a committed write behind (§11.3).
 
 Field lists (`fields_to_fetch`/`fields_to_omit`/`fields_list_all`) are
 ordered by each column's `order` slot so generated SELECT/RETURNING column
@@ -806,13 +844,11 @@ silently drops them from write data (§11.3) and the Row `field` setter and
 ### 7.3 Volatile columns
 
 A column is **volatile** when the database may set or change its stored
-value during a write. Auto-detection is deliberately narrow:
-`column_is_volatile_by_metadata` flags generated and
-identity/sequence-backed columns — the cases detectable consistently across
-engines. Server-side `DEFAULT`s and `ON UPDATE` clauses are **not**
-auto-flagged (engines report them inconsistently, and an omitted default
-column already lazy-fetches); they are left to the explicit `volatile`
-marker.
+value during a write. `column_is_volatile_by_metadata` flags a generated
+column, an identity/sequence-backed column, a column carrying a real
+server-side `DEFAULT` (a bare `NULL` default is not one), and a column with
+an `ON UPDATE` clause. The explicit `volatile` marker stays available for
+whatever declarative metadata cannot show.
 
 Trigger effects are not statically resolvable in general.
 `_apply_trigger_volatility` best-effort parses each insert/update trigger
@@ -821,6 +857,16 @@ see, and otherwise warns once per table. `no_volatile` (DSL marker,
 `quick(no_volatile => …)`, or declared-schema marking) asserts a table
 volatile-free: it suppresses trigger flagging and the warning but not the
 declarative generated/identity detection.
+
+Volatility is decided **where the metadata is read**, never cleaned up
+afterward, so the warning's escape hatch — marking the affected columns
+explicitly — always survives. A view column's **default** is the one metadata
+signal that is not its own: engines report the underlying column's default
+there, and the MySQL family invents one for a `NOT NULL` column that has none,
+so a default seen through a view does not mark it (`is_view`, §6.1). Every other
+signal a view reports is the engine's own report about the view: an `ON UPDATE`
+clause (MySQL reports one through a view; MariaDB drops it), generated/identity
+metadata, its triggers, and any explicit marker all still mark.
 
 At write time volatile columns are **lazy, not eager**: QuickORM does not
 keep a stale in-memory value, but it also does not add volatile columns to
@@ -1081,7 +1127,9 @@ lookup key, §2.1), `row_class`, `primary_key`, `field_type`,
 
 Provided: `cachable` (true when the source has a primary key);
 `is_writable` (default true; joins, literal sources, and derived Handles
-override to false so writes croak clearly before statement construction);
+override to false so writes croak clearly before statement construction —
+views deliberately do not override, because engines do support writing to
+them, §7.2);
 `row_source` (the exact source object materialized Rows carry; defaults to
 self — §8.5); `retired_reason` / `_assert_source_active` (retirement seam,
 §7.2); and `_projection($fields, $dialect)` (describe the selection
@@ -1503,22 +1551,30 @@ intentionally partial field list because it constructs and caches nothing.
 `insert` / `insert_and_refresh`, `upsert` / `upsert_and_refresh`,
 `update`, `delete`, `cas` (§11.4). Common rules:
 
-- Non-writable sources are rejected before SQL. `data_only`, `limit`,
-  `offset`, `order_by`, and `distinct` are rejected for writes.
+- Non-writable sources are rejected before SQL, as is a view on a flavor with
+  no path for writing to views at all (§7.2). `data_only`, `limit`, `offset`,
+  `order_by`, and `distinct` are rejected for writes.
 - Keys naming database-generated columns are silently dropped from INSERT
   column lists, conflict-update clauses, and UPDATE change sets (the
   column stays readable); if filtering leaves nothing to write, the
   operation croaks.
 - `insert` applies declared `perl_default` values. A non-RETURNING dialect
-  with a multi-column auto-generated primary key croaks.
+  with a multi-column auto-generated primary key croaks, as does an insert
+  through a trigger-handled source (§7.2) whose declared primary key the
+  caller did not supply in full as plain values — a key field carrying
+  literal SQL is rejected by that same pre-SQL croak, because such a write
+  can report back neither a generated nor a computed key.
 - Refresh-after-write uses RETURNING when the dialect supports and trusts
   it (§7.3); otherwise a synchronous handle wraps write+refresh in one
-  managed internal transaction. Async/aside/forked handles refresh at
-  materialization, outside any shared transaction.
+  managed internal transaction. A trigger-handled write always takes that
+  second path, even on a RETURNING dialect. Async/aside/forked handles
+  refresh at materialization, outside any shared transaction.
 - Literal SQL write values are computed by the database; when writing a
   specific Row they are read back (RETURNING when trusted, else refresh)
   so cached state reflects them. Bulk literal updates do not refresh
-  loaded Rows.
+  loaded Rows, and a primary-key field is the one place such a value is
+  refused outright: a trigger-handled insert can read nothing back, so it
+  needs a plain key value (above).
 - Bulk update/delete that must maintain the row cache runs sync
   (SELECT-then-write inside an internal transaction) and croaks on
   non-sync handles; a forked delete requires a specific row.
@@ -1542,8 +1598,11 @@ or a `where`; `$input` supplies the other half.
 - Field-list CAS deliberately uses the closest already-materialized
   trusted raw observation and does not re-query merely because a scope
   boundary was crossed (§12.4).
-- `unknown` distinguishes a driver that cannot report an affected count
-  from a genuine loss (`cas_count_reliable`); a warning fires when no
+- `unknown` distinguishes a count that cannot be believed from a genuine
+  loss: a driver that cannot report one (`cas_count_reliable`), or a write
+  the database performed with an `INSTEAD OF` trigger, whose count describes
+  nothing that was stored (`source_write_is_trigger_handled`, §7.2). Row
+  state is left untouched in both cases. A warning fires when no
   guard column actually receives a differing value (two concurrent writers
   could both "win"). A multi-row win croaks.
 - On a win, stored state advances (a literal change value is read back by
