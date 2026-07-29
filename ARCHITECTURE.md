@@ -482,6 +482,12 @@ advances the Row epoch: the old base scope finishes with an unknown outcome
 and a fresh base scope replaces it, so prior-epoch rows and statements can
 never observe through a later handle.
 
+Once disconnected the Connection reports `connected` false and rejects work
+that needs a handle — `dbh_call` and transaction start both croak with a
+plain "not connected" error before touching the driver, so simple misuse is
+never reported as an unknown transaction outcome. An explicit `reconnect`
+restores normal use.
+
 ### 5.4 Reconnect and quarantine
 
 In-place `reconnect` refuses during active managed transactions, releases

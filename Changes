@@ -99,6 +99,7 @@
     - Preflight autorow method growth atomically so failed table loads cannot partially change the live Schema.
     - Transaction setup recovery preserves facade-construction and rollback exceptions structurally instead of stringifying them.
     - dbh_call rejects PostgreSQL SET SESSION CHARACTERISTICS transaction control alongside the other transaction-management statements.
+    - dbh_call and transaction start on a disconnected Connection now croak with a plain "not connected" error instead of an internal undef-method failure or an unknown-outcome transaction aggregate.
     - Retry context now says when a transaction committed and replay is inapplicable instead of implying that rollback provenance failed.
     - Database error classification recognizes SQLite ROWID conflicts, MySQL duplicate keys, and MySQL-family shutdown or killed-connection codes.
     - Aggregate exception text marks only the first matching scalar error as primary when duplicate errors are present.

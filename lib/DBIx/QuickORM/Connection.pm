@@ -441,6 +441,9 @@ Invoke exactly one method on the primary DBI handle and promote a plain driver
 failure to L<DBIx::QuickORM::Exception::DB>. Return context and successful
 values are preserved. Arguments and bind values are never retained.
 
+A disconnected Connection is rejected with a clear "not connected" error;
+call C<reconnect> to establish a new handle.
+
 Transaction lifecycle methods and recognizable transaction-control SQL passed
 to C<do> are rejected; use C<txn> for those operations. Every accepted call is
 conservatively treated as database work, even a local-looking method such as
@@ -470,7 +473,7 @@ sub dbh_call {
         croak "dbh_call cannot execute transaction-control SQL; use txn()";
     }
 
-    my $dbh = $self->{+DBH};
+    my $dbh = $self->{+DBH} or croak "Connection is not connected";
     croak "The DBI handle has no '$method' method" unless $dbh->can($method);
 
     $self->_mark_row_scope_work($self->_current_row_scope);
@@ -823,7 +826,9 @@ Row state or run success/failure-specific callbacks.
 
 An active primary-connection async query blocks transaction start and close.
 Aside and forked queries do not. Externally managed DBI transactions are
-rejected. See L<DBIx::QuickORM::Manual::Transactions> for nesting, Row state,
+rejected. A disconnected Connection rejects transaction start outright with a
+clear "not connected" error, leaving Row state untouched; call C<reconnect>
+first. See L<DBIx::QuickORM::Manual::Transactions> for nesting, Row state,
 retry, and uncertain-outcome behavior.
 
 =cut
@@ -3161,8 +3166,8 @@ sub _build_dialect {
 
 =item $con->_txn_guards(\%params)
 
-Croaks when an active primary-connection async query or transaction-state
-mismatch makes a new boundary unsafe.
+Croaks when a missing database handle, an active primary-connection async
+query, or a transaction-state mismatch makes a new boundary unsafe.
 
 =cut
 
@@ -3170,6 +3175,7 @@ sub _txn_guards {
     my $self = shift;
     my ($params) = @_;
 
+    croak "Cannot start a transaction, the connection is not connected" unless $self->{+DBH};
     croak "Cannot start a transaction while there is an active async query" if $self->{+IN_ASYNC} && !$self->{+IN_ASYNC}->done;
     return $self->_assert_transaction_alignment;
 }
