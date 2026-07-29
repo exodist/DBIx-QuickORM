@@ -281,6 +281,34 @@ subtest loaded_and_declared_link_boundaries => sub {
     );
 };
 
+subtest a_declaration_may_not_shadow_another_relation => sub {
+    # A Schema key that is a different physical relation's name overwrites that
+    # relation's own spelling, so every selector and lookup would resolve the
+    # shadowed name to this declaration and the relation itself would never be
+    # loadable. Eager introspection already rejects the configuration.
+    my $crossed = sub {
+        return DBIx::QuickORM::Schema->new(
+            tables => {
+                users => DBIx::QuickORM::Schema::Table->new(name => 'users', db_name => 'posts'),
+            },
+        );
+    };
+
+    # The eager path names whichever colliding relation it reaches first, so the
+    # shared expectation stops before that name.
+    my $shared     = qr/Cannot map declared table 'users' onto database table/;
+    my $restricted = qr/Cannot map declared table 'users' onto database table 'posts'/;
+    like(dies { new_orm(schema => $crossed->(), only_tables => ['users'])->connection },   $restricted, 'an exact restricted selection rejects the crossed spelling');
+    like(dies { new_orm(schema => $crossed->(), only_tables => [qr/^user/])->connection }, $restricted, 'a pattern selection rejects it as well');
+    like(dies { new_orm(schema => $crossed->(), only_tables => [])->connection },          $restricted, 'selecting no tables at all rejects it too');
+    like(dies { new_orm(schema => $crossed->())->connection }, $shared, 'and the unrestricted path rejects the same configuration');
+
+    ok(
+        lives { new_orm(schema => declared_schema(), only_tables => ['member'])->connection },
+        'a declaration renaming a relation under a name no other relation carries still loads',
+    ) or note $@;
+};
+
 subtest misses_autoskip_and_constructor_overrides => sub {
     like(
         dies { new_orm(only_tables => [qw/not_here also_missing/])->connection },

@@ -38,7 +38,7 @@
 
     Features:
     - Add explicit table load, bounded relationship autoload, metadata unload, transaction-local source ownership, and reconnect cleanup.
-    - Add initial table restrictions with shared ORM, quick(), and connect selection semantics while retaining deferred declarations and links.
+    - Add initial table restrictions with shared ORM, quick(), and connect selection semantics while retaining deferred declarations and links. A declaration whose Schema key is a different physical relation's name is rejected there too, instead of silently shadowing that relation for the life of the connection.
     - Add ordered connection lifecycle hooks and parent-side query observation across synchronous, asynchronous, aside, and forked execution. The DB and ORM hook-list readers hand out copies, as the Connection's already did, so nothing done to a returned list changes what later Connections inherit.
     - Add generated runtime Mixin subclasses with per-kind class defaults, rows_as()/iterators_as() selection, and explicit construction/recomposition lifecycle callbacks.
     - Store canonical managed Row identity and scoped state behind public facades so different Row subclasses can represent the same database row.
@@ -59,6 +59,7 @@
     Behavior Changes:
     - Breaking: move the per-value raw wrapper to DBIx::QuickORM::Type::Raw, add raw()/RAW() factories, and reject it as a schema column type.
     - Breaking: require every physical database relation to have only one ORM Table declaration in a Schema.
+    - Breaking: a Schema key must be a defined, nonempty string ('0' stays valid); '' is rejected at declaration, and eager introspection of an unnamed relation (possible only on SQLite) croaks pointing at only_tables, while a restricted schema treats such a relation as unselectable and skips it, including under load_all.
     - Breaking: deduplication guarantees one canonical Row identity and state, but public facades may be different references; compare row_identity tokens instead of Row references.
     - quick() now configures row reuse and query caching with dedup/cache booleans; row_manager, manager, RowData frame APIs, for_txn, and per-handle internal-transaction switches have been removed.
     - Managed Row facades resolve shared canonical identity and base, root, savepoint, and joined state directly; unbound results without complete primary keys are immutable detached snapshots, while Row-bound partial projections retain established identity.

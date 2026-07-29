@@ -133,15 +133,31 @@ interchangeable:
 
 ### 2.2 Schema-key validity
 
-> **Schema keys are tested for defined-ness, not truthiness.** A falsey key
-> such as `"0"` is a valid ORM name and must be usable everywhere a key is
-> usable — selection, `only_tables`, `load_tables`, link endpoints, join
-> component addressing, and retirement. A truthiness test on a Schema key is
-> a defect.
+> **A Schema key is any defined, nonempty string.** Keys are tested for
+> defined-ness and length, never truthiness. A falsey key such as `"0"` is a
+> valid ORM name and must be usable everywhere a key is usable — selection,
+> `only_tables`, `load_tables`, link endpoints, join component addressing, and
+> retirement. A truthiness test on a Schema key is a defect.
 
-The empty-string key (`""`) is an **unresolved owner decision** (§21):
-whatever policy is chosen must be enforced identically at every entry point,
-never accepted in one place and rejected in another.
+The empty string (`""`) is rejected at every declaration boundary with one
+diagnostic. Schema construction, `add_table`, `_install_table`, and
+`_defer_declared_table` all funnel through `_assert_unique_table_db_names`,
+which validates every declaration pair it sees. Selector normalization
+(`Util::TableSelector`) rejects `''` for the same reason, so the rule is
+uniform rather than an outlier.
+
+An empty relation name is illegal DDL in PostgreSQL, MySQL, MariaDB, and
+DuckDB; SQLite alone accepts the degenerate `CREATE TABLE "" (...)`. The rule
+splits by build shape (`_table_catalog_for_build`): an eager full build
+enumerates the whole database, so a relation with an empty name there croaks,
+naming the problem and pointing at `only_tables` as the escape. Every
+restricted flow instead treats such a relation as **unselectable** — no exact
+name (selector normalization rejects `''`), no pattern, and no `load_all`
+enumeration can choose it, and a selected catalog handed to a subset build
+drops it. `load_all` therefore skips it the way it skips an autoskipped
+relation and completes, rather than croaking forever while advising an escape
+the caller already used. The entry is retained as a relation fact, and it is
+never installed under key `""`.
 
 Digit-only Schema keys are valid but positionally unaddressable through
 `handle()`-style positional parsing, where a digit-only string is consumed
@@ -2514,13 +2530,7 @@ above.
 Decisions explicitly awaiting the owner; do not silently choose either
 way, and do not treat existing mixed behavior as settled:
 
-1. **Empty-string Schema key (`""`).** Uniqueness bookkeeping currently
-   accepts it while selector and link paths reject or cannot express it.
-   The ruling must pick one policy — reject consistently at every
-   construction/add/load boundary with one clear diagnostic, or support
-   it consistently as a defined key — and apply it uniformly. (`"0"` is
-   settled: it must work everywhere.)
-2. **Digit-only Schema keys in positional argument parsing.** A
+1. **Digit-only Schema keys in positional argument parsing.** A
    digit-only positional string is consumed as a LIMIT (§11.1), making
    such keys positionally unaddressable while named spellings work.
    Options include documenting the parse rule as final or changing

@@ -76,8 +76,10 @@ The name of the schema.
 
 Hashref of authoritative ORM table name to
 L<DBIx::QuickORM::Schema::Table> instance. The hash key remains authoritative
-when it differs from the Table object's C<name> attribute. Each physical
-C<db_name> may belong to only one loaded or deferred Table declaration.
+when it differs from the Table object's C<name> attribute. Every key must be a
+defined, nonempty string; C<'0'> is a perfectly good key, C<''> is not. Each
+physical C<db_name> may belong to only one loaded or deferred Table
+declaration.
 
 =item created
 
@@ -249,8 +251,8 @@ L<DBIx::QuickORM::Schema::Table> instance.
 
 An exception will be thrown if a table of the given name already exists.
 The supplied name is the authoritative ORM name independently of the Table
-object's C<name> attribute. The table's physical database name must also be
-unique in this Schema.
+object's C<name> attribute, and must be a defined, nonempty string. The
+table's physical database name must also be unique in this Schema.
 
 =cut
 
@@ -258,6 +260,7 @@ sub add_table {
     my $self = shift;
     my ($name, $table) = @_;
 
+    croak "A Schema key and Table are required" unless defined($name) && $table;
     croak "Table '$name' already defined" if $self->{+TABLES}->{$name};
     $self->_assert_unique_table_db_names($name, $table);
 
@@ -493,11 +496,11 @@ declaration of this Schema.
 
 =item $schema->_assert_unique_table_db_names($candidate_name, $candidate)
 
-Croak when two loaded or deferred Table declarations claim the same physical
-database relation, or when one declaration's Schema key equals a different
-declaration's physical relation name (a crossed namespace would make
-spelling-map lookups order-dependent). The optional candidate is treated as
-the declaration at the supplied Schema key.
+Croak when a Schema key is not a defined, nonempty string, when two loaded or
+deferred Table declarations claim the same physical database relation, or when
+one declaration's Schema key equals a different declaration's physical relation
+name (a crossed namespace would make spelling-map lookups order-dependent). The
+optional candidate is treated as the declaration at the supplied Schema key.
 
 =item $schema->_remember_table_spelling($orm_name, $db_name)
 
@@ -977,6 +980,8 @@ sub _assert_unique_table_db_names {
     my (%by_db_name, %by_key);
     for my $declaration (sort { $a->[0] cmp $b->[0] } @declarations) {
         my ($name, $table) = @$declaration;
+        croak "A Schema key must be a nonempty string"
+            unless defined($name) && length($name);
         my $db_name = $table->db_name;
 
         if (exists $by_db_name{$db_name}) {

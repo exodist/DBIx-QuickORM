@@ -487,7 +487,7 @@ sub build_tables_from_db {
     my $self   = shift;
     my %params = @_;
 
-    my $table_list = $params{table_catalog} // $self->table_catalog_from_db(%params);
+    my $table_list = $self->_table_catalog_for_build(%params);
 
     # Sweep all columns, indexes, and constraints for the database in one query
     # each, grouped by table, rather than a query-per-table. The per-table

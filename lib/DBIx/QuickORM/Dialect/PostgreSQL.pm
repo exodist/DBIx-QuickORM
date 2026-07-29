@@ -314,7 +314,7 @@ sub build_tables_from_db {
     my $self   = shift;
     my %params = @_;
 
-    my $catalog = $params{table_catalog} // $self->table_catalog_from_db(%params);
+    my $catalog = $self->_table_catalog_for_build(%params);
     return {} unless @$catalog;
 
     my %schema_rank;

@@ -1198,8 +1198,10 @@ idempotent. Loading does not recursively expand a relationship closure.
 
 =item @tables = $con->load_all
 
-Load every remaining non-autoskipped relation from the retained catalog,
-require every direct link to resolve, and make the schema unrestricted.
+Load every remaining loadable relation from the retained catalog, require
+every direct link to resolve, and make the schema unrestricted. Autoskipped
+relations are skipped, as is a relation with an empty name (which no ORM
+table name can spell, so it is never selectable).
 
 =item @tables = $con->unload_tables(@exact_names)
 
@@ -1252,6 +1254,9 @@ sub load_all {
     my $autofill = $self->{+ORM}->autofill;
     my @all;
     for my $db_name (sort keys %{$schema->table_catalog}) {
+        # An unnamed relation cannot become an ORM table name, so it is
+        # unselectable and gets skipped like an autoskipped one.
+        next unless length $db_name;
         my $orm_name = $schema->_canonical_table_spelling($db_name);
         next if table_is_skipped($autofill, $db_name, $orm_name);
         push @all => $db_name;
@@ -2753,7 +2758,8 @@ sub _select_table_pattern {
     my $schema   = $self->{+SCHEMA};
     my $autofill = $self->{+ORM}->autofill;
     for my $entry (@$snapshot) {
-        my $db_name  = $entry->{db_name};
+        my $db_name = $entry->{db_name};
+        next unless length($db_name // '');
         my $orm_name = $schema->_canonical_table_spelling($db_name);
         next unless $db_name =~ $selector || $orm_name =~ $selector;
         next if table_is_skipped($autofill, $db_name, $orm_name);

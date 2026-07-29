@@ -344,7 +344,7 @@ sub build_tables_from_db {
     my $self   = shift;
     my %params = @_;
 
-    my $table_list = $params{table_catalog} // $self->table_catalog_from_db(%params);
+    my $table_list = $self->_table_catalog_for_build(%params);
 
     # Sweep all constraints, columns, indexes, and table DDL for the current
     # schema in one query each, grouped by table, rather than a query-per-table.

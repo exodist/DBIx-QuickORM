@@ -629,6 +629,25 @@ sub _relation_class_for_type {
     return $RELATION_CLASSES{$type // ''} // 'DBIx::QuickORM::Schema::Table';
 }
 
+sub _table_catalog_for_build {
+    my $self   = shift;
+    my %params = @_;
+
+    # A caller-supplied catalog is an already-made selection, and an unnamed
+    # relation is never selectable, so drop it instead of failing a build the
+    # caller deliberately restricted.
+    if (my $selected = $params{table_catalog}) {
+        return [grep { length($_->{db_name} // '') } @$selected];
+    }
+
+    my $catalog = $self->table_catalog_from_db(%params);
+
+    croak 'Introspection found a database relation with an empty name; an ORM table name must be a nonempty string. Use only_tables to restrict introspection, which leaves the unnamed relation permanently unselectable'
+        if grep { !length($_->{db_name} // '') } @$catalog;
+
+    return $catalog;
+}
+
 sub build_tables_from_db     { my $self = shift; confess "Not Implemented" }
 sub build_table_keys_from_db { my $self = shift; confess "Not Implemented" }
 sub build_columns_from_db    { my $self = shift; confess "Not Implemented" }
@@ -902,6 +921,13 @@ table is asserted volatile-free.
 
 Map a normalized catalog relation type (C<'table'> or C<'view'>) to the Schema
 class that represents it. Anything else builds a plain table.
+
+=item $catalog = $dialect->_table_catalog_for_build(%params)
+
+Return the catalog a table build should use. An ORM table name must be a
+nonempty string, so a relation with an empty name can never be introspected: a
+freshly enumerated catalog containing one croaks, pointing at C<only_tables>,
+while a caller-supplied (already selected) catalog simply drops it.
 
 =item $dialect->_apply_trigger_volatility(\%tables, \%params)
 

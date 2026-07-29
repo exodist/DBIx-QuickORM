@@ -50,6 +50,8 @@ unrestricted C<undef> or C<*> selector, and a fresh arrayref otherwise.
 
 Select catalog entries and declared tables. Exact unknown or autoskipped names
 croak; regexp selectors may match nothing and silently omit autoskipped names.
+A catalog entry whose relation name is empty is retained as a relation fact but
+can never be selected, because an ORM table name must be nonempty.
 
 =item $bool = table_is_skipped($autofill, @spellings)
 
@@ -97,28 +99,13 @@ sub select_table_catalog {
     croak 'select_table_catalog() requires an autofill object'
         unless $autofill;
 
-    my (%catalog_by_name, %declared_by_db, %spelling_to_db);
-    for my $entry (@$catalog) {
-        my $name = $entry->{db_name};
-        croak 'A table catalog entry is missing db_name'
-            unless defined($name) && !ref($name) && length($name);
-        push @{$catalog_by_name{$name}} => $entry;
-        $spelling_to_db{$name} = $name;
-    }
-
-    for my $orm_name (sort keys %$declared) {
-        my $table   = $declared->{$orm_name};
-        my $db_name = $table->db_name // $orm_name;
-        $declared_by_db{$db_name}  = $orm_name;
-        $spelling_to_db{$orm_name} = $db_name;
-        $spelling_to_db{$db_name}  = $db_name;
-    }
+    my ($catalog_by_name, $declared_by_db, $spelling_to_db) = _spelling_maps($catalog, $declared);
 
     my (%selected_db, @unknown);
     _select_catalog_entries(
         $selectors,
         $autofill,
-        \%spelling_to_db,
+        $spelling_to_db,
         \%selected_db,
         \@unknown,
     );
@@ -138,8 +125,8 @@ sub select_table_catalog {
     }
 
     my %table_name_map;
-    for my $db_name (keys %spelling_to_db) {
-        my $orm_name = $declared_by_db{$db_name} // $db_name;
+    for my $db_name (keys %$spelling_to_db) {
+        my $orm_name = $declared_by_db->{$db_name} // $db_name;
         $table_name_map{$db_name} = $orm_name;
     }
     for my $orm_name (keys %$declared) {
@@ -147,7 +134,7 @@ sub select_table_catalog {
     }
 
     return {
-        catalog           => {%catalog_by_name},
+        catalog           => {%$catalog_by_name},
         selected_catalog  => \@selected_catalog,
         selected_declared => \%selected_declared,
         deferred_declared => \%deferred_declared,
@@ -161,6 +148,12 @@ sub select_table_catalog {
 
 =over 4
 
+=item ($catalog_by_name, $declared_by_db, $spelling_to_db) = _spelling_maps($catalog, $declared)
+
+Index the catalog by relation name and build the shared spelling map every
+selector and lookup resolves through. Rejects a declaration whose ORM name is a
+different physical relation's name.
+
 =item _select_catalog_entries($selectors, $autofill, \%spellings, \%selected, \@unknown)
 
 Apply normalized exact and pattern selectors to the shared spelling map.
@@ -168,6 +161,43 @@ Apply normalized exact and pattern selectors to the shared spelling map.
 =back
 
 =cut
+
+sub _spelling_maps {
+    my ($catalog, $declared) = @_;
+
+    my (%catalog_by_name, %declared_by_db, %spelling_to_db);
+    for my $entry (@$catalog) {
+        my $name = $entry->{db_name};
+        croak 'A table catalog entry is missing db_name'
+            unless defined($name) && !ref($name);
+        push @{$catalog_by_name{$name}} => $entry;
+
+        # An empty relation name cannot become an ORM table name, so the entry
+        # is retained as a relation fact but never offered as a spelling any
+        # selector could match. Restricting with only_tables is how a caller
+        # excludes such a relation.
+        $spelling_to_db{$name} = $name if length($name);
+    }
+
+    for my $orm_name (sort keys %$declared) {
+        my $db_name = $declared->{$orm_name}->db_name // $orm_name;
+
+        # A declaration that renames a physical relation must not answer to a
+        # different relation's name: it would overwrite that relation's own
+        # spelling, so every selector, lookup, and load would resolve the
+        # shadowed name to this declaration and the relation itself would stay
+        # invisible. Eager introspection rejects the same configuration when it
+        # merges the two.
+        croak "Cannot map declared table '$orm_name' onto database table '$db_name': the name '$orm_name' already belongs to another database relation"
+            if $db_name ne $orm_name && $catalog_by_name{$orm_name} && $catalog_by_name{$db_name};
+
+        $declared_by_db{$db_name}  = $orm_name;
+        $spelling_to_db{$orm_name} = $db_name;
+        $spelling_to_db{$db_name}  = $db_name;
+    }
+
+    return (\%catalog_by_name, \%declared_by_db, \%spelling_to_db);
+}
 
 sub _select_catalog_entries {
     my ($selectors, $autofill, $spelling_to_db, $selected_db, $unknown) = @_;
