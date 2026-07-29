@@ -100,6 +100,8 @@
     - delete() runs its process and async guards before the Row-bound identity preflight, matching update(), so identical misuse yields identical diagnostics.
     - Preflight autorow method growth atomically so failed table loads cannot partially change the live Schema.
     - Transaction setup recovery preserves facade-construction and rollback exceptions structurally instead of stringifying them.
+    - auto_retry() and auto_retry_txn() test their recovery result for definedness, so a reconnect failure that is boolean-false stops the helper and is combined with the trigger instead of being dropped and the callback replayed.
+    - The pre-retry health check and the database-error classification and metadata-capture diagnostics contain foreign stringification, so an error whose string overload dies cannot replace the retry trigger or the original driver error.
     - dbh_call rejects PostgreSQL SET SESSION CHARACTERISTICS transaction control alongside the other transaction-management statements.
     - dbh_call and transaction start on a disconnected Connection now croak with a plain "not connected" error instead of an internal undef-method failure or an unknown-outcome transaction aggregate.
     - Polling, reading, waiting on, cancelling, or fetching rows from an inherited async or aside statement handle in a forked child now croaks instead of driving the query over the owner process's database socket.

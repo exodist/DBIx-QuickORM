@@ -1026,7 +1026,8 @@ sub auto_retry_txn {
             last;
         }
 
-        if (my $recovery_error = $self->_recover_for_retry($candidate)) {
+        my $recovery_error = $self->_recover_for_retry($candidate);
+        if (defined $recovery_error) {
             $err  = $self->_retry_recovery_error($candidate, $recovery_error, 'rolled_back');
             $stop = 'recovery failed';
             last;
@@ -1129,7 +1130,8 @@ sub auto_retry {
             last;
         }
 
-        if (my $recovery_error = $self->_recover_for_retry($err)) {
+        my $recovery_error = $self->_recover_for_retry($err);
+        if (defined $recovery_error) {
             $err  = $self->_retry_recovery_error($err, $recovery_error);
             $stop = 'recovery failed';
             last;
@@ -1894,8 +1896,9 @@ sub _recover_for_retry {
             1;
         };
         my $ping_error = $@;
-        warn "Connection ping failed while preparing a retry: $ping_error" unless $ping_ok;
-        $reconnect = 1                                                     unless $ping_ok && $alive;
+        warn_safely('Connection ping failed while preparing a retry: ' . stringify_safely($ping_error))
+            unless $ping_ok;
+        $reconnect = 1 unless $ping_ok && $alive;
     }
 
     return undef unless $reconnect;

@@ -9,7 +9,7 @@ use Cpanel::JSON::XS();
 
 our $VERSION = '0.000029';
 
-use DBIx::QuickORM::Util qw/load_class/;
+use DBIx::QuickORM::Util qw/load_class stringify_safely warn_safely/;
 use DBIx::QuickORM::Util::DBError qw/db_error_category/;
 
 use DBIx::QuickORM::Schema;
@@ -484,7 +484,8 @@ sub throw_db_exception {
     my $classification_error = $@;
 
     unless ($ok && $exception) {
-        warn "Failed to classify database error, propagating the original: $classification_error" unless $ok;
+        warn_safely('Failed to classify database error, propagating the original: ' . stringify_safely($classification_error))
+            unless $ok;
         die $error;
     }
 
@@ -859,7 +860,7 @@ sub _dbi_call {
         };
         my $capture_error = $@;
         unless ($captured) {
-            warn "Failed to capture database error metadata, propagating the original: $capture_error";
+            warn_safely('Failed to capture database error metadata, propagating the original: ' . stringify_safely($capture_error));
             die $error;
         }
 
