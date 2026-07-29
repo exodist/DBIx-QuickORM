@@ -9,7 +9,7 @@ use Sub::Util qw/set_subname/;
 use List::Util qw/mesh/;
 use Scalar::Util qw/blessed refaddr weaken/;
 use mro ();
-use DBIx::QuickORM::Util qw{debug literal_write_value valid_raw_primary_key warn_safely};
+use DBIx::QuickORM::Util qw{debug literal_write_value stringify_safely valid_raw_primary_key warn_safely};
 use DBIx::QuickORM::Plugin::Factory      ();
 use DBIx::QuickORM::SQLBuilder::Criteria ();
 use DBIx::QuickORM::Role::SQLBuilder     ();
@@ -2843,7 +2843,8 @@ Finish the child statement and release its private database handle.
 =item $frame = $h->_fork_error_frame($error)
 
 Build the terminal child-error frame. Native database exceptions include a
-versioned scalar transport record; all other errors remain readable text only.
+versioned scalar transport record; every other error is safely stringified to
+readable text so an unstringifiable failure can still be reported.
 
 =back
 
@@ -2975,7 +2976,7 @@ sub _fork_error_frame {
     my $self = shift;
     my ($error, $query_metadata) = @_;
 
-    my $frame = {error => "$error"};
+    my $frame = {error => stringify_safely($error)};
     $frame->{query}             = $query_metadata if $query_metadata;
     $frame->{qorm_db_exception} = $error->_fork_record
         if blessed($error) && $error->isa('DBIx::QuickORM::Exception::DB');

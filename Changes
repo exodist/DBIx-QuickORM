@@ -136,6 +136,7 @@
     - An explicitly falsy invalidation reason (reason => 0 or "") now survives to the invalid-row diagnostic instead of being replaced by the call site.
     - A handle copies the source's memoized fetch-field list, so mutating one handle's fields cannot corrupt the table's memo.
     - The public dbh() accessor enforces the fork contract; a forked child must reconnect instead of receiving the parent's socket.
+    - A forked query child whose failure cannot be stringified now sends its terminal error frame with contained diagnostic text instead of leaving the parent reporting only that the child produced no result.
 
 0.000028  2026-07-07 15:13:35-07:00 America/Los_Angeles
 
