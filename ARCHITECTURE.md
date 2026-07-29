@@ -316,7 +316,8 @@ metadata reaches a `DB` through the frame copy a nested `db` performs.
   `autoskip` (`table => $name`, `column => $table, $column`).
 - **server/db scope:** `driver` (under `DBD::`), `dialect` (under
   `DBIx::QuickORM::Dialect::`), `connect` (coderef), `attributes`, `creds`
-  (coderef returning a credentials hash), `dsn`, `host`/`hostname`, `port`,
+  (coderef returning a credentials hash; keys are required by defined-ness,
+  so a `'0'` user and an empty password are valid), `dsn`, `host`/`hostname`, `port`,
   `socket`, `user`/`username`, `pass`/`password`, `db_name`. `db` supports
   dotted `server.db` lookup and `db 'name:variant'` (selecting a variant
   while binding a db to an orm croaks).
@@ -2098,7 +2099,11 @@ then raw-SQL-type derivation, then the type object's answer.
 
 `Util::Mask` is the general lazy delegating wrapper (fixed display
 string; real use builds and delegates; keeps heavy objects out of dumps
-and traces).
+and traces). An optional declared `class` names exactly what the generator
+returns, and `isa` is then answered from it — true or false — without
+building. Without one, or while that class is still unloaded (Perl answers
+`isa` false for a package that does not exist yet), `isa` builds and asks the
+object.
 
 ## 15. The runtime extension system
 

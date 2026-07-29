@@ -1044,10 +1044,10 @@ sub autoskip {
     my $self = shift;
     my ($type, @args) = @_;
 
+    my $top = $self->_in_builder(qw{autofill});
+
     my $cnt = $SKIP_TYPES{$type} or croak "'$type' is not a valid type to skip";
     croak "Incorrect number of arguments" unless @args == $cnt;
-
-    my $top = $self->_in_builder(qw{autofill});
 
     my $last = pop @args;
     my $into = $top->{meta}->{skip}->{$type} //= {};
@@ -1107,9 +1107,9 @@ sub creds {
     my $self = shift;
     my ($in) = @_;
 
-    croak "creds() accepts only a coderef as an argument" unless $in && ref($in) eq 'CODE';
-
     my $top = $self->_in_builder(qw{db server});
+
+    croak "creds() accepts only a coderef as an argument" unless $in && ref($in) eq 'CODE';
 
     my $data = $in->();
 
@@ -1117,13 +1117,19 @@ sub creds {
 
     my %creds;
 
-    $creds{user}   = $data->{user} or croak "No 'user' key in the hash returned by the credential subroutine";
-    $creds{pass}   = $data->{pass} or croak "No 'pass' key in the hash returned by the credential subroutine";
-    $creds{socket} = $data->{socket} if $data->{socket};
-    $creds{host}   = $data->{host}   if $data->{host};
-    $creds{port}   = $data->{port}   if $data->{port};
+    # Credentials are matched on defined-ness, not truth: a user named '0' and
+    # an empty password are both legitimate.
+    croak "No 'user' key in the hash returned by the credential subroutine" unless defined $data->{user};
+    croak "No 'pass' key in the hash returned by the credential subroutine" unless defined $data->{pass};
 
-    croak "Neither 'host' or 'socket' keys were provided by the credential subroutine" unless $creds{host} || $creds{socket};
+    $creds{user}   = $data->{user};
+    $creds{pass}   = $data->{pass};
+    $creds{socket} = $data->{socket} if defined $data->{socket};
+    $creds{host}   = $data->{host}   if defined $data->{host};
+    $creds{port}   = $data->{port}   if defined $data->{port};
+
+    croak "Neither 'host' or 'socket' keys were provided by the credential subroutine"
+        unless defined($creds{host}) || defined($creds{socket});
 
     my @keys = keys %creds;
     @{$top->{meta}}{@keys} = @creds{@keys};
@@ -2392,6 +2398,9 @@ necessary database connection fields.
 
 This is mainly useful if you credentials are in an encrypted YAML or JSON file
 and you have a method to decrypt and read it returning it as a hash.
+
+Each key the hash provides must have a defined value, but the value itself may
+be falsey: a user named C<'0'> and an empty password are both accepted.
 
     db mydb => sub {
         creds sub { ... };

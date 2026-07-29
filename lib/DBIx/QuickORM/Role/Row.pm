@@ -226,7 +226,8 @@ state first; a no-op when there is nothing pending.
 
 =item $row->delete
 
-Delete the row from storage (requires a primary key).
+Delete the row from storage (requires a primary key). Like the other write
+methods it rejects an immutable (detached) row.
 
 =back
 
@@ -272,6 +273,7 @@ sub save {
 
 sub delete {
     my $self = shift;
+    $self->_assert_mutable;
 
     $self->check_pk;
 

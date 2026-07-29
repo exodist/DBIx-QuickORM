@@ -351,9 +351,13 @@ sub parse_conflate_args {
                 $is_class = 0;
             }
             else {
+                # %INC alone misses a type class declared inline and never
+                # loaded from a file, so ask the package itself as well.
                 my $file = "$proto.pm";
                 $file =~ s{::}{/}g;
                 $is_class = $INC{$file} ? 1 : 0;
+                $is_class ||= Role::Tiny::does_role($proto, 'DBIx::QuickORM::Role::Type')          ? 1 : 0;
+                $is_class ||= $proto =~ m{^[A-Za-z_]\w*(?:::\w+)*$} && $proto->can('qorm_inflate') ? 1 : 0;
             }
 
             if ($is_class) {
@@ -488,12 +492,16 @@ normalized boolean value. C<$name> is used in the caller-facing diagnostic.
 Normalizes the flexible argument forms accepted by the type-conflation
 interface into a single hash ref. Resolves C<class>, C<value>, and
 C<affinity> from the supplied prototype and key/value arguments. Croaks
-unless a C<value> can be determined.
+unless a C<value> can be determined. A bare string prototype is taken as a
+class when it names a loaded module or when the package itself reports the
+type interface, so a type class declared inline is recognized as readily as
+one loaded from a file.
 
-=item $mask = mask(string => $str, generator => sub { ... }, mask_class => $class)
+=item $mask = mask(string => $str, generator => sub { ... }, class => $class, mask_class => $class)
 
 Build a L<DBIx::QuickORM::Util::Mask> - a lazily-built wrapper that hides a
-heavy object from dumps and stack traces. See that module for details.
+heavy object from dumps and stack traces. An optional C<class> names what the
+generator returns so type checks need no build. See that module for details.
 
 =item $bool = masked($thing)
 
