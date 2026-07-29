@@ -1,2018 +1,2544 @@
 # ARCHITECTURE.md
 
-Authoritative spec for the current `DBIx::QuickORM` implementation under
-`lib/`. This describes what the code does today, not aspirations. When a
-future change deviates from what is written here, update this document in
-the same change (and, per `AGENTS.md`, record the deviation as an addendum
-section at the end).
+Authoritative specification of the current `DBIx::QuickORM` implementation
+under `lib/`. This document is normative: where it states a rule, the code is
+expected to obey it, and a deviation is a defect in the code unless this
+document is amended in the same change.
 
-Code-style and language-feature rules live in `STYLE_GUIDE.md`; this file
-covers structure and behavior only.
+Maintenance rules:
 
-## 1. Guiding principles
+- When a change deviates from this document, update this document in the same
+  change. Per `AGENTS.md`, a deviation decision is recorded as an addendum
+  appended at the end.
+- An addendum that supersedes body text must be integrated: rewrite the body
+  section it contradicts (or stamp the superseded text with an inline
+  "Superseded by" marker) in the same change. Superseded prose must never
+  remain in the normal reading path — a reader consulting any single section
+  must get the current answer.
+- Code-style and language-feature rules live in `STYLE_GUIDE.md`; this file
+  covers structure and behavior only.
 
-- **The database is canonical.** Table/column/index/key metadata is
-  introspected from the live database. User-provided declarations fill
-  gaps and win on conflict, but introspection is the source of truth.
-- **Stable row identities, scoped state.** With deduplication enabled, one
-  connection epoch reuses an internal `RowIdentity` cell for each
-  `(source, primary key)`. Any number of public Row facades may reference the
-  cell. Each transaction boundary owns independent `RowState`; confirmed
-  commit replaces parent state and rollback discards child state.
-- **Hand-written SQL on `DBI`.** No `DBIx::Class`. SQL generation goes
-  through a pluggable, language-owning producer. The default is
-  `Internal`, the maintained SQL::Abstract-core-compatible engine plus stable
-  QuickORM extensions.
-- **Dialect-isolated DB differences.** All flavor-specific SQL and
-  behavior (introspection queries, savepoints, RETURNING support, async,
-  DSN construction) lives behind a `Dialect` class.
-- **Builder/DSL up front, plain objects after.** A declarative DSL builds
-  configuration which compiles to immutable plain objects; runtime work
-  happens on those objects, not the DSL.
+Everything ships in one distribution (`DBIx-QuickORM`) under the
+`DBIx::QuickORM` namespace. There is no compatibility contract with any
+earlier experimental iteration.
 
-## 2. Layer map
+## 1. Purpose and guiding principles
 
-```
-  DSL / builder            DBIx::QuickORM (exported functions, build stack, plugins, variants)
-        |  compile()
-        v
-  config objects           ORM ── DB ── Dialect (class)
-        |  ->connection
-        v
-  live connection          Connection ── dbh ── Dialect (instance)
-                              |       \
-                              |        \__ RowScope stack (identity/state)
-                              |        \__ Transaction facade stack
-                              v
-  schema model             Schema ── Table/View ── Column        (+ Autofill)
-                              |
-  sources (Role::Source)   Table | View | Join | LiteralSource | Handle (subquery)
-                              |
-  query layer              Handle (immutable builder) ── SQLBuilder ── STH (sync/Async/Aside/Fork)
-                              |                                          |
-                              v                                          v
-  rows                     Row facade ── RowIdentity ── scoped RowState
-                                                            (raw/pending/inflated)
-                                                                         Iterator / Row::Async
-                              |
-  value conversion         Affinity + Role::Type (JSON, UUID, ...)
-```
+### 1.1 What this is
 
-## 3. Builder / DSL layer — `DBIx::QuickORM`
+`DBIx::QuickORM` is a Perl ORM built directly on `DBI`. It provides:
 
-`use DBIx::QuickORM;` imports a declarative DSL used to define ORMs,
-databases, servers, schemas, tables, columns, links, plugins, and autofill
-configuration. The package itself is the builder engine.
+- a declarative build-time DSL for describing databases, schemas, and ORMs;
+- a `Connection` that owns one primary `DBI` handle and its lifecycle;
+- introspected schema metadata (tables, views, columns, keys, indexes,
+  links), grown additively and connection-locally;
+- an immutable, composable query `Handle`;
+- `Row` facades over canonical identity cells, with explicit
+  stored / pending / inflated value views and full transaction and savepoint
+  scoping;
+- a pluggable SQL producer boundary with a maintained in-tree default;
+- a type system for inflating and deflating column values;
+- classified database exceptions and provenance-checked retry; and
+- a runtime extension system that composes real generated subclasses.
 
-### Build stack
+### 1.2 The database is canonical
 
-The DSL maintains a `STACK` of build frames, one per nesting level. Each
-frame records what is being built (`building`), the target `class`, its
-`meta`, active `plugins`, and any `alt` variant branches. Context-sensitive
-directives (`host`, `user`, `dialect`, `column`, etc.) act on the current
-frame, so the same function behaves differently by context. Most builder
-functions are polymorphic on call shape — e.g. `db($name => sub {...})`
-defines, `db($name)` fetches, `db('server.dbname')` references a server DB.
+The live database is the source of truth for schema metadata. Columns,
+primary keys, unique constraints, indexes, foreign keys, generated columns,
+triggers, and temporary-relation status are introspected from the database.
+Application declarations fill gaps the database cannot express (ORM-facing
+names, type classes, link aliases, `omit`/`volatile` markers) and win where
+they explicitly conflict, but they never invent a relation or column the
+database does not have.
 
-### Exported functions (by area)
+Two load-bearing consequences:
 
-- **ORM/DB/schema entry:** `orm`, `db`, `schema`, `server`, `table`,
-  `tables`, `view`.
-- **Connection config:** `driver`, `dialect`, `attributes`, `host`/
-  `hostname`, `port`, `socket`, `user`/`username`, `pass`/`password`,
-  `creds` (credential callback), `connect` (connection callback), `dsn`,
-  `db_name`.
-- **Schema/table/column:** `column`, `columns`, `omit`, `nullable`,
-  `not_null`, `identity`, `affinity`, `type`, `sql`, `default`,
-  `primary_key`, `unique`, `index`, `link`, `row_class`.
-- **Runtime classes and Mixins:** `connection_class`, `handle_class`,
-  `iterator_class`, `connection_plugins`, `handle_plugins`, `row_plugins`,
-  `iterator_plugins`.
-- **Autofill:** `autofill`, `autotype`, `autohook`, `autoskip`, `autorow`,
-  `autoname`.
-- **ORM runtime:** `handle_class`, `default_sql_builder`, `qorm_debug`.
-- **Composition:** `plugin`, `plugins`, `meta`, `build_class`, `alt`.
+- **Omitted metadata never becomes invented metadata.** A restricted schema
+  knows that it does not know about a relation; it does not guess.
+- **Written values are not trusted over read values.** After a write, the
+  ORM's cached view of a row reflects what the database confirmed (via a
+  trusted `RETURNING`, a follow-up read, or an explicit distrust marker),
+  not merely what was sent.
 
-### Compilation
+### 1.3 Explicit declared behavior over inference
 
-The DSL builds raw frames; `compile()` turns a frame into an object only
-when needed (e.g. when `orm($name)` is called to fetch). `orm($name)`
-returns a compiled `DBIx::QuickORM::ORM`; `db($name)` a `DBIx::QuickORM::DB`;
-`schema($name)` a `DBIx::QuickORM::Schema`. Compiled results are cached per
-variant.
+The system prefers explicit declarations, exact metadata, and stated
+contracts over heuristics, ambient state, and return-value inspection.
 
-### Variants — `alt`
+Standing negative guarantees:
 
-`alt($variant => sub {...})` defines coexisting variant branches (e.g. a
-PostgreSQL vs MySQL build of the same ORM). A variant is fetched with a
-suffixed name such as `orm('name:variant')`.
+- **No automatic return-value wrapping or classification.** QuickORM never
+  inspects an arbitrary return value to decide whether to transform it,
+  never walks containers looking for objects to re-bless, and never uses
+  dynamically scoped ambient state to infer caller intent. A method returns
+  exactly what its implementation returns, in the caller's original context.
+- **No generic delegate wrapper.** There is no universal proxy object, no
+  plugin-local state hash beside the real object, no `AUTOLOAD` forwarding
+  layer for extensions, and no `unwrap` boundary. Extensions are real
+  subclasses (§15).
+- **No behavior inferred from package names.** A type's package does not
+  encode behavior; the type declares its own capabilities (§14). A plugin
+  prefix selects Mixins by an explicit naming convention only.
+- **No hot metadata reload** (§7.10).
+- **Failure fidelity.** A diagnostic must never replace a real outcome. Hook
+  failures, warning handlers, classification failures, and bookkeeping
+  failures may add information but must not hide a confirmed database result
+  or replace the original error.
 
-### Quick interface — `quick`
+The one deliberate exception to "never inspect a value" is a small,
+documented, shape-based classification of write values (§12.3): an unblessed
+scalar reference, an arrayref whose first element is a scalar reference, or a
+producer-owned literal expression object is a SQL literal; everything else is
+data. This is a fixed, enumerable rule with no fallbacks, and ambiguous cases
+croak and demand an explicit accessor rather than guessing.
 
-`DBIx::QuickORM->quick(%params)` is a DSL-free shortcut for "I have a
-database, give me rows as objects." It builds a `DB` + an autofill `ORM`
-directly (no builder frames) and returns a live, introspected
-`DBIx::QuickORM::Connection`. Params: `credentials => {dsn, user, pass,
-attrs, dbd}` **xor** `connect => sub {...}`, optional `auto_types => [...]`
-(type-class names registered via `qorm_register_type`), and an optional
-`dialect` override, `default_sql_builder`, `dedup`, `cache`, and `debug`.
-The dialect is detected from the `dsn` scheme or `dbd`, or by probing a
-throwaway handle from the `connect` callback; `db_name` is parsed from the
-dsn/handle (falling back to a generic name). The returned connection keeps
-the ORM alive and reachable via `$con->orm`.
+### 1.4 Implementation conventions
 
-### Plugins — `DBIx::QuickORM::Plugin`
+- `Object::HashBase` for objects; `Role::Tiny` for roles. They compose.
+- `parent`, not `base`, for inheritance.
+- No `DBIx::Class` anywhere in the stack.
+- `DBD::SQLite` is the default backend and a hard dependency; every other
+  `DBD::*` and flavor-specific helper is optional and loaded only when a
+  caller points the ORM at a matching database.
+- `croak`/`confess` for caller-facing and internal errors respectively;
+  native database failures are classified exception objects (§18).
+- Every `eval` checks its own success flag and captures `$@` under
+  `local $@`. Nothing tests an error value for truthiness (§18.5).
+- User-facing diagnostics never reference internal documentation files.
 
-`Plugin` is a near-empty `HashBase` base class. Plugins are registered into
-frames via `plugin`/`plugins` and run after a builder sub completes but
-before the frame compiles: each plugin's `munge($frame)` may mutate frame
-metadata. A plugin registered at one nesting level applies to all child
-builds.
+## 2. Terminology and naming authority
 
-## 4. Compiled configuration objects
+Three distinct identifiers exist for a table, and they are not
+interchangeable:
 
-### `DBIx::QuickORM::ORM`
+| Identifier | Meaning | Validity |
+|---|---|---|
+| **Schema key** | The hash key a declaration is stored under in `Schema->{tables}`. The authoritative ORM name. | Any defined string. Tested by defined-ness, never truthiness. |
+| **`Table->name`** | The Table object's own name attribute. Display, diagnostics, and source-local metadata. | Truthy string. |
+| **`Table->db_name`** | The physical database relation name. What SQL emits. | Truthy string; unique per Schema (§2.3). |
 
-The compiled, runnable ORM. Holds a `DBIx::QuickORM::DB` (`db`), a
-`DBIx::QuickORM::Schema` (`schema`) **or** a `Schema::Autofill` config
-(`autofill`) — `init` enforces exactly one of schema/autofill — plus
-optional `default_handle_class`, `default_sql_builder`, `dedup`, `cache`, and
-the resolved `debug` boolean. It lazily creates and memoizes a single
-`DBIx::QuickORM::Connection` (`connection`).
+### 2.1 The Schema key is authoritative
 
-Key methods: `connect` (new unmanaged connection with a fresh `dbh`, optionally
-overriding `debug`), `connection` (lazy managed singleton), `reconnect`,
-`disconnect`, and `handle(...)` (shortcut to
-`$orm->connection->handle(...)`). When `debug` is omitted, the ORM resolves it
-once as true only when `AUTHOR_TESTING` and `TEST_ACTIVE` are true and
-`AUTOMATED_TESTING` is false. An explicit `0` or `1` always wins.
+> **The Schema hash key is the authoritative ORM name for a declaration.**
+> It is independent of the Table object's own `name` attribute and may
+> legitimately differ from it. Every lifecycle operation — selection, merge,
+> preflight, installation, retirement, deferral, spelling maps, link
+> definitions and origins, join component addressing, and reconnect
+> cleanup — must carry that key explicitly alongside the Table object, and
+> must never re-derive an ORM identifier from `$table->name`. Internal seams
+> that install or defer a declaration (`_install_table`,
+> `_defer_declared_table`) require the explicit key. `$table->name` /
+> `source_orm_name` are legitimate only as display and diagnostic text and
+> as source-local metadata; they are never a Schema lookup key.
 
-### `DBIx::QuickORM::DB`
+### 2.2 Schema-key validity
 
-Stateless connection configuration. Holds `dialect` (a Dialect *class*),
-`dbi_driver`, `attributes`, and either explicit `dsn`/`connect` callback or
-the pieces to build a DSN (`host`/`socket`, `port`, `user`, `pass`,
-`db_name`). `init` requires a dialect and forbids both `socket` and `host`.
-Default DBI attributes include `RaiseError`, `PrintError`, `AutoCommit`, and
-`AutoInactiveDestroy`.
+> **Schema keys are tested for defined-ness, not truthiness.** A falsey key
+> such as `"0"` is a valid ORM name and must be usable everywhere a key is
+> usable — selection, `only_tables`, `load_tables`, link endpoints, join
+> component addressing, and retirement. A truthiness test on a Schema key is
+> a defect.
 
-- `dsn` returns an explicit DSN or asks the dialect class to build one.
-- `new_dbh` creates a fresh `DBI` handle, via the `connect` callback if
-  given, otherwise `DBI->connect` with the DSN. It does **not** retain the
-  handle — connection lifecycle belongs to `Connection`.
+The empty-string key (`""`) is an **unresolved owner decision** (§21):
+whatever policy is chosen must be enforced identically at every entry point,
+never accepted in one place and rejected in another.
 
-## 5. Connection lifecycle — `DBIx::QuickORM::Connection`
+Digit-only Schema keys are valid but positionally unaddressable through
+`handle()`-style positional parsing, where a digit-only string is consumed
+as a LIMIT (§11.1). The working spellings are the resolved source object
+(`$con->source('0')`) and named arguments. Whether this parse gap deserves a
+design change is an unresolved owner decision (§21).
 
-A `Connection` owns one live `DBI` handle and everything tied to it:
+### 2.3 One declaration per physical relation
 
-- `dbh` — the live handle, created via `$orm->db->new_dbh`.
-- `dialect` — a Dialect **instance** built around the `dbh` (and reblessed
-  to a vendor-specific subclass where applicable; see §8).
-- `schema` — a per-connection clone of the ORM schema (autofilled from the
-  live DB when the ORM uses autofill).
-- `manager` — the `RowManager` (default `RowManager::Cached`).
-- `transactions` — the active transaction/savepoint stack (§13).
-- `pid` — the PID at creation, for fork detection.
-- Async bookkeeping: `in_async`, `asides`, `forks` (weakened).
-- `default_sql_builder`, `default_handle_class`, and a per-class SQL-builder
-  cache bound to this connection's dialect.
-- `debug` — the immutable observational-validation setting inherited from the
-  ORM or explicitly supplied for a direct unmanaged connection.
+> **Each physical database relation has exactly one ORM Table declaration
+> within a Schema.** Two Schema keys must not name Tables whose `db_name`
+> resolves to the same physical relation. This is enforced at Schema
+> construction and on every later table addition or deferral
+> (`_assert_unique_table_db_names`, which compares recorded declarations with
+> `exists` so falsey keys are included). This deliberately removes the
+> ability to create multiple ORM aliases for one physical relation. Because
+> the mapping is one-to-one, an exact table selector may use either the
+> authoritative ORM name or the unique physical name without ambiguity.
+> Column aliasing remains fully supported.
 
-### Reconnect and fork safety
+### 2.4 Column names
 
-`reconnect` releases the old handle and obtains a fresh one from
-`$orm->db->new_dbh`, updating `pid`. When the recorded `pid` matches the
-current process the old handle is disconnected cleanly. When it differs (a
-fork happened) the old handle is a copy of the parent's, sharing the
-parent's socket, so it is **not** disconnected: `InactiveDestroy` alone does
-not suppress an *explicit* `disconnect`, only the implicit one at `DESTROY`,
-and an explicit disconnect would tear down the parent's server session. The
-child instead sets `InactiveDestroy` and drops the reference. `auto_retry`
-reconnects when `$dbh->ping` fails and retries the operation.
+A column carries an ORM `name` and a physical `db_name`, each defaulting to
+the other. The ORM name is the in-memory key and user-facing identity; the
+db name is what SQL emits. Within one table: no two columns may share a
+`db_name`, and no column's `db_name` may equal a *different* column's ORM
+name — the crossed namespace is rejected at Table construction because the
+raw and write-returning paths need a bidirectional mapper that cannot be
+idempotent across a crossed namespace.
 
-The complete in-place transition is failure-atomic from the caller's
-perspective. The transition guard is active before old-handle disconnect hooks
-run, so callbacks use their supplied DBH and context rather than managed
-database operations. Pure construction of objects such as Handles does not
-access the database and is not guarded. Releasing the old handle always ends
-its Row epoch, even when a disconnect hook or driver teardown fails.
-Establishing the replacement, retiring session-local schema facts, and
-rebinding owned SQL builders then complete in the same guarded transition.
-Failure at any point removes any installed replacement handle and dialect,
-preserves the primary error, and quarantines the Connection until an explicit
-`reconnect` succeeds.
-
-Connection reconnect preserves its `debug` value and propagates it when
-rebinding owned SQL builders. ORM reconnect replaces the managed Connection
-and therefore uses the ORM's frozen default. It does not affect independent
-connections previously returned by `ORM->connect`.
-
-### Query/mutation entry points
-
-`Connection` exposes row-level operations that build a `Handle` and route
-results through the `RowManager` state methods, including `by_id`, `all`,
-`one`, `count`, `iterate`, `insert`, `update`, `delete`, and `vivify`, plus
-the `state_*_row` methods the query layer calls to materialize/cache rows
-(`state_select_row`, `state_insert_row`, `state_update_row`,
-`state_delete_row`, `state_vivify_row`).
-
-## 6. Schema model
-
-### `DBIx::QuickORM::Schema`
-
-Holds named `Table`/`View` objects (`tables`) and pending link specs
-(`_links`). At `init` it resolves links and, for autofilled tables, calls
-`define_autorow`. Provides `table`/`maybe_table`/`add_table`, plus `clone`
-and `merge` (used to combine introspected and user-declared schemas).
-
-Link resolution collects link specs from the schema and its tables, uses
-`column_key` to match against unique constraints on both sides, and creates
-bidirectional `DBIx::QuickORM::Link` objects in each table's `links`.
-
-### `DBIx::QuickORM::Schema::Table`
-
-Holds `columns` (keyed by name), `primary_key` (arrayref of column names),
-`unique`, `indexes`, `links`, optional `row_class`/`row_class_autofill`,
-`is_temp`, and both `name` and `db_name` (each falling back to the other).
-`merge` combines columns, unique constraints, links, indexes, and primary
-keys with another table.
-
-`Table` consumes `Role::Source` (§9): `source_db_moniker` returns `db_name`,
-`source_orm_name` returns `name`, and `field_type`/`field_affinity`/
-`has_field`/`fields_to_fetch`/`fields_to_omit`/`fields_list_all` delegate to
-its columns (with omitted columns excluded from the default fetch set, and
-every field list ordered deterministically by each column's position — its
-`order` slot — so SELECT/RETURNING column order is stable run-to-run rather
-than hash order).
-
-### `DBIx::QuickORM::Schema::Table::Column`
-
-Holds `name`, `order`, `nullable`, `identity`, `generated`, `omit`,
-`sql_default`, `perl_default`, `type`, and `affinity`. `type` is either a
-`SCALAR` ref holding a raw SQL type string, or a type object consuming
-`Role::Type`. `affinity($dialect)` is computed lazily and cached: from the
-SQL type string via `affinity_from_type` (validated), or from the type
-object via `qorm_affinity`.
-
-`generated` is true for database-computed columns (stored or virtual
-`GENERATED ALWAYS AS` columns). Generated columns participate in fetches
-(they appear in `fields_to_fetch` and in RETURNING lists), but the row and
-handle layers refuse to write them: the handle silently drops them from
-`INSERT` / `UPDATE` data hashes, and the row's `field` setter and `update`
-croak. Detection happens at autofill time in each dialect — see §8.
-
-### `DBIx::QuickORM::Schema::View`
-
-A subclass of `Table` that overrides `is_view` to return true; otherwise
-identical.
-
-## 7. Introspection & Autofill — `DBIx::QuickORM::Schema::Autofill`
-
-Autofill bridges live-database introspection (performed by the dialect, §8)
-with user declarations, implementing the "database is canonical" rule.
-
-It holds: `types` (SQL-type-string → type object, indexed exact/upper/lower),
-`affinities` (affinity → callbacks), `hooks` (named lifecycle callbacks),
-`autorow` (generate row accessors?), and `skip` (nested skip rules).
-
-- **Hooks.** A fixed set of valid hook names exists (`pre_table`,
-  `post_table`, `table`, `pre_column`, `post_column`, `column`, `columns`,
-  `index`, `indexes`, `primary_key`, `unique_keys`, `links`,
-  `field_accessor`, `link_accessor`). `is_valid_hook` validates a name;
-  `hook($name, $args, $seed)` threads a seed value through every registered
-  callback (each called with the args plus `autofill => $self`).
-- **`process_column`** maps an introspected column's SQL type to a type
-  object (looking up `types` by exact/upper/lower, then falling back to
-  affinity callbacks), replacing the raw type and updating affinity.
-- **`skip`** lets users exclude tables/columns from autofill without writing
-  full hooks.
-- **`define_autorow($row_class, $table)`** generates per-column field
-  accessors (each calling `$row->field($name, @_)`) and per-link accessors
-  (singular for unique links, pluralized otherwise; calling `$row->obtain`
-  or `$row->follow`), with accessor names customizable via the
-  `field_accessor`/`link_accessor` hooks.
-
-## 8. Dialects — `DBIx::QuickORM::Dialect`
-
-A `Dialect` isolates all database-flavor-specific SQL and behavior. It holds
-`dbh` and `db_name` (and `dbi_driver` on the MySQL branch).
-
-Inheritance tree:
+## 3. Layer map and class inventory
 
 ```
-Dialect
-├── Dialect::SQLite
-├── Dialect::PostgreSQL
-├── Dialect::DuckDB
-└── Dialect::MySQL
-    ├── Dialect::MySQL::MariaDB
-    ├── Dialect::MySQL::Percona
-    └── Dialect::MySQL::Community
+  build time        DBIx::QuickORM (DSL, frames, variants, build-time plugins)
+      |  compile
+      v
+  definitions       ORM ── DB ── Dialect (class)      Schema declarations
+      |  ->connection
+      v
+  live connection   Connection ── dbh ── Dialect (instance)
+                       |    \── RowScope stack + Transaction facade stack
+                       |    \── SQL-producer registry, hook lists
+                       v
+  metadata          Schema ── Table/View ── Column    (+ Autofill, Link)
+      |
+  sources           Table | View | Join | LiteralSource | Handle (derived)
+      |
+  query             Handle ── Projection ── SQL producer ── STH (sync/Async/Aside/Fork)
+      |                                                        |
+      v                                                        v
+  results           Connection::Rows ── RowIdentity ── scoped RowState ── Row facade
+                    RowScope + IdentityMap (identity, cache, transactions)
+                    Iterator / Row::Async / Join::Row
+      |
+  values            Affinity + Role::Type (JSON, UUID, DateTime, Raw)
 ```
 
-### Responsibilities (overridable contract)
+Class inventory by layer:
 
-- **Driver/version:** `dbi_driver`, `db_version` (and MySQL-only
-  `db_vendor`).
-- **Introspection:** `build_schema_from_db`, `build_tables_from_db`,
-  `build_columns_from_db`, `build_table_keys_from_db` (PK/unique/links),
-  `build_indexes_from_db`. Each flavor uses its own catalog queries —
-  SQLite `pragma_*`, PostgreSQL `information_schema`/`pg_*`, MySQL
-  `information_schema`/`STATISTICS`.
-- **DDL generation:** `build_table_sql_from_schema`.
-- **Transactions/savepoints:** `start_txn`, `commit_txn`, `rollback_txn`,
-  `create_savepoint`, `commit_savepoint`, `rollback_savepoint`, `in_txn`.
-- **Feature flags:** `supports_returning_insert`/`_update`/`_delete`,
-  `supports_type`, `quote_binary_data`.
-- **Async:** `async_supported`, `async_cancel_supported`,
-  `async_prepare_args`, `async_ready`, `async_result`, `async_cancel`.
-- **Upsert/DSN:** `upsert_statement`, `dsn`, `dsn_socket_field`.
+| Layer | Classes |
+|---|---|
+| DSL / build | `DBIx::QuickORM` (exporter + builder engine), `DBIx::QuickORM::Plugin` (build-time plugin base) |
+| Definitions | `DBIx::QuickORM::ORM`, `DBIx::QuickORM::DB` |
+| Connection | `DBIx::QuickORM::Connection`, `::Connection::Transaction`, `::Connection::Rows` (row materializer), `::Util::Hooks` |
+| Schema | `DBIx::QuickORM::Schema`, `::Schema::Table`, `::Schema::View`, `::Schema::Table::Column`, `::Schema::Autofill`, `::Link`, `::Util::TableSelector` |
+| Dialects | `DBIx::QuickORM::Dialect` + `::Dialect::SQLite`, `::PostgreSQL`, `::DuckDB`, `::MySQL` (+ `::MySQL::MariaDB`, `::Percona`, `::Community`) |
+| SQL producers | `DBIx::QuickORM::Role::SQLBuilder` (+ focused `Role::SQLBuilder::*` sub-roles), `::SQLBuilder::Internal` (+ `Internal::Engine`, `Internal::Engine::ExtraClauses`, `Internal::Adapter`, `Internal::SemanticBind`), `::SQLBuilder::SQLAbstract` (+ `SQLAbstract::Adapter`), `::SQLBuilder::SQLAbstractPlus`, `::SQLBuilder::LiteralSQL`, `::SQLBuilder::Base`, `::SQLBuilder::Criteria`, `::SQLBuilder::CriterionBind`, `::SQLBuilder::EmbeddedBind`, `::SQLBuilder::LiteralExpression` |
+| Sources | `DBIx::QuickORM::Role::Source`, `::LiteralSource`, `::Join`, Handle-as-derived-source |
+| Query | `DBIx::QuickORM::Handle`, `::Projection`, `::Role::Handle` |
+| Statements | `DBIx::QuickORM::STH`, `::STH::Async`, `::STH::Aside`, `::STH::Fork`, `::Role::STH`, `::Role::Async` |
+| Rows | `DBIx::QuickORM::Row`, `::Role::Row`, `::Row::Async`, `::RowIdentity`, `::RowState`, `::RowScope`, `::IdentityMap`, `::Join::Row`, `::Role::JoinRow` |
+| Iteration | `DBIx::QuickORM::Iterator`, `::Role::Iterator` |
+| Types | `DBIx::QuickORM::Role::Type`, `::Type::Raw`, `::Type::JSON`, `::Type::UUID`, `::Type::DateTime`, `::Util::Type`, `::Affinity`, `::Util::Mask`, `::Role::RawValueFactory` |
+| Extensions | `DBIx::QuickORM::PluginMixin`, `::Plugin::Factory` |
+| Errors | `DBIx::QuickORM::Exception`, `::Exception::DB`, `::Exception::Aggregate`, `::Util::DBError` |
+| Misc | `DBIx::QuickORM::Util`, `::CAS::Result`, `::Role::Linked` |
 
-### Selection
+`DBIx::QuickORM::Manual::*` is shipped user documentation, not
+implementation.
 
-The dialect *class* is chosen explicitly in the builder via `dialect 'Name'`
-(loaded under the `DBIx::QuickORM::Dialect::` namespace) and stored on the
-`DB`. When a `MySQL` dialect *instance* is constructed, its `init` calls
-`db_vendor` (probing `@@version_comment`, `version()`, and `SHOW VARIABLES`)
-and **reblesses** itself into the matching `MySQL::MariaDB`/`Percona`/
-`Community` subclass, then re-runs `init` for validation. If the vendor
-cannot be resolved it warns and runs as the base `MySQL` dialect.
+## 4. The build layer
 
-### Flavor notes
+### 4.1 Exporter and build frames
+
+`use DBIx::QuickORM;` installs the DSL into the calling package, each
+function closing over one builder object owned by that package. The export
+list is fixed; there is no `@EXPORT_OK`. Import options: `type`
+(`orm`, the default, or `table`), `rename => \%map`, `skip => \%names`,
+`only => \@names`. Two names install outside the filterable list: `builder`
+(always) and `import` (only for `type => 'orm'`). `no DBIx::QuickORM`
+removes exactly the installed names (including renames) and restores
+shadowed globs.
+
+A `type => 'orm'` package becomes importable: downstream `use My::ORM`
+installs a `qorm` entry point (renameable). Called with no arguments it
+returns the builder; with `orm`/`db`/`schema` plus a name it fetches that
+compiled object; with any other signature it builds an ORM and returns its
+connection. A `type => 'table'` package defines one table in its own row
+class: the frame compiles, the DSL is uninstalled, the package gains a
+`qorm_table` method returning a deep clone of the declaration, and the
+package becomes its own `row_class` (inheriting the configured row base).
+
+Build state is a stack of frames. Each frame records its context tag
+(`ORM`, `DB`, `SERVER`, `SCHEMA`, `TABLE`, `COLUMN`, `AUTOFILL`), the class
+to construct, the metadata hash that becomes constructor arguments, the
+plugins registered at that level, provenance, a name, and declared variants.
+Every DSL builder funnels through one engine: arguments parse positionally
+(first bare scalar = name, coderef = body, hashref = meta); a
+`name:variant` suffix selects a variant; a pure-name call fetches and
+compiles from the registry; otherwise a frame is pushed, the body runs,
+every in-scope build-time plugin's `munge($frame)` runs (innermost
+registration first), and the frame is stored. Redefining a name croaks
+unless it is literally the same frame. Compilation is lazy and cached per
+variant, walking a fixed recursion map (ORM → schema/db/autofill; schema →
+tables; table → columns).
+
+`alt NAME => sub` declares a named variant whose meta merges over the base:
+the three ordered hook lists (`on_connect`, `on_disconnect`, `on_query`)
+concatenate base-then-variant; every other value is replaced by the variant,
+with hashes shallow-merged and reference-type mismatches an error. Variants
+are selected with `name:variant`. `build_class` swaps the class a frame
+compiles into; `meta` reads/extends the current frame's meta.
+
+Inline `db`/`schema` definitions nested in an `orm` frame deliberately skip
+registry registration so two ORMs may define same-named components without
+redefinition conflicts. Three exported names shadow Perl builtins
+(`connect`, `index`, `socket`); each wrapper croaks for argument shapes that
+unambiguously look like the builtin call. `server` frames are declaration
+containers only: they do not compile to an object, and their hook/connection
+metadata reaches a `DB` through the frame copy a nested `db` performs.
+
+### 4.2 DSL vocabulary (by scope)
+
+- **Anywhere:** `plugin` / `plugins` (register build-time plugin instances
+  or class names — short names under `DBIx::QuickORM::Plugin::`, `+` for
+  exact; `plugins` with no args lists active plugins outer-first), `meta`,
+  `alt`, `build_class`.
+- **Top level:** `orm`, `server`, `db`, `schema`, `autofill`.
+- **orm scope:** `db`, `schema`, `autofill`; `connection_class`,
+  `handle_class`, `iterator_class` (short names resolve under the native
+  class namespace, `+` for exact; each resolved through a load-for-method
+  probe — `new`, except Iterator which probes `from_generator`);
+  `default_sql_builder`; `row_plugins`, `handle_plugins`,
+  `connection_plugins`, `iterator_plugins` (optional leading composition
+  hashref then prefixes; repeated calls append preserving first-seen order
+  and merge composition maps later-wins); `only_tables` / `no_tables`;
+  `autoload_links`; `qorm_debug`.
+- **orm/db/server scope:** `on_connect` / `on_disconnect` (coderefs or raw
+  SQL strings) and `on_query` (coderefs only).
+- **autofill sub-DSL:** `autotype` (load a Type class, validate it as a
+  column type, let it register into the type/affinity maps), `autorow`
+  (base namespace + optional name-to-class callback), `autoname`
+  (`field_accessor`, `link_accessor`, `table`, `link` naming hooks; a
+  falsey return means no opinion), `autohook` (validated hook names),
+  `autoskip` (`table => $name`, `column => $table, $column`).
+- **server/db scope:** `driver` (under `DBD::`), `dialect` (under
+  `DBIx::QuickORM::Dialect::`), `connect` (coderef), `attributes`, `creds`
+  (coderef returning a credentials hash), `dsn`, `host`/`hostname`, `port`,
+  `socket`, `user`/`username`, `pass`/`password`, `db_name`. `db` supports
+  dotted `server.db` lookup and `db 'name:variant'` (selecting a variant
+  while binding a db to an orm croaks).
+- **schema scope:** `row_class` (also table scope; short names under
+  `DBIx::QuickORM::Row::`), `tables` (bulk-load table-typed classes
+  discovered by module search, each supplying `qorm_table`), `table` /
+  `view` (name+sub, name+class, or class forms; a class-based table croaks
+  on a table/view kind mismatch), `link` (two `[table, columns, alias?]`
+  nodes).
+- **table scope:** `db_name`, `no_volatile`, `column` / `columns`
+  (attribute tokens: type object or class name, scalar-ref raw SQL type,
+  `id`/`identity`, `not_null`, `nullable`, `omit`, `volatile`,
+  `sql_default`/`perl_default`, affinity name), `primary_key`
+  (redefinition croaks unless `{override => 1}`, which also arms the
+  merge-conflict override), `unique` (also records a unique index),
+  `index`, `link` (column-scope form infers the local side).
+- **column scope:** `omit`, `volatile`, `identity`, `nullable`, `not_null`
+  (dual-mode: in non-void context these return meta tokens for the inline
+  `column NAME => (...)` form), `affinity`, `type`, `sql` (prefix/infix/
+  postfix raw SQL fragments), `default` (scalar-ref = SQL default, coderef =
+  Perl default), `db_name`, `primary_key`, `unique`, `link`.
+
+A `view` block builds in the same context as a `table` block.
+
+### 4.3 Build-time plugins
+
+A build-time plugin (conventionally subclassing `DBIx::QuickORM::Plugin`,
+whose `munge` is a no-op) receives every build frame compiled at or below
+its registration nesting level. It may inspect or mutate frame metadata,
+including appending ordered connect/disconnect/query hook entries and
+configured defaults.
+
+Build-time plugins are entirely independent of the runtime Mixin system
+(§15). Registering one does not activate any Mixin; activating a Mixin does
+not construct a plugin instance, invoke `munge`, or replay connection
+lifecycle.
+
+### 4.4 quick()
+
+`DBIx::QuickORM->quick(%params)` builds an anonymous DB + autofilled ORM and
+returns its **connection**. It accepts exactly one of `credentials` (a
+hashref restricted to `dsn`, `user`, `pass`, `attrs`, `dbd`) or `connect`
+(a coderef returning a fresh handle), plus: `dialect` (explicit, derived
+from the driver prefix, or detected by probing the connect callback once
+and disconnecting — detection probes run no hooks); `auto_types`;
+`default_sql_builder`; `handle_class`, `connection_class`,
+`iterator_class`; the four `*_plugins` lists; the three hook lists;
+`only_tables`; `autoload_links`; `debug`; `no_volatile` (all tables or a
+list); `dedup`/`cache` (cache without dedup croaks; `cache` defaults to
+`dedup`); and `autorow` (false, `1` for a generated namespace, or a
+class-name prefix). Unknown parameters croak.
+
+Quick autorow synthesizes per-table row classes (camel-casing physical
+names); a genuinely broken existing base or per-table class rethrows its
+load error rather than being masked.
+
+### 4.5 The ORM object
+
+`DBIx::QuickORM::ORM` pairs a `DB` with a declared Schema, Autofill
+configuration, **or both** — `init` requires at least one. With both, live
+introspection supplies database metadata and the declaration supplies names
+and overrides (§7.4). The ORM owns: the configured default classes and the
+four runtime plugin lists; one `Plugin::Factory` instance carrying its
+per-kind default composition specs; the three ordered hook lists;
+`only_tables` and `autoload_links` defaults; `dedup`/`cache` policy
+defaults; `debug`; and the lazily created, cached primary `connection`.
+
+- `debug` enables extra extension-contract and envelope validation (§10.7).
+  When omitted it resolves once, true only when `AUTHOR_TESTING` and
+  `TEST_ACTIVE` are true and `AUTOMATED_TESTING` is false; an explicit `0`
+  or `1` always wins.
+- `connect(%opts)` builds a **new, unmanaged** Connection on every call; the
+  ORM does not retain it. Per-connect overrides are exactly `debug`,
+  `only_tables`, and `autoload_links`; unknown keys croak.
+- `connection` lazily creates and caches one managed Connection;
+  `disconnect` drops and disconnects it; ORM-level `reconnect` is
+  **replacement** (drop + fresh Connection) — distinct from the
+  Connection's in-place `reconnect` (§5.4). ORM reconnect does not affect
+  independent connections previously returned by `connect`.
+- A SQL-producer instance configured at ORM level is a prototype: each
+  connection receives its own copy, unbound, its plain data deep-copied
+  while blessed values stay shared (§10.4).
+- The connection class is `factory->configured_class(Connection => $base)`.
+  Connection Mixin `init` runs after construction; if it fails, the primary
+  handle is released through the owned disconnect lifecycle and the original
+  error propagates.
+- `only_tables` requires an autofilled ORM at every entry point.
+
+### 4.6 The DB object
+
+`DBIx::QuickORM::DB` is connection configuration, not a live handle. It
+requires a dialect (a Dialect *class*), holds DSN or host/port/socket plus
+user/pass credentials or a `connect`/`creds` callback, DBI attributes, and
+the three ordered hook lists. `host` and `socket` are mutually exclusive.
+
+Default DBI attributes (`RaiseError`, `PrintError`, `AutoCommit`,
+`AutoInactiveDestroy`, all on) merge under dialect defaults, explicit
+settings winning. `new_dbh` prefers the `connect` callback over
+`DBI->connect` with the resolved DSN, croaks when no blessed handle
+results, and copies every configured defined attribute onto
+callback-produced handles so error/commit semantics hold on both paths — a
+callback does not bypass the attribute contract. `new_dbh` returns a raw
+handle; no lifecycle hooks have run on it, and the `DB` retains nothing.
+DB-level hooks run before ORM-level hooks.
+
+## 5. Connection lifecycle
+
+### 5.1 Construction
+
+`DBIx::QuickORM::Connection` construction runs, in order:
+
+1. Resolve the plugin factory and `debug` policy; build the effective
+   ordered hook lists (§5.6).
+2. Establish the primary handle: `new_dbh`, then construct the dialect
+   (which performs all required session setup), then run the ordered
+   `on_connect` hooks with a context of dialect/db/purpose/pid. On failure
+   the handle is best-effort disconnected and the error rethrown.
+3. Initialize connected state: fresh aside/fork registries; the default
+   Handle and Iterator classes (connection parameter, else ORM default,
+   else native class — each passed through `factory->configured_class`, the
+   iterator eagerly validated); a fresh SQL-producer cache and
+   per-connection owner token; the default producer (connection setting,
+   else ORM setting, else `Internal`), resolved and bound; an empty
+   transaction stack; the connection-local Schema (full or restricted
+   introspection per `only_tables`, merged with declarations); the
+   **initial-relations snapshot** (used by retirement bookkeeping);
+   `autoload_links` (defaulting on only for restricted schemas); `dedup`
+   (default on) and `cache` (defaults to dedup; cache without dedup
+   croaks); and row-scope state (epoch 1, base RowScope).
+
+If step 3 throws, the primary handle is released (running its disconnect
+lifecycle) before the original error propagates. Configured Connection
+Mixin `init` runs after construction returns; on failure the owned
+disconnect lifecycle runs before the initialization error propagates.
+
+### 5.2 Handle access and fork safety
+
+There is **no implicit ping or reconnect-on-demand**: `dbh` is a
+pid-guarded slot read, and reconnection happens only through explicit
+`reconnect` or the retry helpers' recovery (§18.6). `pid_check` confesses
+on cross-process use, croaks during an in-progress reconnect transition,
+and croaks while quarantined. `async_check` refuses new work while a native
+async statement is unfinished.
+
+A Connection is owned by the process that created it. A forked child must
+create its own Connection. An inherited handle in a non-owner process is
+marked `InactiveDestroy` and detached **without an explicit disconnect** —
+an explicit disconnect would tear down the parent's server session over the
+shared socket (`InactiveDestroy` suppresses only the implicit
+destruction-time disconnect). Inherited transaction facades are discarded
+without finalizing the parent's transaction. Parent-owned fork pipes and
+deferred statements also enforce process ownership.
+
+### 5.3 Disconnect
+
+`disconnect` refuses during a reconnect transition and (in the owner
+process) with active managed transactions. Releasing the primary handle
+runs disconnect hooks then disconnects (a hook failure is recorded first; a
+disconnect failure is a warn-safe secondary), invalidates any surviving
+native async statement, clears the aside/fork registries (their private
+connections survive independently but belong to the pre-release state), and
+advances the Row epoch: the old base scope finishes with an unknown outcome
+and a fresh base scope replaces it, so prior-epoch rows and statements can
+never observe through a later handle.
+
+### 5.4 Reconnect and quarantine
+
+In-place `reconnect` refuses during active managed transactions, releases
+the old primary epoch, then performs **one guarded transition**:
+replacement-handle establishment → connection-local schema cleanup (§7.9) →
+SQL-builder rebinding (§10.4). Managed database operations are rejected
+from before the old handle's disconnect hooks run until the transition
+completes; lifecycle hooks use their supplied handle and context, not the
+mid-transition Connection. Pure object construction (e.g. building a
+Handle) does not touch the database and is not guarded. Releasing the old
+handle always ends its Row epoch, even when a disconnect hook or driver
+teardown fails. Any in-progress native async query is abandoned (it ran on
+the dead handle).
+
+If any step of the transition fails — including a failure whose exception
+object overloads boolean false — the Connection is **quarantined**: it
+retains the primary error, releases any replacement handle (warn-safe on
+secondary failure), discards dialect state, and rejects all managed use
+until a later explicit `reconnect` succeeds. Quarantine is explicitly
+retryable: `reconnect` itself is not blocked by the stored error, and only
+a fully successful transition clears it. The rebuilt dialect preserves
+vendor-specific promotion (§6.2), and `debug` is preserved and propagated
+on rebind.
+
+### 5.5 Raw escapes
+
+- `$con->dbh` hands out the primary handle (pid-guarded).
+- `$con->dbh_call($method, @args)` invokes exactly one method on the
+  primary handle and promotes a plain driver failure to a classified
+  exception (§18.3). Return context and values are preserved; arguments and
+  bind values are never retained. Connection-lifecycle methods and
+  recognizable transaction-control SQL passed to `do` are rejected — use
+  `txn`. Every accepted call is conservatively treated as database work for
+  transaction-alignment purposes. A statement handle returned this way
+  stays raw; its later calls are not promoted. These calls are **not**
+  observed by `on_query`, and QuickORM cannot know which cached rows a raw
+  write affected — callers must invalidate explicitly (§13.4).
+- `$con->aside_dbh` returns a completely new, independent DBI handle. **The
+  caller owns it and must disconnect it.** It is not registered with the
+  Connection and receives no connect, disconnect, or query hooks. This is
+  deliberately different from ORM-managed aside execution (§16.3), which is
+  owned and retains lifecycle hooks and parent-side observation.
+
+### 5.6 Ordered lifecycle and query hooks
+
+Three hook lists exist, and only three. They are ordinary ordered metadata,
+not an event system. DB, ORM, and direct Connection entries merge in that
+order; the Connection holds private copies, so `add_query_hook` (the only
+mutable operation — it appends one coderef to the Connection's private
+list) never mutates the ORM or DB definition. A scalar entry is treated as
+a one-element list; repeated DSL declarations append without mutating a
+caller's array; build-time plugins may append the same normalized metadata.
+Runtime `P()` composition never alters hook lists.
+
+- `on_connect` — runs for every Connection-owned database handle (primary,
+  reconnect-replacement, aside-private, fork-child) after its DBI
+  attributes are applied. A primary or replacement handle also has its
+  dialect built, and therefore its dialect session setup performed, before
+  hooks see it; a private aside or fork-child handle does not — no dialect
+  instance is constructed for those. Entries are coderefs (`$dbh,
+  $context` — a plain hash of dialect, DB definition, purpose tag, pid) or
+  nonempty SQL strings run through `$dbh->do`. The context's `dialect` is
+  always the Connection's own instance, which is bound to the **primary**
+  handle (in a fork child, the parent's), so a hook that must act on the
+  handle being established must use the `$dbh` argument. A failure croaks
+  naming the entry's list position and provenance, and the handle is closed
+  before it can become observable. Dialect-detection probes and
+  `aside_dbh` handles run no hooks.
+- `on_disconnect` — runs in deterministic order before an owned live handle
+  is closed, same entry forms. Every hook runs; a failure warns and the
+  list continues; the actual disconnect still happens. Skipped for an
+  inactive or dead handle, an inherited handle in the wrong process, and
+  global destruction. Private aside/fork handles are explicitly finalized
+  in their owning process so their disconnect lifecycle does not depend on
+  destruction timing.
+- `on_query` — coderef-only observers of generated data statements. Each
+  callback receives exactly `statement`, `binds`, `duration`, `source`,
+  `connection`, `pid`, and `error`. **Bind values are sensitive application
+  data and are not redacted by this layer.** Callback failures warn and
+  never replace the database result or classified exception.
+
+Query-event delivery rules:
+
+- Every generated data statement emits at most one terminal query event.
+  Synchronous queries deliver on return or failure. Native-async and aside
+  events deliver at terminal statement finalization, after releasing the
+  primary async slot or private handle (§16.2, §16.3). Forked metadata is
+  transported from the child and delivered in the parent (§16.4).
+- Duration measures executor work; time the caller spends before collecting
+  a deferred result is excluded (the timer pauses and resumes at
+  poll/await).
+- A query issued recursively by an `on_query` callback on the same
+  Connection executes but produces no nested event; other Connections
+  remain observable. Hook-list iteration uses a stable snapshot.
+- Destruction delivers an event only when it successfully obtains a result;
+  cancellation, invalidation, and non-owner destruction do not manufacture
+  one. Dropping an unread ORM-owned aside handle drains its query so the
+  terminal event is delivered (§16.3).
+- When no query hooks exist, the execution path allocates neither timing
+  state nor an event payload.
+- Transaction control, connection liveness probes, schema introspection,
+  lifecycle SQL, and raw `dbh`/`dbh_call` work are outside the observation
+  boundary.
+- Hook-failure warnings are emitted through a warning-safe path
+  (`warn_safely`), so a fatal `__WARN__` handler cannot replace a query
+  outcome, stop later hooks, or interrupt owned-handle cleanup.
+
+### 5.7 Source resolution and convenience methods
+
+`$con->source($in)` passes blessed `Role::Source` objects through, wraps
+scalar refs as `LiteralSource`, and otherwise resolves either spelling
+(Schema key or physical name) through the schema — a deferred name croaks
+with a `load_tables` suggestion, an unknown name croaks, and `no_fatal`
+returns undef.
+
+`$con->handle(...)` constructs Handles of the configured default handle
+class. Connection-level convenience methods (`all`, `one`, `first`, `any`,
+`count`, `iterator`, `iterate`, `by_id`, `by_ids`, `insert`, `update`,
+`delete`, `vivify`, `update_or_insert`, `find_or_insert`, `async`, `aside`,
+`forked`) build a handle and delegate; `find_or_insert` is `one() // insert()`
+and `update_or_insert` delegates to the Handle's `upsert`. Neither of those two
+is a Handle method. `Role::Handle` supplies the shared `any`/`handle` plumbing.
+
+## 6. Dialects
+
+### 6.1 The dialect contract
+
+A `Dialect` instance is constructed per connection, bound to that
+connection's handle, and rebuilt on reconnect so it never operates on a
+dead handle. The `DB` holds the dialect **class**; the Connection holds the
+**instance**. Dialects own all flavor-specific knowledge:
+
+| Group | Members |
+|---|---|
+| Identity | `dialect_name`, `dbi_driver`, `db_version` (and MySQL-branch `db_vendor`). |
+| DSN | `dsn`, database-name and socket field hooks. |
+| Quoting and binds | `identifier_quote_char`, `identifier_name_separator`, `quote_binary_data`. |
+| Feature flags | `supports_returning_insert`/`_update`/`_delete`, `supports_on_conflict`, `returning_reflects_write($source)`, `supports_type`, `supports_json_operation`, `cas_count_reliable`, `nested_txn_mode`, `default_dbi_attributes`, `datetime_formatter`, `async_supported`, `async_cancel_supported`. |
+| JSON rendering | Bind, path, and containment expression builders (consumed by the Internal producer, §10.5). |
+| Upsert | Conflict-clause statement and the no-op assignment form. |
+| Transactions | `start_txn`, `commit_txn`, `rollback_txn`, `create_savepoint`, `commit_savepoint`, `rollback_savepoint`, `in_txn`. |
+| Async | `async_prepare_args`, `async_ready`, `async_result`, `async_cancel`. |
+| Errors | `error_category`, `db_exception`, `throw_db_exception`, and the single-call boundary `_dbi_call` (§18.3). |
+| Introspection | `build_schema_from_db` (full build), `table_catalog_from_db` (relation names plus build facts: at least `{db_name, type, is_temp}`, where `type` is the normalized `'table'`/`'view'` vocabulary), `build_table_subset_from_db` (replays the normal table-construction path over a caller-selected catalog subset — restricted loading never builds a second parallel schema), table/column/key/index builders, `triggers_for_table`, `column_is_volatile_by_metadata`, affinity resolution, `clear_schema_cache` (drops only memoized introspection facts). |
+
+Every dialect's relation catalog speaks one **normalized relation-type
+vocabulary**: each entry's `type` is `'table'` or `'view'`, whatever the engine
+calls it (`BASE TABLE`, `LOCAL TEMPORARY`, `TEMPORARY`, …), and the entry's
+`is_temp` carries the temporariness the engine reports, wherever it reports it
+(DuckDB spells a temporary view plain `VIEW` and records its temporariness only
+in the catalog the relation lives in, so that column is read too). Where a
+flavor's own vocabulary cannot distinguish a temporary view from a temporary
+table — PostgreSQL spells both `LOCAL TEMPORARY` — the entry reports
+`type => 'table'`; its `is_temp` is still exact. Catalog
+facts are compared, forgotten, and remembered by `{db_name, type, is_temp}`
+(§7.1, §7.9), so a flavor-specific vocabulary would silently never match.
+
+`nested_txn_mode` is the single decision point for transaction nesting:
+`savepoint` (the base default), `join_doom_parent` (a joined logical child
+whose failure after work dooms the root), or `unsupported` (nesting
+rejected before SQL). §13.1.
+
+A concrete subclass must implement its driver name, version probe, table,
+key, column, and index builders, and its relation catalog; the base raises
+for each. `returning_reflects_write` is false when the source has triggers
+(unless asserted non-volatile), which is what makes a write fall back to a
+follow-up read instead of trusting `RETURNING` (§7.3).
+
+### 6.2 Selection
+
+The dialect class is chosen explicitly (`dialect 'Name'`, resolved under
+`DBIx::QuickORM::Dialect::`, `+` for exact) or detected from the driver
+name — an explicit driver, a DSN parse, or one throwaway handle when only a
+`connect` callback exists. When a `MySQL` dialect instance is constructed,
+its `init` probes the server (`@@version_comment`, `version()`,
+`SHOW VARIABLES`) and **reblesses** itself into the matching
+`MySQL::MariaDB`/`Percona`/`Community` subclass, re-running `init` for
+validation; an unresolvable vendor warns and runs as base `MySQL`.
+
+### 6.3 Flavor notes
 
 - **SQLite:** full RETURNING (requires `DBD::SQLite` 1.70+, the enforced
-  minimum, which is what guarantees RETURNING support); no async; standard
-  savepoints.
-- **PostgreSQL:** full RETURNING; full async (`pg_async`/`pg_ready`/
-  `pg_result`/`pg_cancel`); native `UUID`; `BYTEA` binary.
-- **DuckDB:** embedded engine (mirrors SQLite); full RETURNING on all DML; no
-  async; **no savepoints** (so nested ORM transactions are unsupported).
-  Generated columns are detected by parsing the table's stored DDL for
+  minimum); no native async; standard savepoints. A plain
+  `INTEGER PRIMARY KEY` column is a rowid alias and is marked identity even
+  without `AUTOINCREMENT`; AUTOINCREMENT detection matches the column's own
+  DDL, not unrelated `sqlite_master` rows. All metadata is keyed by
+  `(is_temp, name)` because a temporary object shadows a same-named
+  permanent one at the SQL level — QuickORM itself still refuses to shadow
+  a loaded permanent relation with a temporary one (§7.10). Trigger
+  discovery batches all triggers in one cached query per catalog.
+- **PostgreSQL:** full RETURNING; full native async
+  (`pg_async`/`pg_ready`/`pg_result`/`pg_cancel`); native `UUID`; `BYTEA`
+  binary; enum types resolved through the dialect-native affinity catalog.
+- **DuckDB:** embedded engine; full RETURNING on all DML; no native async;
+  no SQL savepoints — `nested_txn_mode` is `join_doom_parent`, so nested
+  ORM transactions **are** supported as joined logical children (§13.1).
+  Generated columns are detected by parsing stored DDL for
   `GENERATED ALWAYS AS`. It tracks its own in-transaction flag, clearing it
-  before issuing a COMMIT/ROLLBACK so a rejected statement cannot wedge the
-  flag on. `supports_type` maps `text`/`varchar` (plus `uuid`/`json`/
-  `timestamp`/`blob`) to native DuckDB types.
+  before issuing COMMIT/ROLLBACK so a rejected statement cannot wedge the
+  flag. No triggers, so it always keeps the fast RETURNING path.
 - **MySQL (base):** no RETURNING; async prepare/ready but no cancel; socket
   field differs by driver (`mysql_socket`/`mariadb_socket`).
 - **MariaDB:** RETURNING on INSERT/DELETE but **not** UPDATE.
 - **Percona / Community:** behave as base MySQL (validation only).
 
-## 9. Source abstraction — `Role::Source`
-
-A "source" is anything queryable. `Role::Source` defines common schema and
-result metadata: `source_orm_name`, `row_class`, `primary_key`, field-name,
-type, affinity, generated-column and alias translation, and fetch/omit field
-lists. Its private `_projection` hook describes selected outputs without
-rendering SQL; opaque sources inherit a conservative implementation. It
-provides `cachable` (true when the source has a non-empty primary key) and
-`is_writable` (default true; a derived `Handle` overrides it to false). The
-role does not require every source shape to manufacture a single rendered SQL
-moniker.
-
-Implementations:
-
-- **`Schema::Table` / `Schema::View`** — the common case (§6).
-- **`Join`** — a synthetic multi-table source (§15).
-- **`LiteralSource`** — an immutable object carrying trusted SQL, whether it
-  is a complete statement, and an optional alias as separate facts;
-  `field_*` return permissive defaults, `fields_to_fetch` is `['*']`, and it
-  is not cachable. A capable producer chooses how to embed and quote it.
-- **`Handle` (as a subquery source)** — a `Handle` also consumes
-  `Role::Source`, so passing one to `Connection->handle` uses it as a derived
-  table. The consuming producer recursively renders the inner Handle using the
-  same producer class and threads its structured binds into the outer
-  envelope; cross-producer embedding croaks. Its Projection exposes exact
-  ordered output names, types, and affinities when the inner selection is
-  enumerable. In that case `has_field` rejects absent outputs and `omit()` is
-  legal using the stable derived output names. A literal or otherwise opaque
-  selection falls back to `['*']`, keeps permissive field probes, and rejects
-  `omit()` because its outputs cannot be enumerated safely. The source has no
-  primary key and is not cachable. A derived table is read-only: it overrides
-  `is_writable` to false, so `insert`/`upsert`/`update`/`delete`/`cas` through
-  it croak. The alias defaults to `subquery`; `subquery_alias($alias)` returns
-  a clone with a chosen alias. Refining an existing handle without wrapping
-  it is done by calling refining methods on that Handle itself.
-
-## 10. Query layer
-
-### `DBIx::QuickORM::Handle`
-
-An **immutable** fluent query builder. Mutating-looking methods return a new
-`Handle` (a clone); calling such a method in void context croaks. The
-constructor/`handle`/`clone` parse a flexible mix of positional and named
-args: `Source`, `Row`, `SQLBuilder`, `Connection`, a `\%where` hashref, an
-`\@order_by` arrayref, an integer `limit`, a table-name string, and named
-pairs (`where`, `fields`, `omit`, `order_by`, `limit`, ...).
-
-Attributes include `connection`, `source`, `sql_builder`, `where`, `row`
-(when set, the WHERE derives from the row's primary key — and vice versa),
-`order_by`, `limit`, `fields`, `omit`, the execution-mode flags `async` /
-`aside` / `forked` (mutually exclusive), `auto_refresh`, `data_only`, and
-`internal_transactions` (implicit per-statement transactions, default on).
-Private relationship scope on a Handle returned by `follow` retains the source
-Row strongly and freezes both the ordered link-column mapping and distinct
-read/write snapshots.
-
-- **Refining:** `where`/`and`/`or`, `order_by`, `limit`, `fields`, `omit`,
-  `all_fields`, `data_only`, `sync`/`async`/`aside`/`forked`,
-  `auto_refresh`/`no_auto_refresh`, `internal_transactions`.
-- **Joining:** `join`/`left_join`/`right_join`/`inner_join`/`full_join`/
-  `cross_join` build a `Join` source and return a `Handle` over it (§15).
-- **Fetching:** `one` (exactly one, croak on >1), `first`, `all` (sync),
-  `iterator` (lazy, async-capable), `count`, `iterate` (callback per row),
-  `by_id`/`by_ids` (primary-key lookup with cache hit).
-- **Mutating:** `insert`/`insert_and_refresh`, `upsert`/`upsert_and_refresh`,
-  `update`, `delete`, `vivify` (return a loaded row or build a pending one
-  without inserting).
-  Mutations route through the connection's `state_*_row` methods so the
-  `RowManager` cache stays correct (including PK-change invalidation).
-
-A relationship-scoped `insert` materializes its frozen raw stored link values
-into the target columns only when the source Row is still stored, the current
-RowState agrees with the snapshot, no local link value is pending, no target
-key was supplied, and no target link column is database-generated. It applies
-these values before Perl defaults. `upsert` remains ambiguous and rejects.
-Ordinary `where` state and unrelated mandatory criteria reject insert/upsert
-at the Handle boundary. `by_id` and `by_ids` clear relationship scope.
-
-In async mode, fetchers return a `DBIx::QuickORM::Row::Async` (single row)
-or an `Iterator` whose readiness tracks the async statement.
-
-### `DBIx::QuickORM::Iterator`
-
-A lazy, caching iterator: a `generator` coderef yields one item per call and
-returns undef when exhausted. `next`/`first`/`last`/`list` walk and cache
-results; an optional `ready` coderef supports async readiness checks.
-
-### `DBIx::QuickORM::Row::Async`
-
-A transparent placeholder for a row from an async query. `ready` checks the
-async statement and materializes the real `Row` (via the connection's
-`state_*_row` method); `swapout` replaces itself with the real row; an
-`AUTOLOAD` delegates method calls to the materialized row. Marks itself
-invalid if the query yields no row.
-
-## 11. Row and the row-state model
-
-### `DBIx::QuickORM::Row` (with `Role::Row`)
-
-A `Row` wraps a single `RowData` object (`row_data`) and exposes typed,
-lazily inflated field access:
-
-- **Field access:** `field` classifies and stages a value, `raw_field` and
-  `inflated_field` stage an explicitly represented value, and
-  `literal_field` stages explicit SQL from a string or scalar reference.
-  Getting prefers pending literal/raw/inflated state, then STORED, fetching
-  from the DB on demand if absent. `fields`/`raw_fields` and the
-  view-specific `stored_field`/`pending_field` (and `raw_*` variants) expose
-  the same precedence.
-- **Inflation/deflation:** typed STORED and PENDING_RAW columns inflate lazily
-  into separate caches. An explicitly or automatically inflated assignment
-  is deflated once when staged, making PENDING_RAW the authoritative write
-  snapshot. `conflate_args` assembles the `(field, value, source, dialect,
-  affinity)` context.
-- **State queries:** `in_storage`/`is_stored`, `is_valid`/`is_invalid`,
-  `is_desynced`, `has_pending`, `field_is_desynced`, `check_sync`,
-  `check_pk`.
-- **Mutation:** `insert`, `save` (update when pending data exists), `update`,
-  `delete`, `refresh`, `discard` (drop all pending views and DESYNC),
-  `force_sync` (clear DESYNC), `insert_or_save`, `clone`.
-- **Relationships (via `Role::Row`):** `follow` (Handle for related rows),
-  `obtain` (the single related row for a unique link), `insert_related`,
-  `siblings`, plus primary-key helpers and `display`.
-
-`follow` uses the ordinary visible field value for its frozen read criteria
-and separately captures raw stored values for a possible related insert.
-Pending link fields keep the read usable but make that scope permanently
-non-insertable. Later pending or conflicting locally observed values reject;
-discard or transaction rollback can restore insertability when a scope was
-originally safe and the confirmed value again matches. This is a local
-RowState comparison, not a database concurrency check. `insert_related` is
-the non-mutating convenience spelling for `follow($link)->insert($data)`.
-
-`Role::Row` supplies the shared interface and defaults; `Row` sets
-`track_desync` true.
-
-### `DBIx::QuickORM::Connection::RowData`
-
-The state engine behind every row. Constants name its value views and frame
-metadata:
-
-- **STORED** — pristine database-format values returned by the database or
-  recovered from a completed write.
-- **INFLATED** — a sparse, non-frame map of typed fields to inflated values.
-- **PENDING_RAW** — authoritative database-format snapshots for local
-  unsaved data values.
-- **PENDING_INFLATED** — a transaction-frame-local cache of typed Perl values
-  corresponding to PENDING_RAW.
-- **PENDING_LITERAL** — explicit SQL expressions, mutually exclusive with
-  PENDING_RAW/PENDING_INFLATED for the same field.
-- **DESYNC** — fields whose STORED was refreshed while PENDING_RAW or
-  PENDING_LITERAL still held a change to them (a conflict marker).
-- **TRANSACTION** — the `Transaction` that owns a given state layer (undef at
-  base level).
-- **STORED_CLEAR** — an internal per-field set of distrusted STORED values to
-  remove as the state merges into lower frames.
-
-`RowData` holds a `stack` of state dicts ordered by transaction nesting, plus
-the INFLATED map, `connection`, `source`, and an `invalid` reason. Transaction
-frames carry an internal set of STORED fields changed relative to the frame
-below. The `active` method computes the visible layer: starting from the
-bottom, it discards layers owned by rolled-back transactions, merges committed
-layers downward, and stops at the first still-open transaction (or the base
-layer). A row whose every layer belongs to a rolled-back transaction becomes
-invalid (e.g. a row inserted inside a transaction that rolled back).
-
-State transitions go through `change_state`: when the incoming state shares
-the active layer's transaction (or neither is in a transaction) it merges in
-place via `_merge_state`; otherwise it pushes a new layer. Merging replaces
-STORED field-by-field, sets DESYNC where a refreshed STORED value differs
-from a field that has pending raw or literal data, and folds the pending maps
-and DESYNC forward.
-Field comparison uses the source's type (`qorm_compare`) or its affinity
-(`compare_affinity_values`). `_merge_state` evicts an INFLATED entry only for
-an incoming field whose STORED value compares different; a pending-only merge
-and an identical refresh leave it cached. A transaction frame records those
-fields so rollback evicts values inflated from discarded raw state. Commit
-keeps inflations because the committed raw values remain visible, and carries
-the changed-field set into an enclosing transaction for a possible later
-rollback. A per-field STORED clear removes only those stored/desync fields,
-evicts their inflations immediately, and remains on a transaction frame until
-commit applies it to the lower frame. A later fetched STORED value supersedes
-the clear. Clearing all STORED or invalidating a row clears the complete view.
-
-## 12. RowManager — dedup / cache
-
-`DBIx::QuickORM::RowManager` is the per-connection row-identity manager
-holding a reference to the connection's `transactions` stack. It builds state
-dicts (`_state`, stamping the current transaction) and vivifies rows
-(`_vivify`, choosing the row class from the source, then connection schema,
-then `DBIx::QuickORM::Row`). Its operations — `select`, `insert`, `update`,
-`delete`, `vivify`, `invalidate` — translate a database result into the
-right stored/pending/desync transition on a new or existing row via
-`change_state`. The base class does no caching (`does_cache` is false).
-
-`DBIx::QuickORM::RowManager::Cached` (the default) adds a weak-reference
-cache keyed `source_orm_name → cache_key → row`, where `cache_key` joins
-primary-key values with `chr(31)` (escaped). On `select`/`insert`/`update`
-it looks up an existing row by PK and, on a hit, mutates that same object's
-state rather than creating a duplicate — this is both the dedup and the cache
-mechanism. That state transition evicts INFLATED entries only for changed
-STORED fields, so an existing row cannot retain a stale typed value. PK changes
-move the cache entry; weak refs let GC drop entries automatically. Caches are
-per-connection and per-source, never global.
-
-## 13. Transactions & savepoints
-
-`Connection->txn` opens a transaction or, when one is already open, a
-savepoint. The connection's `transactions` arrayref is the stack; each entry
-is a `DBIx::QuickORM::Connection::Transaction`:
-
-- The first `txn` calls the dialect's `start_txn` (and refuses to proceed if
-  a transaction is already open outside the ORM's control); nested `txn`s
-  create a uniquely named savepoint (`SAVEPOINT_<pid>_<counter>`).
-- Each `Transaction` holds an `id`, optional `savepoint` name, success/fail/
-  completion callbacks, a `result` (undef = active, true = committed, false =
-  rolled back), `errors`, and caller `trace`. Parent/root fail callbacks can
-  be attached at open time.
-- A `finalize` closure pops the stack and issues the matching dialect call
-  (`commit_savepoint`/`rollback_savepoint` for savepoints, `commit_txn`/
-  `rollback_txn` for the root), then fires callbacks via `terminate`.
-- `commit`/`rollback` (`abort` is an alias) set the result and, for
-  block-managed transactions, exit via the `QORM_TRANSACTION` label.
-- `DESTROY` rolls back any transaction that falls out of scope still active.
-
-Transaction state flows into the row-state model: row state layers are
-stamped with the owning transaction, so `RowData->active` reflects commits
-and rollbacks automatically (§11).
-
-## 14. Types & affinity
-
-### `DBIx::QuickORM::Affinity`
-
-Maps SQL types to one of four **affinities** — `string`, `numeric`,
-`binary`, `boolean` — and provides value semantics. Exports include
-`valid_affinities`, `validate_affinity`, `affinity_from_type` (normalizes a
-type string — lowercase, strip `(...)`, resolve common aliases/prefixes —
-to an affinity), and `compare_affinity_values` (affinity-appropriate
-comparison: xor for boolean, numeric `==`, string/binary `eq`).
-
-### `Role::Type` and type classes
-
-`Role::Type` is the inflate/deflate contract, requiring `qorm_inflate`,
-`qorm_deflate`, `qorm_compare`, `qorm_affinity`, and `qorm_sql_type`.
-`qorm_value_type` classifies an unblessed caller value as `raw`, `inflated`,
-or undef when it cannot tell; its default returns undef. An optional
-`qorm_register_type` hooks a type into the autotype system.
-`qorm_valid_as_column_type` defaults true and lets a per-value carrier reject
-use in schema metadata. Column-type acceptance requires the role and this
-capability, regardless of the class's namespace.
-
-- **`Type::JSON`** — affinity `string`; classifies references as inflated and
-  scalar values as ambiguous, inflates JSON text to a Perl ref, deflates a
-  ref to JSON, compares canonically; picks `jsonb`/`json` then
-  falls back to `longtext`/`text`. Registers the `json`/`jsonb` type names.
-- **`Type::UUID`** — affinity depends on storage (`string` for native/text
-  UUID, `binary` for 16-byte binary); classifies UUID strings as inflated and
-  packed values as raw for binary storage; validates and normalizes both forms;
-  `new` mints a uuid7; `qorm_sql_type` uses native `uuid` or `VARCHAR(36)`.
-  Registers the `uuid` type name.
-- **`Type::DateTime`** — affinity `string`; classifies unblessed scalars as
-  raw and inflates a database date/time string to a lazy mask wrapping a
-  `DateTime` (the `DateTime` is not built
-  until the value is actually used, and stringifying the mask returns the
-  original DB string); deflates a `DateTime`, mask, or plain string back to the
-  database string form via the dialect's `datetime_formatter`; `qorm_sql_type`
-  is `DATETIME`. Registers the `datetime`/`timestamp`/`timestamptz`/`date`/
-  `time`/`year` type names.
-- **`Type::Raw`** — an individual-value wrapper whose deflation returns the
-  wrapped database-form value unchanged. It is available through exported
-  `raw($value)` and `RAW($value)` on ORM, Connection, Handle, and Row objects,
-  and is deliberately invalid as a column type or autotype.
-
-Type/affinity flow into columns (§6), comparisons (§11), and field
-inflation on rows (§11).
-
-## 15. Links & joins
-
-### `DBIx::QuickORM::Link`
-
-A directed relationship between column sets on two tables: `local_table`/
-`local_columns`, `other_table`/`other_columns`, `unique` (is the other side
-a 1:1 unique key?), a `key` (`column_key` of the local columns), and
-`aliases`. `parse` builds a `Link` from an existing object, a hash spec, or
-a scalar-ref table reference (validating tables and inferring `unique`
-against schema constraints); `merge`/`clone` combine and copy links. Schema
-link resolution (§6) produces a `Link` for each direction.
-
-### `DBIx::QuickORM::Join`
-
-A synthetic `Role::Source` (and `Role::Linked`) representing a multi-table
-join. It tracks structural join `components` (each an aliased table with its
-`link`, `from`, and join `type`), assigns aliases (`a`, `b`, ...), and leaves
-SQL rendering and identifier quoting to the selected producer.
-`join`/`left_join`/`right_join`/`inner_join` add components and return a cloned
-`Join`. `fields_to_fetch` emits structural alias-qualified `a.col` names; the
-producer renders their output expressions and aliases. `fracture` splits a
-fetched row into per-component data (dropping all-NULL components).
-
-### `DBIx::QuickORM::Join::Row`
-
-Wraps a joined result. At construction it `fracture`s the row data and
-builds the per-component sub-rows through the connection's `RowManager`,
-indexing them `by_alias` and `by_source`. Field accessors split an
-alias-qualified name (`a.col`) and delegate to the right sub-row; sync/
-discard/refresh/save/delete fan out to all sub-rows. Mutating methods that
-have no well-defined join semantics (`insert`, `update`, `follow`, etc.) are
-not implemented and croak.
-
-### `Role::Linked`
-
-Provides link resolution and caching for sources that expose `links`:
-`resolve_link` accepts a `Link`, a spec hash/array, or a name and resolves it
-(via `from` for joins), while `_link_from_name` lazily builds and queries an
-indexed cache (`by_table`, `by_alias`, `by_table_key`, `by_table_alias`),
-merging duplicate links and erroring on genuine ambiguity.
-
-## 16. SQL building
-
-`Role::SQLBuilder` is a partial, language-owning producer contract. It supplies
-default croaks for `qorm_select`, `qorm_insert`, `qorm_update`, `qorm_delete`,
-`qorm_where`, `qorm_and`, `qorm_or`, `qorm_count`, and `qorm_upsert`; a
-producer overrides only the coherent subset it implements. The role does not
-supply `new`; construction policy belongs to the concrete producer, normally
-through `Object::HashBase` or a constructor-bearing engine/base class. Handle
-passes opaque condition, ordering, and expression values without defining
-their language. Descriptive `qorm_capabilities` are introspection, not
-Handle-side preflight. Each statement operation returns an exclusively owned
-`{statement, bind, source}` execution envelope. The producer must create a
-fresh outer hash, bind array, and bind-spec hashes for every invocation;
-QuickORM may add execution bookkeeping to them. Binds preserve their
-parameter number, value, field/type semantics, optional DBI bind arguments,
-and extension keys. Normal execution passes these containers through without
-copying or structural validation.
-
-When the owning Connection has `debug` enabled, Handle invokes the
-non-overridable central validator. It accepts only plain untied containers,
-defined scalar SQL, unique positive bind positions, and arrayref
-`bind_args`, and rejects the executor-reserved `sent_value` field. Validation
-returns the exact envelope and must not mutate, copy, retain, normalize, or
-trigger application callbacks. The public `qorm_validate_envelope` method is
-available for producer tests and conformance tools.
-
-QuickORM-owned equality constraints are carried separately as immutable
-`SQLBuilder::Criteria`. The producer must render all of them and combine them
-with the opaque condition using an outermost `AND`. Row identity, relationship
-keys, and cache correctness therefore do not depend on inspecting a producer's
-language. Optional `qorm_analyze_guard` lets a producer report only equality
-facts necessarily implied by a CAS guard for warnings and state sync; this
-analysis never changes the guard sent to the database.
-
-Builder selection is deterministic: an explicit Handle builder wins, then a
-top-level blessed language value may advertise its builder, then the
-connection default applies. QuickORM does not recursively inspect language
-values, conflicting advertisements croak, and `and`/`or` use the same rule.
-
-Four builders ship:
-
-- `Internal` is the maintained in-tree builder. It preserves the documented
-  SQL::Abstract 2.000001 core language, absorbs ExtraClauses full-statement
-  structures, and implements QuickORM's extension and semantic JSON roles.
-  External SQL::Abstract plugins, lazy parts, legacy subclass-hook rewiring,
-  and undocumented object layout are excluded from its compatibility contract.
-
-- `SQLAbstractPlus` accepts SQL::Abstract's language plus stable
-  QuickORM extensions for structural sources, pagination/distinct selection,
-  literal writes, count, and upsert.
-- `SQLAbstract` accepts native SQL::Abstract condition and ordering structures
-  for single-table CRUD. It deliberately rejects those QuickORM extensions so
-  future native SQL::Abstract capabilities can be adopted without changing the
-  meaning of SQLAbstractPlus queries.
-- `LiteralSQL` accepts trusted SQL fragments and optional structured binds. It
-  concatenates mechanically and never parses or rewrites the caller's SQL. It
-  supports the stable QuickORM extensions but returns no CAS guard analysis.
-
-Reusable roles implement structural Join/LiteralSource rendering,
-same-producer derived Handles, generated SELECT projections, semantic count,
-and dialect-assisted upsert. `Role::SQLBuilder::QuickORMExtensions` composes
-the extensions shared with LiteralSQL; Internal and SQLAbstractPlus separately
-adopt projection rendering because LiteralSQL intentionally keeps opaque
-results. Sources expose structural facts, and unsupported producers croak
-rather than receiving universal pre-rendered SQL. A derived Handle is rendered
-recursively by the consuming producer and must use the exact same
-connection-owned producer instance.
-
-## 17. Statement handles & async
-
-`Role::STH` is the iteration contract shared by all handles (`next`,
-`result`, `ready`, `done`, `set_done`, `clear`, `got_result`, `only_one`,
-plus `connection`/`source`/`dialect`); it provides default `cancel_supported`
-(false) and `cancel` (croak). `Role::Async` extends it for asynchronous
-handles, providing `wait` (poll `ready` until true) and a `DESTROY` that
-cancels or drains an unfinished async handle.
-
-- **`STH`** — synchronous. Wraps a prepared `sth`, exposes `next`/`result`,
-  enforces `only_one`/`no_rows`, and supports an `on_ready` callback.
-- **`STH::Async`** — extends `STH`; `result` blocks on the dialect's
-  `async_result`, `ready` polls `async_ready`, `cancel` uses `async_cancel`
-  when supported; cleanup via `connection->clear_async`.
-- **`STH::Aside`** — extends `STH::Async` for connection implementations that
-  manage async queries out-of-band; cleanup via `connection->clear_aside`.
-- **`STH::Fork`** — runs the query in a forked child and streams JSON
-  (result, then one object per row) back over an `Atomic::Pipe` with zstd
-  compression (`Atomic::Pipe->pair(compression => 'zstd')`), so rows are
-  compressed on the wire and more fit before the pipe buffer fills. Each
-  row is one `write_message`; the reader pulls with `read_message`
-  (non-blocking for readiness, blocking to fetch). Supports cancel (drop the
-  pipe, TERM the child); cleanup via `connection->clear_fork`.
-
-## 18. Utilities — `DBIx::QuickORM::Util`
-
-Shared helpers (exported on request): `load_class` (dynamic require with
-optional namespace prefix and `+`-absolute handling), `find_modules`
-(`Module::Pluggable`-based discovery), `merge_hash_of_objs` /
-`clone_hash_of_objs` (object-aware deep merge/clone used by schema, link, and
-join composition), `column_key` (`join ', ' => sort @cols` — the canonical
-column-set fingerprint used for keys and uniqueness), `parse_conflate_args`
-(normalizes the flexible argument shapes accepted by type inflate/deflate,
-deriving affinity from the source when absent), and `debug`.
-
-`Object::HashBase` is the object base used throughout (see
-`STYLE_GUIDE.md`).
-
----
-
-This document reflects the implementation at version `0.000020`. Append
-deviation addenda below as the architecture evolves.
-
-## Addendum: Column name aliasing (ORM name ≠ DB name)
-
-A column may use one name in the ORM and a different name in the database. The
-ORM name is the canonical user-facing identity and the in-memory key; the
-database name is what SQL emits.
-
-- **Schema.** `Schema::Table::Column` carries both `name` (ORM) and `db_name`,
-  each defaulting to the other (mirroring `Schema::Table`). `Schema::Table`
-  stores columns keyed by ORM name, validates `db_name` uniqueness within a
-  table, and resolves columns by either name. The source interface gains
-  `field_db_name` / `field_orm_name` (both idempotent; unknown names pass
-  through), and `has_field` / `field_type` / `field_affinity` accept either
-  name.
-
-- **SQL builder boundary.** Producers emit database names for QuickORM-owned
-  structural inputs — insert/update keys, returning fields, upsert columns,
-  source identifiers, and mandatory criteria. For generated SELECTs, Handle
-  supplies an immutable Projection and Internal/SQLAbstractPlus emit physical
-  expressions with stable ORM-facing output aliases. Their recognized
-  `order_by` fields use qualified physical expressions so a result alias
-  cannot capture a different physical field. Fetch-time `qorm_row_to_orm`
-  remains idempotent for producer paths that return physical labels and for
-  drivers that already return projected ORM labels. Opaque expression values
-  remain in the selected producer's language. Narrow `SQLAbstract` does not
-  adopt projection rendering, and `LiteralSQL` never rewrites identifiers
-  inside caller-authored SQL. INSERT/UPDATE `RETURNING` continues to use
-  physical labels plus fetch-time translation.
-
-- **Read path.** `RowManager::parse_params` remaps fetched rows (database names
-  → ORM names) for every row-creating path; `data_only` select paths remap at
-  the fetch site. Type deflate continues to work unchanged because field
-  lookups accept the database names carried on binds.
-
-- **Skip when nothing diverges.** Each source exposes a cached
-  `source_has_aliases` (true only when some column's ORM name differs from its
-  database name; a join ORs its components). The per-query outbound translation
-  (`_translate_params`) and the per-row inbound remaps (`parse_params`,
-  `qorm_row_to_orm`) short-circuit when it is false, so a schema with no aliases
-  pays effectively nothing for the feature.
-
-- **Introspection.** The database stays canonical. `Schema::Table::merge`
-  reconciles an introspected column (keyed by database name) with a user column
-  by matching `db_name`, producing one ORM-keyed column whose database-derived
-  metadata fills gaps and whose ORM name and explicit overrides win; the primary
-  key is translated to ORM names. The same reconciliation happens at the table
-  level: before merging, `Schema::merge` re-keys the introspected tables
-  (`_rekey_tables`) so a declared table that renames a physical table via its
-  own `db_name` is collapsed with its introspected twin into a single source
-  rather than leaving two entries for one physical table. A declared `db_name`
-  that points at a *different* real introspected table croaks instead of
-  silently dropping one physical table.
-
-- **Joins.** Joins translate aliased names through their `alias.field` protos:
-  `field_db_name`/`field_orm_name` split the alias, translate the field against
-  that component table, and re-attach the alias. Projection-aware producers
-  select the qualified physical expression under a stable `alias.orm_field`
-  output label, which `Join::Row` fractures directly into component rows.
-  Fetch-time translation remains idempotent for non-projection producers.
-  Join ON clauses use link columns, which are database names already. A bare
-  field is accepted only when exactly one component has it; qualify with the
-  alias to disambiguate.
-
-## Addendum: Connection reconnect rebuilds the dialect
-
-`Connection::reconnect` previously swapped in a fresh `dbh` while the
-connection's dialect instance kept the old, dead handle; all transaction
-control (BEGIN/COMMIT, savepoints, `in_txn`, async helpers) runs through the
-dialect, so post-reconnect transactions were silently broken. Reconnect now
-rebuilds the dialect from the current `dbh` via the same private constructor
-`init` uses (`_build_dialect`), preserving vendor-specific promotion (e.g.
-MySQL -> MariaDB/Percona/Community) which lives in the dialect's own `init`.
-
-Reconnect also gained explicit state rules: it croaks while ORM-managed
-transactions are open, tolerates a missing `dbh` left by a previously failed
-reconnect, abandons any in-progress async query (it ran on the dead handle),
-and clears the aside/forked registries — those queries hold their own private
-connections but belong to the pre-reconnect (possibly pre-fork) state.
-The old Row epoch ends even if releasing its handle reports an error.
-Replacement-handle setup, session-local schema retirement, and SQL-builder
-rebinding are one guarded transition; any failure releases the replacement,
-removes its dialect, preserves the primary error, and leaves only a later
-explicit reconnect able to restore the Connection.
-
-## Addendum: Transaction finalize is recoverable until it succeeds
-
-A transaction's finalize step (pop from the stack, COMMIT/ROLLBACK or
-savepoint release, callback firing) used to consume its one-shot state before
-running its guards. A commit attempted while an async query was active threw
-after the one-shot was spent, leaving the transaction permanently wedged:
-still on the stack, DB transaction open, later commit/rollback silent no-ops.
-The contract is now: guard failures leave the transaction fully recoverable.
-`Transaction::finalize` clears its callback only after the callback returns
-successfully, and the connection's finalize closure marks itself spent only
-after its guards pass. Additionally, commit/rollback on an already-completed
-transaction croaks ("Transaction is already complete") instead of escaping
-through a nonexistent `QORM_TRANSACTION` label, and `terminate` retains the
-savepoint name so post-completion callbacks still see `is_savepoint`.
-
-## Addendum: ORM-level cache_class / row_class attributes removed
-
-`DBIx::QuickORM::ORM` carried `cache_class` and `row_class` attributes that
-nothing consumed: `cache_class` fed a `cache` constructor parameter that
-`Connection` never read (row caching is the row manager's responsibility),
-and the ORM-level `row_class` was never referenced (row classes are a
-schema/table concern, set via the `row_class` DSL inside `schema`/`table`).
-Both slots and their POD were deleted. Caching behavior is configured by
-passing a row manager (`row_manager`) to the ORM.
-
-## Addendum: RowData frame stack mirrors transaction nesting
-
-This supersedes the merge description in §11. A committed savepoint frame
-used to pick its merge target by recursively resolving the stack, which
-discarded rolled-back frames below it first and let committed inner data
-leapfrog into the base frame past an enclosing rollback. The model is now:
-
-- The frame stack mirrors the connection's transaction nesting exactly.
-  Pushing a frame for a transaction first inserts carrier frames for any
-  open transactions between the current top frame and the new one, each
-  carrying a copy of the data beneath it. `RowData` construction normalizes
-  a provided initial stack through the same path.
-- A committed frame merges only into the frame immediately below it (single
-  step, never recurse-then-merge), so an enclosing rollback discards the
-  merged data along with its frame. The old late re-parenting branch is gone.
-- When the stack empties under a committed frame it becomes the base state;
-  a dataless frame surfacing on top is discarded, so a row inserted inside a
-  rolled-back transaction subtree becomes invalid.
-- `_merge_state` takes an explicit target frame and marks DESYNC by key
-  existence, not truthiness, so a pending raw value of `0`/`''`/`undef` still
-  counts as a pending change.
-
-## Addendum: Desynced rows croak on save by default
-
-A row whose STORED was refreshed out from under a pending change to the same
-field (a DESYNC) croaks when saved, by default. A botched boolean collapse in
-earlier join work had inverted this to silent-by-default; the guard is back to
-`DESYNC && track_desync`. Resolution paths are unchanged: discard the pending
-edit, force a re-sync then save, or update the field explicitly.
-
-## Addendum: Pending edits are transactional
-
-Field setters and `update()` route their pending maps through
-`change_state` stamped with the current transaction, so edits staged inside a
-savepoint are discarded when that savepoint rolls back, matching the row-state
-model in §11 rather than surviving as orphaned pending data.
-
-## Addendum: Conflicting primary keys croak at schema merge
-
-When user-declared table metadata is merged with the database-introspected
-metadata and the two name different primary-key column sets, `Schema::Table`
-merge croaks, naming both keys and explaining the fix, instead of silently
-preferring one. Identical key sets remain a no-op. A table-level
-`primary_key_override` flag lets a caller declare that the user key wins; the
-declarative surface for setting it is still pending.
-
-## Addendum: Autofill hooks form a pipeline
-
-Registered autofill hooks for a given stage are threaded: each hook receives
-the previous hook's result rather than the original seed, so multiple hooks
-compose. The seed key in the argument set is overwritten each iteration, so a
-single-hook registration behaves exactly as before. `tables` is now a real
-autofill hook, registered and invoked with the same argument convention.
-
-## Addendum: SQLite identity and AUTOINCREMENT detection
-
-A plain `INTEGER PRIMARY KEY` column is a rowid alias and is now marked as an
-identity column even without the `AUTOINCREMENT` keyword. AUTOINCREMENT
-detection was tightened to match the column's own DDL rather than any row in
-`sqlite_master`, removing false positives where an unrelated table or index
-mentioned the keyword.
-
-## Addendum: Handle gained OFFSET and DISTINCT; GROUP BY/HAVING remain a gap
-
-`DBIx::QuickORM::Handle` now supports `OFFSET` and `DISTINCT` (including
-`COUNT(DISTINCT ...)` in `count()`), and `LIMIT 0` is honored as a real limit
-rather than dropped. The previous guard that forbade `order_by`/`limit` on a
-handle without a `WHERE` clause is removed. `GROUP BY`/`HAVING` are still not
-modeled by the handle; use a raw-SQL source when they are needed.
-
-## Addendum: Rows invalidate and croak on vanished or empty operations
-
-Several row/handle operations that previously proceeded on impossible state now
-fail loudly: refreshing or lazily fetching a single field of a row that no
-longer exists in the database invalidates the row (reason: it is gone) and
-croaks; and `insert_or_save` with nothing to write croaks with insert's "no
-data to write" message.
-
-(An earlier revision of this addendum also had `vivify` croak on a primary-key
-collision with an already-loaded row. That was reverted — see the addendum
-"vivify is a find-or-create primitive" below.)
-
-## Addendum: qorm_compare uses an equality contract
-
-`Role::Type`'s `qorm_compare($a, $b)` returns **true when the two values are
-the same**, false when they differ — a boolean equality test, not a
-three-way comparator. The built-in JSON, UUID, and DateTime types follow this,
-and `RowData::compare_field` consumes the result directly (it previously
-negated a comparator-style return). There is no ordering use case for type
-comparison, so no `-1/0/1` contract is offered; a custom type that returns a
-comparator result would invert desync detection.
-
-## Addendum: Forked query pipe protocol and process ownership
-
-The forked statement handle (§17) streams its results from the child over a
-pipe. Each message is an envelope: `result` (always first, the driver result,
-optionally accompanied by `sent_values` for a write), `row` (one row), then a
-terminal `done` on success or `error` on failure. Previously the child
-signalled end-of-rows by closing the pipe, which the parent could not
-distinguish from a child that died mid-stream, and child-side exceptions only
-reached STDERR. The whole child body runs under one eval, so an execute or
-fetch failure emits an `error` frame; the parent raises a child `error` frame
-as an exception carrying the child's message, and treats end-of-file with no
-terminal frame as a truncated result, finalizing (reaping the child, releasing
-the fork slot) on every exit path.
-
-The handle's reap/cancel/clear operations are guarded by `owner_pid`, the
-process that created it. If the owner forks again the child inherits the
-handle; its destructor must not signal or reap the owner's child process or
-release the owner's fork slot, so those operations no-op outside the owning
-process.
-
-A forked write maintains the parent's row state/cache in the parent, not the
-child (whose updated state is discarded). The write's cache-maintenance
-callback is passed to the forked handle as `on_finish` rather than `on_ready`:
-the child executes the statement, adds the exact post-deflation values it
-bound to the result envelope, and streams `done`; the handle retains those
-values and runs `on_finish` once, in the owning process, at reap — after
-confirming the child finished cleanly (`set_done` drives the stream to its
-terminal frame when nothing else did). A handle carrying an `on_finish`
-reports `cancel_on_destroy` false, so its destructor waits for the child to
-finish rather than signalling it mid-write. Forked writes are limited to a
-bound row: the parent maintains the state from that row and the relayed bind
-values, so no rows need streaming back, and a bulk forked write (no bound row)
-croaks. If the child errors or its stream is truncated, `on_finish` is skipped
-and the reap warns. Insert already followed the streaming model — the child
-streams the inserted row and the parent's `Row::Async` proxy applies
-`state_insert_row` when it materializes.
-
-## Addendum: vivify is a find-or-create primitive
-
-This supersedes the `vivify` croak described in "Rows invalidate and croak on
-vanished or empty operations" above. During a thorough pre-release human code
-review, Chad "Exodist" Granum identified that croak as a mistake: it did not
-match the original design intent for `vivify`.
-
-`vivify` is a low-level primitive whose purpose is to hand the caller a row
-object to work with *before* it is known whether that row is stored in the
-database, named for Perl's own autovivification of a nested hash slot. Like
-accessing an existing hash slot, an already-loaded row wins: if the supplied
-data carries a primary key matching a row already in the cache, that existing
-row is returned as-is. Otherwise a new row is created with the supplied data as
-its pending (unsaved) state. `vivify` never queries the database and never
-guarantees the row exists there; the caller reconciles with the database later
-via `save`/`refresh`/`upsert`.
-
-On a cache hit the supplied data is not applied to the existing row (existing
-values win). Because that can silently drop information the caller supplied,
-`vivify` emits a warning when a hit drops a non-primary-key field whose value
-differs from the loaded row's current value. The warning points at the
-database-backed ensure-exists path (`find_or_insert` / `update_or_insert`) and
-at `->update` for changing a loaded row. Identity-only data and matching values
-are dropped silently, since nothing is lost. Internal callers reach the row
-layer through the private constructor and never trip this path; `Row::clone`
-strips the primary key before vivifying, so it always creates rather than hits.
-
-## Addendum: Volatile columns
-
-A column is **volatile** when the database may set or change its stored value
-during a write (generated/identity columns, server defaults, `ON UPDATE`,
-triggers), so the value the caller sent cannot be trusted as the in-memory
-truth. `DBIx::QuickORM::Schema::Table::Column` carries a `volatile` flag, set
-via the `volatile` DSL marker or auto-detected during introspection.
-
-Auto-detection is deliberately narrow: a dialect flags **generated** and
-**identity/sequence-backed** columns (`Dialect::column_is_volatile_by_metadata`),
-which are the database-owns-the-value cases detectable consistently across
-engines. Server-side `DEFAULT`s and `ON UPDATE` clauses are **not** auto-flagged
-— whether a default applies depends on whether the caller supplied the column,
-engines report defaults inconsistently (e.g. MySQL's implicit `DEFAULT NULL`),
-and an omitted default column already lazy-fetches — so they are left to explicit
-marking.
-
-Trigger effects are not statically resolvable in general. During introspection
-`Dialect::_apply_trigger_volatility` does a best-effort parse of each
-insert/update trigger (`NEW.col = …` / `UPDATE … SET col = …`), flags the columns
-it can see, and otherwise warns once per table. A table can be asserted
-volatile-free (the `no_volatile` DSL marker, `quick(no_volatile => …)`, or a
-declared-schema table so marked); that skips the trigger flagging and the
-warning but not the declarative generated/identity detection. Each dialect
-implements `triggers_for_table` (SQLite batches all triggers in one cached query
-per catalog to stay within the fixed introspection query budget; the base
-reports none).
-
-At write time (`Handle::_insert` / `Handle::update`), volatile columns are
-**lazy, not eager**: QuickORM does not keep a stale in-memory value for one, but
-it also does not add it to `RETURNING` — it lazily fetches the real value on next
-access (`auto_refresh` reads the whole row at once). A value the caller sends for
-a non-omitted column on insert is kept (a server default does not override it). A
-column both **volatile and omitted** has any sent value dropped after the write
-(the omit+volatile clear-and-lazy). On **update**, where an `ON UPDATE` or trigger
-may change a value, any volatile column not read back by a literal-write readback
-is explicitly cleared from stored row state and lazily re-read. The per-field
-clear survives transaction/savepoint commit folds and never clears a primary
-key. (An earlier
-eager design added non-omitted volatile columns to `RETURNING`; that broke a
-plain insert's "DB-set columns stay lazy" contract and dropped supplied `cas`
-guard values, so volatile is lazy.)
-
-`RETURNING` is computed before AFTER triggers run on every engine that supports
-it (SQLite, PostgreSQL), so it does not reflect a value an AFTER trigger changes.
-To keep results consistent across flavors, a table's triggers are detected
-during introspection and recorded as `Table::has_triggers`, and
-`Dialect::returning_reflects_write($source)` returns false for such a table
-(unless it is asserted volatile-free). The write then keeps `RETURNING` only for
-the primary key and reads everything else back with a follow-up fetch — a lazy
-fetch of the dropped volatile columns, and a full `refresh` under `auto_refresh`
-— exactly as on engines without `RETURNING` (MySQL/MariaDB). DuckDB has no
-triggers, so it always keeps the fast `RETURNING` path. `triggers_for_table` is
-implemented per dialect (SQLite `sqlite_master`, PostgreSQL `pg_catalog`, MySQL
-`information_schema.triggers`), each a single cached query.
-
-`Table::has_volatile_columns`, `Schema::volatile_free_tables`, and
-`Connection::volatile_free_tables` report which tables are free of volatile
-columns.
-
-## Addendum: Row value representation and provenance
-
-This supersedes the earlier row model in which typed inflation could replace
-STORED and unsaved data occupied one representation-ambiguous PENDING map. A
-row now has five value views with distinct ownership:
-
-- **STORED** contains pristine database-format values. A fetch keeps exactly
-  what DBI returned, including the byte representation of textual values. A
-  completed write records the database-format value actually bound, with a
-  trusted `RETURNING` value taking precedence when present.
-- **INFLATED** is a sparse, non-transactional cache of typed STORED fields.
-  Scalar, undef, blessed, and unblessed reference results use the same cache
-  without replacing STORED.
-- **PENDING_RAW** contains the authoritative database-format snapshot for
-  each unsaved data value.
-- **PENDING_INFLATED** caches the typed Perl value corresponding to
-  PENDING_RAW in the same transaction frame. An explicitly inflated setter
-  populates both at staging time; an explicitly raw setter populates only
-  PENDING_RAW and inflates lazily when read.
-- **PENDING_LITERAL** contains explicit SQL expressions. It is mutually
-  exclusive with PENDING_RAW and PENDING_INFLATED for a field because the
-  database result is unknowable until execution.
-
-`field(name => $value)` determines provenance before staging. A field with no
-type treats ordinary values as raw. A blessed typed value is inflated. Every
-other typed value is passed, with the full conflate context, to the type's
-`qorm_value_type`, which returns `raw`, `inflated`, or undef. Undef means the
-type cannot distinguish the representations and the setter croaks, directing
-the caller to `raw_field` or `inflated_field`. Undef as a value represents SQL
-NULL and is safely raw. A scalar reference or the literal-with-binds array
-shape is ambiguous even for an untyped field and must be disambiguated.
-
-`literal_field(name => $sql, @binds)` is the explicit SQL escape hatch. It
-accepts either a plain SQL string or scalar reference; optional binds produce
-the normal literal-with-binds representation. `raw_field` and
-`inflated_field` are also explicit "I know this representation" setters and
-therefore bypass automatic classification. JSON classifies non-literal
-references as inflated and scalars as ambiguous; DateTime classifies
-unblessed scalars as raw; UUID classifies UUID strings as inflated and packed
-binary UUIDs as raw for binary storage.
-
-Deflation happens when an inflated value is staged, not when it is saved.
-PENDING_RAW is consequently a snapshot and is the only data map used to build
-a row write. PENDING_INFLATED is disposable: mutating a reference returned
-from it does not rewrite PENDING_RAW. A caller that wants a later mutation
-saved must assign the field again. Row writes wrap PENDING_RAW values in
-`DBIx::QuickORM::Type::Raw` at the Handle boundary so the existing bind path records
-and sends them without double-deflation. Literals pass through unchanged.
-
-`RowData` invalidates STORED inflations field-by-field. A base-state merge
-compares incoming fields that have cached inflations or pending changes and
-deletes only cached entries whose values differ; other raw fields can be
-replaced without a typed comparison. A transaction frame compares every
-incoming field because rollback must evict a value that may be inflated later
-inside that transaction. Identical refreshes, unrelated field updates, and
-pending-only changes keep their cached inflations. A changed transaction
-field is recorded on that frame. Rollback deletes those entries again because
-older raw values become visible, while commit preserves them because the
-visible values do not change and propagates the changed-field set to an
-enclosing frame. A whole-STORED clear or row invalidation clears INFLATED
-immediately. A per-field STORED clear evicts only the named inflations and
-marks those fields dirty on a transaction frame so rollback cannot retain an
-inflation made from discarded state. It survives commit folds until it reaches
-the lower stored value, while a later fetched STORED value supersedes it.
-Pending caches live in their transaction frames and commit or
-roll back with pending raw/literal state; map merges enforce per-field
-raw/inflated/literal exclusivity across savepoint commits.
-
-Write completion follows the same boundary. Row insert and update recover
-post-deflation values from the executed statement's bind descriptors rather
-than placing inflated changes into STORED. A forked update cannot inspect
-child-local binds in the parent, so the child relays its exact bound values in
-`sent_values`; the parent uses them verbatim. This matters for non-idempotent
-and non-deterministic types.
-
-The Handle APIs that accept caller hashrefs directly (`insert`, `update`,
-`upsert`, and `cas`) still use their existing value interpretation. Extending
-the provenance/classification contract to those entry points is a separate
-design and implementation task; this addendum defines the row-side contract
-and the already-raw handoff used when a Handle writes a row.
-
-Keeping inflation out of raw state has a deliberate memory cost: a typed
-reference may retain both its database string and expanded value. The caches
-are evicted as soon as their raw source changes, but no mode discards the
-authoritative raw value because raw fidelity must not depend on access order.
-
-## Addendum: Connection-owned RowScope transaction model
-
-This addendum supersedes the RowManager, RowData frame-stack, transaction, and
-iterator-transaction portions of sections 5 and 10–13, as well as earlier
-addenda that describe RowData frames or preserving row cache state across a
-reconnect. The representation and provenance rules above still apply, but each
-flat `RowState` now belongs to one `RowScope` instead of containing transaction
-frames.
-
-### Policy and public surface
-
-Every ORM and connection has two boolean policies:
-
-- `dedup => 1, cache => 1` is the default. A complete database identity reuses
-  its live RowIdentity cell and scoped state, and an adequate observation may
-  avoid SQL.
-- `dedup => 1, cache => 0` reuses identity/state but never skips a lookup
-  because state is present.
-- `dedup => 0, cache => 0` constructs an identity/state cell for each result
-  and always runs lookups.
-- `dedup => 0, cache => 1` is invalid because cache hits require stable
-  identity.
-
-`row_manager`, connection `manager`, mutable `row_data`, RowData frame APIs,
-and `for_txn` are removed. There is one concrete internal RowScope
-implementation. Per-table Row subclasses remain supported for domain methods,
-but do not replace state, identity, or scope mechanics.
-
-### Connection epochs and scope ownership
-
-A connection epoch owns a permanent base RowScope. A root transaction,
-savepoint, joined nested transaction, or ORM internal transaction pushes a
-child RowScope. The connection strongly owns the active scope stack. Parent
-links, identity entries, scope row indexes, and statement birth-scope links are
-weak.
-
-Reconnect and disconnect end the epoch. A reconnect preserves the connection
-and schema objects but creates a fresh base scope; old Rows and statements
-cannot observe data through the new database handle.
-
-The identity map key includes the epoch, source identity, and a length-prefixed
-encoding of every raw primary-key value. It distinguishes live, collected,
-tombstoned, and absent entries. Transaction merge plans validate all identity
-changes before database commit so composite keys, binary values, rekeys, and
-identity swaps cannot partially corrupt the parent map.
-
-### Row identities, facades, and detached snapshots
-
-A managed Row is a thin public facade over a canonical internal RowIdentity
-cell. The cell holds its connection, source, lineage, epoch, and an opaque
-comparison token. Its accessors resolve the appropriate RowState at call time.
-Any number of facades, including different application or generated
-subclasses, may reference the same cell and therefore work before, during,
-and after a transaction. `$row->row_identity` returns the opaque token for
-comparing this underlying identity without relying on facade reference
-equality.
-
-A result without a complete primary key cannot be tracked coherently. It is an
-immutable detached snapshot that owns one RowState directly. It may be read and
-cloned for insertion, but cannot refresh, stage changes, update, delete, save,
-CAS, or participate in deduplication.
-
-Top-level RowState remains alive only while a facade or active operation
-references its RowIdentity cell. Active child scopes retain the compact merge
-and invalidation information needed to resolve their boundary, but weak
-identity indexes do not retain otherwise unused cells or Rows.
-
-### RowState and first use
-
-One RowState contains pristine raw `STORED`, exact fetched completeness,
-sparse `INFLATED`, independent pending raw/inflated/literal proposals, the
-proposal's stored basis, DESYNC, and validity information. It has no transaction
-stack or lazy transaction finalizer. Public Row map readers return copies.
-
-The first ordinary use of a pre-existing lineage in a root transaction queries
-the database by primary key. Base data is only a locator and comparison basis;
-it is not promoted as a root observation. This rule applies even when base has
-pending data. The child receives an independently owned copy of the proposal;
-the original remains in the parent, while a changed fetched basis marks the
-child DESYNC as appropriate. A proposal still pending after a successful child
-close remains pending when that exact child state replaces its parent state.
-
-The first use in a savepoint or joined child copies the nearest safe ancestor
-state. Mutable maps and inflated references are independently owned. A child
-query can replace that copy with a more complete observation.
-
-Field-list CAS is the deliberate exception: it uses the closest already
-materialized trusted raw observation and does not query solely because a scope
-boundary was crossed. CAS never guards from pending values. A successful CAS
-retains only values proven by the statement or read back from the database; a
-loss does not relabel stale ancestor fields as current-scope observations.
-
-### Query birth scopes
-
-Every statement and iterator records a weak birth RowScope and its epoch.
-Results always materialize into that scope, not whichever scope is current when
-they are consumed. Consumption fails if the birth scope has closed or the epoch
-has changed.
-
-Ordinary synchronous and primary-connection async queries are born in the
-current scope. Aside and forked queries are born in the base scope and may be
-active while a transaction runs. A base-born iterator carried into a root
-transaction still materializes into base; later ordinary use of each returned
-Row performs the required root-first-use query. Building the iterator inside
-the transaction avoids those extra per-lineage queries.
-
-Result consumption requires any active managed root to remain committable. A
-rollback-only root rejects every statement and iterator, including base-born
-aside, forked, and carried results. The caller must roll back the root before
-consuming more results; the surviving base scope then resumes normally.
-
-A primary-connection async query blocks transaction start and close because it
-shares the database session. Aside and forked queries do not require force or
-ignore flags.
-
-### Relationships across scopes
-
-`follow`, `obtain`, and `siblings` resolve Row values through the scope current
-when they are called. A Handle built from a Row captures its predicate at
-construction; carrying that Handle across a boundary does not rebuild the
-predicate from another scope. Relationship writes use confirmed stored link
-values and reject a linking field with a pending proposal or DESYNC marker.
-Detached snapshots may participate only when every required linking field was
-fetched.
-
-### Transaction boundaries
-
-The outer `txn` call checks database/managed alignment, starts a database
-transaction through the dialect, pushes a root RowScope, and creates a public
-transaction facade. Nested behavior is selected by the dialect's explicit
-`nested_txn_mode` capability:
-
-- `savepoint` creates and later releases or rolls back a real savepoint;
-- `join_doom_parent` creates an isolated logical child without a database
-  boundary;
-- `unsupported` rejects nesting before SQL.
-
-DuckDB uses `join_doom_parent`. A joined child that fails before database work
-may be discarded. Failure or explicit rollback after work starts makes the
-root rollback-only because the child work cannot be undone independently.
-Joined work propagates through joined ancestors for this determination.
-
-Manual and callback transactions use the same stacks and must close strictly
-last-in, first-out. Destroying an active innermost facade attempts rollback and
-warns. Destroying an outer facade while a child remains active dooms the root;
-the child and root must still be resolved in order.
-
-ORM multi-statement update/delete maintenance always uses a normal managed
-internal boundary: a root when outside a transaction, a savepoint when
-available, or the dialect's joined policy. Internal results materialize and
-finish inside that child before it closes.
-
-### Outcome ordering and merge
-
-Before requesting commit, a child builds an immutable merge plan and validates
-state and identity collisions without mutating its parent. Boundary close then
-follows this order:
-
-1. validate stack and database alignment;
-2. decide commit or rollback, including rollback-only state;
-3. preflight the merge when committing;
-4. ask the dialect to resolve the database boundary;
-5. apply the exact child-to-parent replacement only after confirmed success,
-   or discard child state after confirmed rollback;
-6. pop both stacks and run callbacks.
-
-Successful child state replaces the corresponding parent state exactly. Parent
-fields absent from the child are cleared; child fields not formerly present in
-the parent are added. Read-only observations merge as well. This may leave the
-base observation stale relative to a later external write, but it publishes the
-latest observation made by this connection without creating a mixed-freshness
-state.
-
-An unclassifiable database result is `unknown`. Unknown child state never
-merges. An unknown nested boundary dooms the root. An unknown root quarantines
-and advances the connection epoch. A failed root commit may be classified as a
-confirmed rollback only if recovery rollback succeeds.
-
-`auto_retry_txn` retries only an action-body failure whose complete boundary is
-confirmed rolled back and has no additional boundary or callback error. Commit,
-rollback, callback, and unknown-outcome failures are not replayed.
-
-### Callbacks
-
-Local `on_success`, `on_failure`, and `on_completion` queues belong to one
-facade and run after that boundary's outcome and RowScope resolution.
-`on_completion` also runs for unknown. The `add_*_callback` names remain aliases
-for these local queues.
-
-Durable `after_commit`, `after_rollback`, and `after_completion` queues are
-promoted only through successful child boundaries. A failed or unknown child
-discards them. The root runs the outcome-specific queue and then completion
-after its confirmed database outcome. Relative `on_parent_*` and `on_root_*`
-parameters are removed.
-
-### External SQL and invalidation
-
-Raw DBI transaction control is unsupported. Before managed boundaries and at
-database-operation/materialization points, the connection compares the dialect
-transaction state with the managed stack. An unmanaged database transaction is
-rejected. If external control changes a managed transaction, the root is made
-rollback-only. Already-local Row inspection may continue because it performs no
-database operation.
-
-Raw writes cannot be detected automatically. `Row::invalidate`, connection
-source/key invalidation, and connection-wide `clear_row_cache` are retained.
-Write-driven invalidation is a scoped effect: commit publishes it and rollback
-discards it. Source and global invalidation reach existing local and ancestor
-identities, including identities for which the child had not yet created
-state. Explicit schema unload source retirement is a separate non-scoped
-structural operation described below; rollback cannot resurrect a source
-object removed from the connection schema.
-
-### Joins
-
-`Join::Row` remains a composite facade and implements the distinct
-`Role::JoinRow`, not `Role::Row`. Each present component is resolved through
-the same connection and query birth scope as the join result. Missing
-outer-join components remain absent. Component Rows retain their normal source
-subclasses and all save/delete ordering rules operate on those managed
-components.
-
-## Addendum: Classified database errors and retry provenance
-
-This addendum supersedes the unqualified `auto_retry` reconnect-and-repeat
-description in section 5 and the plain-string child-error behavior in the
-fork-protocol addendum. It extends the RowScope transaction outcome and retry
-contract above without changing which component owns transaction state.
-
-### Native exception values
-
-QuickORM has one native exception hierarchy. `DBIx::QuickORM::Exception` owns
-the readable message, optional Perl location, retry count, and append-only retry
-context. `DBIx::QuickORM::Exception::DB` represents all classified database
-failures. `DBIx::QuickORM::Exception::Aggregate` is a sibling that preserves two
-or more independent failures; it is not itself a database exception or
-transient condition. No public exception role is part of the contract.
-
-Database exceptions use one of these portable categories:
-
-- `unique_violation`, `foreign_key_violation`, `not_null_violation`, and
-  `check_violation`;
-- `deadlock`, `serialization_failure`, `connection_lost`, and `lock_timeout`;
-- `unknown` when a database operation failed but its kind was not recognized.
-
-Only the middle group is transient. Classification and transaction outcome are
-independent: a transient condition does not prove replay safe, and a database
-category of `unknown` does not mean that durability is unknown.
-
-The database value may also carry captured SQLSTATE and native error code,
-stable QuickORM operation, explicit DBI method, SQL statement, and source name.
-Bind values are never retained. Driver messages and literal SQL may still
-contain sensitive values and are not promised to be safe to log.
-
-Category constants and one-true-selector construction are supported, but
-predicates such as `is_unique_violation` are the preferred inspection API.
-Unknown fields and categories, competing true selectors, and a category
-combined with a true selector are rejected at construction.
-
-### Classification boundaries
-
-Only a plain exception caught directly around an actual database call is
-eligible for promotion. Driver metadata is copied immediately, before tracing,
-cleanup, rollback, callbacks, pings, or any other DBI call can replace it. A
-reference exception is always rethrown unchanged. If dialect classification
-itself fails, QuickORM warns and preserves the original database error.
-
-The classified surface includes runtime prepare, execute, and fetch; async and
-aside completion and cancellation; managed begin, savepoint, release, commit,
-and rollback operations; and the explicit `dbh_call` escape hatch. SQL
-construction, type conversion, row inflation, validation, and callbacks remain
-outside those boundaries. Connection establishment, schema introspection, and
-operations invoked directly through the public raw `dbh` are not promised to
-be classified.
-
-The runtime boundary stores SQL but not binds and gives each operation a stable
-name. Deferred fetches classify when data is collected rather than only when a
-statement starts. Aside handles follow the same rule on their own connection.
-Forked queries use a versioned JSON envelope to reconstruct only a native
-database exception from scalar fields; ordinary child exceptions, malformed or
-unknown versions, and truncated streams remain generic errors.
-
-`Connection->dbh_call($method, @args)` invokes exactly one method on the primary
-DBI handle while retaining PID, async, managed-transaction-alignment, and
-rollback-only guards. It rejects lifecycle methods and recognizable
-transaction-control SQL. An active innermost transaction facade delegates to
-the same boundary. Every accepted call conservatively marks transaction work,
-even if the requested method appears local, because arbitrary driver methods
-cannot be categorized safely. A statement handle returned by the method is raw
-and its later operations are outside the classified boundary. Raw writes still
-require explicit Row, identity, source, or connection-wide invalidation.
-
-### Transaction propagation
-
-The transaction finalizer records each caught value with its phase and
-operation internally. Public `errors` projects the exact values in
-chronological order, while `exception` remains the original action error that
-forced rollback. One failure is rethrown unchanged. Two or more independent
-failures produce an aggregate whose `primary` is selected from the recorded
-provenance, not inferred from message text or list position. Outcome and primary
-operation are included when known.
-
-Failures that occur before a transaction facade exists, including begin and
-pre-facade RowScope cleanup faults, use the same aggregate rule. Recovery that
-fails after a database boundary likewise preserves both errors. Exact reference
-identity is kept whenever the process boundary permits; forked transport
-necessarily constructs a new database-exception value in the parent.
-
-### Retry policy and recovery
-
-`auto_retry` may replay only a callback the caller knows is replay-safe. By
-default it accepts native deadlock, serialization-failure, and lock-timeout
-errors. It excludes connection loss because the failed operation may already
-have completed. A `retry_if` callback may replace that category policy.
-
-`auto_retry_txn` first requires the transaction controller to confirm that the
-action body failed and the entire boundary rolled back without another error.
-Only then does it test the original value in `Transaction->exception` against
-the policy. Its default accepts every native transient category. `retry_if` may
-replace the category test but cannot bypass provenance. Commit, rollback,
-callback, recovery, joined-boundary, external-alignment, aggregate, and unknown
-outcome failures are not replayed.
-
-Neither retry helper may start inside an open transaction. Retry `count` is the
-number of repeats, so zero means one attempt. Recovery occurs only after policy
-approval and while another attempt remains. Approved native connection loss
-reconnects directly; other approved errors use a throw-safe health check and
-reconnect only when needed. A recovery failure combines the trigger and
-recovery errors instead of replacing either.
-
-The final propagated value is rethrown exactly. Before a native QuickORM
-exception escapes, retry code increments its actual retry count and appends
-readable context in place. Policy callbacks therefore inspect the untouched
-failure, while any other holder of the same reference observes later retry
-enrichment. Non-native values are never wrapped merely to attach retry data.
-
-## Addendum: SQL producer and language boundary
-
-This addendum supersedes the earlier assumption that SQL::Abstract structures
-and pre-rendered source monikers form a universal SQL-builder language.
-
-QuickORM owns query intent that must retain the same semantics across every
-producer: operation kind, source structure, mandatory equality criteria,
-pagination, result handling, and structured bind execution. It does not own a
-universal representation for caller-authored conditions, ordering, or
-expressions. Those values belong to the selected producer's language and pass
-through Handle without recursive interpretation.
-
-This separation is required for correctness as well as extensibility. Row
-identity and relationship restrictions cannot safely be encoded by rewriting
-an opaque condition. They use a distinct immutable criteria carrier which each
-producer must render as an outermost conjunction. A producer that does not
-support mandatory criteria must croak instead of ignoring them; the base role
-provides a uniform assertion helper for partial implementations. CAS may ask a
-producer for conservative facts about its own guard language, but an absent
-fact never changes the SQL and never means the guard is unsafe.
-
-The base producer role is partial and operation dispatch is authoritative.
-Capabilities describe behavior but do not gate Handle calls. Producers return
-one extensible execution envelope with fresh, exclusively owned outer, bind,
-and bind-spec containers. Bind positions are unique positive integers.
-Unknown envelope and bind keys survive so a future producer can add metadata
-without changing the transport boundary. The final addendum below supersedes
-this addendum's former always-on validation-and-copy requirement.
-
-Composite sources no longer render SQL themselves. Join exposes components
-and links, LiteralSource exposes trusted text and placement facts, and a
-derived Handle exposes its inner semantic request. A producer renders only the
-shapes it adopts. Derived Handles require the exact same connection-owned
-producer instance on both sides so QuickORM never attempts an implicit
-cross-language or cross-connection translation.
-
-At this stage the default moved from the broad `SQLAbstract` name to
-`SQLAbstractPlus`; the maintained-Internal addendum below supersedes that
-intermediate default. The public `SQLAbstract` and `SQLAbstractPlus` classes
-are siblings over a private adapter: the former preserves a native, narrow
-SQL::Abstract boundary, while the latter preserves QuickORM's existing
-extensions. `LiteralSQL` proves that Handle can carry another language while
-retaining mandatory criteria and structured execution. Parsing literal SQL
-for diagnostics was rejected because it would make a supposedly literal
-producer depend on an incomplete SQL grammar and dialect-specific rewriting.
-Generated identifiers are always quoted independently of connection-side
-builder setup, while caller-authored literal text remains trusted and opaque.
-LiteralSQL composition preserves structured bind provenance so raw values are
-never reclassified for field deflation when a composed fragment is reused.
-
-Reusable feature roles implement the stable QuickORM extensions without
-claiming that their opaque query syntax is universal. A producer can consume
-all of them, consume only a subset, implement equivalent operations itself, or
-croak for unsupported semantics.
-
-SQL-builder instances are query-stateless but connection-owned. Every builder
-consumes the base producer role's read-only `dialect` attribute. A connection
-constructs and caches one instance per configured builder class, adopts only
-an unbound instance or one already bound to its exact dialect, and rejects
-cross-connection reuse. Reconnect replaces the dialect on every owned builder,
-including instances retained by long-lived Handles. Builders never retain a
-strong connection reference.
-
-ORM defaults and `Handle->sql_builder` accept short class names under
-`DBIx::QuickORM::SQLBuilder`, already-prefixed names, leading-`+` external
-classes, or blessed instances. A top-level language value advertising a
-builder follows the same ownership rules.
-
-An ORM-level blessed default is a prototype, not the instance adopted by a
-connection. Each connection receives an outer copy whose nested unblessed
-hashes, arrays, scalar references, and references are recursively isolated.
-Blessed objects and other opaque reference types remain shared and must be
-immutable unless the producer's connection-copy hook isolates them.
-
-## Addendum: Maintained Internal SQL builder
-
-QuickORM now ships a maintained SQL engine derived from SQL::Abstract
-2.000001. The import retains exact source and license provenance, upstream
-core tests, and differential fixtures. Its compatibility claim is deliberately
-limited to documented SQL::Abstract core construction, condition, ordering,
-quoting, CRUD, value, and bind behavior. General plugin loading, lazy statement
-parts, DBIx::Class-private integration, 1.x subclass-hook rewiring, and
-undocumented object layout are excluded and tested as such.
-
-`Internal` places QuickORM's producer facade over that engine. It consumes the
-same structural-source, derived-source, count, upsert, literal-expression, and
-mandatory-criteria machinery as SQLAbstractPlus while owning its complete
-language implementation. ExtraClauses statement forms are built into the
-engine rather than registered as external plugins. Dispatch tables are private
-implementation state, not an extension API.
-
-Internal also owns semantic JSON values, extraction, text extraction, and path
-existence. Dialects render those nodes or reject them before SQL is returned.
-Path steps can explicitly distinguish `{key => "0"}` from `{index => 0}`;
-plain digit-only steps retain index shorthand.
-Containment is enabled only where shared fixtures establish compatible native
-semantics; dialect-specific construction and mutation remain available through
-producer-owned structured literal expressions.
-
-Internal builds conflict targets, conflict assignments, and RETURNING through
-its full-statement structures. The reusable upsert role may extend an insert
-envelope for other producers whose contract is mechanical SQL composition.
-
-Future projection, subquery, and correlation work treats Internal as its
-primary complete producer. Internal may lower those features through its
-absorbed statement structures, but Handle must continue passing producer-owned
-language values opaquely and must not expose Internal's representation as a
-universal query AST.
-
-Internal is the connection default. SQLAbstractPlus remains available as the
-external SQL::Abstract-backed migration choice, and changing this default does
-not alter explicit Handle or ORM builder selection.
-
-## Addendum: Relationship-scoped inserts and observational producer validation
-
-This addendum supersedes the SQL-producer addendum's requirement that Handle
-always validate and copy every execution envelope.
-
-SQL producers are trusted extension code and own the mutable transport
-containers they return. Every invocation supplies a fresh envelope hash, bind
-array, and bind-spec hashes which QuickORM may annotate while executing.
-Normal queries do not copy or validate these containers. A producer violating
-that ownership or structural contract may fail at DBI or the database.
-
-Strict envelope validation is instead controlled by the immutable
-per-Connection `debug` boolean. Its purpose is earlier diagnostics in author
-tests, producer conformance suites, and deliberate debugging sessions. Debug
-is observational: for valid work it invokes the same producer operation once,
-passes through the exact produced envelope, executes the same database path,
-and does not add lazy work, caches, retained references, object mutation,
-timing output, or alternate implementations. It may only add scrutiny,
-warnings explicitly promised by a check, and earlier errors. In particular it
-does not select experimental fast versus stock construction paths.
-
-The default is resolved once per ORM and is true only when
-`AUTHOR_TESTING && TEST_ACTIVE && !AUTOMATED_TESTING`; explicit configuration
-always wins. Builder prototypes do not carry this setting between
-connections. Connection adoption and reconnect binding install the owning
-Connection's value.
-
-Relationship read constraints and relationship insert provenance are now
-separate. `follow` freezes read criteria, ordered local/target column pairs,
-and—only for a stored Row with no pending link field—a raw stored write
-snapshot. A derived Handle retains that Row strongly. Reads keep their frozen
-meaning. Insert consumes only this recognized relationship provenance, after
-confirming that current local RowState still agrees, and rejects every
-ambiguous case. `insert_related` delegates to this mechanism. Other mandatory
-criteria and ordinary WHERE state remain read constraints and cannot be
-silently discarded by insert or upsert.
-
-## Addendum: SELECT projections and Row materialization sources
-
-Generated SELECTs have one immutable, producer-neutral Projection owned by the
-Handle. It describes ordered stable ORM output names, originating source
-metadata, structured producer expressions, type and affinity facts, and which
-shape aspects remain unknown. Projection metadata describes result shape; it
-is not a universal SQL expression language and is not retained in execution
-envelopes.
-
-Internal and SQLAbstractPlus render known fields from their physical
-expressions and emit stable ORM-facing labels. Narrow SQLAbstract deliberately
-keeps its native behavior, and literal or otherwise opaque outputs remain
-incomplete. Fetch-time remapping remains idempotent for drivers and producers
-which return physical names. Derived Handles expose exact fields, types, and
-affinities only when their inner Projection is complete; incomplete shapes
-remain non-enumerable and derived Rows have no inferred identity.
-
-Every query source supplies `row_source`, defaulting to itself. The query
-source remains authoritative for SQL generation, Projection construction,
-writeability, and diagnostics. The effective Row source is carried separately
-on every synchronous, asynchronous, aside, and forked statement handle and is
-authoritative for Row construction, field types, RowScope identity, and cache
-placement.
-
-A distinct Row source is valid only when a complete Projection maps each
-output name to a compatible Row-source field with compatible type and affinity
-metadata. Every unbound Row query using a complete shape must include every
-primary-key member and is rejected before statement execution otherwise.
-Data-only and no-row operations do not materialize Rows and therefore do not
-require identity fields. A Row-bound operation may use primary-key values from
-that Row while fetching a partial shape. The statement freezes the exact
-RowIdentity cell and raw primary-key tuple used to build its criterion.
-Materialization completes or verifies the result with that tuple and rejects
-it if the cell was invalidated or rekeyed after launch; it never rediscovers
-an earlier query's identity from later mutable Row state. Such an observation
-replaces the known stored-field set with the projected fields plus the
-established primary key; unrelated omitted fields are not retained as though
-they were fetched. A genuinely opaque shape cannot prove identity completeness,
-so fetched data becomes a detached snapshot even if it happens to contain
-primary-key-looking values. Row-bound operations always authorize
-compatibility by exact effective source-object identity; equal display names
-are diagnostic text, never identity.
-
-## Addendum: Mixin-composed runtime subclasses and canonical Row identities
-
-This addendum supersedes the abandoned generic-wrapper design. Runtime
-composition uses real generated subclasses and a deliberately limited Mixin
-facility. The only indirection retained is the RowIdentity cell required to
-let multiple public Row facade classes share one canonical database identity
-and scoped state.
-
-Build-time DSL plugins and runtime object plugins are independent extension
-channels. `plugin` and `plugins` construct objects whose `munge` methods modify
-build frames. Runtime `P()` accepts plugin prefixes, never those instances, and
-does not run `munge`.
-
-A runtime prefix conventionally provides `Connection`, `Handle`, `Row`,
-`Iterator`, and/or `JoinRow` Mixin packages. Short prefixes resolve below
-`DBIx::QuickORM::Plugin`; a leading `+` names an exact external prefix.
-Ordinary kinds require every explicitly requested prefix to provide their
-Mixin. A configured Row prefix is accepted when it provides Row, JoinRow, or
-both, and each Mixin applies only to its matching result kind.
-
-Runtime Mixins use `DBIx::QuickORM::PluginMixin`, not Role::Tiny. Import
-arguments declare simple Object::HashBase attributes. `inject` supplies a
-method only when it is absent at that point in ordered composition. `override`
-supplies a method only when it is present and receives the prior coderef as
-its first argument. A Mixin may declare both forms for portability. Anonymous
-implementations receive meaningful names with `Sub::Util::set_subname`.
-PluginMixin is deliberately not a general role system: ordinary QuickORM
-contracts continue to use Role::Tiny.
-
-The process-global factory validates the configured/application base, creates
-a namespace with that base in `@ISA`, aggregates Object::HashBase attributes,
-installs a leading explicit composition map, applies Mixins in order, and
-publishes immutable metadata only after successful construction. A Mixin base
-must subclass the corresponding native QuickORM class. A contract-only
-Iterator class may be selected exactly without subclassing when no Mixin must
-be applied. Generated classes are cached by kind, original base, ordered
-normalized prefixes and resolved Mixins, and explicit composition identity.
-The registry retains generated namespaces for the process lifetime. Reusing
-the same coderefs reuses a class; each fresh anonymous closure is a distinct
-composition and creates a distinct namespace.
-
-Mixin attributes are ordinary generated-object state. There is no delegate,
-plugin-state hash, `AUTOLOAD`, `unwrap`, return classifier, autowrap, or
-autoimmu behavior. A Mixin override participates in ordinary Perl polymorphism
-and must preserve the contract of any native method it replaces. QuickORM does
-not guess which return values need changing or recursively rewrite returned
-containers. Contract-breaking compatibility behavior must use new method
-names.
-
-Lifecycle declarations are purpose-specific. `init` runs after a freshly
-constructed object is usable. `recompose` runs after instance `P()` creates a
-Handle or Row of another generated class. `reinit` runs after an immutable
-Handle successor copies and resets ordinary state. Callbacks run in Mixin order
-and return values are ignored. One lifecycle does not imply another. Failure
-of a configured Connection `init` releases the already established primary
-database handle through the normal disconnect lifecycle before propagating the
-initialization error.
-
-`P()` is a class operation for Connection, Handle, Row, Iterator, and JoinRow.
-It returns the generated class. Handle and Row also support instance `P()`.
-Handle composition creates an immutable successor and Row composition creates
-a new facade over the exact same RowIdentity cell. Connection, Iterator, and
-JoinRow instances reject `P()` because their composed class must be selected
-before construction.
-
-ORM configuration has independent application bases and ordered default
-plugin specifications for Connection, Handle, Row, and Iterator. Table
-`row_class` remains the Row application base. Handle's `rows_as` and
-`iterators_as` immucessors select exact result classes and accept `undef` to
-clear back to configured defaults. An exact selection wins without silently
-adding configured Mixins. `row_class` remains source metadata and rejects an
-argument with a suggestion to use `rows_as`.
-
-Handle Mixins do not activate Row Mixins automatically. Row Mixins never apply
-to JoinRow; a plugin supplies the distinct JoinRow Mixin when joined-result
-behavior is wanted. Outer JoinRow Mixins do not propagate to fractured
-component Rows. Dynamic Handle Mixins follow that Handle's immutable successor
-lineage but do not become ambient defaults for independent Handles.
-
-Deduplication, RowScope, and identity maps retain RowIdentity cells rather than
-public facades. One cell identifies a live Row lineage within a connection
-epoch; any number of facade classes may reference it. RowScope owns managed
-RowState, while a detached cell owns its immutable snapshot state. Facade-local
-Mixin attributes remain outside shared identity and state. The public
-`row_identity` method returns an opaque token suitable for reference comparison
-between facades.
-
-`Row::Async` carries the exact eventual Row class chosen by its Handle.
-Relationship traversal uses the target Handle/source class selection rather
-than inheriting Mixin state from the originating facade. Iterator construction
-uses the `Role::Iterator` contract and its stable `from_generator` entry point.
-Every generated Iterator class owns a constructor shim around the effective
-application-base or Mixin implementation, validates that it returned an
-instance of the selected generated class, and runs Mixin `init` exactly once.
-The native Iterator constructor does not itself dispatch Mixin lifecycle, so
-an application base may override `from_generator` without bypassing or
-duplicating initialization.
-
-Already published generated classes cannot safely observe methods later added
-to their base, because a generated Mixin method could mask the new accessor.
-Schema autorow growth asks the factory to reject such collisions before
-installing a new base-class method. Table growth validates a complete autorow
-installation plan against a candidate Schema before changing the live Schema
-or installing package methods.
-
-## Addendum: Ordered connection lifecycle and query hooks
-
-Database and ORM definitions may each contribute ordered `on_connect`,
-`on_disconnect`, and `on_query` lists. A scalar entry is treated as a
-one-element list, repeated DSL declarations append without mutating a caller's
-array, and build-time plugins may append the same normalized metadata while
-compiling a frame. Effective Connection lists place database entries before
-ORM entries. Lifecycle lists accept nonempty SQL strings and coderefs; query
-lists accept coderefs only. Ad-hoc runtime `P()` composition remains a separate
-extension channel and never replays lifecycle hooks.
-
-Every database handle owned by a Connection runs its connect list after DBI
-attributes and required dialect setup have completed. The callback context is
-a plain hash containing the dialect, database definition, connection purpose,
-and executor pid. Primary, reconnect, and private ORM-managed aside and
-fork-child handles all use this contract; dialect-detection probes and public
-`aside_dbh` handles do not. SQL entries run through `dbh->do`. A connect
-failure identifies its ordered entry, closes the unusable handle, and prevents
-it from becoming observable as a live Connection handle.
-
-Reconnect is an atomic Connection transition: public Connection operations
-remain unavailable through replacement-handle setup, connect hooks,
-connection-local schema cleanup, and SQL-builder rebinding. Reconnect hooks
-must use their supplied DBH and context. Transition-in-progress and retained
-transition-failure diagnostics are distinct, and a retained exception marks
-the Connection unavailable even when that exception overloads boolean false.
-
-Disconnect entries run in deterministic order before an owned live handle is
-closed. Their failures warn and do not prevent later entries or the actual
-disconnect. They are deliberately skipped for an inactive or already-dead
-handle, an inherited handle in the wrong process, and global destruction.
-Private aside and fork handles are explicitly finalized in their owning
-process so their normal disconnect lifecycle does not depend on destruction.
-Warning handlers cannot promote hook-failure diagnostics into exceptions which
-replace the primary operation or interrupt later hooks and handle cleanup.
-
-`on_query` observes generated data statements once their result or error is
-available. Each callback receives exactly `statement`, `binds`, `duration`,
-`source`, `connection`, `pid`, and `error`; binds can contain sensitive
-application data. Callback failures warn and never replace the database
-result or classified exception. Transaction control, connection liveness,
-schema introspection, lifecycle SQL, and raw `dbh` or `dbh_call` work remain
-outside this observation boundary. A query issued recursively from an
-`on_query` callback on the same Connection is also outside the boundary, which
-prevents callback recursion while leaving other Connections independent.
-
-Synchronous queries deliver the event on return or failure. Driver-async and
-aside successes deliver it at terminal statement finalization, after releasing
-their primary async slot or private handle; this permits a callback's
-non-observed recursive query on the same Connection to proceed. Their deferred
-failures likewise release owned resources before delivery. A fork child sends
-transport-safe statement, bind, duration, pid, and outcome metadata through
-the existing result pipe, but only the parent invokes callbacks, restoring
-its own source and Connection objects. Destruction delivers an event only when
-it successfully obtains a result; cancellation, invalidation, and non-owner
-destruction do not manufacture one. Dropping an unread ORM-owned aside handle
-drains its private query so the terminal event is delivered; destruction may
-block until that query finishes. Duration measures executor work, not time
-waiting for later result collection. When no query hooks exist, the execution
-path allocates neither timing state nor an event payload.
-
-`add_query_hook` is the only mutable operation: it appends one callback to a
-Connection's private effective list. Existing database and ORM definitions
-remain immutable.
-
-Public `aside_dbh` is an unmanaged convenience operation. It returns a new raw
-DBI handle obtained from the database definition, registers no ownership with
-the Connection, runs no connect, disconnect, or query hooks, and leaves
-disconnect responsibility with the caller. Private ORM aside and fork query
-paths remain owned and use the lifecycle and parent-observation rules above.
-
-## Addendum: Restricted initial schema introspection
-
-An autofilled ORM may restrict its initial schema with `only_tables`.
-Selectors are normalized once across the DSL, `quick()`, ORM configuration,
-and per-connect overrides. Exact names and regular expressions share one
-mapping of declared ORM names to physical relation names. The Schema hash key
-is a declaration's authoritative ORM name and remains so when it differs from
-the Table object's `name` attribute. A sole `undef` or `*` is unrestricted, an
-empty direct selector loads no tables, and the DSL uses the unambiguous
-`no_tables` spelling for that case. Exact unknown or autoskipped names fail;
-patterns may match nothing and silently respect autoskip.
-
-The unrestricted connection path remains the existing eager path. A
-restricted connection first takes one physical catalog snapshot, selects from
-the union of catalog and declared spellings, and constructs only that subset.
-Dialect implementations push the subset into fixed metadata sweeps where
-practical, but the contract promises omission of excluded Table construction,
-autofill hooks, link resolution, and validation rather than a universal SQL
-query-count reduction. Every relation kind treated as a table, including
-views and dialect-visible temporary tables and views, participates.
-
-A restricted Schema enumerates only loaded Table objects while retaining the
-initial physical catalog, deferred declarations, a canonical spelling map,
-and pending direct links. The catalog records that a relation existed and any
-classification facts available at enumeration time; it is not cached column
-metadata and does not promise continued existence. Links whose known endpoint
-was excluded remain pending until both endpoints are available. Ordinary
-lookup distinguishes such a known unloaded endpoint from a true unknown
-name. Initial restricted construction does not itself grow or refresh the
-Schema; those operations are explicit Connection lifecycle APIs.
-
-## Addendum: Explicit connection-local schema lifecycle
-
-`load_tables` grows a connection schema without replacing its Connection.
-Exact names are idempotent when already loaded and otherwise select from the
-retained catalog or perform one live catalog probe, which permits newly
-created permanent tables/views and temporary tables/views. Regular
-expressions expand only the retained initial catalog. Every subset is selected
-from introspection results by physical `db_name`, merged with its pristine
-declaration, and integrated through the same canonical link and autorow path.
-Each physical relation may have only one ORM Table declaration; Schema
-construction and later table addition reject duplicate `db_name` ownership.
-Exact loading accepts either that declaration's authoritative Schema key or
-its unique physical name, and unloading plus later loading preserves that key
-independently of the Table object's `name`.
-Loading never recursively expands a relationship closure.
-
-`load_all` loads every remaining non-autoskipped initial-catalog relation and
-then requires all direct links to resolve before discarding restricted state.
-A failure retains restricted state so the caller can correct the database or
-configuration and retry. The Dialect owns a narrow schema-cache reset seam for
-memoized facts such as trigger catalogs; there is no general statement-cache
-flush.
-
-When `autoload_links` is enabled—by default only for an initially restricted
-Connection—the shared direct-link resolver may load one omitted,
-catalog-known target and retry once. It never probes an arbitrary unknown
-traversal spelling, loads a relationship closure, or affects ordinary table
-lookup and enumeration. An exact autoskipped target fails explicitly.
-
-`unload_tables` is metadata-only. It removes a source and dependent resolved
-links, retains definitions as pending where applicable, purges that exact
-source from every live Row identity map, and permanently retires the old
-source object. Retained Rows and Handles therefore report the structural
-unload reason and cannot attach to a later Table object with the same name.
-The complete retirement batch is preflighted against an independent candidate
-Schema before live Table objects or identity maps are changed. Link rebuilding
-and autorow planning must both succeed before the live transition is
-published.
-Unloading does not remove package-global methods already published by
-`autorow`; unload followed by another load is not a supported hot-schema
-refresh mechanism.
-Generated relationship accessors resolve their current Link dynamically by
-both sides' columns (or by an explicit alias), so an accessor cannot retain a
-removed Link object and distinct foreign keys are not collapsed merely because
-their local columns match.
-
-Schema growth is additive. Metadata for an already loaded relation is not
-re-introspected or replaced in place. Schema changes normally accompany Perl
-code changes and require a process restart; migration code establishes a fresh
-application lifecycle after its DDL completes. Temporary tables and views use
-distinct names rather than shadowing loaded permanent relations.
-
-Managed transactions permit only exact additive loading. Every source records
-the policy by which it first entered the transaction lineage. An explicit
-load promotes across committed savepoints but is unconditionally unloaded at
-outer completion. A source introduced by bounded traversal promotes across
-savepoints and survives outer commit, because successful traversal may have
-returned Rows or Handles, but unloads on rollback. A later traversal does not
-change an explicit source's policy. Pattern loading, `load_all`, and unloading
-a pre-existing source are prohibited inside a managed transaction.
-Structural retirement is non-scoped and occurs even as a RowScope is being
-discarded. Rollback cleanup also removes post-snapshot discovery facts and
-source-owned relationship definitions learned only within that failed
-boundary, leaving long-lived schema metadata unchanged. Successful completion
-retains relationships learned from the committed database as deferred facts.
-Application-declared relationships survive both rollback and reconnect as
-deferred facts; only discoveries owned by the failed boundary or former
-database session are discarded. An unexpected bookkeeping failure after a
-database boundary has resolved reports the already confirmed commit or
-rollback outcome rather than implying that the database operation failed.
-
-In-place reconnect preserves the original permanent Schema and restricted
-catalog while retiring every dialect-identified connection-local loaded
-source and every source discovered by an exact post-snapshot probe. Temporary
-facts are removed from the retained catalog, so later exact loading probes the
-new database session. When an application declaration still relates a
-retired session-local source to a surviving source, that endpoint remains
-known but unloaded and the Schema becomes restricted. An explicit
-`load_tables` call must validate that endpoint against the current session,
-but only a successful `load_all` completes and clears the restricted state. An
-unlinked session-local retirement does not make an otherwise eager Schema
-restricted. ORM-level reconnect still creates a new Connection from the ORM's
-configured initial restriction. Schema catalog reads use the primary handle
-and inherit the database's own transaction visibility rules.
+`DBIx::QuickDB` is test setup for ephemeral and non-default flavors, never
+a runtime abstraction; the default SQLite path uses `DBD::SQLite` directly.
+
+## 7. Schema model
+
+### 7.1 The Schema object
+
+A `Schema` holds `tables` — a hash from **authoritative Schema key** (§2.1)
+to `Schema::Table`/`Schema::View` — plus:
+
+| Attribute | Meaning |
+|---|---|
+| `row_class` | Default Row base for tables that do not name one. |
+| `link_definitions` | Canonical retained direct-link definitions with origin sets (§7.5). |
+| `restricted` | True when enumeration represents only an explicitly selected subset. |
+| `deferred_tables` | Declared Table objects outside the loaded subset, cloned, keyed by their authoritative Schema keys. |
+| `table_catalog` | Physical relation-name snapshot: existence and relation facts only, never column metadata. |
+| `discovered_tables` | Relations found after the initial snapshot. |
+| `pending_links` / `pending_links_by_endpoint` | Direct links waiting on a known but unloaded endpoint. |
+| `table_name_map` | Accepted declared and physical spellings mapped to canonical Schema keys (`_remember_table_spelling`; sound because of the one-declaration invariant). |
+
+Lookup surface:
+
+- `tables` returns Table values; `_table_declarations` returns
+  `[$schema_key, $table]` pairs (deferred merged under loaded; loaded wins
+  at the same key). Lifecycle code iterates declarations, not values
+  (§2.1).
+- `table($name)` croaks, distinguishing a deferred declaration ("known but
+  not loaded", naming the load call that would fix it) from an unknown
+  name. `maybe_table($name)` is a plain key lookup returning undef.
+  `table_is_deferred($name)` reports a known-but-unloaded declaration or
+  catalog entry.
+- `_canonical_table_spelling` resolves either spelling to the Schema key:
+  loaded/deferred key wins as-is, then a declaration whose `db_name`
+  matches, then the shared spelling map, then identity.
+- `remove_table` is metadata-only; callers own source retirement and row
+  invalidation (§7.8).
+- Schema-level table-name listings (e.g. `volatile_free_tables`) report
+  authoritative Schema keys, so their output feeds back into Schema lookup.
+
+### 7.2 Table, View, Column
+
+`Schema::Table` carries `name`/`db_name` (mutually defaulting), a hash of
+`Column` objects keyed by ORM name, `primary_key` (+
+`primary_key_override`), `unique` constraints keyed by sorted column key,
+`indexes`, resolved `links`, `row_class`/autofill info, `is_temp`,
+`no_volatile`, `has_triggers`, and `retired_reason`. Construction validates
+the column-namespace rules (§2.4) and that primary-key columns exist and
+are not `omit`-marked. `Schema::View` is a `Schema::Table` whose `is_view`
+is true; views are read-only source metadata.
+
+Field lists (`fields_to_fetch`/`fields_to_omit`/`fields_list_all`) are
+ordered by each column's `order` slot so generated SELECT/RETURNING column
+order is deterministic. Source field methods accept either column spelling;
+`field_db_name`/`field_orm_name` are idempotent and pass unknown names
+through. Each source caches `source_has_aliases` (true only when some
+column's ORM name differs from its db name; a join ORs its components), and
+both the outbound and per-row inbound translations short-circuit when it is
+false, so an alias-free schema pays nothing.
+
+**Merge (declared over introspected).** The declared side supplies ORM
+column names; introspected columns (keyed by db name) are re-keyed db→orm
+by matching `db_name` (collisions croak); unique constraints, indexes, and
+primary keys are retranslated to ORM names. Before merging,
+`Schema::merge` re-keys introspected tables (`_rekey_tables`) so a declared
+table that renames a physical table collapses with its introspected twin
+into one source; a declared `db_name` pointing at a *different* real
+introspected table croaks. Primary keys merge with one-sided wins,
+identical passes, and conflict croaks naming both keys unless the
+declaration set `primary_key_override` (declarative surface:
+`primary_key({override => 1}, @cols)`), in which case the declaration wins.
+
+**Retirement.** `_retire($reason)` marks the Table permanently;
+`_assert_source_active` croaks with the stored reason on any later use for
+naming or link resolution. A retired source never becomes usable again, and
+existing Rows/Handles never migrate to a later Table object with the same
+name (§7.8).
+
+`Schema::Table::Column` carries `name`/`db_name` (mutually defaulting),
+`order` (required), `omit`, `nullable`, `identity`, `generated`,
+`volatile`, `affinity`, `type`, `sql_default`, `perl_default`. A column
+type is a scalar-ref raw SQL type name or a type class/object satisfying
+`Role::Type` and declaring itself valid as a column type (§14.3). Affinity
+derives lazily from the type and dialect, is cached, and croaks when
+underivable. `generated` columns (stored/virtual `GENERATED ALWAYS AS`)
+participate in fetches and RETURNING but are never writable: the Handle
+silently drops them from write data (§11.3) and the Row `field` setter and
+`update` croak.
+
+### 7.3 Volatile columns
+
+A column is **volatile** when the database may set or change its stored
+value during a write. Auto-detection is deliberately narrow:
+`column_is_volatile_by_metadata` flags generated and
+identity/sequence-backed columns — the cases detectable consistently across
+engines. Server-side `DEFAULT`s and `ON UPDATE` clauses are **not**
+auto-flagged (engines report them inconsistently, and an omitted default
+column already lazy-fetches); they are left to the explicit `volatile`
+marker.
+
+Trigger effects are not statically resolvable in general.
+`_apply_trigger_volatility` best-effort parses each insert/update trigger
+body (`NEW.col = …` / `UPDATE … SET col = …`), flags the columns it can
+see, and otherwise warns once per table. `no_volatile` (DSL marker,
+`quick(no_volatile => …)`, or declared-schema marking) asserts a table
+volatile-free: it suppresses trigger flagging and the warning but not the
+declarative generated/identity detection.
+
+At write time volatile columns are **lazy, not eager**: QuickORM does not
+keep a stale in-memory value, but it also does not add volatile columns to
+`RETURNING` — the real value is lazily fetched on next access
+(`auto_refresh` reads the whole row at once). A caller-sent value for a
+non-omitted column on insert is kept. A column both volatile and omitted
+has any sent value dropped after the write. On update, any volatile column
+not read back by a literal-write readback is explicitly cleared from stored
+state (`stored_clear`, §12.2) and lazily re-read.
+
+`RETURNING` is computed before AFTER triggers run on every engine that
+supports it, so `Table::has_triggers` is recorded at introspection and
+`Dialect::returning_reflects_write($source)` returns false for a
+trigger-bearing table (unless asserted volatile-free). Such a write keeps
+`RETURNING` only for the primary key and reads everything else back with a
+follow-up fetch, exactly as on engines without RETURNING.
+
+### 7.4 Introspection and Autofill
+
+`Schema::Autofill` holds the SQL-type→type-class map, per-affinity matcher
+callbacks, the hook pipeline, nested `skip` rules, and `no_volatile`
+assertions. The introspected schema is merged with the declared schema; the
+declared side wins on explicit conflict (§7.2).
+
+**Hooks form a pipeline** at fixed points: `tables`, `pre_table`, `table`,
+`post_table`, `columns`, `pre_column`, `column`, `post_column`,
+`primary_key`, `unique_keys`, `index`, `indexes`, `links`,
+`field_accessor`, `link_accessor`. Each hook threads one seed value through
+its registered callbacks in order — each callback receives the previous
+callback's result.
+
+**Autotyping:** scalar-ref SQL type names resolve through the registered
+type map (exact, then uc, then lc); only on a miss, the per-affinity
+matcher callbacks run (first truthy result wins). A resolved type is
+re-validated as a column type and overrides the introspected affinity. An
+exact SQL type always beats a name-based matcher; matchers are scoped to
+one affinity.
+
+**Autorow generation** creates row classes and accessors in two phases: a
+**plan** phase validates the complete batch against a candidate Schema
+without touching any package or claim registry; an **install** phase
+commits a fully validated plan atomically. Rules:
+
+- An accessor the Row class already provides or inherits is left alone (a
+  skipped relationship stays reachable through `follow`/`obtain`).
+- Collisions croak at build time naming both claimants and are never
+  auto-disambiguated or silently dropped: column vs column, link vs column,
+  link vs link, and an accessor that an already-published generated
+  subclass would mask (`Plugin::Factory->assert_method_growth`, §15.4). The
+  remedy is an explicit alias or a naming hook.
+- `P` and `RAW` are reserved and cannot be generated.
+- Row classes derive from the table name (underscore segments,
+  `ucfirst(lc)` each) under the autorow base namespace. An existing class
+  on disk is loaded and used; only a "not found in `@INC`" failure falls
+  through to autovivification — a genuine compile error rethrows.
+- Link accessors default to the target table name (unique links) or its
+  plural (non-unique).
+- A generated relationship accessor resolves the current `Link` by its full
+  two-sided relationship signature at call time rather than closing over an
+  instance (§7.5).
+
+### 7.5 Links
+
+Link knowledge is retained in two forms:
+
+- **Link definitions** — durable normalized facts (declared tuples or
+  concrete directional definitions), each with an `origins` set recording
+  which declaration contributed it (a distinguished origin marks
+  application declarations). Definitions survive schema mutation and are
+  exactly deduplicated, combining origin sets.
+- **Resolved `Link` objects** — directional (`local_table`,
+  `local_columns`, `other_table`, `other_columns`, `unique`, `aliases`),
+  rebuilt from definitions whenever the source set changes
+  (`_rebuild_links`). Two links describing the same relationship merge,
+  unioning aliases/provenance and OR-ing uniqueness.
+
+Contracts:
+
+- **Link endpoints, definition keys, origin tracking, and `local_name` are
+  authoritative Schema keys** (§2.1) — never `Table->name`. Join component
+  addressing shares this rule (§11.6). Falsey Schema keys are fully usable
+  as link endpoints; endpoint validity checks are defined-ness checks
+  (§2.2). Where a Schema-aware `Link::parse` must infer a local endpoint,
+  it recovers the key through the Schema's authoritative mapping (or
+  requires an explicit `local_table`); it must not copy `$source->name`.
+- The full two-sided relationship signature — `(local_table, other_table,
+  local column key, other column key)` — identifies a link. Distinct
+  foreign keys are never collapsed merely because their local columns
+  match.
+- Generated accessors and traversal re-resolve the current Link at call
+  time by alias or full signature, so schema mutation cannot leave a stale
+  Link object in a closure.
+- In a restricted schema, a definition whose endpoints are known but
+  unloaded is **deferred** (indexed by canonical missing endpoint), not an
+  error. A strict rebuild (used by `load_all`) croaks listing unresolved
+  endpoints.
+- Ambiguous lookups croak with a listing. `resolve_link` (from
+  `Role::Linked`) accepts a `Link`, a spec hash/array, or a
+  name/alias/table/column lookup; on a miss it may trigger exactly one
+  bounded traversal load (§7.7) and retries once.
+
+### 7.6 Restricted initial introspection
+
+`only_tables` restricts the initial autofill scope. Available in the DSL
+(`only_tables`; `no_tables` is the explicit empty spelling), on `quick()`,
+on the ORM, and per-connect. Selectors are exact names or `qr//` patterns;
+a lone `undef` or `'*'` means unrestricted; mixing those with real
+selectors croaks; an empty list loads nothing.
+
+Restricted construction:
+
+1. Take one physical relation-catalog snapshot (names and relation facts
+   only).
+2. Resolve exact and pattern selectors against one shared spelling map
+   covering both physical names and declared Schema keys. An exact unknown
+   or autoskipped name croaks; a pattern may match nothing and silently
+   skips autoskipped relations. Exact names absent from the snapshot are
+   probed live, so newly created permanent or session-local relations can
+   be selected.
+3. Introspect only the selected relations, merge the selected declarations
+   over them under their authoritative keys, and retain unselected
+   declarations as deferred clones under their authoritative keys.
+4. Retain the catalog, the spelling map, unresolved direct-link facts, and
+   pending endpoints.
+
+A restricted schema retains relation facts only — never column metadata
+for an unloaded relation. Every relation kind treated as a table
+participates, including views and dialect-visible temporary tables/views.
+Dialects push the subset into fixed metadata sweeps where practical; the
+contract promises omission of excluded Table construction, autofill hooks,
+link resolution, and validation, not a universal query-count reduction.
+
+Restricted schemas are intended mainly for utility scripts and focused
+tests; eager introspection remains preferable for long-lived processes
+because it validates the full schema up front.
+
+### 7.7 Additive growth
+
+Schema lifecycle is connection-local and additive.
+
+- `load_tables(@names_or_patterns)` — exact or pattern loading. Exact names
+  accept either spelling; names absent from the retained snapshot are
+  probed live (newly created tables, views, temporary relations). Patterns
+  expand only the retained initial catalog. Already-loaded names are
+  idempotent. Exact loading preserves declaration identity: introspection
+  is selected by physical `db_name`, merged with the pristine declaration,
+  and installed under the declaration's authoritative Schema key.
+- `load_all` — loads every remaining non-autoskipped catalog relation,
+  requires every direct link to resolve (strict), and makes the schema
+  unrestricted. A failure retains restricted state for a later retry.
+- Loading never recursively expands a relationship closure.
+
+Loading is **plan-then-publish**: prepared Tables are installed into a
+clone of the live schema, links are rebuilt, and the complete autorow batch
+is validated there; only after the whole batch validates does the live
+Schema change and accessors install.
+
+`autoload_links` permits **one bounded** additional load at the direct-link
+resolution chokepoint: when a relationship lookup fails and exactly one
+catalog-known deferred endpoint matches, that one target is loaded and the
+lookup retried once. It defaults on for restricted connections and off
+otherwise, is configurable per ORM and per connection, never probes an
+arbitrary unknown spelling, and never loads a closure. An exact autoskipped
+target fails explicitly.
+
+### 7.8 Unload, retirement, and transaction-local sources
+
+`unload_tables(@exact_names)` removes connection-local metadata without
+DDL. Retirement is **structural**, not a transaction effect:
+
+- The exact old Table object is retired permanently (`retired_reason`);
+  every live RowScope purges its identities for that source in one
+  non-scoped operation and invalidates retained Rows — a rollback cannot
+  resurrect them (§12.4).
+- The retirement batch is preflighted in full (link rebuild + autorow
+  plans against a candidate Schema) before any live Table is removed.
+- Retirement items carry the declaration's authoritative Schema key through
+  filtering, the seen-set, diagnostics, Schema removal, deferral, and
+  spelling maps (§2.1).
+- A retired relation whose application declaration still exists is
+  re-retained as a **deferred declaration under its authoritative key**, so
+  a later exact load reinstalls it under that same key. Dropped
+  source-owned link origins re-retain application-declared definitions.
+- Unloading makes the schema restricted if it was not already. It does not
+  remove package-global autorow methods already published; unload + load is
+  not a hot-refresh mechanism.
+
+Inside an ORM-managed transaction:
+
+- Pattern loading, `load_all`, and unloading a pre-existing source are
+  prohibited. One exact missing source may be loaded additively.
+- Each transaction-local load records its policy — `explicit` (direct
+  `load_tables`) or `traversal` (bounded autoload). The first policy
+  recorded for a name wins; savepoint commit promotes it to the parent.
+- An `explicit` load is retired at outer completion whether the transaction
+  commits or rolls back. A `traversal` load survives outer commit (it may
+  have returned Rows) but is retired on rollback.
+- Rollback also discards post-snapshot discovery facts and source-owned
+  link facts learned only inside the failed boundary. Successful completion
+  retains database-learned relationships as deferred facts.
+- A post-boundary bookkeeping failure reports the already-confirmed
+  database outcome; it never implies the database operation failed.
+
+### 7.9 Reconnect schema cleanup
+
+In-place reconnect preserves ordinary initial permanent metadata and
+conservatively retires connection-local facts: every dialect-identified
+temporary source, every relation discovered after the initial snapshot, and
+temporary catalog entries (so later exact loading probes the new session).
+
+Cleanup enumerates **declaration pairs** and identifies each retired entry
+by its authoritative Schema key — the key governs the retirement item, the
+seen-set, the diagnostic, Schema removal, origin dropping, and re-deferral
+(§2.1). After reconnect, for each retired connection-local declaration:
+
+1. the old source object is retired;
+2. its authoritative key is no longer loaded, and is reported deferred when
+   an application declaration for it survives (a purely introspected relation
+   has no declaration to defer, so its name simply becomes unknown);
+3. the Table object's independent `name` has not been substituted as a
+   Schema key; and
+4. an exact `load_tables` on the authoritative key installs the recreated
+   relation back under that key (once the connect callback or application
+   has recreated it).
+
+Surviving application declarations remain deferred facts; they make the
+Schema restricted only when a surviving relationship needs the missing
+endpoint. An unlinked session-local retirement does not make an otherwise
+eager Schema restricted; only a successful `load_all` clears restricted
+state. ORM-level reconnect instead creates a new Connection from the ORM's
+configured initial restriction. Catalog reads use the primary handle and
+inherit the database's own transaction-visibility rules.
+
+### 7.10 Negative guarantees
+
+- **No hot metadata reload.** Metadata for an already-loaded relation is
+  never replaced in place, automatically or explicitly. There is no
+  `reload_table`/`reload_tables`. Schema changes normally accompany
+  application-code changes and a process restart; migration scripts
+  reconnect.
+- **Temporary relations do not shadow loaded permanent relations.** Use
+  distinct names.
+- **Unload is not scoped invalidation.** Retirement is structural; rollback
+  cannot resurrect a removed source.
+- **Loading never walks the relationship closure.**
+
+## 8. Sources
+
+### 8.1 `Role::Source`
+
+Anything a query can run against consumes `Role::Source`. Required
+methods: `source_orm_name` (abstract kind or display name — never a Schema
+lookup key, §2.1), `row_class`, `primary_key`, `field_type`,
+`field_affinity`, `has_field`, `field_db_name`/`field_orm_name`
+(idempotent; unknown names pass through), `field_is_generated`,
+`source_has_aliases`, and the ordered `fields_to_fetch` / `fields_to_omit`
+/ `fields_list_all`.
+
+Provided: `cachable` (true when the source has a primary key);
+`is_writable` (default true; joins, literal sources, and derived Handles
+override to false so writes croak clearly before statement construction);
+`row_source` (the exact source object materialized Rows carry; defaults to
+self — §8.5); `retired_reason` / `_assert_source_active` (retirement seam,
+§7.2); and `_projection($fields, $dialect)` (describe the selection
+without rendering SQL; the default preserves expressions in order and
+marks the shape opaque).
+
+The role deliberately does **not** require one rendered SQL moniker.
+Producers distinguish the structural shapes themselves: a table/view
+exposes `source_db_moniker` (a database identifier); a Join exposes ordered
+components/aliases/kinds/links; a LiteralSource exposes trusted text and
+placement facts; a Handle exposes its inner builder arguments and
+`subquery_alias`.
+
+### 8.2 Join
+
+A `Join` gives each component an ordered generated alias (`a`, `b`, …).
+The first component is the primary source. `join`/`left_join`/
+`right_join`/`inner_join`/`full_join`/`cross_join` each return a **clone**
+with the new component added (alias lists deep-copied); a Join is never
+mutated in place. Only Table and Join sources may be joined; literal and
+derived sources are rejected. `'from:link'` strings and resolved Links
+describe the ON condition; a link-less `cross_join` takes `table =>`
+instead. Join component addressing (construction and lookup) uses
+authoritative Schema keys (§2.1), and falsey keys are accepted (§2.2).
+
+Field protos are `alias.field` (first-dot split) or a bare field that must
+be unique across components (ambiguity croaks with a qualification hint);
+aliased column names translate per component. `fields_to_fetch` returns
+structural `alias.field` names; `fields_list_all` croaks (a join has no
+meaningful "everything"). A join has no primary key, is not cachable, and
+is not writable. A self-join has distinct component aliases even when
+source objects repeat. `fracture(\%row)` splits a flat fetched row into
+per-alias pieces (dropping all-NULL outer components), each carrying its
+source, data, alias, and link.
+
+### 8.3 LiteralSource
+
+A trusted raw-SQL source: `sql`, `complete_statement` (full statement to be
+wrapped as a derived table; the `subquery` shorthand sets it), and `alias`
+as separate structural facts. The source never interpolates its alias —
+capable producers quote it as an identifier. It carries no schema metadata:
+no fields (`has_field` is false for every name), no primary key, no Row
+class, not cachable, `fields_to_fetch` is `['*']`, opaque projection.
+
+### 8.4 Handle as a derived source
+
+A Handle consumes `Role::Source`, so passing one where a source is expected
+embeds it as a derived table (`(<inner query>) AS <alias>`). Its ORM name
+is its `subquery_alias` (default `subquery`); it is never writable and has
+no primary key. With a complete inner Projection it exposes exact ordered
+output names, types, and affinities; field probes reject absent outputs
+and `omit()` is legal. A literal or computed output makes the shape
+incomplete: the source keeps the conservative `['*']` list, accepts any
+field probe, rejects `omit()`, and answers type and affinity by asking the
+inner source about the name — a name the inner source knows keeps that
+column's metadata, and one it does not know comes back untyped, with the
+default `string` affinity. A computed output is therefore untyped unless
+its label reuses an inner column's name, in which case it inherits that
+column's type and affinity; label computed outputs with names no inner
+column carries. The inner Handle must use the exact same
+connection-owned producer instance as the consuming builder;
+cross-producer and cross-connection embedding croak (§10.4). Unlike
+`$con->source`, `handle()` does not accept a scalar reference — build the
+`LiteralSource` first.
+
+### 8.5 Query source versus Row source
+
+Every source has `row_source`, defaulting to itself.
+
+- The **query source** owns SQL generation, writability, the Projection,
+  and diagnostics.
+- The **Row source** owns Row class selection, field types, RowScope
+  identity, and cache placement.
+
+A distinct Row source is accepted only when a complete compatible
+Projection proves the mapping (§9.3). Row-bound operations always require
+exact source-object identity; equal display names are diagnostic text,
+never identity.
+
+## 9. Projection
+
+### 9.1 The object
+
+`DBIx::QuickORM::Projection` is an immutable internal value object — one
+class, not a public hierarchy, and not a producer-neutral SQL AST. It owns
+ordered records with per-aspect knowledge (`name`, `source`,
+`source_field`, `expression`, `type`, `affinity`, `computed`), exact
+known-name lookup, and complete/incomplete shape state. Duplicate output
+names croak; a record without a `name` is opaque and makes the shape
+non-enumerable; a projection claiming completeness with an unnamed output
+croaks. `Projection->opaque($fields)` builds an incomplete projection
+retaining an ordered field list or one non-array producer-language value.
+
+### 9.2 Construction and consumption
+
+The Handle owns the Projection for its selected fields and supplies it
+**only on SELECT-shaped producer requests**. It is not part of the
+execution envelope and retains no Row, statement handle, transaction, or
+bind value.
+
+- A table/view describes known columns with physical expressions and
+  ORM-facing output names; anything unrecognized is opaque.
+- A join describes known fields as qualified component expressions with
+  stable `alias.orm_field` output names.
+- A derived Handle maps outer references onto the inner projection's
+  records, rejecting an absent output when the inner shape is complete.
+- Any other source is opaque by default.
+
+Projection-aware producers (§10.6) render known fields from physical
+expressions with stable ORM-facing aliases; recognized `order_by` fields
+use qualified physical expressions so a result alias cannot capture a
+different source field. Fetch-time key translation (`qorm_row_to_orm`)
+remains an **idempotent compatibility path** for narrow/custom producers
+and drivers returning physical labels, and it also accepts the stable
+labels projection-aware producers emit. `INSERT`/`UPDATE … RETURNING` are
+outside the SELECT-only projection contract and use physical labels plus
+fetch-time translation.
+
+Derived-query bind specifications retain the inner source as private
+metadata when embedded, so an inner typed condition deflates against its
+own source even when the outer shape does not expose that field.
+
+### 9.3 Projections and Row identity safety
+
+The Projection authorizes Row materialization. The effective Row source
+and the identity-completeness fact are carried explicitly on every
+statement handle, so sync, iterator, async, aside, and forked
+materialization never infer Row identity from a producer-owned envelope.
+
+Rules, uniform for every source including the ordinary same-object case:
+
+- A **complete** projection whose outputs are all unambiguous Row-source
+  ORM names, with type metadata that agrees (same string or same type
+  object by identity) and affinity metadata that agrees exactly, may
+  materialize canonical Rows — including for a distinct Row source.
+  Same-spelled source names never establish compatibility. When query
+  source and Row source are the same exact object, the cross-source
+  field/type/affinity compatibility check is intrinsically satisfied; the
+  projection-completeness and primary-key rules below still apply.
+- An **unbound** Row-returning SELECT whose complete projection omits any
+  effective-Row-source primary-key field is rejected **before execution**
+  (unless `data_only`).
+- A **Row-bound** partial fetch may use the identity the Row already
+  carries (§11.5); its stored observation is exactly the projected fields
+  plus the established primary key — unrelated omitted fields are not
+  retained as though fetched.
+- A genuinely **opaque** projection forces detached snapshots, so a
+  coincidentally returned primary-key-looking value cannot create a false
+  identity-map entry.
+- **Data-only** and no-row operations carry no Row identity at all.
+
+## 10. SQL producer boundary
+
+### 10.1 The contract and the envelope
+
+QuickORM does not own the caller's condition language. A Handle passes
+`where`, `order_by`, and `fields` to the selected producer without
+interpreting them; the producer parses, renders, or rejects them. QuickORM
+owns and passes structurally: the source, mandatory criteria (§10.2),
+limit, offset, distinct, the Projection (SELECT-shaped requests only), and
+operation semantics (insert/update data, `returning` field lists, a count
+identity).
+
+The ORM dispatches operations by name as `qorm_<operation>`: `select`,
+`insert`, `update`, `delete`, `upsert`, `count`. `qorm_where` builds a
+standalone condition envelope for callers; `qorm_and`/`qorm_or` compose
+two condition values in the producer's own language. The base role
+supplies **croaking defaults** for all nine operation methods, so an
+unimplemented operation fails with a clear "does not support" message. The
+role declares no `requires` and supplies no constructor; capability is
+carried by focused sub-roles.
+
+The execution envelope is the single return shape:
+
+```
+{ statement => $plain_scalar_sql,
+  bind      => [ {param => 1, value => ..., type => ..., field => ..., bind_args => [...]}, ... ],
+  source    => $source }
+```
+
+Producers return **fresh, exclusively owned** outer, bind, and bind-spec
+containers on every invocation; QuickORM may annotate them during
+execution and does not copy or validate them on the normal path (§10.7).
+Bind positions are unique positive integers. Unknown envelope and bind
+keys survive transport. The key `sent_value` is reserved for QuickORM's
+post-execution bookkeeping and may not appear in a returned bind.
+Operations may extend the envelope — `count` attaches its result column's
+name.
+
+Bind `type` values are a closed set: `field` (deflate through the source
+field's type or affinity), `raw` (already database form), `untyped`,
+`limit`, `offset`, or absent (bind as-is). Deflation happens at execution
+time in the Handle — a per-value type object on the bind wins, else the
+column's type, else the value passes through (§14.4). The bind layer
+records the exact value it sent as `sent_value` (which the Row layer
+treats as the stored observation) and appends the dialect's binary bind
+argument when the field's affinity is `binary` and the producer supplied
+no explicit `bind_args`.
+
+What the producer must NOT own: no Row knowledge (Row source, identity
+provability, and identity snapshots travel on the statement handle outside
+the envelope); no bind-value execution; and guard analysis
+(`qorm_analyze_guard`) is advisory only — it may report necessarily-true
+equalities but never changes the SQL sent.
+
+### 10.2 Mandatory criteria
+
+QuickORM-owned equality constraints — Row identity criteria and frozen
+relationship keys — are carried separately from `where` as immutable
+`SQLBuilder::Criteria` and are never expressed in the producer's condition
+language. The producer must render all of them conjoined with the opaque
+condition by an outermost `AND`; a producer that cannot must croak rather
+than ignore them (the base role provides a uniform assertion helper,
+`qorm_assert_no_criteria`). Row identity and relationship correctness
+therefore never depend on inspecting a producer's language.
+
+### 10.3 Capabilities
+
+`qorm_capabilities` returns a fresh set of feature names;
+`qorm_supports($name)` checks one. Capability reporting is advisory and
+diagnostic — the Handle does not preflight against it; unsupported
+operations fail at call time through the croaking defaults, role guards, or
+the dialect. JSON capability reporting is the only place a producer's
+advertisement depends on the dialect.
+
+### 10.4 Selection, ownership, and rebinding
+
+Per-Handle selection precedence:
+
+1. an explicit `$h->sql_builder(...)`;
+2. a producer **advertised** by a top-level blessed language value in
+   `where`/`order_by`/`fields` (the value is not traversed; only its own
+   advertisement is consulted; conflicting advertisements croak);
+3. the connection default (`Internal` unless configured).
+
+A structured literal embedded in insert/update data may select its owning
+producer only when the Handle would otherwise use the connection default.
+`and`/`or` follow the same advertisement rule.
+
+Producers are **connection-owned and query-stateless**. Class names resolve
+under `DBIx::QuickORM::SQLBuilder::` (`+` for exact), must consume the
+producer role, and are instantiated once per class per connection and
+cached. An instance is adopted only after binding to that connection's
+dialect and owner token; an instance owned by another connection or bound
+to a stale dialect is rejected. Bound instances are tracked weakly;
+builders never retain a strong connection reference. A derived source
+requires exact instance identity between inner and outer Handles.
+
+Reconnect rebinds every live producer instance to the rebuilt dialect
+inside the guarded transition (§5.4). Rebinding re-derives
+dialect-dependent quoting for whatever was not explicitly
+constructor-supplied. The per-class cache is deliberately not cleared, so
+literal expressions retaining their owning producer survive a reconnect; a
+producer still bound to a stale dialect is rejected on next use.
+
+An ORM-level blessed default is a prototype: each connection receives a
+copy — unbound, plain data recursively isolated, blessed values shared
+(shared values must be immutable unless the producer's connection-copy hook
+isolates them).
+
+### 10.5 The producer family
+
+| Producer | Contract |
+|---|---|
+| **`Internal`** (default) | Maintained in-tree engine derived from SQL::Abstract 2.000001 (exact source/license provenance, upstream core tests, and differential fixtures retained) with ExtraClauses full-statement structures built in, plus the QuickORM extension, projection, literal-expression, and semantic-JSON roles. Compatibility is deliberately limited to documented SQL::Abstract core construction/condition/ordering/quoting/CRUD/value/bind behavior; external SQLA plugins, lazy statement parts, DBIx::Class-private integration, 1.x subclass-hook rewiring, and undocumented object layout are excluded and tested as such. Dispatch tables are private, not an extension API. Owns semantic JSON values/extraction/text-extraction/path-existence — dialects render those nodes or reject them before SQL is returned; JSON path steps distinguish `{key => "0"}` from `{index => 0}` with digit-only shorthand meaning index; containment is enabled only where fixtures establish compatible native semantics. Builds conflict targets, conflict assignments, and RETURNING through its full-statement structures (structural upsert; key-only inserts get a no-op assignment so RETURNING still yields a row). |
+| **`SQLAbstractPlus`** | The external SQL::Abstract engine plus the same QuickORM extension and projection roles. The migration choice for existing SQL::Abstract users. |
+| **`SQLAbstract`** (narrow) | Native SQL::Abstract condition/ordering for single-table CRUD only. Asserts a plain table source; rejects limit/offset/distinct, literal writes, structural sources, count, upsert, and projection rendering — deliberately, so future native SQL::Abstract capabilities can be adopted without changing SQLAbstractPlus semantics. Siblings with SQLAbstractPlus over a private adapter. |
+| **`LiteralSQL`** | Trusted-fragment producer. Caller SQL is never parsed, rewritten, or identifier-translated; placeholder types are never inferred; no injection protection exists for trusted text. Structural writes translate and quote identifiers mechanically; conditions remain trusted text. Composition preserves structured bind provenance so raw values are never reclassified. Supports the structural/derived/count/upsert/literal-expression extensions but deliberately not projections (opaque result shapes) and returns no CAS guard analysis. |
+
+Reusable feature roles implement structural Join/LiteralSource rendering,
+same-producer derived Handles, generated SELECT projections, semantic
+count, and dialect-assisted upsert (the upsert role may extend an insert
+envelope for producers whose contract is mechanical composition). A custom
+producer may consume all, a subset, implement equivalents, or croak.
+
+### 10.6 Projection rendering and fetch translation
+
+Producers composing the projection role (Internal, SQLAbstractPlus) render
+each known projection record from its physical expression with a stable
+ORM-facing alias whenever qualification or renaming requires one; joined
+outputs get `alias.orm_field` labels; derived sources qualify with the
+subquery alias; opaque records pass through in producer language. Every
+fetch then passes through `qorm_row_to_orm` — an idempotent db→ORM key
+translation (skipped when the source has no aliases; a collision croaks
+rather than dropping a value).
+
+### 10.7 Debug validation
+
+Envelope validation is controlled by the immutable per-Connection `debug`
+boolean (§4.5) and is **observational**: for valid work it invokes the same
+producer operation once, passes through the exact envelope, executes the
+same database path, and adds no lazy work, caches, retained references,
+mutation, or alternate implementations — only scrutiny, promised warnings,
+and earlier errors. The non-overridable central validator accepts only
+plain untied containers, defined scalar SQL, unique positive bind
+positions, arrayref `bind_args`, and rejects the reserved `sent_value`
+key. The public `qorm_validate_envelope` method serves producer tests and
+conformance tools.
+
+### 10.8 Structured literals and bind carriers
+
+- `LiteralExpression` — an immutable producer-owned trusted SQL value
+  created by `$builder->literal(sql => ..., binds => ...)`; only the exact
+  creating producer instance may render it.
+- `CriterionBind` — carries a mandatory criterion's value, representation
+  (`ordinary`|`raw`), and bind args through the engine; unwrapped into
+  typed binds at normalization.
+- `EmbeddedBind` — carries a complete bind spec through the engine while
+  embedding derived queries or structured literals, restored verbatim at
+  the new placeholder position.
+- `SemanticBind` — the Internal engine's marker for JSON-operation binds.
+
+## 11. The query pipeline
+
+### 11.1 Handles are immutable
+
+`new()`, `handle()`, and `clone()` are interchangeable constructors on the
+class or an instance. Two families of builder methods return a **new**
+Handle, and every one croaks in void context:
+
+- **Immutators:** `sync`, `async`, `aside`, `forked`, `auto_refresh`,
+  `no_auto_refresh`, `data_only`, `distinct`, `all_fields`, `and`, `or`,
+  and the join constructors.
+- **Immucessors** (current value with no args, clone with args):
+  `sql_builder`, `connection`, `source`, `row`, `rows_as`, `iterators_as`,
+  `fields`, `omit`, `limit`, `offset`, `where`, `target`, `order_by`,
+  `subquery_alias`.
+
+Construction parses positional arguments by role: Source / SQLBuilder /
+Connection / Row objects; hashref = where; arrayref = order_by; integer
+string = limit; any other string = table name resolved through the
+connection. **A digit-only string is consumed as the LIMIT before
+table-name deferral**, which makes digit-only Schema keys positionally
+unaddressable (§2.2, §21). Unknown flags and named arguments croak;
+constructor keys validate against the nearest HashBase attribute metadata
+so subclasses that add only methods keep working. Fresh construction runs
+Mixin `init`; cloning runs `reinit` (§15.3).
+
+Normalization: exactly one execution mode may be set; a bound Row must
+belong to the same connection and Row source; `row` and `where` clear each
+other (a Handle is bound to a Row or to criteria, never both — nothing
+ever derives a Row from a WHERE); the default field list and the `all_fields`
+list are **copied** out of the source's memoized lists (a join builds a fresh
+list per call and needs no copy); `fields` replaces that list when given an
+arrayref and appends to it when given bare names, where appending a name the
+list already carries is a no-op (first occurrence wins, order preserved);
+`omit` reconciles into `fields` (omitting a primary-key field croaks, and
+reconciliation adds primary-key fields back to a partial `fields` list;
+`omit` on a non-enumerable `['*']` shape croaks). Both `fields` and `omit`
+name columns in either spelling: membership and omission compare the
+canonical ORM name, so a column's physical name addresses it exactly as its
+ORM name does. `rows_as`/`iterators_as`
+are immutable Handle state traveling through immucessors; a Row-bound
+Handle's row class is the bound Row's facade class.
+
+Internal per-statement atomicity is not caller-configurable: multi-step
+synchronous operations use a non-optional internal managed transaction
+(there is no `internal_transactions` knob).
+
+The structured query surface is `where`, `order_by`, `limit`, `offset`,
+`distinct`; there is deliberately no GROUP BY or HAVING vocabulary —
+aggregate shapes beyond `count` use literal SQL producers/expressions.
+
+### 11.2 Reads
+
+- `one` — at most one row; more than one croaks (the statement layer
+  finalizes before throwing so execution slots are always released);
+  zero → undef.
+- `first` / `any` — first row, no arity check; zero → undef.
+- `all` — every row as a list; croaks on non-sync handles (use
+  `iterator`).
+- `iterator` — the only async-capable bulk read (§17). `iterate($cb)` —
+  sync only.
+- `count` — sync only; requires a producer implementing semantic count.
+  For a join, or with `distinct`, counts distinct primary-source primary
+  keys so one-to-many joins do not inflate; undef when no row.
+- `by_id($id)` / `by_ids(@ids)` — primary-key lookup replacing any
+  existing condition, bound Row, or relationship scope. A scalar id
+  requires a single-column key; an arrayref must match key arity; a
+  hashref must contain every key field — key entries become mandatory
+  criteria and extra entries remain producer language (their presence
+  bypasses the row cache). A fully cached identity needs no query.
+- `vivify(\%data)` — §12.8.
+
+In `data_only` mode every read returns plain hashrefs; it may select an
+intentionally partial field list because it constructs and caches nothing.
+
+### 11.3 Writes
+
+`insert` / `insert_and_refresh`, `upsert` / `upsert_and_refresh`,
+`update`, `delete`, `cas` (§11.4). Common rules:
+
+- Non-writable sources are rejected before SQL. `data_only`, `limit`,
+  `offset`, `order_by`, and `distinct` are rejected for writes.
+- Keys naming database-generated columns are silently dropped from INSERT
+  column lists, conflict-update clauses, and UPDATE change sets (the
+  column stays readable); if filtering leaves nothing to write, the
+  operation croaks.
+- `insert` applies declared `perl_default` values. A non-RETURNING dialect
+  with a multi-column auto-generated primary key croaks.
+- Refresh-after-write uses RETURNING when the dialect supports and trusts
+  it (§7.3); otherwise a synchronous handle wraps write+refresh in one
+  managed internal transaction. Async/aside/forked handles refresh at
+  materialization, outside any shared transaction.
+- Literal SQL write values are computed by the database; when writing a
+  specific Row they are read back (RETURNING when trusted, else refresh)
+  so cached state reflects them. Bulk literal updates do not refresh
+  loaded Rows.
+- Bulk update/delete that must maintain the row cache runs sync
+  (SELECT-then-write inside an internal transaction) and croaks on
+  non-sync handles; a forked delete requires a specific row.
+- Upsert computes `stored_clear` for untrusted volatile fields rather than
+  trusting the write's echo (§7.3). Insert/upsert reject unrelated `where`
+  state or mandatory criteria rather than silently discarding them.
+
+### 11.4 Compare-and-set
+
+`cas($input, \%changes)` writes only while a set of guard values still
+match, as one UPDATE with primary-key and guard criteria, and **never
+throws merely because the guard failed to match**. It returns a
+`DBIx::QuickORM::CAS::Result` (`won` / `lost` / `unknown`, `count`,
+`state`), boolean-true only on a win. The Handle must already carry a Row
+or a `where`; `$input` supplies the other half.
+
+- The guard derives from the bound Row's stored values (optionally
+  restricted to named fields) or an explicit `where`; guard derivation is
+  producer-owned (`qorm_analyze_guard`, advisory). CAS never guards from
+  pending values.
+- Field-list CAS deliberately uses the closest already-materialized
+  trusted raw observation and does not re-query merely because a scope
+  boundary was crossed (§12.4).
+- `unknown` distinguishes a driver that cannot report an affected count
+  from a genuine loss (`cas_count_reliable`); a warning fires when no
+  guard column actually receives a differing value (two concurrent writers
+  could both "win"). A multi-row win croaks.
+- On a win, stored state advances (a literal change value is read back by
+  refresh — CAS cannot use RETURNING); unrelated pending fields survive.
+  On a loss, observed guard fields are invalidated; stale ancestor fields
+  are never relabeled as current observations. Real database errors still
+  propagate as exceptions.
+- Async/aside CAS results start pending: `ready` polls without blocking
+  (but reaps the statement, surfacing real errors); other methods resolve
+  once, blocking if needed. Forked CAS is unsupported.
+
+### 11.5 Row-bound identity preflight and snapshots
+
+A Handle bound to a Row must have a **managed Row with an established
+primary-key identity**. Reads, counts, updates, deletes, and embedding the
+Handle as a derived source (§8.4, which builds the same identity criteria)
+all preflight this before any SQL is constructed or executed:
+
+- a Row-bound operation on a source without a primary key croaks;
+- a detached snapshot croaks ("never had a managed, established
+  identity");
+- a managed Row without a complete valid raw primary key croaks, naming
+  the operation.
+
+No query is issued, no query hook fires, and the database is untouched on
+rejection. Diagnostics are public and operation-specific; identical misuse
+yields identical diagnostics regardless of operation, with the identity
+preflight in a uniform order relative to the process/async guards.
+Internal statement-construction parameter validation is never the
+diagnostic a user sees.
+
+When a Row-bound statement is built, the Handle **freezes** the exact
+`RowIdentity` cell and raw primary-key tuple used to build its criteria
+and transports them immutably on the statement handle, through sync,
+iterator, async, aside, and fork execution alike. Materialization
+validates the snapshot against live state and rejects: a snapshot cell
+that no longer matches the bound Row's cell; a visible state that is
+invalid ("became invalid before its result was materialized"); an identity
+rekeyed after launch; or fetched data carrying a different primary-key
+value. Partial projections complete from the established key. The system
+never combines an old query result with later mutable Row state — the
+snapshot is correctness machinery, and reconstructing identity from
+mutable Row state at materialization time is explicitly rejected.
+
+### 11.6 Joins from Handles
+
+The join constructors compose a `Join` source (§8.2) and return a Handle
+over it. Join results fracture into per-component rows (§12.11).
+
+### 11.7 Relationship handles
+
+Link traversal from a Row (`follow`, `obtain`, `siblings`,
+`insert_related` — §12.10) produces Handles carrying a frozen relationship
+scope: frozen read criteria, the ordered local/target column pairs, and —
+only for a stored Row with no pending link field — a raw stored write
+snapshot. The derived Handle retains that Row strongly. Reads keep their
+frozen meaning across scope boundaries (the predicate is captured at
+construction, not rebuilt from another scope).
+
+A relationship-scoped `insert` materializes the frozen raw stored link
+values into the target columns only when: the source Row is still stored,
+current local RowState agrees with the snapshot, no local link value is
+pending, no target key was caller-supplied, and no target link column is
+database-generated. It applies them before Perl defaults; every ambiguous
+case rejects. Pending link fields keep the read usable but make the scope
+permanently non-insertable until discard/rollback restores an originally
+safe scope whose confirmed value again matches (a local RowState
+comparison, not a database concurrency check). `upsert` and `vivify` are
+rejected through a relationship handle; `insert_related` is the
+convenience spelling of `follow($link)->insert($data)`.
+
+## 12. The Row model
+
+### 12.1 Canonical identity cells and public facades
+
+Deduplication and transaction scope do not make any public Row object
+canonical. The canonical unit is an internal `RowIdentity` **cell**: at
+most one live cell per database identity per connection epoch (with dedup
+on). Any number of public Row facades — including facades of different
+generated classes — may reference the same cell.
+
+- A cell owns connection/source/lineage/epoch coordinates and an opaque
+  comparison token (an inert reference retaining nothing).
+  `$row->row_identity` returns the token; equal tokens mean the same live
+  cell. **Facade reference equality is never a Row identity test.**
+- A cell is either **managed** (lineage in a connection epoch; RowScope
+  owns its mutable state) or **detached** (owns one immutable RowState; no
+  lineage) — exactly one of the two.
+- Rekeying (primary-key change) moves the identity index entry; it never
+  replaces the cell. Deferred-constraint key swaps may transiently
+  displace entries; merge preflight validates final identities (§12.4).
+- A facade holds only its cell reference plus facade-local Mixin
+  attributes, which never enter the shared cell or scoped state.
+
+### 12.2 RowState: observations and proposals
+
+A `RowState` keeps, for one row in one scope:
+
+| Slot | Meaning |
+|---|---|
+| `stored` | Raw database-format values observed from the database (exact bytes DBI returned, or the exact value sent/returned by a completed write). |
+| `complete` | Exactly which fields the stored observation represents. |
+| `inflated` | Sparse typed-value cache over stored values. |
+| `pending_raw` | Authoritative database-format snapshots of unsaved proposals. |
+| `pending_inflated` | Disposable typed cache for pending raw values. |
+| `pending_literal` | SQL literal proposals (mutually exclusive with pending raw/inflated per field). |
+| `pending_basis` | The stored existence/value each pending field was proposed against. |
+| `desync` | Pending fields whose stored basis changed underneath them. |
+| `invalid` | Invalidation reason, when any (validity is defined-ness — a falsey reason still invalidates). |
+
+Rules:
+
+- Observations (`observe`) clear invalidity, evict only stale typed cache
+  entries (typed comparison via `qorm_compare`, else affinity comparison;
+  a missing field is not undef; identical refreshes and pending-only
+  changes keep their inflations), and re-evaluate desync per pending
+  field. Replacing observations make the field set exact; extending ones
+  grow it.
+- Reading an inflated value never mutates `stored`. Deflation happens once
+  when a typed value is staged, making `pending_raw` the authoritative
+  write snapshot; mutating a reference returned from a pending-inflated
+  cache does not rewrite it — reassign the field. Mutable inputs are
+  snapshotted so later caller mutation cannot alter the promised write.
+- **Stored-clear is explicit.** Distrusted fields (volatile columns after
+  an untrusted write) are forgotten only by an explicit `clear_stored`
+  driven by the write path; nothing infers distrust. A per-field clear
+  evicts the named inflations, survives commit folds until it reaches the
+  lower stored value, is superseded by a later fetched value, and never
+  clears a primary key.
+- Cross-scope copies are deep clones; mutable typed values never cross a
+  scope boundary by reference. Public map readers return copies.
+- Pending precedence when reading: literal, then pending raw/inflated,
+  then stored.
+
+### 12.3 Value classification
+
+`field($name => $value)` classifies before staging:
+
+- A SQL-literal-shaped value (§1.3) is ambiguous through `field` and
+  croaks, demanding `literal_field`/`raw_field`/`inflated_field` — even on
+  an untyped field.
+- A blessed value on a typed field is inflated; `undef` is raw (SQL NULL).
+- Any other typed value asks the type's `qorm_value_type`; a type that
+  cannot tell croaks and demands an explicit accessor.
+- An unambiguous untyped value is raw. (A blessed raw-value wrapper is
+  recognized before the untyped shortcut, so `RAW($x)` on an untyped
+  column stays a raw bind — §14.4.)
+
+Staging is atomic: every field is validated and classified before any is
+staged, so a croak never leaves a partial proposal. `literal_field`
+accepts a plain string or scalar ref of SQL, optional binds (producing the
+`[\'sql ?', @binds]` form), or a producer-owned literal expression (which
+carries its own binds; passing extra binds croaks). Setting a
+database-generated column croaks. Pending edits are transactional: they
+live in the scope's state and follow commit/rollback (§12.4).
+
+### 12.4 RowScope
+
+`RowScope` instances form a stack owned by the Connection, paired
+one-to-one with transaction boundaries: a permanent `base` scope per
+epoch, then `root`/`savepoint`/`joined` (and ORM-`internal`) child scopes.
+The Connection strongly owns the active stack; parent links, lineage
+indexes, and identity entries are weak, so state stays alive only while a
+facade or active operation references its cell. A child scope cannot
+change `dedup`/`cache` policy, connection, or epoch.
+
+**Connection epochs.** Releasing the primary handle, quarantining after an
+unknown root outcome, and reconnecting advance the epoch and install a
+fresh base scope. Identity keys include the epoch, so no Row retained
+across an epoch boundary can observe data through a later handle;
+operations through a stale scope are rejected.
+
+**Two deliberately distinct state-resolution policies**, both owned by
+RowScope (callers never reimplement ancestor walks):
+
+- `visible_state_for` — strict visibility for immutable launched
+  statements: the scope's own state, else the nearest ancestor state
+  unless any intervening scope's invalidation hides it (invalidation
+  barriers hide ancestor state).
+- `recoverable_state_for` — recovery for direct internal re-query: a
+  current invalid state is a barrier, but when the current scope has no
+  state at all, an older valid ancestor observation may be recovered even
+  past an invalid nearer ancestor (required after a transaction
+  invalidates a nearer observation).
+
+Statements carrying a launch snapshot resolve with the visibility policy;
+snapshot-less internal recovery uses the recovery policy. Collapsing the
+two into one policy is not behaviorally valid.
+
+**First use in a child scope:**
+
+- Root scopes never inherit: first ordinary use of a pre-existing lineage
+  re-queries the database by the nearest valid ancestor's primary key
+  (base data is a locator and comparison basis, not a root observation —
+  even when base has pending data; the child receives an independently
+  owned copy of the proposal, and a changed fetched basis marks desync).
+  A row that no longer exists is invalidated.
+- Savepoint/joined scopes lazily copy the nearest safe ancestor state
+  (independently owned); a child query may replace it with a more complete
+  observation.
+- Field-list CAS is the deliberate exception (§11.4).
+
+**Invalidation** has three granularities (`invalidate_key`,
+`invalidate_source`, `invalidate_all`): scope-local tombstones that reach
+the parent only on commit; rollback discards them. Source and global
+invalidation reach existing local and ancestor identities, including
+identities the child had not yet created state for. `retire_source` is
+different — structural, non-scoped, completing even in rollback-only
+scopes (§7.8).
+
+**Merge is preflighted.** `prepare_merge` validates and captures a
+complete plan — state replacements, compact identity effects,
+invalidations — without altering either scope. `finish_commit($plan)`
+applies it only after the database boundary succeeds, in a fixed order.
+The identity plan simulates every detach, tombstone, and install against a
+copy of the parent map, deferring collision checks until vacated keys are
+detached (permitting key swaps) while still rejecting two live cells
+claiming one identity. `finish_rollback`/`finish_unknown` close without
+merging. Successful child state **replaces** parent state exactly: parent
+fields absent from the child are cleared, new child fields are added,
+read-only observations merge too — publishing this connection's latest
+observation without creating mixed-freshness state.
+
+**Query birth scopes.** Every statement and iterator records a weak birth
+RowScope and epoch. Results always materialize into the birth scope, not
+whichever scope is current at consumption; consumption fails if the birth
+scope closed or the epoch changed. Sync and native-async queries are born
+in the current scope; aside and forked queries are born in the **base**
+scope and may coexist with a transaction without joining it. A base-born
+iterator carried into a root transaction still materializes into base;
+later ordinary use of those Rows performs the root-first-use query.
+Consuming any result requires an active managed root to remain
+committable: a rollback-only root rejects every statement and iterator
+(including base-born ones) until it is rolled back, after which the
+surviving base scope resumes.
+
+### 12.5 IdentityMap, dedup, and cache
+
+`IdentityMap` keys entries by epoch, source class, exact source object,
+primary-key arity, and length-prefixed key bytes — binary-safe and
+composite-boundary-safe, keyed by object identity, never by name. The map
+holds strong source references keyed by refaddr (dropped only at
+`purge_source`) so an address cannot be recycled while entries reference
+it. Entries are weak; a **tombstone** is stored separately and stays
+distinguishable from a collected weak entry (statuses: `live`, `dead`,
+`tombstone`, `missing`). Installing over a different live cell is an
+error; tombstones revive only with an explicit flag. Every mutating
+operation has an `assert_*` validation twin so merges can be preflighted.
+
+Two independent per-connection booleans, fixed at connect and immutable
+down the scope chain (both default on; `cache` requires `dedup`):
+
+- `dedup` — database identities resolve to one live cell; off means every
+  fetch gets a fresh cell.
+- `cache` — an adequate observation may satisfy a read without SQL. A
+  cache hit requires a live cell with valid stored state in a materialized
+  scope (savepoint/joined scopes may lazily inherit first) and can return
+  a facade of the requested class without SQL. Cache placement and
+  identity always use the effective row source (§8.5).
+
+`$con->invalidate_rows($source[, $pk])` and `$con->clear_row_cache`
+invalidate at source/identity/connection granularity as scoped effects
+(§12.4). Even with dedup off, `P()` on an existing Row creates another
+facade over that Row's same cell.
+
+### 12.6 Materialization
+
+`Connection::Rows` is the sole materializer — the only place public Rows
+are constructed. Connection's `_row_select` / `_row_insert` /
+`_row_update` / `_row_delete` / `_row_vivify` delegate to it. It holds no
+second cache and no second state stack.
+
+`select` materializes fetched raw data: a join source produces a
+`Join::Row`; an explicitly detached request produces a detached snapshot;
+a Row-bound query validates its frozen snapshot (§11.5), resolves the
+basis state through the appropriate scope policy, and completes or rejects
+the result; an unbound query derives the key from fetched data (no
+complete key → detached snapshot); otherwise the identity is looked up or
+a fresh cell created, the observation applied, and the identity
+registered. Cache hits construct the Handle-requested facade class rather
+than returning an arbitrary earlier facade. `insert`/`update` apply
+confirmed write observations from the recorded `sent_value` bind data
+(never from inflated inputs), clear superseded proposals, apply explicit
+stored-clears, and maintain identity (moving it on rekey).
+
+**Construction ordering is a contract.** Fresh SELECT, returned-write,
+detached, `vivify`, and clone construction all stage their defining Row
+data **before** Mixin `init` runs, so `init` always sees a usable facade.
+Clone construction removes primary keys and applies caller overrides
+before `init`. Generated Row/JoinRow classes croak on direct `new`.
+Recomposition (instance `P()`) creates a new facade of the target class
+over the same cell, copying facade-local attributes, and runs `recompose`.
+
+Facade staleness: any use re-validates that its state matches the current
+transaction stack, its source is not retired, its connection is alive, and
+its epoch is current; violations croak.
+
+### 12.7 Delete lifecycle and tombstones
+
+Row-bound delete preflights identity (§11.5), executes (using DELETE
+RETURNING for the key when supported and cacheable), then publishes. The
+primary key for cache maintenance comes from RETURNING data, the known old
+key, or the bound row's state; when none is resolvable the delete stands
+and no cache entry is touched.
+
+Publication for an **unbound** delete that matched a cached identity is
+fixed-order:
+
+1. Resolve or install the facade's **pre-delete** RowState — when a child
+   scope finds the identity's state in an ancestor, it copies the full
+   valid ancestor observation, never an empty state or a bare proposal.
+2. Run deferred Mixin `init` while the facade is still valid and readable.
+3. **Unconditionally** invalidate the state ("row was deleted") and
+   tombstone the identity in the scope.
+
+A throwing Mixin callback is captured until invalidation and tombstoning
+finish, then rethrown — it can never hide the confirmed database outcome
+or leave a phantom cache entry. `init` never runs on a deletion tombstone,
+and an invalid Row is never a construction seam. A local tombstone stops
+ancestor identity lookup and is distinct from a garbage-collected weak
+entry.
+
+### 12.8 vivify
+
+`vivify(\%data)` is a find-or-create *primitive*, named for Perl's
+autovivification: it hands the caller a row object before it is known
+whether the row is stored. It issues no SQL. On a complete-primary-key
+cache hit the existing Row wins and supplied data is **not** applied; when
+that would drop a differing non-key value, a warning names the fields and
+points at `find_or_insert`/`update_or_insert`/`update`. Otherwise it
+constructs an identity-less managed Row with the supplied values pending.
+It never guarantees database existence — reconcile later via
+`save`/`refresh`/`upsert`.
+
+### 12.9 Detached snapshots
+
+Produced by: results lacking a complete raw primary key, opaque/incomplete
+projections, write observations without a returned key, and explicit
+`$row->snapshot` (same facade class; idempotent on an already-detached
+Row; croaks with pending SQL-literal fields — unresolved literals cannot
+be snapshotted). A detached cell owns its immutable state; detached rows
+never enter the identity map, reject every write, read missing fields as
+undef rather than fetching, and permit link traversal only through fields
+that were actually fetched.
+
+### 12.10 Row operations
+
+`Role::Row` supplies the shared operation surface over the state and
+field accessors; `DBIx::QuickORM::Row` sets `track_desync` true.
+
+- Value views: `field` / `inflated_field` / `raw_field` / `literal_field`;
+  hash views `fields` (pending merged over stored, without masking staged
+  NULLs), `raw_fields`, `stored_*`, `pending_*`. `field`/`raw_field` fetch
+  a missing stored field by primary key on demand; view-specific
+  accessors never fetch. A fetch discovering the row is gone invalidates
+  it and croaks.
+- `insert` requires an unstored Row with pending data (croaks with "no
+  data to write" otherwise); `save` requires a stored Row (PK and sync
+  checked; no-op with nothing pending); `insert_or_save` dispatches;
+  `update(\%changes)` stages then saves, rejecting unknown and generated
+  fields.
+- **Desync:** a refresh that changes stored values under pending changes
+  marks those fields desynced; saving a desynced Row croaks by default.
+  Updating a field clears that field's desync (an update is an explicit
+  overwrite); a different still-desynced field still croaks. Remedies:
+  `discard` (drop pending + desync), `force_sync` (clear desync),
+  `check_sync`.
+- `refresh` re-reads (gone → invalidate + croak); `invalidate` forgets
+  cached identity/state as a scoped effect (commit promotes, rollback
+  discards); `delete` (§12.7); `cas` (§11.4); `snapshot` (§12.9);
+  `clone` (via `Rows::clone_row` — strips the primary key, applies
+  overrides, then `init`); plus primary-key helpers, `handle`, `display`,
+  `P`, `RAW`, `row_identity`.
+- Relationships: `follow($link)` (Handle, frozen scope — §11.7),
+  `obtain($link)` (`follow` + `one` for a unique link; croaks
+  non-unique), `insert_related`, `siblings`.
+
+### 12.11 Join rows
+
+`Join::Row` implements the distinct `Role::JoinRow`, not `Role::Row`. It
+fractures a flat join result into per-alias sub-rows through the normal
+materializer — sub-rows are ordinary managed/detached Rows with their
+normal source classes and Mixins, sharing the standard identity machinery;
+the JoinRow itself has no row state and no identity cell. All-NULL outer
+components are dropped and read as undef. Field access uses `alias.field`;
+unknown aliases croak. Bulk predicates aggregate; `save` runs parent-first
+by foreign-key order, `delete` reversed; `update`, `insert`, and link
+traversal croak on the JoinRow (use the sub-rows). JoinRow classes are
+selected before construction (class `P()` only).
+
+## 13. Transactions
+
+### 13.1 Boundaries
+
+`$con->txn` (alias `transaction`) starts a managed boundary. With an
+action coderef, normal return commits and an exception rolls back (the
+facade is the action's only argument; the thrown body error is recorded,
+then finalization runs). Without one, the returned
+`Connection::Transaction` facade stays active until `commit` /
+`rollback($reason)` (`abort` is an alias). Boundaries close strictly LIFO;
+the facade must be the innermost active transaction for
+commit/rollback/`dbh_call` and croaks once complete.
+
+Accepted parameters, exactly: `action`, `internal`, `verbose`, the local
+callbacks `on_success` / `on_failure` / `on_completion`, and the durable
+callbacks `after_commit` / `after_rollback` / `after_completion`. A root
+transaction croaks if an unmanaged database transaction is already open.
+An active primary-connection native-async query blocks transaction start
+and close; aside and forked queries do not. Nesting follows the dialect's
+`nested_txn_mode` (§6.1): `savepoint` creates a generated
+`SAVEPOINT_<pid>_<counter>`; `join_doom_parent` joins the parent logically
+with no database boundary — a joined child that fails before database
+work may be discarded, while failure or rollback after work makes the
+root rollback-only (propagating through joined ancestors); `unsupported`
+rejects nesting before SQL. Every boundary pairs with exactly one
+RowScope (§12.4). ORM multi-statement maintenance uses a normal managed
+internal boundary (root outside a transaction, else savepoint/joined).
+
+A facade that falls out of scope still active is finalized on the
+rollback path with a warning. Destroying an outer facade while a child
+remains active dooms the root; abandoned dead facades at the top of the
+stack are unwound scope-by-scope in order after the descendant finishes,
+each rolled back with a warning naming where it started.
+Destructor-driven out-of-order finalization never resolves the wrong
+boundary.
+
+`in_txn` reports the current managed facade, else the dialect's raw
+transaction state; `current_txn` returns the innermost managed facade.
+
+### 13.2 Alignment, outcomes, and ordering
+
+Before any managed database operation, the Connection asserts that the
+managed stack and the database's transaction state agree: a database
+transaction with no managed scope is external and croaks; a managed scope
+with no database transaction dooms the managed root; a rollback-only root
+rejects further work.
+
+Finalization is a one-shot, LIFO-claimed pipeline, recoverable until it
+succeeds (a guard failure leaves the transaction fully recoverable —
+still on the stack, still resolvable):
+
+1. validate facade/stack ownership and database alignment;
+2. classify intent (body success minus explicit abort = commit; an
+   alignment check that cannot confirm an open transaction degrades to
+   **unknown**; rollback-only downgrades commit to rollback; commit
+   preflights the RowScope merge, and a preflight failure converts to
+   rollback);
+3. resolve the database boundary (a failed root commit attempts a
+   recovery rollback — only a successful recovery classifies as confirmed
+   rollback; otherwise unknown);
+4. apply scope outcome (merge exactly on confirmed commit; discard on
+   confirmed rollback; never merge on unknown);
+5. pop both stacks and perform transaction-local schema cleanup (a cleanup
+   failure is recorded exactly, tagged `cleanup`, and never rewrites the
+   already-confirmed database outcome the facade keeps reporting);
+6. deliver callbacks.
+
+**Row state is published only after the database boundary succeeds.** An
+unknown nested outcome dooms the root; an unknown root outcome
+quarantines and advances the Row epoch (the client cannot safely claim
+what the database retained). Error delivery rethrows a single error
+exactly; multiple errors aggregate (§18.4).
+
+### 13.3 Callbacks
+
+Local `on_success`/`on_failure`/`on_completion` queues belong to one
+facade and run after that boundary's outcome and RowScope resolution
+(`on_completion` also runs for unknown); the `add_*_callback` names are
+aliases. Durable `after_commit`/`after_rollback`/`after_completion`
+queues promote only through successfully committed children — any other
+outcome discards them — and run at the root after its confirmed outcome.
+There are no relative parent/root callback parameters. Additional
+callbacks may be added while a facade is active.
+
+### 13.4 External SQL and invalidation
+
+Raw DBI transaction control is unsupported; alignment checks detect it
+where possible (§13.2), and external interference makes the managed root
+rollback-only (already-local Row inspection may continue — it performs no
+database operation). Raw writes cannot be detected: callers use
+`Row::invalidate`, `invalidate_rows`, or `clear_row_cache` (§12.5).
+
+## 14. The type system
+
+### 14.1 Placement
+
+Types are ordinary classes consuming `Role::Type`. **A type's package name
+is not behavioral metadata**: resolution may use any namespace (short
+names under `DBIx::QuickORM::Type::`, `+` for exact), and what a type *is*
+— in particular whether it may serve as a column type — is something the
+type declares about itself. Raw values are an ordinary type under the same
+namespace, not a special case; nothing in the SQL, dialect, or DBI layers
+tests for the class by name.
+
+### 14.2 The contract
+
+`qorm_inflate` (raw → Perl), `qorm_deflate` (Perl → database form),
+`qorm_compare($a, $b)` (**equality**: true when the values are the same —
+never a three-way comparator; a comparator-style return would invert
+desync detection), `qorm_affinity(%params)`, `qorm_sql_type($dialect)`
+(reserved: shipped types implement it, the ORM does not currently call
+it), `qorm_value_type` (classify a caller value as `raw`/`inflated`/undef
+= cannot tell; consulted only for defined, unblessed, non-literal values;
+defaults to undef), `qorm_valid_as_column_type` (defaults true),
+`qorm_register_type($types, $affinities)` (autotype participation; the
+default croaks). The role documents but deliberately does not `requires`
+this contract, because a legitimate per-value type implements only part of
+it; the enforced parts are the two predicates.
+
+Inflate/deflate/classify accept a flexible argument list normalized
+(`parse_conflate_args`) to `value`, `class`, `affinity`, `field`,
+`source`, `dialect` — both `$Type->qorm_inflate($raw)` and instance calls
+work; affinity derives from source/field/dialect when absent; a missing
+`value` croaks. The Row layer supplies the full context for every
+conflation.
+
+### 14.3 Column types versus per-value types
+
+`qorm_valid_as_column_type` is the single distinguishing predicate,
+enforced in one shared assertion (`Util::Type`) used by every path a type
+can enter a schema: `quick(auto_types)`, `autotype`, positional `column`
+arguments, the `type` declaration, `Column` construction, `Autofill`
+construction, and per-column autotype matching. A per-value type is
+rejected with a pointer at the raw-value helpers and is additionally kept
+out of autotype by the croaking `qorm_register_type` default.
+
+### 14.4 Raw values
+
+A raw value is a `DBIx::QuickORM::Type::Raw` — a blessed scalar reference
+wrapping one already-deflated value, implementing an identity
+`qorm_deflate` and `qorm_valid_as_column_type` false. Construction
+converges on one **idempotent** function:
+
+- `raw($value)` — importable from `Type::Raw`; wrapping an existing raw
+  value returns it unchanged.
+- `$object->RAW($value)` — from `Role::RawValueFactory`, composed by ORM,
+  Connection, Handle, `Role::Row`, and `Role::JoinRow`; delegates to the
+  idempotent function and shifts its invocant unconditionally.
+- `Type::Raw->new($value)` — the low-level constructor; wraps
+  unconditionally (not idempotent) and is not the write-path spelling.
+
+**A raw value is always a bind, never a literal**: the SQL-literal shape
+test matches only unblessed references or producer-owned literal objects,
+and bind deflation dispatches per-value type first, then column type, then
+pass-through. The point is that deflation is not idempotent for every type
+(re-deflating stored JSON would double-encode); the wrapper lets an
+already-deflated value skip the column deflator exactly once, and the
+exact sent value — not the wrapper — is recorded back into stored state.
+Raw wrappers are recognized on both typed and untyped fields (§12.3), and
+the write path uses the idempotent constructor so a value can never be
+double-wrapped.
+
+Raw primary-key tuples are validated everywhere by the single shared
+predicate `Util::valid_raw_primary_key` (nonempty tuple of defined plain
+scalars) — Handle preflight, statement validation, RowScope, Connection,
+and materialization alike.
+
+### 14.5 Affinity
+
+Exactly four affinities: `string`, `numeric`, `binary`, `boolean` (date
+and time types map to `string`; there is no temporal affinity). Affinity
+drives untyped comparison (`boolean` compares truthiness with undef as
+false; `string`/`binary` use `eq`; `numeric` uses `==`; undef-vs-defined
+is always unequal), binary bind quoting, autotype matcher scoping, and
+projection compatibility. Resolution for an introspected column: static
+SQL-type-name map (lowercased; size suffix and `tiny`/`medium`/`big`/
+`long`/`var` prefixes stripped on retry) → the driver's type catalog →
+dialect-native hooks (e.g. PostgreSQL enums) → warn-once `string`
+fallback; results are cached. For a declared column: explicit affinity,
+then raw-SQL-type derivation, then the type object's answer.
+
+### 14.6 Bundled types
+
+- **JSON** — canonical (stable-key-order) encoding; classifies non-literal
+  references as inflated and scalars as ambiguous; compares by canonical
+  re-encoding; prefers `jsonb`/`json` then `longtext`/`text`; registers
+  the json SQL types and json-named string columns.
+- **UUID** — canonical lowercase hyphenated inflation; deflates to string
+  or packed 16 bytes by affinity (string forms inflated, packed raw);
+  `new` mints v7; native `uuid` or `VARCHAR(36)`; registers the uuid type
+  plus name matches on both affinities.
+- **DateTime** — inflates to a lazy mask around `DateTime`
+  (`Util::Mask`): the object is not built until a real method call;
+  stringification always returns the original database string without
+  building; deflating a never-built mask returns the stored string with
+  no parse; real objects format through the dialect's
+  `datetime_formatter`. Classifies unblessed scalars as raw. Autotype
+  matches the datetime-family SQL types — by SQL type, never column name.
+- **Raw** — §14.4.
+
+`Util::Mask` is the general lazy delegating wrapper (fixed display
+string; real use builds and delegates; keeps heavy objects out of dumps
+and traces).
+
+## 15. The runtime extension system
+
+### 15.1 Three separate channels
+
+Build-time plugins (§4.3) mutate build frames. Runtime **Mixins** compose
+generated native subclasses. Connection lifecycle/query hooks (§5.6) are
+ordered metadata. Loading one never activates another; runtime `P()`
+never constructs a plugin instance, never calls `munge`, and never
+replays lifecycle hooks.
+
+A runtime plugin is a **prefix** conventionally providing per-kind Mixin
+packages: `<Prefix>::Connection`, `::Handle`, `::Row`, `::Iterator`,
+`::JoinRow`. Short prefixes resolve under `DBIx::QuickORM::Plugin::`; a
+leading `+` names an exact external prefix; malformed prefixes (e.g.
+trailing `::`) are rejected directly.
+
+### 15.2 Mixin declarations
+
+`DBIx::QuickORM::PluginMixin` exposes only: attribute declarations,
+`inject`, `override`, and three lifecycle declarations. It is
+deliberately not a role system (no `requires`, no method modifiers);
+`Role::Tiny` remains the tool for genuine behavioral contracts elsewhere.
+
+- Import arguments declare ordinary `Object::HashBase` attributes on the
+  generated class: `<name` reader, `>name` writer, `name` both. Mixin
+  attributes are generated-object slots, not constructor arguments, and
+  live on the facade (§12.1).
+- `inject NAME => sub` installs only when the target is **absent** at
+  that point in ordered composition; `override NAME => sub` only when
+  **present**, receiving the previous implementation as its first
+  argument. A portable Mixin may declare both for one name; exactly one
+  applies. Both also accept names of subs declared directly in the Mixin
+  package. Anonymous implementations get meaningful names
+  (`Sub::Util::set_subname`).
+- Declarations are immutable once made; re-declaration croaks.
+
+### 15.3 Lifecycle callbacks
+
+| Callback | When |
+|---|---|
+| `init` | After a freshly constructed object is fully usable (§12.6 ordering). |
+| `recompose` | After instance `P()` changes a Handle or Row class; receives the previous object. |
+| `reinit` | After an immutable Handle successor has copied and reset its state; receives the predecessor. |
+
+Callbacks run in Mixin order; return values are ignored; a callback never
+runs for a lifecycle it did not declare — shared work is an explicitly
+shared sub, and construction never pretends to be recomposition. A failed
+configured Connection `init` releases the established primary handle
+through the owned disconnect lifecycle before the error propagates.
+
+### 15.4 The factory and generated classes
+
+`Plugin::Factory` is a process-global registry of generated subclasses;
+factory *instances* hold one ORM's configured default composition specs.
+Five kinds — Connection, Handle, Row, Iterator, JoinRow — each rooted at
+its native class.
+
+- A composition base must subclass the corresponding native class. An
+  Iterator class satisfying `Role::Iterator` may be selected exactly,
+  without subclassing, when no Mixins apply.
+- Generated classes live under digest-named namespaces, cached on the
+  structural tuple: kind, base, ordered normalized prefixes, resolved
+  Mixins, aggregated attribute capabilities, and composition identity —
+  coderef identity included, so reusing the same coderefs reuses the
+  class and each fresh anonymous closure deliberately creates a distinct
+  one. A digest collision against a different key is an error. Entries
+  and namespaces live for the process lifetime. A class is **published
+  only after complete successful construction**. A generated class used
+  as a base flattens back to its own base plus prefixes; cross-kind reuse
+  is rejected.
+- A leading composition hashref installs deliberate concrete methods
+  before Mixins; a string value must name a sub declared directly in an
+  active Mixin package; chained `P()` merges composition maps by method
+  name (later wins) while prefixes keep first-seen order.
+- Reserved structural names (`new`, `init`, `P`, `can`, `isa`, `DOES`,
+  `AUTOLOAD`, `DESTROY`, metadata accessors) may not be provided by any
+  Mixin or composition. Attribute/method collisions — with the base's
+  HashBase slots, base methods, explicit composition, or other Mixins —
+  croak at composition time. Method lookup handles `use constant`-style
+  optimized stash entries safely.
+- Generated classes carry immutable inspection metadata
+  (`base_class`/`kind`/`plugin_prefixes`/`mixin_classes`/
+  `explicit_composition`) and a Mixin-aware `DOES`; `does_mixin` tests
+  exact membership.
+- Generated Row/JoinRow classes croak on direct `new` (result factories
+  only). Generated Iterator classes own the `from_generator` shim (§17).
+- `assert_method_growth` refuses schema autorow growth that an
+  already-published generated descendant would mask (§7.4).
+- Mixin resolution memoizes only genuine "module not found" failures;
+  real load errors propagate every time. Resolution runs per query, not
+  per row.
+
+### 15.5 `P()`
+
+`P()` is a class operation on all five kinds, returning the cached
+generated class; it croaks in void context, and composition order is
+significant. Instance `P()` exists only for Handles and Rows: a Handle
+recomposition clones state into the new class and runs `recompose`; a Row
+recomposition returns a new facade over the same cell (§12.6). Connection,
+Iterator, JoinRow, and pending `Row::Async` instances croak — select the
+class before construction (`rows_as` before launching a deferred query).
+
+### 15.6 Configured defaults and result classes
+
+An ORM configures, independently per kind: application base classes
+(connection/handle/iterator; the Row base remains table/schema
+`row_class`) and ordered default Mixin prefix lists. JoinRow defaults
+reuse the Row plugin list, but each prefix applies only to the result
+kind it actually provides; explicitly requested plugins must provide the
+Mixin for the kind being composed. Configured classes are selected at
+every construction seam, including internal Handles for lazy fetch,
+relationships, cache maintenance, and CAS.
+
+A Handle selects exact result classes with `rows_as`/`iterators_as`
+(immutable state through immucessors; `undef` restores configured
+defaults; an exact selection wins and configured Mixins are never
+silently added to it). A Row-bound Handle's row class is the bound Row's
+facade class. `row_class` remains source metadata and croaks as a Handle
+mutator, pointing at `rows_as`. Effective Row base resolution:
+`rows_as` → table `row_class` → schema `row_class` →
+`DBIx::QuickORM::Row`. Dynamic Handle Mixins follow that Handle's
+successor lineage but never become ambient defaults for independent
+Handles; relationship traversal uses the target's own class selection.
+
+### 15.7 Negative guarantees
+
+No delegate wrapper, plugin-state hash, `AUTOLOAD` dispatch layer, or
+`unwrap` boundary. No return-value inspection or container rewriting. No
+inferred cross-kind propagation: a Handle Mixin does not activate a Row
+Mixin; Row Mixins do not apply to JoinRow results; JoinRow Mixins do not
+propagate to fractured component Rows. Mixin overrides are ordinary Perl
+methods on real subclasses and must preserve the native contract;
+contract-breaking behavior takes a new method name. Runtime composition
+never alters connection lifecycle or hook lists.
+
+## 16. Execution modes
+
+Four mutually exclusive modes share the `Role::STH` statement contract.
+Every statement handle carries: its query source, its **effective Row
+source**, the identity-provability boolean, the (optional, paired)
+Row-bound identity snapshot (`row_identity_cell` + `row_primary_key`),
+its birth RowScope and row epoch, and its owner pid. `Role::STH` requires
+`connection`, `source`, `row_source`, `row_identity`, `only_one`,
+`got_result`, `result`, `ready`, `done`, `set_done`, `clear`, `_next`,
+`row_scope`, and `row_epoch`, and provides `cancel_supported` (false) /
+`cancel` (croak) defaults; `Role::Async` adds `wait` and the destruction
+policy. `one()`'s single-row enforcement finalizes the statement before
+throwing so execution slots are always released. Statements invalidated
+by reconnect/disconnect refuse further use and finalize without touching
+the dead handle.
+
+### 16.1 Synchronous
+
+The default. Executes immediately on the primary handle; the query event
+completes at execution.
+
+### 16.2 Native async
+
+`async` uses the driver's native async on the primary handle
+(dialect-gated). Exactly one may be in flight: starting another query,
+transaction start/close, reconnect, and close block until it resolves or
+cancels. `ready` polls; `result` blocks; cancel where the dialect
+supports it. Completion **releases the async slot before delivering the
+terminal query event**, so an `on_query` observer may issue a
+(non-observed) nested query on the same Connection; deferred failures
+likewise release the slot first, and a deferred failure is cached exactly
+and rethrown on every subsequent use.
+
+### 16.3 Aside
+
+`aside` runs on a private, ORM-owned connection per statement,
+**base-scoped** (§12.4), so it coexists with a transaction without
+joining it. The private handle runs `on_connect`/`on_disconnect` hooks;
+its query event is delivered in the parent; finalizing releases the
+private connection.
+
+> **Aside and fork completion belongs to the parent.** If a caller drops
+> an unread handle, its destructor obtains the result and delivers the
+> terminal observation; for aside work this may **block** until the
+> private connection's query finishes. That cost follows from the
+> completion contract: the system deliberately does not cancel silently,
+> guess synthetic results, or add background cleanup to make destruction
+> non-blocking.
+
+### 16.4 Forked
+
+`forked` runs the query in a child process on its own private connection,
+streaming to the parent over an `Atomic::Pipe->pair(compression =>
+'zstd')` pipe. Message protocol: a `result` envelope first (the driver
+result; for a write, accompanied by `sent_values` — the exact
+post-deflation values the child bound), then one `row` frame per row,
+then a terminal `done` or `error`. The whole child body runs under one
+eval; a child failure emits an `error` frame that the parent raises
+(native database exceptions cross as a versioned transport record and are
+rebuilt — §18.3; other child errors stay generic); EOF without a terminal
+frame is a truncated-result error, never a silent short read. The parent
+alone materializes Rows, updates state, and delivers the query event; the
+child always hard-exits behind a guard.
+
+Fork-specific rules: reap/cancel/clear are `owner_pid`-guarded — a later
+fork's child inheriting the handle must not signal the owner's child or
+release its slot. A forked write is limited to a bound row (bulk forked
+writes croak) and maintains parent state via `on_finish` at reap, after
+confirming a clean terminal frame (`set_done` drives the stream to its
+terminal frame when nothing else did); a handle carrying `on_finish`
+reports `cancel_on_destroy` false so destruction waits rather than
+signalling mid-write; on child error or truncation `on_finish` is skipped
+and the reap warns. Forked execution is the supported async emulation for
+drivers without native support. Forked CAS is unsupported.
+
+### 16.5 Row::Async
+
+Single-row deferred reads return a `Row::Async` proxy: boolean-true while
+pending or materialized, false once known empty or cancelled; forwards
+`isa`/`can`/`DOES` to the eventual Row class; **swaps itself out in
+place** (through the caller's argument alias) for the real Row on first
+method use, `ready`, or `row`. It carries the exact eventual Row class
+its Handle selected; materialization uses the same row-source /
+identity-snapshot rejection matrix as every other path; `P()` on a
+pending proxy croaks.
+
+### 16.6 Destruction policy
+
+An asynchronous handle's destructor never leaks an in-flight query: a
+non-owner process returns immediately; an invalidated handle finalizes
+without touching the dead driver handle; a cancellable handle whose
+destructor may abort cancels; otherwise it drives to the terminal state —
+for aside, draining the result and delivering the terminal event (§16.3).
+Inherited copies in a forked child touch nothing.
+
+## 17. Iterators
+
+`Role::Iterator` requires `from_generator` plus `next`, `first`, `last`,
+`list`, `ready`.
+
+> **Iterator construction goes through `from_generator`** — the single
+> stable seam: a class method taking a required `generator` coderef (one
+> item per call, undef when exhausted) and an optional `ready` coderef,
+> returning a fully initialized instance of the selected class. Generated
+> Iterator classes own a shim around the effective implementation
+> (application-base overrides included), validate the returned object's
+> class, and run Mixin `init` exactly once. `new` survives only as a
+> positional convenience delegating to `from_generator`.
+
+The stock `Iterator` is a lazy caching cursor: `next` advances; `first`
+resets and re-walks the cache; `last`/`list` exhaust; `ready` proxies the
+statement's readiness (always true without a readiness coderef); it
+remains safely exhausted after its birth scope closes. Handles build
+iterators from the effective `iterators_as` class for both row and
+data-only reads, wrapping the statement's row pull (and Row
+materialization outside `data_only`) in the generator.
+
+## 18. Errors
+
+QuickORM distinguishes caller errors (plain `croak`/`confess` strings —
+not exception objects), native database failures (classified exception
+objects), and aggregated failures (exact values retained in order).
+
+### 18.1 Exception values
+
+```
+DBIx::QuickORM::Exception              value base, overloaded
+├── DBIx::QuickORM::Exception::DB          classified database failure
+└── DBIx::QuickORM::Exception::Aggregate   several errors from one operation
+```
+
+The base carries `message` (required), `location` (split from a trailing
+`at FILE line N` when not supplied), `retry_count`, and append-only retry
+`context`; it rejects unknown constructor keys, overloads boolean to
+constant true and string to the readable message, and is never
+constructed directly. `is_transient` is false.
+
+`Exception::DB` adds `category` (default `unknown`), `sqlstate`, `dberr`,
+stable `operation`, `dbi_method`, `statement` (bind values are never
+retained; statements and driver messages may still contain sensitive
+values), and `source_name`, plus per-category predicates and
+`is_transient`. One-true-selector construction (`unique_violation => 1`)
+is supported but predicates are the preferred inspection API; competing
+selectors, or a selector plus an explicit category, are rejected. It has
+a versioned, JSON-safe record form for fork transport, degrading to
+generic text on an invalid record.
+
+`Exception::Aggregate` holds an ordered `errors` list (two or more), a
+`primary` that must be a member, optional `outcome`/`operation`; never
+transient; stringifies as a numbered list marking the primary; a member
+whose own stringification fails is contained.
+
+### 18.2 Categories and classification
+
+Categories: `unique_violation`, `foreign_key_violation`,
+`not_null_violation`, `check_violation`, `deadlock`,
+`serialization_failure`, `connection_lost`, `lock_timeout`, `unknown`.
+The transient set — deadlock, serialization_failure, connection_lost,
+lock_timeout — is what `is_transient` and default retry policies consult.
+Transience describes the condition; it does not itself authorize replay,
+and category `unknown` does not mean durability is unknown.
+
+Classification (`Util::DBError`) is one pure utility over captured
+scalars, in precedence: the driver's native error code (exact dialect
+name, then family), SQLSTATE (`08*` short-circuits to `connection_lost`;
+standard constraint/serialization/deadlock/lock states map directly),
+dialect-specific then common message patterns, then `unknown`. No dialect
+overrides the entry point.
+
+### 18.3 The classification boundary
+
+Promotion happens in exactly one place: the dialect's single-call DBI
+wrapper (`_dbi_call`), which invokes one DBI method preserving context
+and, on a plain (non-reference) failure, captures sqlstate/err at the
+failure point — before tracing, cleanup, rollback, callbacks, or pings
+can replace them — and throws a classified exception. **A reference error
+is rethrown unchanged**; if classification itself fails, it warns and
+propagates the original error. The classified surface: prepare, execute,
+fetch (deferred fetches classify at collection); async/aside completion
+and cancellation; managed begin/savepoint/release/commit/rollback; and
+`dbh_call`. Connection establishment, schema introspection, SQL
+construction, type conversion, inflation, validation, callbacks, and raw
+`dbh` use are outside the boundary.
+
+### 18.4 Aggregation
+
+Each failure in a multi-phase operation (body, alignment, scope,
+boundary, recovery, callback, cleanup) is captured chronologically and
+tagged with its phase. **One error is rethrown as itself; two or more
+become an Aggregate** whose `primary` is selected from recorded
+provenance — the last structural-phase record, else the body error —
+never inferred from message text. The transaction facade exposes the same
+records non-fatally via `errors` (chronological exact values) and
+`exception` (the original action error). Exact reference identity is
+preserved within a process; fork transport necessarily reconstructs.
+Pre-facade failures (begin, pre-facade scope cleanup) follow the same
+rule.
+
+### 18.5 False-overloaded values
+
+QuickORM's own exceptions are never boolean-false. Foreign values with
+false or dying overloads cannot be dropped either, because nothing tests
+an error value for truth: every `eval` uses its own success flag under
+`local $@`; branches use the flag, `exists`, `defined`, or `length`;
+error comparisons use reference addresses; stringifying a foreign error
+for diagnostics is itself wrapped ("could not be stringified"). This is
+what lets reconnect quarantine (§5.4) promise that *any* transition
+failure quarantines.
+
+### 18.6 Retry
+
+`auto_retry(\&code)` replays a replay-safe callback; the default policy
+accepts native deadlock/serialization-failure/lock-timeout but **not**
+connection loss (the operation may already have completed) — connection
+loss retries only when a caller `retry_if` opts in. `auto_retry_txn`
+requires an action coderef (a retry wrapper must never silently return a
+live manual transaction) and runs each attempt as a fresh transaction,
+replaying only when the transaction controller confirms a body-phase
+failure with a complete confirmed rollback and no additional error; only
+then is `Transaction->exception` tested against policy (default: any
+native transient category). `retry_if` replaces the category test but
+cannot bypass provenance. Commit, rollback, callback, recovery,
+joined-boundary, alignment, aggregate, and unknown-outcome failures are
+never replayed.
+
+Neither helper may start inside an open transaction. `count` is the
+number of repeats (0 = one attempt, no retries; non-negative integers
+only, validated before the callback runs). Recovery runs only after
+policy approval with attempts remaining: approved connection loss
+reconnects directly; other approved errors use a throw-safe health check
+and reconnect only when needed; a recovery failure combines trigger and
+recovery errors. The final failure rethrows the exact original value;
+retry provenance (count + readable context) is appended in place to
+native QuickORM exceptions only — foreign values are never wrapped.
+
+## 19. Utilities
+
+`DBIx::QuickORM::Util` exports on request: `load_class` /
+`load_class_for_method` (prefix-aware loading; the latter accepts an
+inline-declared class and probes a named constructor method),
+`find_modules`, `merge_hash_of_objs` / `clone_hash_of_objs` /
+`clone_plain_data` (cycle-preserving; blessed values atomic),
+`column_key` (`join ', ' => sort @cols` — the canonical column-set
+fingerprint), `valid_raw_primary_key` (§14.4), `literal_write_value`
+(the single SQL-literal shape test, §1.3), `normalize_bool` (plain 0/1
+without invoking overloads), `mask` / `unmask` / `masked` (§14.6),
+`named_sub` / `validate_method_name`,
+`warn_safely` / `stringify_safely` (§5.6, §18.5),
+`screen_dbi_result` (the single "the driver only recorded the
+rejection in its own error state" screen, shared by the connect and
+disconnect hook SQL entries and the dialect statements that consult
+their own result, §5.6, §6.3), `parse_conflate_args` (§14.2), and
+`debug`.
+
+Submodules: `Util::Hooks` (hook normalization and invocation policy),
+`Util::TableSelector` (selector normalization and catalog selection),
+`Util::Type` (column-type assertions), `Util::DBError` (driver-error
+classification), `Util::Mask` (lazy wrapper).
+
+## 20. Invariants checklist
+
+Rules implementers must preserve; each is specified in the sections
+above.
+
+1. The live database is canonical; declarations are winning overlays.
+2. One ORM has one cached primary Connection; one Connection has one
+   primary DBH at a time.
+3. The Schema hash key, not `Table->name`, is a declaration's
+   authoritative ORM name; Schema keys are tested by defined-ness.
+4. One physical relation has at most one declaration in a Schema.
+5. Schema growth is additive; retirement is structural; there is no
+   metadata hot reload.
+6. Query source and Row source are distinct contracts joined only by a
+   proven Projection.
+7. Caller SQL language is opaque to QuickORM; mandatory criteria travel
+   separately and are rendered as an outermost AND.
+8. A derived query uses the exact same connection-owned builder instance
+   inside and outside.
+9. Debug validation observes envelopes and never defines execution
+   semantics.
+10. Complete managed Row identity is exact connection epoch + exact
+    source object + complete raw primary key.
+11. Public Row facade reference identity is not Row identity; compare
+    `row_identity` tokens.
+12. One RowIdentity cell has at most one RowState per RowScope.
+13. `stored` is raw database observation; inflation never rewrites it.
+14. Pending raw, inflated, and literal representations remain distinct;
+    stored-clear is explicit.
+15. Row state is published only after a confirmed database outcome.
+16. An unknown root outcome quarantines the Row epoch.
+17. Statement materialization occurs in the statement's birth scope.
+18. Identity maps and transaction effects do not retain otherwise
+    unreachable Rows.
+19. Runtime Mixins generate real subclasses and never become a
+    wrapper/interceptor system.
+20. Public `aside_dbh` is unmanaged; ORM-private aside/fork handles are
+    managed; aside/fork completion belongs to the parent and dropping
+    unread work may block.
+21. Each generated statement has at most one terminal query event.
+22. A DB exception is promoted only at an immediate database boundary;
+    reference errors pass through unchanged.
+23. Retrying a transaction requires proof that replay is safe.
+24. Retired sources and stale-epoch Rows fail explicitly, never
+    silently migrate.
+25. Construction stages defining Row data before Mixin `init`; delete
+    cleanup is unconditional even when callbacks throw.
+26. Iterator construction goes through `from_generator`.
+27. Explicit declared behavior over inference, everywhere (§1.3).
+
+## 21. Unresolved owner decisions
+
+Decisions explicitly awaiting the owner; do not silently choose either
+way, and do not treat existing mixed behavior as settled:
+
+1. **Empty-string Schema key (`""`).** Uniqueness bookkeeping currently
+   accepts it while selector and link paths reject or cannot express it.
+   The ruling must pick one policy — reject consistently at every
+   construction/add/load boundary with one clear diagnostic, or support
+   it consistently as a defined key — and apply it uniformly. (`"0"` is
+   settled: it must work everywhere.)
+2. **Digit-only Schema keys in positional argument parsing.** A
+   digit-only positional string is consumed as a LIMIT (§11.1), making
+   such keys positionally unaddressable while named spellings work.
+   Options include documenting the parse rule as final or changing
+   positional precedence; until ruled, the documented behavior stands
+   and named spellings are the supported path.
+
+## 22. Deliberately outside this foundation
+
+Not accidental omissions; do not add without an owner decision:
+
+- database metadata replacement or hot reload;
+- multiple ORM aliases for one physical relation;
+- recursive/unbounded relationship autoload;
+- rollback restoration of a structurally retired Table;
+- a generic runtime wrapper, delegate layer, AUTOLOAD return processor,
+  return classifier, or `unwrap`;
+- action dispatch, `via` continuation, or automatic result rewriting;
+- automatic cross-kind Mixin propagation;
+- replay after commit, unknown outcome, or post-commit callback failure;
+- transparent cache coherence for caller-managed raw DBI writes;
+- GROUP BY / HAVING vocabulary on the structured Handle surface.
