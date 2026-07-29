@@ -31,7 +31,13 @@ between their database form and their inflated Perl form.
     sub qorm_inflate { ... }
     sub qorm_deflate { ... }
 
-=head1 REQUIRED METHODS
+=head1 THE TYPE CONTRACT
+
+These are the methods a type is expected to provide. The role deliberately
+does not enforce them at composition time, because a per-value type (such as
+L<DBIx::QuickORM::Type::Raw>) is only ever asked for part of the contract.
+Implement whichever ones apply to your type; a caller that reaches an
+unimplemented one gets an ordinary missing-method error.
 
 =over 4
 
@@ -54,7 +60,9 @@ Return the storage affinity (C<string>, C<numeric>, C<binary>, C<boolean>).
 
 =item $sql_type = $type->qorm_sql_type($dialect)
 
-Return the SQL column type to use for the given dialect.
+Return the SQL column type to use for the given dialect. Reserved: the
+shipped types implement it, but nothing in QuickORM calls it today. QuickORM
+does not generate schema DDL, so this exists for code that does.
 
 =back
 

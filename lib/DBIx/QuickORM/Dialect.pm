@@ -40,8 +40,11 @@ DBIx::QuickORM::Dialect - Base class for database-specific dialects.
 
 A dialect adapts the ORM to a specific database engine. It owns the live
 database handle, knows how to build a DSN, introspects schema metadata from
-the live database, generates SQL from a schema, and brokers transactions,
-savepoints, and (where supported) async queries.
+the live database, reports the engine's capabilities (quoting, C<RETURNING>,
+upsert and JSON support, nesting mode, async), brokers transactions,
+savepoints, and (where supported) async queries, and classifies driver
+failures into portable categories. Statements are rendered by the SQL
+producers (see L<DBIx::QuickORM::Manual::SQLBuilder>), not by the dialect.
 
 This class is the abstract base: most of its database-specific methods are
 stubs that C<confess>/C<croak> until overridden by a concrete subclass such

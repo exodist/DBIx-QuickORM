@@ -313,14 +313,17 @@ metadata reaches a `DB` through the frame copy a nested `db` performs.
   (base namespace + optional name-to-class callback), `autoname`
   (`field_accessor`, `link_accessor`, `table`, `link` naming hooks; a
   falsey return means no opinion), `autohook` (validated hook names),
-  `autoskip` (`table => $name`, `column => $table, $column`).
+  `autoskip` (`table => @names`, `column => $table, $column` — the column
+  form is one table/column pair, never a name list).
 - **server/db scope:** `driver` (under `DBD::`), `dialect` (under
   `DBIx::QuickORM::Dialect::`), `connect` (coderef), `attributes`, `creds`
   (coderef returning a credentials hash; keys are required by defined-ness,
   so a `'0'` user and an empty password are valid), `dsn`, `host`/`hostname`, `port`,
   `socket`, `user`/`username`, `pass`/`password`, `db_name`. `db` supports
   dotted `server.db` lookup and `db 'name:variant'` (selecting a variant
-  while binding a db to an orm croaks).
+  while binding a db to an orm croaks). A `server` is a settings container
+  for the `db` definitions nested inside it, not a compilable object, so it
+  is defined in void context only and asking for one as a value croaks.
 - **schema scope:** `row_class` (also table scope; short names under
   `DBIx::QuickORM::Row::`), `tables` (bulk-load table-typed classes
   discovered by module search, each supplying `qorm_table`), `table` /

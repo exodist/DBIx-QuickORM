@@ -107,6 +107,9 @@
     - A type class declared inline is now recognized as a class by the conflation argument parser instead of being misread as a plain value.
     - A lazy mask may declare the class it wraps; isa() is then answered without building the wrapped object whenever that class is loaded, and DateTime masks built from a real DateTime declare it.
     - autoskip() and creds() report wrong-context misuse before rejecting their arguments.
+    - autoskip table now accepts several table names in one call as its documentation always promised; autoskip column remains one (table, column) pair.
+    - Asking for a server definition as a value now explains that a server is a container for the db definitions nested inside it instead of failing internally.
+    - Correct stale documentation: type() takes no construction arguments and no blessed instance, alt() works in column builders rather than a nonexistent row builder, dialects no longer claim to generate SQL, and the type contract is documented as expected rather than composition-enforced with qorm_sql_type marked reserved.
     - Retry context now says when a transaction committed and replay is inapplicable instead of implying that rollback provenance failed.
     - Database error classification recognizes SQLite ROWID conflicts, MySQL duplicate keys, and MySQL-family shutdown or killed-connection codes.
     - Aggregate exception text marks only the first matching scalar error as primary when duplicate errors are present.

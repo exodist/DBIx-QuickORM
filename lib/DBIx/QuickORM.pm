@@ -1035,9 +1035,11 @@ sub autohook {
     return;
 }
 
+# arity is the number of arguments the shortest form takes; multi says whether
+# the trailing name may be repeated.
 my %SKIP_TYPES = (
-    table  => 1,
-    column => 2,
+    table  => {arity => 1, multi => 1},
+    column => {arity => 2, multi => 0},
 );
 
 sub autoskip {
@@ -1046,16 +1048,19 @@ sub autoskip {
 
     my $top = $self->_in_builder(qw{autofill});
 
-    my $cnt = $SKIP_TYPES{$type} or croak "'$type' is not a valid type to skip";
-    croak "Incorrect number of arguments" unless @args == $cnt;
+    my $spec = $SKIP_TYPES{$type} or croak "'$type' is not a valid type to skip";
+    croak "Incorrect number of arguments" if @args < $spec->{arity};
+    croak "Incorrect number of arguments" if @args > $spec->{arity} && !$spec->{multi};
 
-    my $last = pop @args;
-    my $into = $top->{meta}->{skip}->{$type} //= {};
+    my @names = splice(@args, $spec->{arity} - 1);
+    my $into  = $top->{meta}->{skip}->{$type} //= {};
     while (@args) {
         my $level = shift @args;
         $into = $into->{$level} //= {};
     }
-    $into->{$last} = 1;
+    $into->{$_} = 1 for @names;
+
+    return;
 }
 
 sub driver {
@@ -1731,6 +1736,10 @@ my %RECURSE = (
 );
 my %ORDERED_HOOK = map { $_ => 1 } qw/on_connect on_disconnect on_query/;
 
+# Frames that only carry settings into the definitions nested inside them.
+# There is no object to build, so they can never be asked for as a value.
+my %CONTAINER_ONLY = (SERVER => 'server');
+
 sub compile {
     my $self = shift;
     my ($frame, $alt_arg) = @_;
@@ -1740,8 +1749,12 @@ sub compile {
     # Already compiled
     return $frame->{__COMPILED__}->{$alt} if $frame->{__COMPILED__}->{$alt};
 
-    my $bld     = $frame->{building} or confess "Not currently building anything";
-    my $recurse = $RECURSE{$bld}     or croak "Not sure how to compile '$bld'";
+    my $bld = $frame->{building} or confess "Not currently building anything";
+
+    croak "A '$CONTAINER_ONLY{$bld}' definition is a container for the definitions nested inside it, not a value: define it in void context and use the definitions it contains"
+        if $CONTAINER_ONLY{$bld};
+
+    my $recurse = $RECURSE{$bld} or croak "Not sure how to compile '$bld'";
 
     my $meta = $frame->{meta};
     my $alta = $alt_arg && $frame->{alt}->{$alt_arg} ? $frame->{alt}->{$alt_arg}->{meta} // {} : {};
@@ -2181,9 +2194,10 @@ Variants can be fetched using the colon C<:> in the name:
     my $pg_orm    = orm('my_orm:pgsql');
     my $mysql_orm = orm('my_orm:mysql');
 
-This works in C<orm()>, C<db()>, C<schema()>, C<table()>, and C<row()> builders. It does
-cascade, so if you ask for the C<mysql> variant of an ORM, it will also give you
-the C<mysql> variants of the database, schema, tables and rows.
+This works in the C<orm()>, C<db()>, C<schema()>, C<table()>, and C<column()>
+builders. It does cascade, so if you ask for the C<mysql> variant of an ORM, it
+will also give you the C<mysql> variants of the database, schema, tables and
+columns.
 
 Can be nested under any builder. Can contain whatever the builder it is nested
 under can contain.
@@ -2440,6 +2454,10 @@ Can be nested under C<db> or C<server>.
 
 Used to define a server with multiple databases. This is a way to avoid
 re-specifying credentials for each database you connect to.
+
+A server definition is a container: its settings flow into the C<db>
+definitions nested inside it, and there is no server object to hand back. So
+it is defined in void context only -- asking for one as a value croaks.
 
 You can use C<< db('server_name.db_name') >> to fetch the database.
 
@@ -2819,13 +2837,7 @@ Can be nested under C<column>.
 
 =item C<< type("+My::Custom::Type") # The + is stripped off >>
 
-=item C<< type("+My::Custom::Type", @CONSTRUCTION_ARGS) >>
-
 =item C<< type("MyType") # Short for "DBIx::QuickORM::Type::MyType" >>
-
-=item C<< type("MyType", @CONSTRUCTION_ARGS) >>
-
-=item C<< type(My::Type->new(...)) >>
 
 Used to specify the type for the column. You can provide custom SQL in the form
 of a scalar referernce. You can also provide the class of a type, if you prefix
@@ -2833,10 +2845,14 @@ the class name with a plus C<+> then it will strip the C<+> off and make no furt
 modifications. If you provide a string without a C<+> it will attempt to load
 C<DBIx::QuickORM::Type::YOUR_STRING> and use that.
 
+A type is named, never constructed here: the class itself is the type, so
+C<type()> takes exactly one argument and rejects both extra arguments and an
+already-blessed instance.
+
 In a column builder this will directly apply the type to the column being
 built.
 
-In scalar context this will return the constructed type object.
+In scalar context this will return the type.
 
     column foo => sub {
         type 'MyType';
@@ -3338,11 +3354,23 @@ automatically.
 
 Can be nested under C<autofill>.
 
-=item C<autoskip table => qw/table1 table2 .../>
+=item C<< autoskip table => $table >>
 
-=item C<autoskip column => qw/col1 col2 .../>
+=item C<< autoskip table => @tables >>
 
-Skip defining schema entries for the specified tables or columns.
+=item C<< autoskip column => ($table, $column) >>
+
+Skip defining schema entries for the named tables, or for one column of one
+table.
+
+The C<table> form takes any number of table names. The C<column> form takes
+exactly two arguments and they are B<not> a list of column names: the first
+is the table, the second is the one column in it to skip. Skipping several
+columns takes one call each.
+
+    autoskip table  => qw/audit_log sessions/;
+    autoskip column => (users => 'password_hash');
+    autoskip column => (users => 'reset_token');
 
 Can be nested under C<autofill>.
 
