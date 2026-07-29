@@ -1445,7 +1445,24 @@ reconciliation adds primary-key fields back to a partial `fields` list;
 `omit` on a non-enumerable `['*']` shape croaks). Both `fields` and `omit`
 name columns in either spelling: membership and omission compare the
 canonical ORM name, so a column's physical name addresses it exactly as its
-ORM name does. `rows_as`/`iterators_as`
+ORM name does — including the primary-key names reconciliation re-adds. The
+hash form of `omit` treats a falsey value as "do not omit", so one hash
+argument naming a field under both spellings with disagreeing values croaks
+instead of resolving by hash order. Appending to `omit` merges values under the
+canonical name and the last instruction for a field wins, so a falsey value
+prevents omission only while it is present when the field list is reconciled: a
+falsey value appended after the field has already left the list does not
+restore it, and the hash `omit` reports is the instructions the Handle carries
+rather than its effective field list. An `omit` entry must be a plain name or a
+hashref, appended or given to the constructor alike; an undefined name or any
+other reference is rejected. A queried field name is a defined nonempty string,
+so an empty-string `omit` name croaks in every input form — constructor scalar,
+arrayref, hash key, and append alike — rather than naming no column silently,
+and an undefined or reference entry in the arrayref form is rejected instead of
+being stringified into a key that names no column. A reference used as a hash
+key is stringified by Perl before the Handle sees it, so the hash form has only
+a name to judge.
+`rows_as`/`iterators_as`
 are immutable Handle state traveling through immucessors; a Row-bound
 Handle's row class is the bound Row's facade class.
 

@@ -264,6 +264,16 @@ Validate that a bound row belongs to this handle's connection and source.
 Coerce an C<omit> specification into a hashref and reject attempts to omit
 primary key fields. Returns undef when the specification is empty.
 
+=item $omit = $h->_canonical_omit_keys($omit)
+
+Re-key an C<omit> hashref by canonical ORM name. Two spellings of one field
+that disagree about whether to omit it croak, naming both spellings.
+
+=item $fields = $h->_reconcile_omitted_fields($fields, $omit, $pk_fields)
+
+Return the effective field list: primary-key fields are re-added, omitted
+fields are dropped, and a field named by either spelling is carried once.
+
 =item $name = $h->_canonical_field_name($name)
 
 Return the source's ORM spelling for a field name so either spelling compares
@@ -365,7 +375,9 @@ sub init {
         $self->{+FIELDS} = $fields;
     }
 
-    if (my $omit = $self->{+OMIT}) {
+    # A field name is any defined nonempty string, so a column named '0' must be
+    # omittable through every input form, including the plain-scalar one.
+    if (defined(my $omit = $self->{+OMIT})) {
         croak "Cannot mix 'omit' and a non-arrayref field specification ('$fields')" if ref($fields) ne 'ARRAY';
 
         # A wildcard fetch list means the columns are not enumerable (e.g. a
@@ -376,8 +388,7 @@ sub init {
 
         my $pk_fields = $source->row_source->primary_key;
         if ($omit = $self->_normalize_omit($omit, $pk_fields)) {
-            my %seen;
-            $self->{+FIELDS} = [grep { !$seen{$_}++ && !$omit->{$_} } @{$pk_fields // []}, @$fields];
+            $self->{+FIELDS} = $self->_reconcile_omitted_fields($fields, $omit, $pk_fields);
             $self->{+OMIT}   = $omit;
         }
         else {
@@ -424,12 +435,15 @@ sub _check_row {
     croak "The row is from source '" . $row_source->source_orm_name . "', but this handle uses source '" . $source->source_orm_name . "'";
 }
 
+# Every source's field_orm_name is the idempotent mapper for its own naming, so
+# the source decides what "the same field" means: a table maps a physical column
+# name to its ORM name, a join maps a bare field to the qualified alias.field
+# spelling its field list uses, and an opaque source maps a name to itself. Only
+# the source can answer that, so nothing here assumes table semantics.
 sub _canonical_field_name {
     my $self = shift;
     my ($name) = @_;
-    my $source = $self->{+SOURCE};
-    return $name unless $source->source_has_aliases;
-    return $source->field_orm_name($name);
+    return $self->{+SOURCE}->field_orm_name($name);
 }
 
 sub _normalize_omit {
@@ -439,6 +453,17 @@ sub _normalize_omit {
     return undef unless defined $omit;
 
     my $r = ref($omit);
+
+    # An entry that is not a name becomes a key nothing can match: an undefined
+    # one an empty string (which Perl warns about), a reference its address. The
+    # name checks below see only those stringifications, so screen the entries
+    # first, exactly as the append form screens its arguments.
+    if ($r eq 'ARRAY') {
+        croak "An undefined value is not a valid 'omit' value" if grep { !defined($_) } @$omit;
+        my ($ref) = grep { ref($_) } @$omit;
+        croak "$ref is not a valid 'omit' value" if defined $ref;
+    }
+
     #<<<
     if    ($r eq 'HASH')  {                                           } # Do nothing
     elsif ($r eq 'ARRAY') { $omit = { map { ($_ => 1) } @$omit }       } # Turn list into hash
@@ -446,7 +471,11 @@ sub _normalize_omit {
     else                  { croak "$omit is not a valid 'omit' value" } # oops
     #>>>
 
+    croak "An empty string is not a valid 'omit' field name" if grep { !length($_) } keys %$omit;
+
     return undef unless keys %$omit;
+
+    $omit = $self->_canonical_omit_keys($omit);
 
     $pk_fields //= $self->{+SOURCE}->row_source->primary_key or return $omit;
 
@@ -456,6 +485,50 @@ sub _normalize_omit {
     }
 
     return $omit;
+}
+
+sub _canonical_omit_keys {
+    my $self = shift;
+    my ($omit) = @_;
+
+    # Either column spelling addresses the same field, and the field list this
+    # filters may itself carry either spelling, so both sides of the membership
+    # test canonicalize before comparing. The hash form honors a falsey value as
+    # "do not omit", so two spellings of one field that disagree have no answer
+    # that is not hash-order dependent; say so instead of picking one.
+    my (%canonical, %spelling);
+    for my $name (sort keys %$omit) {
+        my $key   = $self->_canonical_field_name($name);
+        my $prior = $spelling{$key};
+        croak "'omit' names field '$key' twice, as '$prior' and as '$name', with conflicting values"
+            if defined($prior) && ($canonical{$key} ? 1 : 0) != ($omit->{$name} ? 1 : 0);
+
+        $canonical{$key} = $omit->{$name};
+        $spelling{$key}  = $name;
+    }
+
+    return \%canonical;
+}
+
+sub _reconcile_omitted_fields {
+    my $self = shift;
+    my ($fields, $omit, $pk_fields) = @_;
+
+    # Reconciliation re-adds primary-key fields under their canonical ORM names
+    # and the omit hash is keyed the same way, while the caller's list may carry
+    # either spelling, so a plain entry canonicalizes before both the membership
+    # and the omission test. An expression entry is never omittable by name and
+    # keeps its raw identity.
+    my (@keep, %seen);
+    for my $field (@{$pk_fields // []}, @$fields) {
+        my $plain = defined($field) && !ref($field);
+        my $key   = $plain ? $self->_canonical_field_name($field) : $field;
+        next if $seen{$key}++;
+        next if $plain && $omit->{$key};
+        push @keep => $field;
+    }
+
+    return \@keep;
 }
 
 sub _require_writable_source {
@@ -889,7 +962,10 @@ You can specify the fields using the C<fields> key in a key/value pair.
 
 =item omit => \@FIELDS
 
-You can specify the omit using the C<omit> key in a key/value pair.
+You can specify the omit using the C<omit> key in a key/value pair. A single
+field name, or a hashref of field names to booleans, works as well. An
+undefined name, an empty-string name, or a reference that is not a hashref, is
+rejected, the same as for the C<omit> method.
 
 =item distinct => $BOOL
 
@@ -1569,7 +1645,7 @@ sub distinct {
 sub all_fields {
     my $self = shift;
     croak "Must not be called in void context" unless defined wantarray;
-    return $self->clone(FIELDS() => $self->{+SOURCE}->fields_list_all, OMIT() => undef);
+    return $self->clone(FIELDS() => [@{$self->{+SOURCE}->fields_list_all}], OMIT() => undef);
 }
 
 # Do these last to avoid conflicts with the operators
@@ -1701,8 +1777,19 @@ now treated as one quoted column name.
 
 =item $new_h = $h->omit(\@omit)
 
+=item $new_h = $h->omit(@names_or_hashrefs)
+
 Can be used to get the omitted fields of a handle, or to create a clone of the
-handle that uses the new omitted fields.
+handle that uses the new omitted fields. An arrayref replaces the omitted set;
+bare names and hashrefs merge into it, under either column spelling. An
+undefined name, an empty-string name, or a reference that is not a hashref, is
+rejected.
+
+A hashref value of false means "do not omit" for the field list the resulting
+handle is built with. The last instruction for a field wins, so naming a field
+in a later call omits it; a false value in a later call does not restore a field
+that has already left the list. The hash this returns is therefore the
+instructions the handle carries, not its effective field list.
 
 =item $limit = $h->limit()
 
@@ -1851,10 +1938,28 @@ sub omit {
 
     return $self->clone(OMIT() => $_[0]) if @_ == 1 && ref($_[0]) eq 'ARRAY';
 
+    # The hash form honors a falsey value as "do not omit", so accumulating
+    # carries the current values through instead of reducing them to their keys.
+    # Construction canonicalized the keys it stored, so an appended name
+    # canonicalizes too: either spelling addresses the same entry, and only one
+    # hash argument naming both spellings can contradict itself.
     my $cur  = $self->{+OMIT};
-    my @omit = ref($cur) eq 'HASH' ? keys %$cur : @{$cur // []};
-    push @omit => @_;
-    return $self->clone(OMIT() => \@omit);
+    my %omit = ref($cur) eq 'HASH' ? %$cur : (map { ($self->_canonical_field_name($_) => 1) } @{$cur // []});
+    for my $arg (@_) {
+        croak "An undefined value is not a valid 'omit' value" unless defined $arg;
+
+        if (ref($arg) eq 'HASH') {
+            my $canonical = $self->_canonical_omit_keys($arg);
+            $omit{$_} = $canonical->{$_} for keys %$canonical;
+            next;
+        }
+
+        croak "$arg is not a valid 'omit' value" if ref($arg);
+
+        $omit{$self->_canonical_field_name($arg)} = 1;
+    }
+
+    return $self->clone(OMIT() => \%omit);
 }
 
 sub limit {

@@ -31,6 +31,12 @@
     - Literal SQL sources are non-writable: insert, upsert, update, delete, and compare-and-set through one now croak before SQL instead of rewriting or emptying the named relation.
     - Unbound Row-returning queries with a known field list must select every primary-key field; use data_only for intentionally partial results.
     - The bare-name form of fields() is idempotent: appending a name the effective list already carries keeps the first occurrence instead of selecting it twice, under either column spelling.
+    - omit() accepts a column's physical name as well as its ORM name, including a field list that spells the primary key physically; previously an aliased column's physical spelling was silently ignored.
+    - A single hash-form omit argument naming one field under both spellings with disagreeing values croaks instead of resolving by hash order.
+    - omit() carries its values through accumulation, so a hash-form "do not omit" survives a later omit() call and a hashref handed to the appending form omits its fields instead of silently omitting nothing; an appended name addresses its field under either column spelling, and the last instruction for a field wins.
+    - omit() rejects an undefined name, including an undefined or reference entry in the list form (previously stringified into a key that omitted nothing, warning first for an undefined entry), or any reference other than a hashref (or a sole arrayref, which replaces the set), instead of silently omitting nothing.
+    - A constructor-supplied omit of one falsey field name (omit => '0') now omits that column instead of being silently ignored, and an empty-string omit name croaks in every input form instead of quietly omitting nothing.
+    - fields() and omit() name a joined column in either spelling on any join: appending a bare field name the qualified list already carries is a no-op instead of a duplicate-output error, and omitting by the bare name drops the same field the qualified name does instead of silently doing nothing.
 
     Documentation:
     - Add a classified-errors guide covering portable catches, exact DBI calls, multi-error propagation, and safe retry policy.
@@ -97,6 +103,7 @@
     - Runtime Mixin construction safely recognizes optimized inherited constants, rejects malformed plugin prefixes, closes Connections after init failures (containing foreign stringification in that cleanup diagnostic so it cannot replace the Mixin init error), and runs Iterator init exactly once around custom from_generator implementations.
     - Two runtime Mixins declaring the same attribute name now croak at composition, naming both Mixins, instead of silently sharing one storage slot.
     - Iterator->P() now works when only DBIx::QuickORM::Iterator has been loaded; the module loads the plugin factory itself.
+    - all_fields() copies the source's memoized field list, so mutating the arrayref a handle returns can no longer change what every future handle for that table fetches.
     - delete() runs its process and async guards before the Row-bound identity preflight, matching update(), so identical misuse yields identical diagnostics.
     - Preflight autorow method growth atomically so failed table loads cannot partially change the live Schema.
     - Transaction setup recovery preserves facade-construction and rollback exceptions structurally instead of stringifying them.

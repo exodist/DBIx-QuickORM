@@ -20,9 +20,9 @@ sub sqlite_dsn {
     my $dsn = "dbi:SQLite:dbname=$dir/zero.sqlite";
     my $dbh = DBI->connect($dsn, '', '', {RaiseError => 1, PrintError => 0});
     $dbh->do('CREATE TABLE "0" (id INTEGER PRIMARY KEY, v TEXT)');
-    $dbh->do('CREATE TABLE csv (id INTEGER PRIMARY KEY, "0" TEXT)');
+    $dbh->do('CREATE TABLE csv (id INTEGER PRIMARY KEY, "0" TEXT, other TEXT)');
     $dbh->do(q{INSERT INTO "0" (id, v) VALUES (1, 'zero-table')});
-    $dbh->do(q{INSERT INTO csv (id, "0") VALUES (1, 'zero-column')});
+    $dbh->do(q{INSERT INTO csv (id, "0", other) VALUES (1, 'zero-column', 'plain')});
     $dbh->disconnect;
     return $dsn;
 }
@@ -181,6 +181,37 @@ subtest producers_naming_a_falsey_relation => sub {
         my $delete = $builder->qorm_delete(source => $handle->source, where => $where);
         like($delete->{statement}, qr/FROM\s+"0"/, "$name deletes from the relation named '0'");
     }
+};
+
+subtest omitting_a_column_named_zero => sub {
+    my $con = DBIx::QuickORM->quick(credentials => {dsn => sqlite_dsn()});
+
+    my $selected = sub {
+        my ($handle) = @_;
+        return join(',', sort keys %{$handle->where({id => 1})->one->stored_data});
+    };
+
+    is($selected->($con->handle('csv')),                     '0,id,other', "every column is selected by default");
+    is($selected->($con->handle('csv', omit => '0')),        'id,other',   "a plain-string 'omit' omits the column named '0'");
+    is($selected->($con->handle('csv', omit => 0)),          'id,other',   "the number zero names the same column");
+    is($selected->($con->handle('csv', omit => ['0'])),      'id,other',   "the arrayref form agrees");
+    is($selected->($con->handle('csv', omit => {'0' => 1})), 'id,other',   "the hashref form agrees");
+    is($selected->($con->handle('csv')->omit('0')),          'id,other',   "the accumulating form agrees");
+
+    my $handle = $con->handle('csv', omit => '0');
+    is($handle->omit,                       {'0' => 1}, "the constructor stores a canonical instruction hash, not the raw scalar");
+    is($selected->($handle->omit('other')), 'id',       "a later omit accumulates onto it instead of failing internally");
+
+    like(
+        dies { $con->handle('csv', omit => '') },
+        qr/empty string is not a valid 'omit' field name/,
+        "an empty-string omit name is rejected instead of silently doing nothing",
+    );
+    like(
+        dies { my $clone = $con->handle('csv')->omit('') },
+        qr/empty string is not a valid 'omit' field name/,
+        "the accumulating form rejects it as well",
+    );
 };
 
 subtest live_postgresql => sub {
