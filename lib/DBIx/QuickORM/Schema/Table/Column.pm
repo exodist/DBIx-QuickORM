@@ -10,7 +10,7 @@ use DBIx::QuickORM::Affinity qw{
     validate_affinity
     affinity_from_type
 };
-use DBIx::QuickORM::Util qw/load_class/;
+use DBIx::QuickORM::Util qw/load_class validate_declared_name/;
 use DBIx::QuickORM::Util::Type qw/assert_column_type/;
 use Scalar::Util qw/blessed/;
 use Role::Tiny ();
@@ -129,12 +129,18 @@ sub db_name { $_[0]->{+DB_NAME} //= $_[0]->{+NAME} }
 sub init {
     my $self = shift;
 
+    my $debug = $self->{+CREATED} ? " (defined in $self->{+CREATED})" : "";
+
+    # Validate what the caller supplied before the two names default from each
+    # other, so an invalid 'db_name' is not copied into 'name' and reported
+    # against an attribute the caller never set.
+    validate_declared_name($self->{+NAME}, 'name', $debug)
+        if defined($self->{+NAME}) || !defined($self->{+DB_NAME});
+    validate_declared_name($self->{+DB_NAME}, 'db_name', $debug) if defined $self->{+DB_NAME};
+
     $self->{+DB_NAME} //= $self->{+NAME};
     $self->{+NAME}    //= $self->{+DB_NAME};
 
-    my $debug = $self->{+CREATED} ? " (defined in $self->{+CREATED})" : "";
-
-    croak "A 'name' is a required${debug}"           unless defined($self->{+NAME}) && length($self->{+NAME});
     croak "Column must have an order number${debug}" unless $self->{+ORDER};
     croak "'$self->{+AFFINITY}' is not a valid affinity${debug}"
         if $self->{+AFFINITY} && !validate_affinity($self->{+AFFINITY});

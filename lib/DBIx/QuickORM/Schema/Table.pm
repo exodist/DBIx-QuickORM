@@ -6,7 +6,7 @@ our $VERSION = '0.000029';
 
 use Carp qw/croak/;
 use Scalar::Util qw/blessed/;
-use DBIx::QuickORM::Util qw/column_key merge_hash_of_objs clone_hash_of_objs/;
+use DBIx::QuickORM::Util qw/column_key merge_hash_of_objs clone_hash_of_objs validate_declared_name/;
 use DBIx::QuickORM::Projection ();
 
 use Role::Tiny ();
@@ -282,11 +282,17 @@ sub init {
     delete $self->{+FIELDS_TO_OMIT};
     delete $self->{+FIELDS_LIST_ALL};
 
+    my $debug = $self->{+CREATED} ? " (defined in $self->{+CREATED})" : "";
+
+    # Validate what the caller supplied before the two names default from each
+    # other, so an invalid 'db_name' is not copied into 'name' and reported
+    # against an attribute the caller never set.
+    validate_declared_name($self->{+NAME}, 'name', $debug)
+        if defined($self->{+NAME}) || !defined($self->{+DB_NAME});
+    validate_declared_name($self->{+DB_NAME}, 'db_name', $debug) if defined $self->{+DB_NAME};
+
     $self->{+DB_NAME} //= $self->{+NAME};
     $self->{+NAME}    //= $self->{+DB_NAME};
-    croak "The 'name' attribute is required" unless defined($self->{+NAME}) && length($self->{+NAME});
-
-    my $debug = $self->{+CREATED} ? " (defined in $self->{+CREATED})" : "";
 
     my $cols = $self->{+COLUMNS} //= {};
     croak "The 'columns' attribute must be a hashref${debug}" unless ref($cols) eq 'HASH';

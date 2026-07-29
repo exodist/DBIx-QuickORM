@@ -108,6 +108,8 @@
     - LiteralSQL rejects a 'distinct' parameter to standalone where() instead of ignoring it, and accepts a single returning field name in place of a one-element list.
     - A type class declared inline is now recognized as a class by the conflation argument parser instead of being misread as a plain value.
     - A lazy mask may declare the class it wraps; isa() is then answered without building the wrapped object whenever that class is loaded, and DateTime masks built from a real DateTime declare it.
+    - Table and Column declarations validate both name and db_name as defined, nonempty, non-reference strings ('0' stays valid), so an explicit empty or reference db_name is rejected at construction; the diagnostic names the spelling the caller supplied and no longer calls either one required, since the two default from each other.
+    - type() no longer warns about an uninitialized value while rejecting a reference type argument.
     - autoskip() and creds() report wrong-context misuse before rejecting their arguments.
     - autoskip table now accepts several table names in one call as its documentation always promised; autoskip column remains one (table, column) pair.
     - Asking for a server definition as a value now explains that a server is a container for the db definitions nested inside it instead of failing internally.

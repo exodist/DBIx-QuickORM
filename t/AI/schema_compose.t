@@ -119,7 +119,7 @@ subtest table_name_db_name_fallback => sub {
 
     like(
         dies { DBIx::QuickORM::Schema::Table->new(columns => {id => col('id', 1)}) },
-        qr/'name' attribute is required/,
+        qr/'name' attribute must be a defined, nonempty, non-reference string/,
         "a table with neither name nor db_name croaks",
     );
 };

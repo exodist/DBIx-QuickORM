@@ -41,6 +41,7 @@ our @EXPORT_OK = qw{
     literal_write_value
     named_sub
     validate_method_name
+    validate_declared_name
     warn_safely
     stringify_safely
     screen_dbi_result
@@ -141,6 +142,12 @@ sub validate_method_name {
         || ref($method)
         || $method !~ m{\A[A-Za-z_][A-Za-z0-9_]*\z};
     return;
+}
+
+sub validate_declared_name {
+    my ($value, $attribute, $context) = @_;
+    return if defined($value) && !ref($value) && length($value);
+    croak "The '$attribute' attribute must be a defined, nonempty, non-reference string" . ($context // '');
 }
 
 # True when a write value (an insert/update/cas/upsert column value) is an
@@ -447,6 +454,16 @@ return is reported as a failure.
 =item validate_method_name($method, $label)
 
 Croak unless C<$method> is a plain Perl method identifier.
+
+=item validate_declared_name($value, $attribute)
+
+=item validate_declared_name($value, $attribute, $context)
+
+Croak unless C<$value> is a defined, nonempty, non-reference string naming a
+declared C<$attribute>. C<'0'> is a valid name. Callers name the attribute they
+actually received, because C<name> and C<db_name> default from each other.
+C<$context> is appended to the message when the declaration knows where it was
+defined.
 
 =item @modules = find_modules(@prefixes)
 

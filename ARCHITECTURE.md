@@ -2547,7 +2547,8 @@ inline-declared class and probes a named constructor method),
 fingerprint), `valid_raw_primary_key` (§14.4), `literal_write_value`
 (the single SQL-literal shape test, §1.3), `normalize_bool` (plain 0/1
 without invoking overloads), `mask` / `unmask` / `masked` (§14.6),
-`named_sub` / `validate_method_name`,
+`named_sub` / `validate_method_name` / `validate_declared_name`
+(the shared Table/Column `name`/`db_name` rule, §2.2),
 `warn_safely` / `stringify_safely` (§5.6, §18.5),
 `screen_dbi_result` (the single "the driver only recorded the
 rejection in its own error state" screen, shared by the connect and

@@ -1510,7 +1510,7 @@ sub type {
     my $use_type = $self->_check_type($type);
     unless ($use_type) {
         my $err = "Type must be a scalar reference, or a class that implements 'DBIx::QuickORM::Role::Type', got: $type";
-        $err .= "\nGot exception: $@" if $@ =~ m/^Can't locate .+ in \@INC/;
+        $err .= "\nGot exception: $@" if defined($@) && $@ =~ m/^Can't locate .+ in \@INC/;
         confess $err;
     }
 
