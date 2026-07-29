@@ -722,7 +722,7 @@ sub _query_scope_state {
     @where{@fields} = @$primary_key;
 
     my $identity_cell = $scope->lookup_identity($source, $primary_key);
-    croak "This database identity now belongs to another live Row identity"
+    croak $self->_identity_conflict_error($scope, $source, $primary_key, $row)
         if $identity_cell && $identity_cell != $row->_identity_cell;
 
     my $fetched = $self->{+CONNECTION}->_new_handle($source)->_with_equality_criteria(
@@ -740,6 +740,33 @@ sub _query_scope_state {
     }
 
     return $self->select(scope => $scope, source => $source, fetched => $fetched, row => $row)->_state;
+}
+
+=pod
+
+=item $message = $rows->_identity_conflict_error($scope, $source, \@primary_key, $row)
+
+Describes a collision between two live identity cells for one database
+identity. When the Row's own cell is the base scope's live cell for that
+identity, the collision is the unsupported combination of a base-scoped Row
+with a transaction that holds the same database identity separately, so the
+message names that situation and both escapes instead of the internal
+collision.
+
+=cut
+
+sub _identity_conflict_error {
+    my $self = shift;
+    my ($scope, $source, $primary_key, $row) = @_;
+
+    my $base  = $self->{+CONNECTION}->_base_row_scope;
+    my $outer = $base && $base != $scope ? $base->lookup_identity($source, $primary_key) : undef;
+    return "This database identity now belongs to another live Row identity"
+        unless $outer && $outer == $row->_identity_cell;
+
+    my $message = "This Row is base-scoped, outside the active transaction, which already holds a different live Row for this database identity";
+    $message .= "; read the row inside the transaction, or collect aside and forked results after the transaction completes";
+    return $message;
 }
 
 =pod

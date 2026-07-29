@@ -1746,6 +1746,23 @@ committable: a rollback-only root rejects every statement and iterator
 (including base-born ones) until it is rolled back, after which the
 surviving base scope resumes.
 
+**Unsupported: a base-scoped Row for an identity the transaction already
+holds.** Identity lookup searches the current scope and its ancestors, so
+a base-born statement cannot see a transaction scope's provisional
+identity for the same primary key and materializes a second identity
+cell. That is correct — a transaction-scoped identity is provisional and
+must not leak into base — but a Row facade always resolves state through
+the *current* scope, so the first read of the base-scoped Row finds the
+transaction's cell and dies. Collecting a base-scoped aside or forked
+result for a row the active transaction already holds is therefore an
+unsupported combination, as is any other way of ending up with a
+base-scoped Row whose identity the transaction re-materialized
+separately. The two escapes are to read the row inside the transaction,
+or to collect the base-scoped result after the transaction completes. The
+mechanics are unchanged and the base-scope contract is not weakened: the
+diagnostic names the situation and both escapes instead of reporting the
+internal identity-cell collision.
+
 ### 12.5 IdentityMap, dedup, and cache
 
 `IdentityMap` keys entries by epoch, source class, exact source object,
@@ -2297,6 +2314,12 @@ and rethrown on every subsequent use.
 joining it. The private handle runs `on_connect`/`on_disconnect` hooks;
 its query event is delivered in the parent; finalizing releases the
 private connection.
+
+Collecting an aside (or forked) result for a row the active transaction
+already holds is unsupported (§12.4): the base-scoped result gets its own
+identity cell, and the first read of that Row dies naming the situation.
+Read the row inside the transaction, or collect the result after the
+transaction completes.
 
 > **Aside and fork completion belongs to the parent.** If a caller drops
 > an unread handle, its destructor obtains the result and delivers the
