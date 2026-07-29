@@ -449,7 +449,7 @@ sub build_columns_from_db {
     my $self = shift;
     my ($table, %params) = @_;
 
-    croak "A table name is required" unless $table;
+    croak "A table name is required" unless defined($table) && length($table);
 
     my $rows      = $params{column_rows} // $self->_query_columns($table);
     my $generated = $params{generated}   // {$self->_generated_columns($table)};

@@ -403,7 +403,7 @@ sub table_has_autoinc {
     my $self = shift;
     my ($table) = @_;
 
-    croak "A table name is required" unless $table;
+    croak "A table name is required" unless defined($table) && length($table);
 
     my $ddl = $self->_table_ddl($table) // return 0;
 
@@ -429,7 +429,7 @@ sub build_columns_from_db {
     my $self = shift;
     my ($table, %params) = @_;
 
-    croak "A table name is required" unless $table;
+    croak "A table name is required" unless defined($table) && length($table);
 
     # pragma_table_xinfo (SQLite 3.31.0+, 2020-01-22) lists every column
     # including hidden virtual-table columns and GENERATED columns; the

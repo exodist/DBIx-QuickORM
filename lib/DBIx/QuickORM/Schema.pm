@@ -295,7 +295,7 @@ sub merge {
     my ($other, %params) = @_;
 
     $params{+TABLES} //= merge_hash_of_objs($self->_rekey_tables($self->{+TABLES}, $other->{+TABLES}), $other->{+TABLES});
-    $params{+NAME}   //= $self->{+NAME} if $self->{+NAME};
+    $params{+NAME}   //= $self->{+NAME} if defined($self->{+NAME}) && length($self->{+NAME});
 
     return ref($self)->new(%$self, %$other, %params);
 }
@@ -316,7 +316,7 @@ sub clone {
     my %params = @_;
 
     $params{+TABLES}           //= {map { $_ => $self->{+TABLES}->{$_}->clone } keys %{$self->{+TABLES}}};
-    $params{+NAME}             //= $self->{+NAME} if $self->{+NAME};
+    $params{+NAME}             //= $self->{+NAME} if defined($self->{+NAME}) && length($self->{+NAME});
     $params{+LINK_DEFINITIONS} //= [map { $self->_clone_link_definition($_) } @{$self->{+LINK_DEFINITIONS} // []}];
     $params{+DEFERRED_TABLES}  //= {
         map { $_ => $self->{+DEFERRED_TABLES}->{$_}->clone }

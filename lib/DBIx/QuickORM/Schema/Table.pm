@@ -284,7 +284,7 @@ sub init {
 
     $self->{+DB_NAME} //= $self->{+NAME};
     $self->{+NAME}    //= $self->{+DB_NAME};
-    croak "The 'name' attribute is required" unless $self->{+NAME};
+    croak "The 'name' attribute is required" unless defined($self->{+NAME}) && length($self->{+NAME});
 
     my $debug = $self->{+CREATED} ? " (defined in $self->{+CREATED})" : "";
 
@@ -790,7 +790,8 @@ sub _column {
     my $cols = $self->{+COLUMNS};
     return $cols->{$name} if $cols->{$name};
 
-    my $orm = $self->_db_to_orm->{$name} or return undef;
+    my $orm = $self->_db_to_orm->{$name};
+    return undef unless defined $orm;
     return $cols->{$orm};
 }
 

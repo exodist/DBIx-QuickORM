@@ -134,7 +134,7 @@ sub init {
 
     my $debug = $self->{+CREATED} ? " (defined in $self->{+CREATED})" : "";
 
-    croak "A 'name' is a required${debug}"           unless $self->{+NAME};
+    croak "A 'name' is a required${debug}"           unless defined($self->{+NAME}) && length($self->{+NAME});
     croak "Column must have an order number${debug}" unless $self->{+ORDER};
     croak "'$self->{+AFFINITY}' is not a valid affinity${debug}"
         if $self->{+AFFINITY} && !validate_affinity($self->{+AFFINITY});

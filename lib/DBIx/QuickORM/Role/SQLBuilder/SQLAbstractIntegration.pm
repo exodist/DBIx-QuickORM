@@ -323,7 +323,7 @@ sub _insert_args {
 
     $values = $self->_format_insert_and_update_data($values, $source);
 
-    return ($values, $returning ? {returning => $returning} : ());
+    return ($values, defined($returning) ? {returning => $returning} : ());
 }
 
 sub _delete_args {
@@ -335,7 +335,7 @@ sub _delete_args {
     my $where     = $params->{where};
     my $returning = $params->{returning};
 
-    return ($where, $returning ? {returning => $returning} : ());
+    return ($where, defined($returning) ? {returning => $returning} : ());
 }
 
 sub _update_args {
@@ -349,16 +349,17 @@ sub _update_args {
 
     $values = $self->_format_insert_and_update_data($values, $source);
 
-    return ($values, $params->{where}, $returning ? {returning => $returning} : ());
+    return ($values, $params->{where}, defined($returning) ? {returning => $returning} : ());
 }
 
 sub _select_args {
     my $self = shift;
     my ($params) = @_;
 
-    my $fields = $params->{fields} or croak "'fields' is required";
-    my $where  = $params->{where};
-    my $order  = $params->{order_by};
+    my $fields = $params->{fields};
+    croak "'fields' is required" unless defined($fields) && length($fields);
+    my $where = $params->{where};
+    my $order = $params->{order_by};
 
     return ($fields, $where, $order);
 }
@@ -579,7 +580,7 @@ sub _translate_params {
         $params->{insert}    = $self->_translate_data($source, $params->{insert})      if $params->{insert};
         $params->{update}    = $self->_translate_data($source, $params->{update})      if $params->{update};
         $params->{fields}    = $self->_translate_fields($source, $params->{fields})    if $params->{fields};
-        $params->{returning} = $self->_translate_fields($source, $params->{returning}) if $params->{returning};
+        $params->{returning} = $self->_translate_fields($source, $params->{returning}) if defined $params->{returning};
         $params->{where}     = $self->_translate_where($source, $params->{where})      if defined $params->{where};
     }
 

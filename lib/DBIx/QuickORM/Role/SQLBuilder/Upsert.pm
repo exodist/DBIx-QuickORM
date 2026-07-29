@@ -135,7 +135,9 @@ Render one conflict-update assignment and advance the caller's bind position.
 
 =item $sql = $builder->_qorm_upsert_returning($source, \@fields)
 
-Render a structural RETURNING clause after the conflict update clause.
+Render a structural RETURNING clause after the conflict update clause. A single
+field name may be given in place of a one-element list, and only undef or an
+empty list renders nothing (a falsey name such as C<'0'> is a field).
 
 =back
 
@@ -190,7 +192,7 @@ sub _qorm_upsert_assignment {
 sub _qorm_upsert_returning {
     my $self = shift;
     my ($source, $returning) = @_;
-    return ''                 unless $returning;
+    return ''                 unless defined($returning);
     $returning = [$returning] unless ref($returning);
     croak 'upsert returning fields must be an arrayref'
         unless ref($returning) eq 'ARRAY';

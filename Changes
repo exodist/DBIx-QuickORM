@@ -138,6 +138,9 @@
     - The public dbh() accessor enforces the fork contract; a forked child must reconnect instead of receiving the parent's socket.
     - A forked query child whose failure cannot be stringified now sends its terminal error frame with contained diagnostic text instead of leaving the parent reporting only that the child produced no result.
     - Reading a base-scoped Row whose database identity the active transaction holds separately (typically an aside or forked result collected inside a transaction) now names the unsupported combination and both escapes instead of reporting an internal identity collision.
+    - Relations and columns literally named "0" are now introspected, declared, and rendered like any other name; only autorow accessors skip them, since "0" is not a legal Perl method name.
+    - A lone field name given as a string (fields => '0') now renders as that column instead of croaking that 'fields' is required.
+    - A DSL variant named "0" is now selectable: name:0 compiles that variant and concatenates its ordered hooks, and an undeclared variant name is rejected instead of silently returning the base definition.
 
 0.000028  2026-07-07 15:13:35-07:00 America/Los_Angeles
 

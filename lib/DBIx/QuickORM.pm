@@ -981,7 +981,11 @@ sub autoname {
             pre_table => sub {
                 my %params = @_;
                 my $table  = $params{table} // return;
-                $table->{name} = $callback->(table => $table, name => $table->{name}) || $table->{name};
+
+                # An undefined or empty return means "no opinion"; a falsey but
+                # nonempty name such as '0' is a real rename.
+                my $renamed = $callback->(table => $table, name => $table->{name});
+                $table->{name} = $renamed if defined($renamed) && length($renamed);
                 return $table;
             }
         );
@@ -996,17 +1000,18 @@ sub autoname {
                 for my $link_pair (@$links) {
                     my ($a, $b) = @$link_pair;
 
-                    # Only claim an alias when the callback actually returns one; a
-                    # falsy ("no opinion") return must leave the pair unaliased so
-                    # later naming hooks still get a chance at it.
+                    # Only claim an alias when the callback actually returns one;
+                    # an undefined or empty ("no opinion") return must leave the
+                    # pair unaliased so later naming hooks still get a chance at
+                    # it. A falsey but nonempty alias such as '0' is a real name.
                     unless (@$a > 2) {    # Skip if it already has an alias
                         my $name = $callback->(in_table => $a->[0], fetch_table => $b->[0], in_fields => $a->[1], fetch_fields => $b->[1]);
-                        push @$a => $name if $name;
+                        push @$a => $name if defined($name) && length($name);
                     }
 
                     unless (@$b > 2) {    # Skip if it already has an alias
                         my $name = $callback->(in_table => $b->[0], fetch_table => $a->[0], in_fields => $b->[1], fetch_fields => $a->[1]);
-                        push @$b => $name if $name;
+                        push @$b => $name if defined($name) && length($name);
                     }
                 }
                 return $links;
@@ -1195,7 +1200,7 @@ sub tables {
     for my $mod (find_modules(@modules)) {
         my $table = $self->_load_table($mod);
         my ($name, $data) = $cb->($table);
-        next unless $name && $data;
+        next unless defined($name) && length($name) && $data;
         $into->{$name} = $data;
     }
 
@@ -1666,7 +1671,7 @@ sub link {
         my $tname = $table->{name};
 
         $local = [$tname, $cols];
-        push @$local => $alias if $alias;
+        push @$local => $alias if defined($alias) && length($alias);
     }
 
     my @nodes;
@@ -1744,7 +1749,11 @@ sub compile {
     my $self = shift;
     my ($frame, $alt_arg) = @_;
 
-    my $alt = $alt_arg || ':';
+    # A variant name may be a falsey string such as '0', so "a variant was
+    # selected" is defined-and-nonempty, never truthiness. ':' is the
+    # base-compilation cache sentinel.
+    my $have_alt = defined($alt_arg) && length($alt_arg);
+    my $alt      = $have_alt ? $alt_arg : ':';
 
     # Already compiled
     return $frame->{__COMPILED__}->{$alt} if $frame->{__COMPILED__}->{$alt};
@@ -1757,7 +1766,7 @@ sub compile {
     my $recurse = $RECURSE{$bld} or croak "Not sure how to compile '$bld'";
 
     my $meta = $frame->{meta};
-    my $alta = $alt_arg && $frame->{alt}->{$alt_arg} ? $frame->{alt}->{$alt_arg}->{meta} // {} : {};
+    my $alta = $have_alt && $frame->{alt}->{$alt_arg} ? $frame->{alt}->{$alt_arg}->{meta} // {} : {};
 
     my %obj_data;
 
@@ -1874,8 +1883,10 @@ sub _build_parse_args {
     for my $arg (@$args) {
         my $ref = ref($arg);
         if (!$ref) {
-            if ($name) { push @extra => $arg }
-            else       { $name = $arg }
+            # A name may be a falsey string such as '0', so the "already have a
+            # name" test is defined-and-nonempty, never truthiness.
+            if (defined($name) && length($name)) { push @extra => $arg }
+            else                                 { $name = $arg }
         }
         elsif ($ref eq 'CODE') {
             if (@extra && $extra[-1] eq 'perl_default') {
@@ -1901,7 +1912,7 @@ sub _store_build_frame {
 
     my $ref = ref($into);
     if ($ref eq 'HASH') {
-        if ($name) {
+        if (defined $name) {
             croak "$type '$name' has already been defined"
                 if $into->{$name} && $into->{$name} != $frame;
 
@@ -1929,7 +1940,10 @@ sub _build {
 
     my ($name, $builder, $meta_arg, $extra) = $self->_build_parse_args($args);
     my $force_build = $params{force_build} || @$extra;
-    my $alt         = $name && $name =~ s/:(\S+)$// ? $1 : undef;
+    my $alt         = defined($name) && $name =~ s/:(\S+)$// ? $1 : undef;
+
+    # An empty name is no name at all; every later test is then defined-ness,
+    # so a falsey but nonempty name such as '0' behaves like any other name.
     $name = undef if defined($name) && !length($name);
 
     my $meta     = $meta_arg // {};
@@ -1938,9 +1952,12 @@ sub _build {
     croak "Multiple names provided: " . join(', ' => $name, @$extra)                                         if @$extra;
 
     # Simple fetch
-    if ($name && !$builder && !$meta_arg && !$force_build) {
+    if (defined($name) && !$builder && !$meta_arg && !$force_build) {
         croak "'$name' is not a defined $type" unless $into->{$name};
-        croak "'$alt' is not a defined $type variant for '$name'" if $alt && !$self->_variant_exists($into->{$name}, $alt);
+
+        # A variant name may be a falsey string such as '0', so "a variant was
+        # selected" is a defined-and-nonempty test, never truthiness.
+        croak "'$alt' is not a defined $type variant for '$name'" if defined($alt) && length($alt) && !$self->_variant_exists($into->{$name}, $alt);
         return $self->compile($into->{$name}, $alt) unless $params{no_compile};
         return $into->{$name};
     }
@@ -1957,7 +1974,7 @@ sub _build {
 
     $frame->{meta} = {%{$frame->{meta} // {}}, %{$meta}};
 
-    $frame->{meta}->{name} = $name if $name && $type ne 'Alt';
+    $frame->{meta}->{name} = $name if defined($name) && $type ne 'Alt';
 
     $frame->{meta}->{created} = $created;
 
@@ -1983,7 +2000,7 @@ sub _build {
         return $frame;
     }
 
-    return if $name;
+    return if defined $name;
 
     croak "No name provided, but called in void context!";
 }

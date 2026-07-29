@@ -339,7 +339,7 @@ sub _parse_short_spec {
 
     ($other_table) = @keys;
     my $value = delete $link->{$other_table};
-    croak "You must provide an arrayref of columns" unless $value;
+    croak "You must provide an arrayref of columns" unless defined($value) && (ref($value) || length($value));
 
     my $type = ref($value);
     unless ($type) {

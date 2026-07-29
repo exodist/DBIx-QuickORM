@@ -159,6 +159,19 @@ relation and completes, rather than croaking forever while advising an escape
 the caller already used. The entry is retained as a relation fact, and it is
 never installed under key `""`.
 
+**Physical names follow the same rule.** A `Schema::Table` or
+`Schema::Table::Column` `name`/`db_name` is a **defined, nonempty string**,
+not a truthy one. `CREATE TABLE "0"` and a column named `"0"` are legal quoted
+DDL in every supported flavor, so introspecting such a relation produces the
+ordinary Schema key `"0"`, a Table whose `db_name` is `"0"`, and a column
+addressed as `field('0')`; declaring one through the DSL (`table '0' => sub
+{...}`, `column '0' => sub {...}`) works the same way. Every producer names
+such a relation and such a field in generated SQL, including a `returning`
+list given as the bare string `'0'`. The one place a falsey name cannot be
+carried is a generated method: autorow installs accessors only for names that
+are legal Perl method names, so a column named `"0"` gets no generated
+accessor and stays reachable through `field('0')`.
+
 Digit-only Schema keys are valid, and `handle()`-style positional parsing
 always reads a digit-only string as a LIMIT (§11.1). The parse is never
 schema-aware, so such keys are addressed explicitly: `source => '2024'`, or a
@@ -182,8 +195,9 @@ rather than guessing.
 ### 2.4 Column names
 
 A column carries an ORM `name` and a physical `db_name`, each defaulting to
-the other. The ORM name is the in-memory key and user-facing identity; the
-db name is what SQL emits. Within one table: no two columns may share a
+the other; both are defined, nonempty strings under the rule in §2.2. The
+ORM name is the in-memory key and user-facing identity; the db name is what
+SQL emits. Within one table: no two columns may share a
 `db_name`, and no column's `db_name` may equal a *different* column's ORM
 name — the crossed namespace is rejected at Table construction because the
 raw and write-returning paths need a bidirectional mapper that cannot be
@@ -279,8 +293,11 @@ tables; table → columns).
 the three ordered hook lists (`on_connect`, `on_disconnect`, `on_query`)
 concatenate base-then-variant; every other value is replaced by the variant,
 with hashes shallow-merged and reference-type mismatches an error. Variants
-are selected with `name:variant`. `build_class` swaps the class a frame
-compiles into; `meta` reads/extends the current frame's meta.
+are selected with `name:variant`, and a variant name sits on the same
+defined-and-nonempty footing as a Schema key (§2.2): `name:0` selects a
+variant literally named `0`, and selecting a variant that was never declared
+croaks whether or not the requested name is truthy. `build_class` swaps the
+class a frame compiles into; `meta` reads/extends the current frame's meta.
 
 Inline `db`/`schema` definitions nested in an `orm` frame deliberately skip
 registry registration so two ORMs may define same-named components without

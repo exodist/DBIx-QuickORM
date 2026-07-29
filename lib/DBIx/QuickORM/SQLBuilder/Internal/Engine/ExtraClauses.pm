@@ -234,7 +234,10 @@ sub _expand_from_list {
     }
     my @list;
     my @args = ref($args) eq 'ARRAY' ? @$args : ($args);
-    while (my $entry = shift @args) {
+
+    # A relation named '0' is a legal quoted identifier, so this loop ends on
+    # an exhausted list, never on a falsey entry.
+    while (defined(my $entry = shift @args)) {
         if (!ref($entry) and $entry =~ /^-(.*)/) {
             if ($1 eq 'as') {
                 $list[-1] = $self->expand_expr({-as => [$list[-1], map +(ref($_) eq 'ARRAY' ? @$_ : $_), shift(@args)]});
