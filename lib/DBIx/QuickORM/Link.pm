@@ -217,47 +217,12 @@ sub parse {
     return $input->{existing} if $input->{existing};
     my ($schema, $connection, $source, $link) = @{$input}{qw/schema connection source link/};
 
-    my $local_table = delete $link->{+LOCAL_TABLE};
-    my $other_table = delete $link->{+OTHER_TABLE} // delete $link->{table};
+    my $spec = $class->_parse_link_spec($link);
 
-    my $fields        = delete $link->{fields};
-    my $local_columns = delete $link->{+LOCAL_COLUMNS} // delete $link->{local_fields} // delete $link->{local};
-    my $other_columns = delete $link->{+OTHER_COLUMNS} // delete $link->{other_fields} // delete $link->{other};
-    my $unique        = delete $link->{+UNIQUE};
-    my $aliases       = delete $link->{+ALIASES};
+    my $local_table = $spec->{+LOCAL_TABLE};
+    $local_table = $class->_parse_local_table($schema, $source) unless defined $local_table;
 
-    ($other_table, $local_columns, $other_columns) = $class->_parse_short_spec($link, $other_table, $local_columns, $other_columns);
-
-    # Drop link-object-internal keys a spec might carry, then reject anything
-    # genuinely unknown so a typo is surfaced rather than silently ignored or
-    # (with other_table already set) misread as the other-table name.
-    delete @{$link}{qw/key created compiled/};
-    croak "Unknown link specification key(s): " . join(', ', sort keys %$link)
-        if keys %$link;
-
-    unless (defined $local_table) {
-        croak "No local_table or source provided" unless $source;
-
-        # Recover the authoritative Schema key for this exact source object.
-        # The Table object's own name is not a Schema identifier and may
-        # differ from the key the declaration is stored under; the physical
-        # db_name is unique per Schema, so its canonical spelling is a sound
-        # fallback for a source that is not installed by identity.
-        if ($schema) {
-            $local_table = $schema->_schema_key_for_source($source);
-            $local_table //= $schema->_canonical_table_spelling($source->db_name)
-                if $source->can('db_name');
-        }
-
-        unless (defined $local_table) {
-            # A Join source has no single local table, so it provides no
-            # name(); tell the caller to be explicit rather than dying on a
-            # missing method.
-            croak "Cannot infer local_table from this source; pass local_table or from"
-                unless $source->can('name');
-            $local_table = $source->name;
-        }
-    }
+    my $other_table = $spec->{+OTHER_TABLE};
     croak "no other_table provided" unless defined $other_table;
 
     my ($local, $other);
@@ -266,15 +231,9 @@ sub parse {
         $other = $schema->table($other_table) or croak "other table '$other_table' does not exist in the provided schema";
     }
 
-    $local_columns //= $fields // croak "no local_columns provided";
-    $other_columns //= $fields // croak "no other_columns provided";
+    my ($local_columns, $other_columns) = $class->_parse_columns($spec);
 
-    $local_columns = [$local_columns] unless ref $local_columns;
-    $other_columns = [$other_columns] unless ref $other_columns;
-
-    croak "expected an arrayref in 'local_columns' got '$local_columns'" unless ref($local_columns) eq 'ARRAY' && @$local_columns;
-    croak "expected an arrayref in 'other_columns' got '$other_columns'" unless ref($other_columns) eq 'ARRAY' && @$other_columns;
-
+    my $unique = $spec->{+UNIQUE};
     if (!defined($unique) && $other) {
         my $key    = column_key(@$other_columns);
         my $pk_key = $other->primary_key ? column_key(@{$other->primary_key}) : undef;
@@ -288,7 +247,7 @@ sub parse {
         LOCAL_COLUMNS() => $local_columns,
         OTHER_COLUMNS() => $other_columns,
         UNIQUE()        => $unique,
-        ALIASES()       => $aliases // [],
+        ALIASES()       => $spec->{+ALIASES} // [],
     );
 }
 
@@ -305,6 +264,21 @@ Normalize positional and named schema, Connection, source, and link inputs.
 =item @parts = $class->_parse_short_spec(...)
 
 Expand the one-key shorthand link specification.
+
+=item $spec = $class->_parse_link_spec($link)
+
+Drain a link specification hashref into a normalized field set, croaking on
+any key left over.
+
+=item $table = $class->_parse_local_table($schema, $source)
+
+Infer the local table name from the source when the specification did not
+name one.
+
+=item ($local, $other) = $class->_parse_columns($spec)
+
+Resolve and validate the local and other column lists from a normalized
+specification.
 
 =back
 
@@ -383,6 +357,86 @@ sub _parse_short_spec {
     }
 
     return ($other_table, $local_columns, $other_columns);
+}
+
+sub _parse_link_spec {
+    my $class = shift;
+    my ($link) = @_;
+
+    my $local_table = delete $link->{+LOCAL_TABLE};
+    my $other_table = delete $link->{+OTHER_TABLE} // delete $link->{table};
+
+    my $fields        = delete $link->{fields};
+    my $local_columns = delete $link->{+LOCAL_COLUMNS} // delete $link->{local_fields} // delete $link->{local};
+    my $other_columns = delete $link->{+OTHER_COLUMNS} // delete $link->{other_fields} // delete $link->{other};
+    my $unique        = delete $link->{+UNIQUE};
+    my $aliases       = delete $link->{+ALIASES};
+
+    ($other_table, $local_columns, $other_columns) = $class->_parse_short_spec($link, $other_table, $local_columns, $other_columns);
+
+    # Drop link-object-internal keys a spec might carry, then reject anything
+    # genuinely unknown so a typo is surfaced rather than silently ignored or
+    # (with other_table already set) misread as the other-table name.
+    delete @{$link}{qw/key created compiled/};
+    croak "Unknown link specification key(s): " . join(', ', sort keys %$link)
+        if keys %$link;
+
+    return {
+        LOCAL_TABLE()   => $local_table,
+        OTHER_TABLE()   => $other_table,
+        LOCAL_COLUMNS() => $local_columns,
+        OTHER_COLUMNS() => $other_columns,
+        UNIQUE()        => $unique,
+        ALIASES()       => $aliases,
+        fields          => $fields,
+    };
+}
+
+sub _parse_local_table {
+    my $class = shift;
+    my ($schema, $source) = @_;
+
+    croak "No local_table or source provided" unless $source;
+
+    # Recover the authoritative Schema key for this exact source object.
+    # The Table object's own name is not a Schema identifier and may
+    # differ from the key the declaration is stored under; the physical
+    # db_name is unique per Schema, so its canonical spelling is a sound
+    # fallback for a source that is not installed by identity.
+    my $local_table;
+    if ($schema) {
+        $local_table = $schema->_schema_key_for_source($source);
+        $local_table //= $schema->_canonical_table_spelling($source->db_name)
+            if $source->can('db_name');
+    }
+
+    return $local_table if defined $local_table;
+
+    # A Join source has no single local table, so it provides no
+    # name(); tell the caller to be explicit rather than dying on a
+    # missing method.
+    croak "Cannot infer local_table from this source; pass local_table or from"
+        unless $source->can('name');
+
+    return $source->name;
+}
+
+sub _parse_columns {
+    my $class = shift;
+    my ($spec) = @_;
+
+    my $fields = $spec->{fields};
+
+    my $local_columns = $spec->{+LOCAL_COLUMNS} // $fields // croak "no local_columns provided";
+    my $other_columns = $spec->{+OTHER_COLUMNS} // $fields // croak "no other_columns provided";
+
+    $local_columns = [$local_columns] unless ref $local_columns;
+    $other_columns = [$other_columns] unless ref $other_columns;
+
+    croak "expected an arrayref in 'local_columns' got '$local_columns'" unless ref($local_columns) eq 'ARRAY' && @$local_columns;
+    croak "expected an arrayref in 'other_columns' got '$other_columns'" unless ref($other_columns) eq 'ARRAY' && @$other_columns;
+
+    return ($local_columns, $other_columns);
 }
 
 1;

@@ -175,40 +175,7 @@ sub _link_from_name {
     my $self = shift;
     my (%params) = @_;
 
-    my $cache = $self->{+LINKS};
-    $cache = $self->{+LINKS} = {CACHE_ID() => "$self"} unless $cache && $cache->{+CACHE_ID} eq "$self";
-
-    unless ($cache->{+BUILT}) {
-        # Merge only true duplicates. Both sides' columns are part of the
-        # relationship: reverse links for two foreign keys can share their
-        # local columns while pointing at distinct columns on the same table.
-        my %merged;
-        for my $l (sort { $a->local_table cmp $b->local_table || $a->other_table cmp $b->other_table || $a->key cmp $b->key } @{$self->links}) {
-            my $fk = join("\0" => $l->local_table, $l->other_table, $l->key, column_key(@{$l->other_columns}));
-            my $f  = $merged{$fk};
-            $merged{$fk} = $f ? $f->merge($l) : $l;
-        }
-
-        for my $link (values %merged) {
-            # Keyed by (other_table, key). Distinct links colliding here are
-            # genuinely ambiguous, so keep every candidate; single candidates
-            # are collapsed below so an unambiguous lookup returns the link.
-            push @{$cache->{+BY_TABLE_KEY}->{$link->other_table}->{$link->key}} => $link;
-
-            push @{$cache->{+BY_TABLE}->{$link->other_table}} => $link;
-
-            for my $alias (uniq @{$link->aliases}) {
-                push @{$cache->{+BY_ALIAS}->{$alias}} => $link;
-                $cache->{+BY_TABLE_ALIAS}->{$link->other_table}->{$alias} //= $link;
-            }
-        }
-
-        for my $by_key (values %{$cache->{+BY_TABLE_KEY} // {}}) {
-            $_ = @$_ == 1 ? $_->[0] : $_ for values %$by_key;
-        }
-
-        $cache->{+BUILT} = 1;
-    }
+    my $cache = $self->_link_cache;
 
     my $spec          = $params{spec};
     my $table         = $params{table};
@@ -216,6 +183,80 @@ sub _link_from_name {
     my $columns       = $params{columns};
     my $key           = $params{key} //= $columns ? column_key(@$columns) : undef;
     my $other_columns = $params{other_columns};
+
+    my $out = $self->_link_lookup($cache, $spec, $table, $alias, $key);
+
+    if ($out && $other_columns) {
+        my $other_key = column_key(@$other_columns);
+        my @found     = grep { column_key(@{$_->other_columns}) eq $other_key } ref($out) eq 'ARRAY' ? @$out : ($out);
+        $out = @found > 1 ? \@found : $found[0];
+    }
+
+    return $out;
+}
+
+=pod
+
+=item $cache = $source->_link_cache
+
+Return the derived link index set for this source, building and merging it on
+first use.
+
+=cut
+
+sub _link_cache {
+    my $self = shift;
+
+    my $cache = $self->{+LINKS};
+    $cache = $self->{+LINKS} = {CACHE_ID() => "$self"} unless $cache && $cache->{+CACHE_ID} eq "$self";
+
+    return $cache if $cache->{+BUILT};
+
+    # Merge only true duplicates. Both sides' columns are part of the
+    # relationship: reverse links for two foreign keys can share their
+    # local columns while pointing at distinct columns on the same table.
+    my %merged;
+    for my $l (sort { $a->local_table cmp $b->local_table || $a->other_table cmp $b->other_table || $a->key cmp $b->key } @{$self->links}) {
+        my $fk = join("\0" => $l->local_table, $l->other_table, $l->key, column_key(@{$l->other_columns}));
+        my $f  = $merged{$fk};
+        $merged{$fk} = $f ? $f->merge($l) : $l;
+    }
+
+    for my $link (values %merged) {
+        # Keyed by (other_table, key). Distinct links colliding here are
+        # genuinely ambiguous, so keep every candidate; single candidates
+        # are collapsed below so an unambiguous lookup returns the link.
+        push @{$cache->{+BY_TABLE_KEY}->{$link->other_table}->{$link->key}} => $link;
+
+        push @{$cache->{+BY_TABLE}->{$link->other_table}} => $link;
+
+        for my $alias (uniq @{$link->aliases}) {
+            push @{$cache->{+BY_ALIAS}->{$alias}} => $link;
+            $cache->{+BY_TABLE_ALIAS}->{$link->other_table}->{$alias} //= $link;
+        }
+    }
+
+    for my $by_key (values %{$cache->{+BY_TABLE_KEY} // {}}) {
+        $_ = @$_ == 1 ? $_->[0] : $_ for values %$by_key;
+    }
+
+    $cache->{+BUILT} = 1;
+
+    return $cache;
+}
+
+=pod
+
+=item $out = $source->_link_lookup($cache, $spec, $table, $alias, $key)
+
+Run the table/alias/key lookup cascade against a built index set, returning a
+link, an arrayref of candidates, or undef.
+
+=cut
+
+sub _link_lookup {
+    my $self = shift;
+    my ($cache, $spec, $table, $alias, $key) = @_;
 
     # Table names are Schema keys and aliases are caller strings; either may
     # be a falsey string such as '0', so presence tests are defined-ness
@@ -239,12 +280,6 @@ sub _link_from_name {
 
     $out //= $cache->{+BY_TABLE}->{$table} if $has_table;
     $out //= $cache->{+BY_TABLE}->{$spec}  if $has_spec && !$has_table;
-
-    if ($out && $other_columns) {
-        my $other_key = column_key(@$other_columns);
-        my @found     = grep { column_key(@{$_->other_columns}) eq $other_key } ref($out) eq 'ARRAY' ? @$out : ($out);
-        $out = @found > 1 ? \@found : $found[0];
-    }
 
     return $out;
 }
