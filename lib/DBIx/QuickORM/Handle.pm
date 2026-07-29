@@ -821,7 +821,12 @@ If an arrayref is provided it will be used as the ORDER_BY.
 
 =item INTEGER - Limit
 
-If a simple integer is provided it will be used as the query LIMIT.
+If a simple integer is provided it will be used as the query LIMIT. This holds
+everywhere, including when a table of that name exists: positional parsing
+never consults the schema to decide what a digit-only string means. A
+construction that consumed a positional integer and still has no source is
+ambiguous and throws; spell out C<< source => '2024' >> or
+C<< limit => '2024' >> to say which one you meant.
 
 =item $table_name - source
 
@@ -845,7 +850,11 @@ You can specify the connection using the C<connection> key in a key/value pair.
 
 =item source => $SOURCE
 
-You can specify the source using the C<source> key in a key/value pair.
+You can specify the source using the C<source> key in a key/value pair. The
+value may be a source object or a plain table name, which is resolved through
+the handle's connection once every argument has been parsed, so it may be
+given before or after a row. This is how to address a table whose name is
+digit-only, because a positional digit-only string is always a limit.
 
 =item sql_builder => $SQL_BUILDER
 
@@ -1089,6 +1098,10 @@ sub clone { my $self = shift; $self->handle(@_) }
 
 =item $class->_handle_scalar_arg(...)
 
+=item $class->_resolve_named_source(\%clone)
+
+=item $class->_assert_unambiguous_positional_limit(\%clone, \%parsed)
+
 =item $class->_resolve_handle_tables(...)
 
 =item $metadata_class = $class->_handle_attribute_class
@@ -1096,8 +1109,11 @@ sub clone { my $self = shift; $self->handle(@_) }
 =item $attributes = $class->_handle_attributes
 
 Parse constructor arguments and resolve deferred table names for C<handle>.
-The metadata helper selects the nearest Object::HashBase-aware class for
-subclasses which add methods without declaring new attributes.
+A named C<source> given as a plain string is resolved through the connection;
+a construction that consumed a positional digit-only argument as its limit and
+still has no source croaks asking for an explicit spelling. The metadata helper
+selects the nearest Object::HashBase-aware class for subclasses which add
+methods without declaring new attributes.
 
 =back
 
@@ -1155,7 +1171,12 @@ sub _handle_object_arg {
         $flags->{bad_override}->($clone, ROW() => $clone->{+ROW}, $arg) if $clone->{+ROW} && !$flags->{allow_override};
         $flags->{row_and_where}->($clone)                               if $set->{+WHERE};
         if ($set->{+SOURCE}) {
-            $flags->{row_and_source}->($clone) unless $clone->{+SOURCE}->row_source == $arg->source;
+            # A source named as a plain string is not resolved into a source
+            # object until the whole argument list has been parsed, so it
+            # cannot be compared here; init() cross-checks the row against the
+            # resolved source, which makes the comparison order-independent.
+            $flags->{row_and_source}->($clone)
+                if blessed($clone->{+SOURCE}) && !($clone->{+SOURCE}->row_source == $arg->source);
         }
         else {
             $clone->{+SOURCE} = $arg->source;
@@ -1254,7 +1275,7 @@ sub _handle_attributes {
 
 sub _handle_scalar_arg {
     my $class = shift;
-    my ($clone, $arg, $args, $flags, $set, $deferred_tables) = @_;
+    my ($clone, $arg, $args, $flags, $set, $deferred_tables, $parsed) = @_;
 
     if ($arg =~ m/^-(.+)$/) {
         my $flag = $1;
@@ -1270,6 +1291,7 @@ sub _handle_scalar_arg {
         $flags->{bad_override}->($clone, LIMIT() => $clone->{+LIMIT}, $arg)
             if defined($clone->{+LIMIT}) && !$flags->{allow_override};
         $clone->{+LIMIT} = $arg;
+        push @{$parsed->{positional_limits}} => $arg;
         return;
     }
 
@@ -1277,6 +1299,40 @@ sub _handle_scalar_arg {
     return if $class->_handle_named_arg($clone, $arg, $args, $flags, $set);
     push @$deferred_tables => $arg;
     return;
+}
+
+sub _resolve_named_source {
+    my $class = shift;
+    my ($clone) = @_;
+
+    my $source = $clone->{+SOURCE};
+    return unless defined $source;
+
+    croak 'A scalar reference is not a valid source; build the literal source with $con->source(\$sql) first and pass the resulting object'
+        if ref($source) eq 'SCALAR';
+
+    return if ref($source);
+
+    my $con = $clone->{+CONNECTION}
+        or croak "Cannot resolve source '$source' without a connection";
+    $clone->{+SOURCE} = $con->source($source);
+    return;
+}
+
+sub _assert_unambiguous_positional_limit {
+    my $class = shift;
+    my ($clone, $parsed) = @_;
+
+    return if $clone->{+SOURCE};
+
+    my $args = $parsed->{positional_limits} or return;
+
+    my $arg = $args->[0];
+    croak "'$arg' is ambiguous in positional form: it could be a table name or a limit. Use source => '$arg' or limit => '$arg' to disambiguate (no source was provided)"
+        if @$args == 1;
+
+    my $list = join(', ' => map { "'$_'" } @$args);
+    croak "$list are ambiguous in positional form: each could be a table name or a limit. Use source => '$arg' and limit => '$args->[-1]' to disambiguate (no source was provided)";
 }
 
 sub _resolve_handle_tables {
@@ -1332,6 +1388,7 @@ sub handle {
     my $flags = $class->_handle_flags($clone);
 
     my %set;
+    my %parsed;
     my @deferred_tables;
     while (@_) {
         my $arg = shift @_;
@@ -1342,10 +1399,12 @@ sub handle {
             $class->_handle_ref_arg($clone, $arg, $flags, \%set);
             next;
         }
-        $class->_handle_scalar_arg($clone, $arg, \@_, $flags, \%set, \@deferred_tables);
+        $class->_handle_scalar_arg($clone, $arg, \@_, $flags, \%set, \@deferred_tables, \%parsed);
     }
 
+    $class->_resolve_named_source($clone);
     $class->_resolve_handle_tables($clone, \@deferred_tables, $flags, \%set);
+    $class->_assert_unambiguous_positional_limit($clone, \%parsed);
 
     my $new = bless($clone, $class);
     $new->init();

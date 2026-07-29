@@ -159,11 +159,12 @@ relation and completes, rather than croaking forever while advising an escape
 the caller already used. The entry is retained as a relation fact, and it is
 never installed under key `""`.
 
-Digit-only Schema keys are valid but positionally unaddressable through
-`handle()`-style positional parsing, where a digit-only string is consumed
-as a LIMIT (§11.1). The working spellings are the resolved source object
-(`$con->source('0')`) and named arguments. Whether this parse gap deserves a
-design change is an unresolved owner decision (§21).
+Digit-only Schema keys are valid, and `handle()`-style positional parsing
+always reads a digit-only string as a LIMIT (§11.1). The parse is never
+schema-aware, so such keys are addressed explicitly: `source => '2024'`, or a
+resolved source object (`$con->source('0')`). A source-less positional
+construction that consumed a digit croaks demanding one of those spellings
+rather than guessing.
 
 ### 2.3 One declaration per physical relation
 
@@ -1385,12 +1386,24 @@ Handle, and every one croaks in void context:
 Construction parses positional arguments by role: Source / SQLBuilder /
 Connection / Row objects; hashref = where; arrayref = order_by; integer
 string = limit; any other string = table name resolved through the
-connection. **A digit-only string is consumed as the LIMIT before
-table-name deferral**, which makes digit-only Schema keys positionally
-unaddressable (§2.2, §21). Unknown flags and named arguments croak;
-constructor keys validate against the nearest HashBase attribute metadata
-so subclasses that add only methods keep working. Fresh construction runs
-Mixin `init`; cloning runs `reinit` (§15.3).
+connection. **A digit-only positional string is always the LIMIT**, before
+table-name deferral and without ever consulting the schema — the parse never
+reinterprets a digit string because a table happens to carry that name.
+Digit-only Schema keys are therefore addressed explicitly: `source => '2024'`
+accepts a plain name string and resolves it through the connection (a deferred
+name in a restricted schema gets the ordinary "known but not loaded" croak, an
+unknown name the ordinary unknown-source croak), and a resolved source object
+works as always. A named source string is resolved after the whole argument
+list has been parsed, so it may appear before or after a positional Row; the
+row/source cross-check runs on the resolved source either way. A construction
+that consumed a positional digit-only string and ends with no source is
+ambiguous: it croaks naming every consumed value and both escapes
+(`source =>` or `limit =>`) instead of reporting only a missing source.
+A limit supplied as a named `limit =>` argument is already unambiguous, so a
+source-less construction reports the plain missing-source error. Unknown flags
+and named arguments croak; constructor keys validate against the nearest
+HashBase attribute metadata so subclasses that add only methods keep working.
+Fresh construction runs Mixin `init`; cloning runs `reinit` (§15.3).
 
 Normalization: exactly one execution mode may be set; a bound Row must
 belong to the same connection and Row source; `row` and `where` clear each
@@ -2525,19 +2538,7 @@ above.
 26. Iterator construction goes through `from_generator`.
 27. Explicit declared behavior over inference, everywhere (§1.3).
 
-## 21. Unresolved owner decisions
-
-Decisions explicitly awaiting the owner; do not silently choose either
-way, and do not treat existing mixed behavior as settled:
-
-1. **Digit-only Schema keys in positional argument parsing.** A
-   digit-only positional string is consumed as a LIMIT (§11.1), making
-   such keys positionally unaddressable while named spellings work.
-   Options include documenting the parse rule as final or changing
-   positional precedence; until ruled, the documented behavior stands
-   and named spellings are the supported path.
-
-## 22. Deliberately outside this foundation
+## 21. Deliberately outside this foundation
 
 Not accidental omissions; do not add without an owner decision:
 
