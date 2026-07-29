@@ -79,7 +79,7 @@ subtest auto_retry_txn_forms => sub {
 subtest auto_retry_reports_committed_callback_failure => sub {
     my $con            = connect_orm();
     my $callback_error = bless {} => 'Local::CommittedCallbackError';
-    my $err = dies {
+    my $err            = dies {
         $con->auto_retry_txn(
             after_commit => sub { die $callback_error },
             action       => sub { $con->handle('things')->insert({name => 'callback committed'}) },
