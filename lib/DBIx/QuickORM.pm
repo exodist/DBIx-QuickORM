@@ -2447,7 +2447,9 @@ Instead of providing all the other fields, you may specify a coderef that
 returns a L<DBI> connection.
 
 B<IMPORTANT:> This function must always return a new L<DBI> connection it
-B<MUST NOT> cache it!
+B<MUST NOT> cache it! The handle it returns must also have C<RaiseError>
+enabled; L<DBI> leaves it off unless you ask for it, and a non-raising handle
+is rejected.
 
     sub mydb => sub {
         connect sub { ... };

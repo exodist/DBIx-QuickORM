@@ -64,8 +64,8 @@ for my $case (['a driver that dies', 1], ['a driver that only sets its error sta
         is(scalar(@$again), 0, 'a later build after a cache clear does not warn again');
 
         is(scalar(@{$dbh->{queries}}),                     2,      'the cleared cache really did re-query');
-        is([map { $_->{print_error} } @{$dbh->{queries}}], [0, 0], 'the driver was told not to report the failure itself');
-        is($dbh->{PrintError},                             1,      'and its own error reporting was restored afterward');
+        is([map { $_->{print_error} } @{$dbh->{queries}}], [1, 1], 'the configured driver reporting mode is left untouched');
+        is($dbh->{PrintError},                             1,      'and remains unchanged afterward');
     };
 }
 

@@ -47,8 +47,6 @@ sub disk_rows {
 # transaction and rejected by the COMMIT, which is a boundary failure the engine
 # decides on its own, with no contention or timing.
 sub fk_fixture {
-    my ($raise) = @_;
-
     my $dsn = "dbi:SQLite:dbname=$dir/deferred-fk-" . ++$next_db . '.sqlite';
     my $dbh = DBI->connect($dsn, '', '', {RaiseError => 1, PrintError => 0});
     $dbh->do('CREATE TABLE parents (id INTEGER PRIMARY KEY)');
@@ -57,7 +55,7 @@ sub fk_fixture {
     $dbh->disconnect;
 
     my $con = DBIx::QuickORM->quick(
-        credentials => {dsn => $dsn, attrs => {RaiseError => $raise, PrintError => 0}},
+        credentials => {dsn => $dsn, attrs => {PrintError => 0}},
         on_connect  => sub { $_[0]->do('PRAGMA foreign_keys = ON') },
     );
 
@@ -261,98 +259,58 @@ subtest a_failed_transaction_start_leaves_the_connection_usable => sub {
     is(disk_rows($dsn), '1=a;2=b', 'and the retried write is committed');
 };
 
-subtest a_failed_transaction_start_is_detected_without_RaiseError => sub {
-    # With RaiseError disabled the driver reports the rejected BEGIN only by
-    # returning nothing, while poisoning the same flags, so a failure detected
-    # by catching an exception alone would claim a transaction that never began
-    # and every later operation would report an unmanaged transaction instead.
+subtest a_non_raising_transaction_connection_is_rejected => sub {
     my $dsn = "dbi:SQLite:dbname=$dir/busy-" . ++$next_db . '.sqlite';
     my $set = DBI->connect($dsn, '', '', {RaiseError => 1, PrintError => 0});
     $set->do('CREATE TABLE items (id INTEGER PRIMARY KEY, v TEXT)');
-    $set->do(q{INSERT INTO items (id, v) VALUES (1, 'a')});
     $set->disconnect;
 
-    my $con = DBIx::QuickORM->quick(
-        credentials => {dsn => $dsn, attrs => {RaiseError => 0, PrintError => 0}},
-        on_connect  => sub { $_[0]->sqlite_busy_timeout(100) },
+    like(
+        dies {
+            DBIx::QuickORM->quick(
+                credentials => {dsn => $dsn, attrs => {RaiseError => 0, PrintError => 0}},
+            );
+        },
+        qr/requires DBI's RaiseError attribute/,
+        'a non-raising transaction connection is rejected before use',
     );
-    my $items = $con->handle('items');
+};
 
-    my $holder = DBI->connect($dsn, '', '', {RaiseError => 1, PrintError => 0});
-    $holder->do('BEGIN IMMEDIATE TRANSACTION');
-    $holder->do(q{INSERT INTO items (id, v) VALUES (9, 'held')});
+subtest a_rejected_commit_is_detected => sub {
+    # A deferred foreign key makes the engine reject the COMMIT itself, with no
+    # contention or timing involved.
+    my ($con, $kids, $dsn) = fk_fixture();
 
-    my $error;
+    my ($txn, $row, $error);
     my $warnings = warns {
         $error = dies {
-            $con->txn(sub { $items->insert({id => 2, v => 'b'}) })
+            $con->txn(sub { $txn = shift; $row = $kids->insert({id => 1, parent_id => 99}) })
         };
     };
 
-    like($error, qr/database is locked/, 'a non-raising driver still reports the database lock');
-    ok($con->connected, 'and the connection is not quarantined for an unknown outcome');
-    is($error->category, 'lock_timeout', 'the failure is still classified as a transient lock timeout');
-    is($warnings,        0,              'restoring the driver flags warns about nothing');
+    like($error, qr/FOREIGN KEY constraint failed/, 'the rejected commit is reported to the caller');
+    ok(!$txn->committed,  'the transaction is not reported committed');
+    ok($txn->rolled_back, 'a successful recovery rollback confirms a rollback instead');
+    is(scalar @{$txn->errors // []}, 1, 'the boundary failure is recorded once');
+    is($warnings,                    0, 'and nothing warns');
+    isa_ok($error, ['DBIx::QuickORM::Exception::DB'], 'the failure is a classified database exception');
+    is($error->category, 'foreign_key_violation', "classified from the engine's own message");
 
-    ok(!$con->dialect->in_txn,  'no transaction is reported after the failed start');
-    ok($con->dbh->{AutoCommit}, 'the driver is back in autocommit');
-    ok(!$con->dbh->{BegunWork}, 'and no longer claims begun work');
-    is($items->by_id(1)->field('v'), 'a', 'a read still works while the lock is held');
+    like(
+        dies { $row->field('parent_id') },
+        qr/no state in the current connection epoch/,
+        'Row state is not published for the discarded write',
+    );
+    is($kids->by_id(1), undef, 'and the ORM does not report the row as stored');
 
-    $holder->do('ROLLBACK');
-    $holder->disconnect;
-
+    ok(!$con->dialect->in_txn, 'no transaction is left open');
     ok(
         lives {
-            $con->txn(sub { $items->insert({id => 2, v => 'b'}) })
+            $con->txn(sub { $kids->insert({id => 2, parent_id => 1}) })
         },
-        'a plain caller retry succeeds once the lock clears, with no reconnect'
+        'the connection still runs a later transaction with no reconnect'
     );
-    is(disk_rows($dsn), '1=a;2=b', 'and the retried write is committed');
-};
-
-subtest a_rejected_commit_is_detected_in_either_driver_mode => sub {
-    # A deferred foreign key makes the engine reject the COMMIT itself, with no
-    # contention or timing involved. With RaiseError disabled the driver reports
-    # that rejection only by returning nothing, so a boundary deciding success by
-    # catching an exception alone reports a confirmed commit for work the database
-    # threw away: Row state is published for it and the engine keeps the
-    # transaction open until the handle is released.
-    for my $raise (0, 1) {
-        my $label = "RaiseError => $raise";
-        my ($con, $kids, $dsn) = fk_fixture($raise);
-
-        my ($txn, $row, $error);
-        my $warnings = warns {
-            $error = dies {
-                $con->txn(sub { $txn = shift; $row = $kids->insert({id => 1, parent_id => 99}) })
-            };
-        };
-
-        like($error, qr/FOREIGN KEY constraint failed/, "$label: the rejected commit is reported to the caller");
-        ok(!$txn->committed,  "$label: the transaction is not reported committed");
-        ok($txn->rolled_back, "$label: a successful recovery rollback confirms a rollback instead");
-        is(scalar @{$txn->errors // []}, 1, "$label: the boundary failure is recorded once");
-        is($warnings,                    0, "$label: and nothing warns");
-        isa_ok($error, ['DBIx::QuickORM::Exception::DB'], "$label: the failure is a classified database exception");
-        is($error->category, 'foreign_key_violation', "$label: classified from the engine's own message");
-
-        like(
-            dies { $row->field('parent_id') },
-            qr/no state in the current connection epoch/,
-            "$label: Row state is not published for the discarded write",
-        );
-        is($kids->by_id(1), undef, "$label: and the ORM does not report the row as stored");
-
-        ok(!$con->dialect->in_txn, "$label: no transaction is left open");
-        ok(
-            lives {
-                $con->txn(sub { $kids->insert({id => 2, parent_id => 1}) })
-            },
-            "$label: the connection still runs a later transaction with no reconnect"
-        );
-        is(disk_kids($dsn), '2=1', "$label: only the accepted write is on disk");
-    }
+    is(disk_kids($dsn), '2=1', 'only the accepted write is on disk');
 };
 
 subtest a_rejected_boundary_statement_reports_the_drivers_error => sub {

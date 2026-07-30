@@ -66,8 +66,8 @@ is(scalar(@{$rounds[1]}), 0, "a later build after a cache clear does not warn ag
 is(scalar(@{$rounds[2]}), 0, "nor any build after that");
 
 is(scalar(@{$dbh->{queries}}),                     3,         "each cleared cache really did re-query");
-is([map { $_->{print_error} } @{$dbh->{queries}}], [0, 0, 0], "the driver was told not to report the failure itself");
-is($dbh->{PrintError},                             1,         "and its own error reporting was restored afterward");
+is([map { $_->{print_error} } @{$dbh->{queries}}], [1, 1, 1], "the configured driver reporting mode is left untouched");
+is($dbh->{PrintError},                             1,         "and remains unchanged afterward");
 
 subtest a_driver_that_only_sets_its_error_state => sub {
     my $quiet   = Local::TriggerCatalog::QuietDBH->new;
@@ -81,7 +81,7 @@ subtest a_driver_that_only_sets_its_error_state => sub {
     $dialect->clear_schema_cache;
     my $again = warnings { $dialect->triggers_for_table('widgets') };
     is(scalar(@$again),      0, "and only once per connection");
-    is($quiet->{PrintError}, 1, "the driver keeps its own error reporting afterward");
+    is($quiet->{PrintError}, 1, "the driver keeps its configured reporting mode afterward");
 };
 
 done_testing;

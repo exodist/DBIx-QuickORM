@@ -49,10 +49,13 @@ C<dbd>), so you usually do not need to think about it.
     );
 
 If you would rather hand DBIx::QuickORM a callback that produces a fresh DBI
-handle, use C<connect> instead of C<credentials>:
+handle, use C<connect> instead of C<credentials>. The handle your callback
+returns must have C<RaiseError> enabled: DBIx::QuickORM's error handling is
+exception-based, and C<DBI> leaves C<RaiseError> off unless you ask for it, so
+pass it yourself.
 
     my $con = DBIx::QuickORM->quick(
-        connect => sub { DBI->connect($dsn, $user, $pass) },
+        connect => sub { DBI->connect($dsn, $user, $pass, {RaiseError => 1}) },
     );
 
 C<$con> is a L<DBIx::QuickORM::Connection>. It can reconnect in place and

@@ -3,6 +3,7 @@
     Owner Rulings:
     - PostgreSQL view CAS now remains conservative when trigger metadata is unavailable and decodes trigger timing independently of DBD::Pg boolean-string settings.
     - PostgreSQL trigger metadata now follows search-path visibility, so hidden same-named relations cannot affect CAS outcomes.
+    - QuickORM now requires raising DBI handles, defaults PrintError off, and rejects explicit or callback-supplied non-raising connections.
     - PostgreSQL temporary views are now cataloged and built as views while temporary tables remain tables.
     - PostgreSQL compare-and-set through an INSTEAD OF trigger view now reports an unknown outcome, rather than a confirmed loss, when the trigger changes data but returns no row.
 

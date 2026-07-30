@@ -433,15 +433,22 @@ requires a dialect (a Dialect *class*), holds DSN or host/port/socket plus
 user/pass credentials or a `connect`/`creds` callback, DBI attributes, and
 the three ordered hook lists. `host` and `socket` are mutually exclusive.
 
-Default DBI attributes (`RaiseError`, `PrintError`, `AutoCommit`,
-`AutoInactiveDestroy`, all on) merge under dialect defaults, explicit
-settings winning. `new_dbh` prefers the `connect` callback over
-`DBI->connect` with the resolved DSN, croaks when no blessed handle
-results, and copies every configured defined attribute onto
-callback-produced handles so error/commit semantics hold on both paths — a
-callback does not bypass the attribute contract. `new_dbh` returns a raw
-handle; no lifecycle hooks have run on it, and the `DB` retains nothing.
-DB-level hooks run before ORM-level hooks.
+Default DBI attributes enable `RaiseError`, `AutoCommit`, and
+`AutoInactiveDestroy`, while `PrintError` defaults off. They merge under
+dialect defaults with explicit settings winning, except that an explicitly
+false `RaiseError` is rejected because QuickORM's error handling is
+exception-based. `new_dbh` prefers the `connect` callback over
+`DBI->connect` with the resolved DSN and croaks when no blessed handle
+results. `RaiseError` on a callback-produced handle is then *enforced, not
+repaired*: the croak happens before anything is copied onto the handle, so a
+non-raising handle is rejected rather than silently upgraded. DBI leaves
+`RaiseError` defined-and-false unless the caller asks for it, so a `connect`
+callback must set it itself. Only after that check does `new_dbh` copy every
+configured defined attribute onto callback-produced handles, so the remaining
+error/commit semantics hold on both paths — a callback does not bypass the
+attribute contract. `new_dbh` returns a raw handle; no lifecycle hooks have
+run on it, and the `DB` retains nothing. DB-level hooks run before ORM-level
+hooks.
 
 ## 5. Connection lifecycle
 

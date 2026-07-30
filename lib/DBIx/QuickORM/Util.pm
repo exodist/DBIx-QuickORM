@@ -127,8 +127,8 @@ sub screen_dbi_result {
 
     $fallback //= 'the driver reported neither success nor an error';
 
-    # A driver with RaiseError disabled reports a rejection only by returning
-    # nothing and setting its own error state. An empty error state describes
+    # Defensive raw-driver calls may report a rejection only by returning
+    # nothing and setting their own error state. An empty error state describes
     # nothing, while an errstr of '0' is a message the driver really recorded.
     my $reported = $dbh->errstr;
     return $reported if defined($reported) && length($reported);

@@ -300,8 +300,10 @@ Credentials passed through to C<< DBI->connect >>.
 
 =item attributes
 
-A hashref of C<DBI> attributes. Sensible defaults (C<RaiseError>,
-C<PrintError>, C<AutoCommit>, C<AutoInactiveDestroy>) are filled in for you.
+A hashref of C<DBI> attributes. C<RaiseError>, C<AutoCommit>, and
+C<AutoInactiveDestroy> default on, while C<PrintError> defaults off.
+C<RaiseError> cannot be disabled because QuickORM's error handling is
+exception-based.
 
 =item dbi_driver
 
@@ -314,9 +316,10 @@ The C<DBI> driver name associated with the database.
 Alternatively, supply a C<connect> coderef that returns a fresh C<DBI> handle.
 When present it is used instead of the DSN-based path, giving you full control
 over how the handle is opened (custom drivers, connection pools, extra setup,
-and so on):
+and so on). The handle you return must have C<RaiseError> enabled; C<DBI>
+leaves it off unless you ask for it, and a non-raising handle is rejected:
 
-    connect => sub { DBI->connect($dsn, $user, $pass, \%attrs) },
+    connect => sub { DBI->connect($dsn, $user, $pass, {%attrs, RaiseError => 1}) },
 
 Each new handle - whether for the first connection, a reconnect, or a forked
 child - is produced the same way: via your callback if you provided one,

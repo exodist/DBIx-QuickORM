@@ -70,9 +70,11 @@ of building one from the DSN.
 
 =item attributes
 
-Hashref of DBI connection attributes. Sensible defaults (C<RaiseError>,
-C<PrintError>, C<AutoCommit>, C<AutoInactiveDestroy>) are filled in at
-construction, followed by any dialect defaults. Explicit values win.
+Hashref of DBI connection attributes. C<RaiseError>, C<AutoCommit>, and
+C<AutoInactiveDestroy> default on; C<PrintError> defaults off. Dialect defaults
+fill any remaining gaps, and explicit values otherwise win. QuickORM's error
+handling is exception-based, so an explicitly false C<RaiseError> is rejected
+at construction.
 
 =item db_name
 
@@ -166,9 +168,12 @@ sub init {
 
     delete $self->{+NAME} unless defined $self->{+NAME};
 
-    $self->{+ATTRIBUTES}                        //= {};
+    $self->{+ATTRIBUTES} //= {};
+    croak "DBIx::QuickORM requires DBI's RaiseError attribute; non-raising connections are unsupported"
+        if defined($self->{+ATTRIBUTES}->{RaiseError}) && !$self->{+ATTRIBUTES}->{RaiseError};
+
     $self->{+ATTRIBUTES}->{RaiseError}          //= 1;
-    $self->{+ATTRIBUTES}->{PrintError}          //= 1;
+    $self->{+ATTRIBUTES}->{PrintError}          //= 0;
     $self->{+ATTRIBUTES}->{AutoCommit}          //= 1;
     $self->{+ATTRIBUTES}->{AutoInactiveDestroy} //= 1;
 
@@ -215,8 +220,8 @@ sub dsn {
 
 Returns a new DBI handle, using the C<connect> callback when present or
 C<< DBI->connect >> with the resolved DSN and credentials otherwise. Croaks if
-the connection attempt throws or fails to produce a handle (possible when
-C<RaiseError> is disabled or the callback misbehaves).
+the connection attempt throws, fails to produce a handle, or a callback
+produces a non-raising handle.
 
 This method returns a raw configured DBI handle; it never runs connection
 lifecycle hooks itself. Hooks run only once a L<DBIx::QuickORM::Connection>
@@ -256,6 +261,9 @@ sub new_dbh {
         croak "Could not connect to the database: $reason";
     }
 
+    croak "DBIx::QuickORM requires DBI's RaiseError attribute; non-raising connections are unsupported"
+        if $self->{+CONNECT} && defined($dbh->{RaiseError}) && !$dbh->{RaiseError};
+
     # A connect callback returns its own handle, so the attributes the DSN path
     # passes to DBI->connect never reach it. Enforce the same attributes here
     # (RaiseError, so the eval-based error handling throughout the codebase
@@ -264,6 +272,9 @@ sub new_dbh {
     # every defined attribute onto the handle. Harmless on the DSN path, which
     # already has them.
     $dbh->{$_} = $attrs->{$_} for grep { defined $attrs->{$_} } keys %$attrs;
+
+    croak "DBIx::QuickORM requires DBI's RaiseError attribute; non-raising connections are unsupported"
+        unless $dbh->{RaiseError};
 
     return $dbh;
 }

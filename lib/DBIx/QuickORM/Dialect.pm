@@ -1016,9 +1016,9 @@ Run one trigger-catalog query for a dialect whose engine keeps its triggers in a
 server-side catalog. Reading that catalog is best-effort: an installation that
 cannot read it degrades to "no triggers known" while retaining the fact that
 the metadata is unavailable. Because the failure repeats on every schema build,
-the driver's own reporting is silenced for this one query and the failure is
-described once per connection instead, whether the driver reported it by dying
-or only through its own error state.
+it is described once per connection whether the driver reported it by dying or
+only through its own error state. The configured driver reporting mode is left
+untouched.
 
 =cut
 
@@ -1176,19 +1176,12 @@ sub _query_trigger_catalog {
     my $self = shift;
     my ($sql, @binds) = @_;
 
-    my $dbh          = $self->dbh;
-    my $print_errors = $dbh->{PrintError};
-    $dbh->{PrintError} = 0;
-
-    # The driver's own reporting was just silenced, so a failure it only recorded
-    # in its error state would otherwise never be mentioned by anything.
+    my $dbh = $self->dbh;
     my ($error, $rows) = $self->_screen_dbi_call(
         $dbh,
         sub { $dbh->selectall_arrayref($sql, {Slice => {}}, @binds) },
         'the driver reported neither rows nor an error',
     );
-
-    $dbh->{PrintError} = $print_errors;
 
     if ($rows) {
         $self->{+TRIGGER_CATALOG_AVAILABLE} = 1;
