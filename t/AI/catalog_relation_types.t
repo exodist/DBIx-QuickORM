@@ -67,6 +67,7 @@ sub check_vanished_temporary_relation {
     is(scalar(@entries),    1,     "the temporary relation has exactly one catalog entry");
     is($entries[0]->{type}, $type, 'the catalog reports the normalized relation type');
     ok($entries[0]->{is_temp}, 'and marks it temporary');
+    is($con->source($name)->is_view ? 'view' : 'table', $type, 'the schema builds the matching relation class');
 
     $con->reconnect;
 
@@ -170,10 +171,7 @@ subtest postgresql => sub {
     check_vanished_temporary_relation(%params);
     check_unload_does_not_grow_the_catalog(%params);
 
-    # PostgreSQL's information_schema spells every temporary relation
-    # 'LOCAL TEMPORARY', table or view alike, so a temporary view normalizes to
-    # 'table'; its temporariness is still exact.
-    my %view = (%params, temp_name => 'ephemeral_view', temp_type => 'table', temp_ddl => 'CREATE TEMP VIEW ephemeral_view AS SELECT id FROM posts');
+    my %view = (%params, temp_name => 'ephemeral_view', temp_type => 'view', temp_ddl => 'CREATE TEMP VIEW ephemeral_view AS SELECT id FROM posts');
     check_vanished_temporary_relation(%view);
     check_never_loaded_temporary_relation(%view);
 };

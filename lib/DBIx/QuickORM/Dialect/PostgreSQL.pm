@@ -306,6 +306,23 @@ sub table_catalog_from_db {
         };
     }
 
+    my $views = $dbh->prepare(<<"    EOT");
+        SELECT c.relname, n.nspname
+          FROM pg_catalog.pg_class c
+          JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+         WHERE c.relkind = 'v'
+           AND c.relpersistence = 't'
+           AND n.nspname IN ($in)
+    EOT
+
+    $views->execute(@$schemas);
+
+    while (my ($tname, $tschema) = $views->fetchrow_array) {
+        my $entry = $found{$tname} or next;
+        next unless $entry->{is_temp} && $entry->{schema} eq $tschema;
+        $entry->{type} = 'view';
+    }
+
     return [map { $found{$_} } sort keys %found];
 }
 

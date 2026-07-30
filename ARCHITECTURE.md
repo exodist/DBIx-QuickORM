@@ -664,11 +664,8 @@ vocabulary**: each entry's `type` is `'table'` or `'view'`, whatever the engine
 calls it (`BASE TABLE`, `LOCAL TEMPORARY`, `TEMPORARY`, …), and the entry's
 `is_temp` carries the temporariness the engine reports, wherever it reports it
 (DuckDB spells a temporary view plain `VIEW` and records its temporariness only
-in the catalog the relation lives in, so that column is read too). Where a
-flavor's own vocabulary cannot distinguish a temporary view from a temporary
-table — PostgreSQL spells both `LOCAL TEMPORARY` — the entry reports
-`type => 'table'`; its `is_temp` is still exact. Catalog
-facts are compared, forgotten, and remembered by `{db_name, type, is_temp}`
+in the catalog the relation lives in, so that column is read too). Catalog facts
+are compared, forgotten, and remembered by `{db_name, type, is_temp}`
 (§7.1, §7.9), so a flavor-specific vocabulary would silently never match.
 
 `supports_writable_views` is graded rather than boolean: `'native'`
