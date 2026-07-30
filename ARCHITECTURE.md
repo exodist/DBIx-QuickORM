@@ -606,7 +606,12 @@ Query-event delivery rules:
 - Destruction delivers an event only when it successfully obtains a result;
   cancellation, invalidation, and non-owner destruction do not manufacture
   one. Dropping an unread ORM-owned aside handle drains its query so the
-  terminal event is delivered (§16.3).
+  terminal event is delivered (§16.3) — as long as the handle is destroyed
+  while its Connection still exists. Perl does not honor references during
+  global destruction, so a handle still uncollected at process exit may
+  outlive the Connection every finalization step goes through; it then
+  degrades silently rather than delivering (§16.6). Collect or drop aside
+  work in ordinary scope if the observation matters.
 - When no query hooks exist, the execution path allocates neither timing
   state nor an event payload.
 - Transaction control, connection liveness probes, schema introspection,
@@ -2490,11 +2495,15 @@ pending proxy croaks.
 ### 16.6 Destruction policy
 
 An asynchronous handle's destructor never leaks an in-flight query: a
-non-owner process returns immediately; an invalidated handle finalizes
-without touching the dead driver handle; a cancellable handle whose
-destructor may abort cancels; otherwise it drives to the terminal state —
-for aside, draining the result and delivering the terminal event (§16.3).
-Inherited copies in a forked child touch nothing.
+non-owner process returns immediately; a handle whose Connection is already
+gone (possible only at global destruction, where Perl stops honoring
+references) returns immediately too, because every finalization step —
+cancellation support, the result fetch, releasing a private handle, the
+terminal event — goes through the Connection; an invalidated handle
+finalizes without touching the dead driver handle; a cancellable handle
+whose destructor may abort cancels; otherwise it drives to the terminal
+state — for aside, draining the result and delivering the terminal event
+(§16.3). Inherited copies in a forked child touch nothing.
 
 ## 17. Iterators
 

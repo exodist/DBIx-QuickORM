@@ -39,7 +39,10 @@ the owning connection.
 Always false. An aside query already owns an independent connection, so
 destruction drains its result and delivers the terminal query event instead of
 cancelling it. Destroying an unread handle may therefore block until the
-private connection's query finishes.
+private connection's query finishes. A handle left uncollected until global
+destruction may outlive its connection, and then there is nothing left to
+drain the result or deliver the event through; collect or drop aside work in
+ordinary scope if either matters.
 
 =item $sth->clear
 

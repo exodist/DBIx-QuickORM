@@ -279,12 +279,17 @@ sub result {
 
 =item $sth->cancel
 
-Signal and reap the child process and finalize the handle.
+Signal and reap the child process and finalize the handle. Reaping never
+changes C<$?>.
 
 =cut
 
 sub cancel {
     my $self = shift;
+
+    # Reaping the child sets $?, which perl also uses for the process exit
+    # status; scoping it keeps a caller's own wait status intact across a read.
+    local $?;
 
     return if $self->{+DONE};
 
@@ -353,7 +358,8 @@ sub cancel_on_destroy { $_[0]->{+ON_FINISH} ? 0 : 1 }
 
 Drive the stream to its terminal frame (when nothing else has), reap the
 child, release the fork slot, mark the handle done, and run any C<on_finish>
-callback if the child completed cleanly. Idempotent.
+callback if the child completed cleanly. Idempotent. Reaping never changes
+C<$?>.
 
 =back
 
@@ -361,6 +367,10 @@ callback if the child completed cleanly. Idempotent.
 
 sub set_done {
     my $self = shift;
+
+    # Reaping the child sets $?, which perl also uses for the process exit
+    # status; scoping it keeps a caller's own wait status intact across a read.
+    local $?;
 
     return if $self->{+DONE};
 

@@ -163,6 +163,8 @@
     - A SQLite transaction start that fails, typically a write-lock timeout under contention, stays a plain transient failure: the driver's transaction flags are restored, so the connection remains usable and later operations no longer report an external transaction nobody started.
     - A COMMIT or ROLLBACK the SQLite engine rejects is reported as a failed transaction boundary even on a connection that disables RaiseError, so a rejected commit resolves through the usual recovery path instead of confirming a commit and publishing Row state for work the database discarded.
     - Note for SQLite users: because in_txn now reads the engine, a transaction the engine itself discards (a RAISE(ROLLBACK) trigger, ON CONFLICT ROLLBACK, or INSERT OR ROLLBACK) ends with an unknown outcome and quarantines the connection until reconnect, where it previously reported a clean rollback. Nothing is retained either way, and statement-level rollbacks such as RAISE(ABORT) are unaffected.
+    - An asynchronous, aside, or forked statement handle left uncollected until global destruction, where its connection may already be gone, now finishes quietly instead of leaking an internal method-on-undefined error during cleanup. Its terminal query event can only be delivered while the connection still exists, which the aside documentation now states.
+    - Reaping a forked query's child process no longer changes $?, whether the handle is collected in ordinary scope or finalized during destruction, so an ORM read can no longer replace the caller's wait status or the process exit code with the child's.
 
 0.000028  2026-07-07 15:13:35-07:00 America/Los_Angeles
 
