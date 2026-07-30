@@ -47,6 +47,39 @@ Agents respond to those specific asks and stop. Do not invent
 follow-up work, do not expand scope, do not draft staged plans. When
 an ask is ambiguous, ask back before guessing.
 
+## Decision discussion mode
+
+Any time one or more decisions are needed from the user — deferred
+review findings, design questions, API-shape choices, anything an
+agent cannot rule on itself — walk them in **discussion mode**:
+
+- **One item per message.** Never advance until the user says "next"
+  (or equivalent). The user may ask questions, request probes or code
+  reading, or change direction mid-item; answer within the current
+  item until told to move on.
+- **Progress indicator first.** Every item starts with a header like
+  `Item 3 of 10` so the user always knows position and remaining
+  count. Follow-up answers within the same item repeat the indicator.
+- **Grouping.** Items sharing one root cause may be presented
+  together as a single combined item (say so, and count them
+  accordingly, e.g. `Items 5+9+10 of 10`). Do not group items that
+  merely resemble each other.
+- **Format per item**, terse wording, bullet lists preferred over
+  prose paragraphs:
+  - What the issue is (one or two sentences).
+  - Full context: where it lives (`file:line`), how it arises,
+    measured behavior, prior rulings that bear on it.
+  - Code examples where they clarify (current behavior, or the shapes
+    a fix would take).
+  - Options, when obvious ones exist, each with its cost/consequence.
+  - A recommendation, with the reason.
+- **Plain conversation, not a selector.** Never present the decision
+  through a menu/choice UI; the user decides in free-form discussion.
+- **Record the ruling** where the project tracks such decisions (the
+  active disposition ledger, relevant docs) before presenting the
+  next item. Do not implement anything mid-walk unless the user says
+  to; collect rulings and implement when asked.
+
 ## Reference trees
 
 Earlier experimental implementations live in `old*/` directories at the
