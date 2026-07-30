@@ -27,6 +27,7 @@ use Object::HashBase qw{
     +db_type_code_map
     +warned_types
     +trigger_catalog_failed
+    +trigger_catalog_available
 };
 
 =pod
@@ -136,6 +137,12 @@ view of the operation: an affected-row count that says nothing about the rows
 the trigger stored, and a C<RETURNING> clause describing the view's pseudo-row
 rather than stored data. The base implementation returns false.
 
+=item $bool = $dialect->source_affected_count_trustworthy($source)
+
+True when a zero affected-row count for C<$source> proves that no row matched.
+The base implementation returns true. A dialect may return false for a source
+whose write path can change stored rows while reporting zero.
+
 =item $bool = $dialect->returning_reflects_write($source)
 
 True if a write's C<RETURNING> clause can be trusted to reflect the final stored
@@ -212,7 +219,8 @@ sub identifier_quote_char {
     return $quote;
 }
 
-sub source_write_is_trigger_handled { return 0 }
+sub source_write_is_trigger_handled   { return 0 }
+sub source_affected_count_trustworthy { return 1 }
 
 sub returning_reflects_write {
     my $self = shift;
@@ -1006,10 +1014,11 @@ resolved.
 
 Run one trigger-catalog query for a dialect whose engine keeps its triggers in a
 server-side catalog. Reading that catalog is best-effort: an installation that
-cannot read it degrades to "no triggers known". Because the failure repeats on
-every schema build, the driver's own reporting is silenced for this one query
-and the failure is described once per connection instead, whether the driver
-reported it by dying or only through its own error state.
+cannot read it degrades to "no triggers known" while retaining the fact that
+the metadata is unavailable. Because the failure repeats on every schema build,
+the driver's own reporting is silenced for this one query and the failure is
+described once per connection instead, whether the driver reported it by dying
+or only through its own error state.
 
 =cut
 
@@ -1181,10 +1190,14 @@ sub _query_trigger_catalog {
 
     $dbh->{PrintError} = $print_errors;
 
-    return $rows if $rows;
+    if ($rows) {
+        $self->{+TRIGGER_CATALOG_AVAILABLE} = 1;
+        return $rows;
+    }
 
     my $why = stringify_safely($error);
     chomp($why);
+    $self->{+TRIGGER_CATALOG_AVAILABLE} = 0;
     warn_safely(
         "Could not read the trigger catalog for database '" . ($self->{+DB_NAME} // '') . "' ($why); columns a trigger changes will not be detected automatically on this connection, mark them 'volatile' if that matters.",
     ) unless $self->{+TRIGGER_CATALOG_FAILED}++;

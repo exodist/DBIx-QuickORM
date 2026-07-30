@@ -1,5 +1,10 @@
 {{$NEXT}}
 
+    Owner Rulings:
+    - PostgreSQL view CAS now remains conservative when trigger metadata is unavailable and decodes trigger timing independently of DBD::Pg boolean-string settings.
+    - PostgreSQL trigger metadata now follows search-path visibility, so hidden same-named relations cannot affect CAS outcomes.
+    - PostgreSQL compare-and-set through an INSTEAD OF trigger view now reports an unknown outcome, rather than a confirmed loss, when the trigger changes data but returns no row.
+
     SQL Producer Features:
     - Generated SELECTs now carry ordered projection metadata, emit stable ORM result labels in Internal/SQLAbstractPlus, and expose enumerable derived-handle outputs.
     - A derived (subquery) source whose inner outputs are not enumerable answers type and affinity probes from its inner source, so a binary or typed condition through such a source still matches and typed columns fetched through it still inflate.

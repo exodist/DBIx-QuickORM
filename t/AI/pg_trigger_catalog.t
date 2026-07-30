@@ -35,6 +35,12 @@ use DBIx::QuickORM::Dialect::PostgreSQL;
     # The catalog query's schema list normally comes from a live probe; only
     # trigger-catalog failure handling is under test here.
     sub _search_path_schemas { ['public'] }
+
+    package Local::PgTriggerCatalog::View;
+
+    sub new               { bless {}, $_[0] }
+    sub is_view           { 1 }
+    sub source_db_moniker { 'widgets' }
 }
 
 for my $case (['a driver that dies', 1], ['a driver that only sets its error state', 0]) {
@@ -48,6 +54,10 @@ for my $case (['a driver that dies', 1], ['a driver that only sets its error sta
         is(scalar(@$warnings), 1, 'the failure warns exactly once');
         like($warnings->[0], qr/Could not read the trigger catalog for database 'pgdb'/, 'the warning names the database');
         like($warnings->[0], qr/pg_trigger/,                                             "and carries the driver's own failure");
+        ok(
+            !$dialect->source_affected_count_trustworthy(Local::PgTriggerCatalog::View->new),
+            'a view count is conservative when trigger metadata is unavailable',
+        );
 
         $dialect->clear_schema_cache;
         my $again = warnings { $dialect->triggers_for_table('widgets') };

@@ -27,6 +27,17 @@ use DBIx::QuickORM::Dialect::PostgreSQL;
 use DBIx::QuickORM::Dialect::SQLite;
 use DBIx::QuickORM::Dialect::MySQL;
 
+{
+
+    package Local::FailingPgTriggerCatalogDialect;
+    use parent 'DBIx::QuickORM::Dialect::PostgreSQL';
+
+    sub _query_trigger_catalog {
+        my $self = shift;
+        return $self->SUPER::_query_trigger_catalog('SELECT * FROM qorm_missing_trigger_catalog');
+    }
+}
+
 my $dir = tempdir(CLEANUP => 1);
 
 sub sqlite_connection {
@@ -350,23 +361,160 @@ subtest live_postgresql_writes_a_simple_view => sub {
     {
         my $dbh = $db->connect('quickdb', RaiseError => 1, PrintError => 0, AutoCommit => 1);
         $dbh->do('CREATE TABLE widgets (id SERIAL PRIMARY KEY, name TEXT)');
-        $dbh->do(q{INSERT INTO widgets (name) VALUES ('original')});
+        $dbh->do(q{INSERT INTO widgets (name) VALUES ('original'), ('null original'), ('new original'), ('lost original'), ('statement original'), ('catalog original')});
         $dbh->do('CREATE VIEW widget_view AS SELECT id, name FROM widgets');
+        $dbh->do('CREATE VIEW cas_null_view AS SELECT id, name FROM widgets');
+        $dbh->do('CREATE VIEW cas_new_view AS SELECT id, name FROM widgets');
+        $dbh->do('CREATE VIEW statement_view AS SELECT id, name FROM widgets');
+        $dbh->do(q{
+            CREATE FUNCTION cas_null_update() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                UPDATE widgets SET name = NEW.name WHERE id = OLD.id;
+                RETURN NULL;
+            END
+            $$
+        });
+        $dbh->do(q{
+            CREATE FUNCTION cas_new_update() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                UPDATE widgets SET name = NEW.name WHERE id = OLD.id;
+                RETURN NEW;
+            END
+            $$
+        });
+        $dbh->do('CREATE TRIGGER cas_null_update INSTEAD OF UPDATE ON cas_null_view FOR EACH ROW EXECUTE FUNCTION cas_null_update()');
+        $dbh->do('CREATE TRIGGER cas_new_update INSTEAD OF UPDATE ON cas_new_view FOR EACH ROW EXECUTE FUNCTION cas_new_update()');
+        $dbh->do(q{
+            CREATE FUNCTION statement_view_update() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                IF FALSE THEN
+                    NEW.name := NEW.name;
+                END IF;
+                RETURN NULL;
+            END
+            $$
+        });
+        $dbh->do('CREATE TRIGGER statement_view_update AFTER UPDATE ON statement_view FOR EACH STATEMENT EXECUTE FUNCTION statement_view_update()');
+        $dbh->do('CREATE SCHEMA qorm_visible');
+        $dbh->do('CREATE SCHEMA qorm_hidden');
+        $dbh->do('CREATE TABLE qorm_visible.shadow_parts (id INTEGER PRIMARY KEY, name TEXT)');
+        $dbh->do(q{INSERT INTO qorm_visible.shadow_parts (id, name) VALUES (1, 'visible original')});
+        $dbh->do('CREATE VIEW qorm_visible.shadow_view AS SELECT id, name FROM qorm_visible.shadow_parts');
+        $dbh->do('CREATE TABLE qorm_hidden.shadow_parts (id INTEGER PRIMARY KEY, name TEXT)');
+        $dbh->do(q{INSERT INTO qorm_hidden.shadow_parts (id, name) VALUES (1, 'hidden original')});
+        $dbh->do('CREATE VIEW qorm_hidden.shadow_view AS SELECT id, name FROM qorm_hidden.shadow_parts');
+        $dbh->do(q{
+            CREATE FUNCTION qorm_hidden.shadow_view_update() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                UPDATE qorm_hidden.shadow_parts SET name = NEW.name WHERE id = OLD.id;
+                RETURN NULL;
+            END
+            $$
+        });
+        $dbh->do('CREATE TRIGGER shadow_view_update INSTEAD OF UPDATE ON qorm_hidden.shadow_view FOR EACH ROW EXECUTE FUNCTION qorm_hidden.shadow_view_update()');
         $dbh->disconnect;
     }
 
-    my $con = DBIx::QuickORM->quick(
-        connect => sub { $db->connect('quickdb', RaiseError => 1, PrintError => 0, AutoCommit => 1) },
+    my $connect = sub {
+        my $dbh = $db->connect('quickdb', RaiseError => 1, PrintError => 0, AutoCommit => 1, pg_bool_tf => 1);
+        $dbh->do('SET search_path TO qorm_visible, qorm_hidden, public');
+        return $dbh;
+    };
+    my $orm = DBIx::QuickORM::ORM->new(
+        db       => DBIx::QuickORM::DB->new(dialect => 'DBIx::QuickORM::Dialect::PostgreSQL', db_name => 'quickdb', connect => $connect),
+        autofill => DBIx::QuickORM::Schema::Autofill->new(
+            hooks => {
+                post_table => [
+                    sub {
+                        my %args  = @_;
+                        my $table = $args{table};
+                        $table->{primary_key} = ['id']
+                            if ($table->{name} // '') =~ m/^(?:cas_(?:null|new)_view|shadow_view|statement_view)$/;
+                        return $table;
+                    },
+                ],
+            },
+        ),
     );
+    my $con = $orm->connection;
 
     ok($con->source('widget_view')->is_view, "the view was introspected as a view");
 
-    ok(lives { $con->handle('widget_view')->update({name => 'written through the view'}) }, "PostgreSQL accepted an update through the view")
+    ok(lives { $con->handle('widget_view')->where({id => 1})->update({name => 'written through the view'}) }, "PostgreSQL accepted an update through the view")
         or note $@;
-    my @rows = $con->handle('widget_view')->data_only->all;
-    is(scalar(@rows),                                                       1,                          "the view still reports one row");
-    is($rows[0]->{name},                                                    'written through the view', "the write is visible when read back through the view");
-    is($con->handle('widgets')->one({id => $rows[0]->{id}})->field('name'), 'written through the view', "and through the underlying table");
+    my $data = $con->handle('widget_view')->data_only->one({id => 1});
+    is($data->{name},                                                    'written through the view', "the write is visible when read back through the view");
+    is($con->handle('widgets')->one({id => $data->{id}})->field('name'), 'written through the view', "and through the underlying table");
+
+    my $null_row = $con->handle('cas_null_view')->one({id => 2});
+    my $unknown  = $null_row->cas([qw/name/], {name => 'null landed'});
+    is($unknown->state,                                                        'unknown',       'an INSTEAD OF trigger returning NULL cannot turn a landed CAS into a confirmed loss');
+    is($null_row->field('name'),                                               'null original', 'an unknown result leaves Row state untouched');
+    is($connect->()->selectrow_array('SELECT name FROM widgets WHERE id = 2'), 'null landed',   'the NULL-returning trigger really changed the base row');
+
+    my $new_row = $con->handle('cas_new_view')->one({id => 3});
+    my $won     = $new_row->cas([qw/name/], {name => 'new landed'});
+    is($won->state,             'won',        'the same capability does not degrade a positive affected count');
+    is($new_row->field('name'), 'new landed', 'a confirmed trigger-view win synchronizes the Row');
+
+    my $lost_row = $con->handle('widgets')->one({id => 4});
+    $connect->()->do(q{UPDATE widgets SET name = 'lost elsewhere' WHERE id = 4});
+    my $lost = $lost_row->cas([qw/name/], {name => 'must not land'});
+    is($lost->state, 'lost', 'a genuine plain-table guard miss remains a confirmed loss');
+
+    my $shadow_source = $con->source('shadow_view');
+    ok(
+        $con->dialect->source_affected_count_trustworthy($shadow_source),
+        'a hidden same-named trigger view does not contaminate the visible plain view',
+    );
+    my $shadow_row = $con->handle('shadow_view')->one({id => 1});
+    $connect->()->do(q{UPDATE qorm_visible.shadow_parts SET name = 'visible elsewhere' WHERE id = 1});
+    my $shadow_lost = $shadow_row->cas([qw/name/], {name => 'must not land'});
+    is($shadow_lost->state, 'lost', 'a guard miss through the visible plain view stays a confirmed loss');
+
+    ok(
+        $con->dialect->source_affected_count_trustworthy($con->source('statement_view')),
+        'pg_bool_tf does not turn an ordinary statement-level trigger into an INSTEAD OF trigger',
+    );
+    my $statement_row = $con->handle('statement_view')->one({id => 5});
+    $connect->()->do(q{UPDATE widgets SET name = 'statement elsewhere' WHERE id = 5});
+    my $statement_lost = $statement_row->cas([qw/name/], {name => 'must not land'});
+    is($statement_lost->state, 'lost', 'a genuine guard miss with an ordinary view trigger stays a confirmed loss');
+
+    my $failing_catalog_orm = DBIx::QuickORM::ORM->new(
+        db => DBIx::QuickORM::DB->new(
+            dialect => 'Local::FailingPgTriggerCatalogDialect',
+            db_name => 'quickdb',
+            connect => $connect,
+        ),
+        autofill => DBIx::QuickORM::Schema::Autofill->new(
+            hooks => {
+                post_table => [
+                    sub {
+                        my %args  = @_;
+                        my $table = $args{table};
+                        $table->{primary_key} = ['id']
+                            if ($table->{name} // '') eq 'cas_null_view';
+                        return $table;
+                    },
+                ],
+            },
+        ),
+    );
+
+    my ($catalog_result, $catalog_row);
+    my $catalog_warnings = warnings {
+        my $failing_catalog_con = $failing_catalog_orm->connection;
+        $catalog_row    = $failing_catalog_con->handle('cas_null_view')->one({id => 6});
+        $catalog_result = $catalog_row->cas([qw/name/], {name => 'catalog landed'});
+    };
+    ok(
+        scalar(grep { m/Could not read the trigger catalog/ } @$catalog_warnings),
+        'the controlled PostgreSQL catalog failure was exercised',
+    );
+    is($catalog_result->state,                                                 'unknown',          'unavailable trigger metadata cannot turn a landed view CAS into a confirmed loss');
+    is($catalog_row->field('name'),                                            'catalog original', 'the unknown catalog-failure result leaves Row state untouched');
+    is($connect->()->selectrow_array('SELECT name FROM widgets WHERE id = 6'), 'catalog landed',   'the trigger changed the base row despite the zero count');
 };
 
 subtest live_mariadb_writes_a_simple_view => sub {

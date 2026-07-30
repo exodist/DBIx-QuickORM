@@ -4733,11 +4733,11 @@ sub _cas_resolver {
             $self->_cas_sync_row($row, $changes, $pk_fields, $sql, $sth->row_scope, $guard_facts);
         }
         elsif ($count == 0) {
-            # A write the database performed with an INSTEAD OF trigger reports
-            # nothing about the rows the trigger stored, so its zero is not a
-            # confirmed loss; report the outcome as unknown and leave the Row
-            # alone.
-            return -1 if $self->_write_is_trigger_handled;
+            # Some trigger paths can store rows while the statement reports
+            # zero, so that count is not a confirmed loss.
+            my $count_untrustworthy = $self->_write_is_trigger_handled;
+            $count_untrustworthy ||= !$self->dialect->source_affected_count_trustworthy($self->{+SOURCE});
+            return -1 if $count_untrustworthy;
 
             $self->{+CONNECTION}->_row_cas_lost(
                 scope  => $sth->row_scope,

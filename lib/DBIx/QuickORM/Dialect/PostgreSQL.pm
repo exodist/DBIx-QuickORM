@@ -311,7 +311,7 @@ sub table_catalog_from_db {
 
 sub clear_schema_cache {
     my $self = shift;
-    delete $self->{+ALL_TRIGGERS};
+    delete @{$self}{+ALL_TRIGGERS, +TRIGGER_CATALOG_AVAILABLE};
     return;
 }
 
@@ -535,9 +535,9 @@ sub build_indexes_from_db {
 
 =item @triggers = $dialect->triggers_for_table($table)
 
-Returns the insert/update/delete triggers on a table (across the search-path
-schemas), each as a C<< { event => ..., body => $function_source } >> hashref,
-for volatile-column and has-triggers detection.
+Returns the insert/update/delete triggers on the visible table of that name,
+each as a C<< { event => ..., body => $function_source } >> hashref, for
+volatile-column and has-triggers detection.
 
 =back
 
@@ -551,17 +551,49 @@ sub triggers_for_table {
 
 =pod
 
+=over 4
+
+=item $bool = $dialect->source_affected_count_trustworthy($source)
+
+False for a visible view with an C<INSTEAD OF> trigger, whose function may
+change base rows and return no row to PostgreSQL. Also false for any view while
+the trigger catalog has not been read on this connection - either the catalog
+query failed, or the search path resolves to no schemas so nothing was queried -
+because neither case can prove the trigger is absent. True for every other
+source.
+
+=back
+
+=cut
+
+sub source_affected_count_trustworthy {
+    my $self = shift;
+    my ($source) = @_;
+
+    return 1 unless $source && $source->can('is_view') && $source->is_view;
+    my $name     = $source->source_db_moniker;
+    my $triggers = $self->_all_triggers;
+    return 0 unless $self->{+TRIGGER_CATALOG_AVAILABLE};
+    return 0 if grep { $_->{instead_of} } @{$triggers->{$name} // []};
+    return 1;
+}
+
+=pod
+
 =head1 PRIVATE METHODS (schema introspection)
 
 =over 4
 
 =item $by_table = $dialect->_all_triggers
 
-All non-internal triggers keyed by table name, fetched once per dialect from the
-C<pg_catalog> trigger/function catalogs (scoped to the search-path schemas and
-cached), so trigger detection adds a single query rather than one per table. An
+All non-internal triggers on visible relations keyed by table name, fetched
+once per dialect from the C<pg_catalog> trigger/function catalogs and cached,
+so trigger detection adds a single query rather than one per table. An
 installation that cannot read those catalogs warns once per connection and
-reports no triggers rather than failing schema introspection.
+reports no triggers rather than failing schema introspection; a search path
+that resolves to no schemas queries nothing and reports no triggers silently.
+Affected-row counts through views remain conservatively untrusted in both
+cases.
 
 =item $by_schema = $dialect->_fetch_all_columns($schemas)
 
@@ -598,7 +630,8 @@ sub _all_triggers {
     if (@$schemas) {
         my $in = join(', ' => ('?') x @$schemas);
 
-        # pg_trigger.tgtype is a bitmask: INSERT = 4, DELETE = 8, UPDATE = 16.
+        # pg_trigger.tgtype is a bitmask: INSERT = 4, DELETE = 8, UPDATE = 16,
+        # INSTEAD OF = 64.
         # tgisinternal excludes the system triggers backing foreign keys, etc.
         # The trigger's real logic lives in its function, so pull pg_proc.prosrc
         # for the best-effort column parse.
@@ -607,19 +640,25 @@ sub _all_triggers {
                    (CASE WHEN (tg.tgtype &  4) > 0 THEN 'INSERT ' ELSE '' END ||
                     CASE WHEN (tg.tgtype & 16) > 0 THEN 'UPDATE ' ELSE '' END ||
                     CASE WHEN (tg.tgtype &  8) > 0 THEN 'DELETE ' ELSE '' END) AS event,
-                   p.prosrc AS body
+                   p.prosrc AS body,
+                   CASE WHEN (tg.tgtype & 64) > 0 THEN 1 ELSE 0 END AS instead_of
               FROM pg_catalog.pg_trigger   tg
               JOIN pg_catalog.pg_class     c ON c.oid = tg.tgrelid
               JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
               JOIN pg_catalog.pg_proc      p ON p.oid = tg.tgfoid
              WHERE NOT tg.tgisinternal
                AND n.nspname IN ($in)
+               AND pg_catalog.pg_table_is_visible(c.oid)
         SQL
 
         my $rows = $self->_query_trigger_catalog($sql, @$schemas);
         for my $r (@$rows) {
             next unless defined $r->{tbl};
-            push @{$map{$r->{tbl}}} => {event => $r->{event}, body => $r->{body}};
+            push @{$map{$r->{tbl}}} => {
+                event      => $r->{event},
+                body       => $r->{body},
+                instead_of => $r->{instead_of} ? 1 : 0,
+            };
         }
     }
 

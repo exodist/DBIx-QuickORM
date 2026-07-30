@@ -651,7 +651,7 @@ dead handle. The `DB` holds the dialect **class**; the Connection holds the
 | Identity | `dialect_name`, `dbi_driver`, `db_version` (and MySQL-branch `db_vendor`). |
 | DSN | `dsn`, database-name and socket field hooks. |
 | Quoting and binds | `identifier_quote_char`, `identifier_name_separator`, `quote_binary_data`. |
-| Feature flags | `supports_returning_insert`/`_update`/`_delete`, `supports_on_conflict`, `supports_writable_views`, `source_write_is_trigger_handled($source)`, `returning_reflects_write($source)`, `supports_type`, `supports_json_operation`, `cas_count_reliable`, `nested_txn_mode`, `default_dbi_attributes`, `datetime_formatter`, `async_supported`, `async_cancel_supported`. |
+| Feature flags | `supports_returning_insert`/`_update`/`_delete`, `supports_on_conflict`, `supports_writable_views`, `source_write_is_trigger_handled($source)`, `source_affected_count_trustworthy($source)`, `returning_reflects_write($source)`, `supports_type`, `supports_json_operation`, `cas_count_reliable`, `nested_txn_mode`, `default_dbi_attributes`, `datetime_formatter`, `async_supported`, `async_cancel_supported`. |
 | JSON rendering | Bind, path, and containment expression builders (consumed by the Internal producer, §10.5). |
 | Upsert | Conflict-clause statement and the no-op assignment form. |
 | Transactions | `start_txn`, `commit_txn`, `rollback_txn`, `create_savepoint`, `commit_savepoint`, `rollback_savepoint`, `in_txn`. |
@@ -676,6 +676,20 @@ facts are compared, forgotten, and remembered by `{db_name, type, is_temp}`
 on the view), or false (DuckDB, and the conservative base default). It reports
 only whether the flavor has any path; the database still decides each
 individual view (§7.2).
+
+`source_affected_count_trustworthy` is positive by default. PostgreSQL returns
+false for a visible view carrying an `INSTEAD OF` trigger: the trigger may
+change base rows and then return no row, making the statement report zero.
+PostgreSQL also returns false for views while its trigger catalog has not been
+read on the connection, since a catalog it has not read cannot prove the
+trigger is absent. That covers both a failed catalog query and a session whose
+search path resolves to no schemas, where there is nothing to query (the failed
+query warns once per connection; an empty search path is silent).
+Trigger metadata follows PostgreSQL's search-path visibility, so a hidden
+same-named relation cannot grade the visible source, and trigger timing is
+decoded independently of DBD::Pg's boolean-string mode. The capability affects
+only classification of a zero CAS count; PostgreSQL's working `RETURNING` and
+insert paths remain unchanged.
 
 `nested_txn_mode` is the single decision point for transaction nesting:
 `savepoint` (the base default), `join_doom_parent` (a joined logical child
@@ -1628,10 +1642,18 @@ or a `where`; `$input` supplies the other half.
   trusted raw observation and does not re-query merely because a scope
   boundary was crossed (§12.4).
 - `unknown` distinguishes a count that cannot be believed from a genuine
-  loss: a driver that cannot report one (`cas_count_reliable`), or a write
-  the database performed with an `INSTEAD OF` trigger, whose count describes
-  nothing that was stored (`source_write_is_trigger_handled`, §7.2). Row
-  state is left untouched in both cases. A warning fires when no
+  loss: a driver that cannot report one (`cas_count_reliable`), a write
+  the database performed with an `INSTEAD OF` trigger whose count describes
+  nothing that was stored (`source_write_is_trigger_handled`, §7.2), or a
+  source whose zero count is not proof that nothing matched
+  (`source_affected_count_trustworthy`). PostgreSQL grades the visible view
+  carrying an `INSTEAD OF` trigger this last way: a trigger returning `NULL`
+  reports zero even after changing base rows, while a trigger returning `NEW`
+  still reports a confirmed win. A view is graded the same conservative way
+  when the trigger catalog is unavailable. Hidden same-named relations do not
+  contribute trigger metadata, and ordinary non-`INSTEAD OF` triggers do not
+  degrade a genuine zero. Row state is left untouched for an unknown outcome. A
+  warning fires when no
   guard column actually receives a differing value (two concurrent writers
   could both "win"). A multi-row win croaks.
 - On a win, stored state advances (a literal change value is read back by
