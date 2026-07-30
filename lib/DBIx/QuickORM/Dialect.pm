@@ -28,6 +28,7 @@ use Object::HashBase qw{
     +warned_types
     +trigger_catalog_failed
     +trigger_catalog_available
+    +all_triggers
 };
 
 =pod
@@ -306,6 +307,38 @@ The server/engine version. Stub; subclasses override.
 
 sub dbi_driver { my $self = shift; confess "Not Implemented" }
 sub db_version { my $self = shift; confess "Not Implemented" }
+
+=pod
+
+=item $clone = $dialect->clone_for_dbh($dbh)
+
+Return a shallow clone of this exact dialect class bound to another database
+handle. Cached dialect and vendor facts are retained, while subclass-declared
+per-session state is removed. Construction and session setup are not rerun.
+
+=item @keys = $dialect->per_session_state_keys
+
+Return the internal object keys that C<clone_for_dbh> must remove. The base
+dialect removes its connection-local trigger cache and catalog status;
+subclasses append any further per-session state.
+
+=cut
+
+sub clone_for_dbh {
+    my $self = shift;
+    my ($dbh) = @_;
+    croak "A database handle is required to clone a dialect" unless $dbh;
+
+    my %clone = %$self;
+    $clone{+DBH} = $dbh;
+    delete @clone{$self->per_session_state_keys};
+    return bless \%clone, blessed($self);
+}
+
+sub per_session_state_keys {
+    my $self = shift;
+    return (ALL_TRIGGERS, TRIGGER_CATALOG_FAILED, TRIGGER_CATALOG_AVAILABLE);
+}
 
 =pod
 

@@ -133,10 +133,10 @@ C<on_disconnect>, and C<on_query> entries:
 Database entries run before ORM entries. Connect and disconnect lists accept
 SQL strings or coderefs; query lists accept coderefs only. Connect coderefs
 receive C<($dbh, $context)>, after dialect setup on a primary or replacement
-handle; private aside and fork-child handles get no dialect of their own, so a
-hook acts on the C<$dbh> it is given. Disconnect hooks run before a live
-handle is closed; failures warn and do not prevent later hooks or the
-disconnect.
+handle. Private aside and fork-child handles run no per-handle dialect setup;
+their context instead carries a hook-scoped dialect clone bound to the supplied
+C<$dbh>. Disconnect hooks run before a live handle is closed; failures warn and
+do not prevent later hooks or the disconnect.
 
 During C<reconnect>, the Connection is deliberately unavailable until its
 replacement DBH, connection-local schema cleanup, and SQL-builder rebinding

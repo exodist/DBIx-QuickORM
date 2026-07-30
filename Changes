@@ -6,10 +6,12 @@
     - A transaction boundary that quarantines its connection now stays frozen through its completion callbacks, so a callback can no longer be told that database work succeeded on a handle the quarantine is about to discard.
     - Database failures now preserve their original SQLSTATE and native error before transaction-rollback provenance checks run.
     - Engine-completed rollback recovery now requires proof from a failed ORM-observed call, so a raw commit cannot be reported as rolled back.
+    - Private dialect clones now discard connection-local trigger metadata and catalog-failure state before lifecycle hooks use another handle.
     - PostgreSQL view CAS now remains conservative when trigger metadata is unavailable and decodes trigger timing independently of DBD::Pg boolean-string settings.
     - Failed transaction starts now warn when their follow-up state probe also fails while preserving the original begin error.
     - PostgreSQL trigger metadata now follows search-path visibility, so hidden same-named relations cannot affect CAS outcomes.
     - SQLite engine-completed rollbacks now restore DBI transaction flags before preserving a usable connection.
+    - Private aside and fork lifecycle hooks now receive a hook-scoped dialect clone bound to their own database handle.
     - SQLite whole-transaction engine rollbacks now resolve rollback-intent transactions cleanly while swallowed errors still quarantine attempted commits.
     - auto_retry_txn can now retry a classified transient transaction-start failure when the database confirms that no transaction began.
     - QuickORM now requires raising DBI handles, defaults PrintError off, and rejects explicit or callback-supplied non-raising connections.

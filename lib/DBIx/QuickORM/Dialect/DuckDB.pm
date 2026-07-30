@@ -216,6 +216,11 @@ parameter, defaulting to the dialect's own handle.
 
 DuckDB does not support savepoints; these C<croak>.
 
+=item @keys = $dialect->per_session_state_keys
+
+Appends the transaction marker to the inherited connection-local trigger state
+so a dialect clone starts clean on another handle.
+
 =cut
 
 # {{{ Transactions (no savepoints)
@@ -267,6 +272,11 @@ sub in_txn {
     return 1 if $dbh->{BegunWork};
     return 0 if $dbh->{AutoCommit};
     return 1;
+}
+
+sub per_session_state_keys {
+    my $self = shift;
+    return ($self->SUPER::per_session_state_keys, IN_TXN);
 }
 
 sub create_savepoint   { croak "Dialect '" . $_[0]->dialect_name . "' does not support savepoints (nested transactions)" }

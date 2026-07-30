@@ -20,7 +20,6 @@ use parent 'DBIx::QuickORM::Dialect';
 use Object::HashBase qw{
     +dbi_driver
     +db_vendor
-    +all_triggers
 };
 
 =pod

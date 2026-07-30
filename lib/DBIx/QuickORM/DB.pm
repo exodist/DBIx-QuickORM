@@ -227,8 +227,8 @@ This method returns a raw configured DBI handle; it never runs connection
 lifecycle hooks itself. Hooks run only once a L<DBIx::QuickORM::Connection>
 has adopted the handle: a primary or replacement handle sees them after that
 Connection has built its dialect and so performed the dialect's session setup,
-while the private aside and fork-child handles this method also builds get no
-dialect of their own and so no per-handle dialect setup before their hooks run.
+while private aside and fork-child handles run no per-handle dialect setup but
+their hook context carries a hook-scoped dialect clone bound to that handle.
 Dialect-detection probes and C<< $con->aside_dbh >> handles run no hooks at
 all.
 

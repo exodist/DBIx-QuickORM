@@ -332,15 +332,14 @@ composition:
     };
 
 Database-level entries run before ORM-level entries. Connect hooks run after
-dialect setup on a primary or replacement handle; private aside and fork-child
-handles get no dialect of their own, and the C<dialect> in the hook context is
-always the Connection's own instance, bound to the primary handle (in a fork
-child, the parent's), so a hook acts on the C<$dbh> it is given. Disconnect and
-query-hook failures warn without replacing the disconnect, query result, or
-database exception. Query events can contain sensitive bind values and cover
-generated data statements, not every DBI operation. A query performed
-recursively by an C<on_query> hook on the same Connection does not generate
-another event.
+dialect setup on a primary or replacement handle. Private aside and fork-child
+handles run no per-handle dialect setup, but the C<dialect> in their hook
+context is a hook-scoped clone bound to the supplied C<$dbh>; in a fork child
+it is built around the child's handle. Disconnect and query-hook failures warn
+without replacing the disconnect, query result, or database exception. Query
+events can contain sensitive bind values and cover generated data statements,
+not every DBI operation. A query performed recursively by an C<on_query> hook
+on the same Connection does not generate another event.
 
 While a reconnect hook runs, the Connection itself remains inside an atomic
 transition and rejects public operations. Use the C<$dbh> and C<$context>

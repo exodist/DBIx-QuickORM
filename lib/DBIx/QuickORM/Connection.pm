@@ -45,6 +45,7 @@ use Object::HashBase qw{
     <in_async
     <asides
     <forks
+    +private_dialect_sources
     <default_sql_builder
     <default_handle_class
     <default_iterator_class
@@ -1014,27 +1015,15 @@ sub auto_retry_txn {
         };
         $err = $@;
         return $txn if $ok;
+
         if ($attempt == $max_attempts) {
             $stop = 'exhausted';
             last;
         }
-        my $candidate;
-        if (   !$txn
-            && blessed($err)
-            && $err->isa('DBIx::QuickORM::Exception::DB')
-            && $err->transaction_never_began)
-        {
-            $candidate = $err;
-        }
-        else {
-            unless ($txn && $txn->_retryable) {
-                $stop =
-                    $txn && $txn->committed
-                    ? 'transaction committed; replay not applicable'
-                    : 'transaction provenance did not permit replay';
-                last;
-            }
-            $candidate = $txn->exception;
+        my ($candidate, $provenance_stop) = $self->_auto_retry_txn_candidate($txn, $err);
+        if ($provenance_stop) {
+            $stop = $provenance_stop;
+            last;
         }
 
         unless ($self->_retry_error_allowed($candidate, 'auto_retry_txn', $retry_if)) {
@@ -1991,7 +1980,31 @@ sub _throw_retry_error {
 Normalizes the supported C<auto_retry_txn> calling forms without validating
 the retry count, policy, or action.
 
+=item ($error, $stop) = $con->_auto_retry_txn_candidate($txn, $caught)
+
+Select the candidate error after a failed transactional attempt, or return the
+reason that its transaction provenance forbids replay.
+
 =cut
+
+sub _auto_retry_txn_candidate {
+    my $self = shift;
+    my ($txn, $caught) = @_;
+
+    my $never_began = !$txn && blessed($caught);
+    $never_began &&= $caught->isa('DBIx::QuickORM::Exception::DB');
+    $never_began &&= $caught->transaction_never_began;
+    return ($caught, undef) if $never_began;
+
+    return (
+        undef,
+        $txn && $txn->committed
+        ? 'transaction committed; replay not applicable'
+        : 'transaction provenance did not permit replay',
+    ) unless $txn && $txn->_retryable;
+
+    return ($txn->exception, undef);
+}
 
 sub _auto_retry_txn_params {
     my $self = shift;
@@ -2075,6 +2088,11 @@ remove dialect state so partially transitioned Connections cannot be used.
 
 Run warning-safe disconnect hooks and release an owned aside or fork-child
 handle.
+
+=item $context = $con->_hook_context($purpose, $dialect)
+
+Build lifecycle-hook metadata. Primary contexts default to the Connection's
+dialect; private-handle callers supply a hook-scoped clone.
 
 =item $observation = $con->_begin_query_event
 
@@ -2184,8 +2202,9 @@ sub _initialize_connected_state {
     my $self = shift;
     my $orm  = $self->{+ORM};
 
-    $self->{+ASIDES} = {};
-    $self->{+FORKS}  = {};
+    $self->{+ASIDES}                  = {};
+    $self->{+FORKS}                   = {};
+    $self->{+PRIVATE_DIALECT_SOURCES} = {};
 
     my $handle_base = $self->{+DEFAULT_HANDLE_CLASS} // $orm->default_handle_class // 'DBIx::QuickORM::Handle';
     $self->{+DEFAULT_HANDLE_CLASS} = $self->{+PLUGIN_FACTORY}->configured_class(Handle => $handle_base);
@@ -2286,16 +2305,18 @@ sub _establish_primary_dbh {
 }
 
 sub _establish_private_dbh {
-    my $self      = shift;
-    my ($purpose) = @_;
-    my $dbh       = $self->{+ORM}->db->new_dbh;
+    my $self           = shift;
+    my ($purpose)      = @_;
+    my $dbh            = $self->{+ORM}->db->new_dbh;
+    my $dialect_source = $self->{+DIALECT};
 
     my $ok;
     my $error;
     {
         local $@;
         $ok = eval {
-            run_connect_hooks($self->{+ON_CONNECT}, $dbh, $self->_hook_context($purpose));
+            my $dialect = $dialect_source->clone_for_dbh($dbh);
+            run_connect_hooks($self->{+ON_CONNECT}, $dbh, $self->_hook_context($purpose, $dialect));
             1;
         };
         $error = $@;
@@ -2304,6 +2325,7 @@ sub _establish_private_dbh {
         $self->_cleanup_failed_dbh($dbh, $purpose);
         die $error;
     }
+    $self->{+PRIVATE_DIALECT_SOURCES}->{refaddr($dbh)} = $dialect_source;
     return $dbh;
 }
 
@@ -2329,15 +2351,21 @@ sub _release_private_dbh {
     my ($dbh, $purpose, $owner_pid) = @_;
     return unless $dbh;
 
+    my $dialect_source = delete $self->{+PRIVATE_DIALECT_SOURCES}->{refaddr($dbh)};
     unless ($owner_pid == $$) {
         $dbh->{InactiveDestroy} = 1;
         return;
     }
 
+    $dialect_source //= $self->{+DIALECT};
     my ($hooks_ok, $hooks_error);
     {
         local $@;
-        $hooks_ok    = eval { $self->_run_disconnect_hooks($dbh, $purpose); 1 };
+        $hooks_ok = eval {
+            my $dialect = $dialect_source->clone_for_dbh($dbh);
+            $self->_run_disconnect_hooks($dbh, $purpose, $dialect);
+            1;
+        };
         $hooks_error = $@;
     }
     warn_safely("Failed to run disconnect hooks for $purpose database handle: " . stringify_safely($hooks_error))
@@ -2357,7 +2385,7 @@ sub _release_private_dbh {
 
 sub _run_disconnect_hooks {
     my $self = shift;
-    my ($dbh, $purpose) = @_;
+    my ($dbh, $purpose, $dialect) = @_;
     return if ${^GLOBAL_PHASE} eq 'DESTRUCT';
 
     my $active;
@@ -2373,7 +2401,8 @@ sub _run_disconnect_hooks {
     }
     return unless $active;
 
-    run_disconnect_hooks($self->{+ON_DISCONNECT}, $dbh, $self->_hook_context($purpose));
+    $dialect //= $self->{+DIALECT};
+    run_disconnect_hooks($self->{+ON_DISCONNECT}, $dbh, $self->_hook_context($purpose, $dialect));
     return;
 }
 
@@ -2437,9 +2466,9 @@ sub _cleanup_reconnected_schema {
 
 sub _hook_context {
     my $self = shift;
-    my ($purpose) = @_;
+    my ($purpose, $dialect) = @_;
     return {
-        dialect => $self->{+DIALECT},
+        dialect => $dialect // $self->{+DIALECT},
         db      => $self->{+ORM}->db,
         purpose => $purpose,
         pid     => $$,
@@ -3432,10 +3461,10 @@ sub _txn_begin {
     my $started = eval { $self->_txn_dialect_call('start_txn', 'begin'); 1 };
     my $error   = $@;
     unless ($started) {
-        if (   blessed($error)
-            && $error->isa('DBIx::QuickORM::Exception::DB')
-            && !$error->is_connection_lost)
-        {
+        my $can_mark = blessed($error);
+        $can_mark &&= $error->isa('DBIx::QuickORM::Exception::DB');
+        $can_mark &&= !$error->is_connection_lost;
+        if ($can_mark) {
             my $in_txn;
             local $@;
             my $probed      = eval { $in_txn = $dialect->in_txn; 1 };

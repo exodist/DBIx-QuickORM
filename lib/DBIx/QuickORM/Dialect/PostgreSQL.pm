@@ -14,7 +14,7 @@ use DBIx::QuickORM::Schema::Table::Column;
 use DBIx::QuickORM::Schema::View;
 
 use parent 'DBIx::QuickORM::Dialect';
-use Object::HashBase qw{ +all_triggers };
+use Object::HashBase;
 
 =pod
 

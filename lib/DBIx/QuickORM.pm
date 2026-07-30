@@ -3276,15 +3276,15 @@ receive a hashref with C<statement>, C<binds>, C<duration>, C<source>,
 C<connection>, C<pid>, and C<error>. The bind list contains values sent to the
 driver and may contain passwords, tokens, or other sensitive application data.
 
-Connect hooks run after dialect setup on a primary or replacement handle;
-private aside and fork-child handles get no dialect of their own, so a hook
-acts on the handle it is given. Disconnect hook failures warn and do not
-prevent later hooks or disconnection. Query hook failures likewise warn
-without replacing a database result or exception. Query events cover
-QuickORM-generated data statements, not schema introspection, transaction
-control, liveness checks, or raw C<dbh>/C<dbh_call> work. Cancellation,
-reconnect invalidation, and destruction in a non-owner process obtain no query
-result and produce no event.
+Connect hooks run after dialect setup on a primary or replacement handle.
+Private aside and fork-child handles run no per-handle dialect setup; their
+context carries a hook-scoped dialect clone bound to the supplied handle.
+Disconnect hook failures warn and do not prevent later hooks or disconnection.
+Query hook failures likewise warn without replacing a database result or
+exception. Query events cover QuickORM-generated data statements, not schema
+introspection, transaction control, liveness checks, or raw
+C<dbh>/C<dbh_call> work. Cancellation, reconnect invalidation, and destruction
+in a non-owner process obtain no query result and produce no event.
 
 Build-time plugins may append these entries while munging DB or ORM metadata.
 Runtime C<P()> activation changes an object's interface and does not replay

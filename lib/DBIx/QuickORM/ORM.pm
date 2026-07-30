@@ -142,9 +142,9 @@ plugin class-name strings.
 Ordered SQL strings and/or coderefs run for every Connection-owned database
 handle once it is configured, or before deterministic release. A primary or
 replacement handle has had its dialect built, and so its dialect session setup
-run, before hooks see it; private aside and fork-child handles get no dialect
-of their own, and the dialect in the hook context is always the Connection's
-own instance, so a hook acts on the handle it is given.
+run, before hooks see it. Private aside and fork-child handles run no per-handle
+dialect setup, but their hook context carries a hook-scoped dialect clone bound
+to the handle it accompanies.
 
 =item on_query
 

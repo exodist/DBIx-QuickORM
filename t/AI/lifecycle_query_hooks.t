@@ -87,7 +87,7 @@ sub lifecycle_lines {
     return \@lines;
 }
 
-my (@query_order, @query_events);
+my (@query_order, @query_events, %hook_dialect);
 my $db = DBIx::QuickORM::DB->new(
     dialect    => 'DBIx::QuickORM::Dialect::SQLite',
     dsn        => $dsn,
@@ -99,12 +99,23 @@ my $db = DBIx::QuickORM::DB->new(
             record_lifecycle(connect => db => $context);
             $context->{dialect}->isa('DBIx::QuickORM::Dialect::SQLite')
                 or die 'dialect was not ready';
+            $hook_dialect{"connect:$context->{purpose}"} = {
+                dialect     => $context->{dialect},
+                dialect_dbh => refaddr($context->{dialect}->dbh),
+                dbh         => refaddr($dbh),
+                in_txn      => $context->{dialect}->in_txn ? 1 : 0,
+            };
         },
         'PRAGMA foreign_keys = ON',
     ],
     on_disconnect => sub {
         my ($dbh, $context) = @_;
         record_lifecycle(disconnect => db => $context);
+        $hook_dialect{"disconnect:$context->{purpose}"} = {
+            dialect     => $context->{dialect},
+            dialect_dbh => refaddr($context->{dialect}->dbh),
+            dbh         => refaddr($dbh),
+        };
     },
     on_query => sub {
         push @query_order  => 'db';
@@ -129,7 +140,8 @@ my $orm = DBIx::QuickORM::ORM->new(
 );
 
 subtest lifecycle_order_and_reconnect => sub {
-    my $con = $orm->connection;
+    my $con                     = $orm->connection;
+    my $initial_primary_dialect = refaddr($con->dialect);
     is(
         lifecycle_lines(),
         [
@@ -153,9 +165,37 @@ subtest lifecycle_order_and_reconnect => sub {
         ],
         'reconnect deterministically releases the old primary then replays connect hooks',
     );
+    is(
+        refaddr($hook_dialect{'disconnect:primary'}->{dialect}),
+        $initial_primary_dialect,
+        'the primary disconnect hook receives the retained primary dialect instance',
+    );
 
-    my $aside = $con->_establish_private_dbh('aside');
-    $con->_release_private_dbh($aside, 'aside', $$);
+    my $primary_dbh_addr     = refaddr($con->dbh);
+    my $primary_dialect_addr = refaddr($con->dialect);
+    my $aside;
+    $con->txn(sub {
+        ok($con->dialect->in_txn, 'the primary dialect carries active transaction state');
+        $aside = $con->_establish_private_dbh('aside');
+        is(
+            $hook_dialect{'connect:aside'}->{dialect_dbh},
+            refaddr($aside),
+            'the aside connect-hook dialect is bound to the private handle',
+        );
+        isnt(
+            refaddr($hook_dialect{'connect:aside'}->{dialect}),
+            $primary_dialect_addr,
+            'the aside connect hook does not receive the primary dialect instance',
+        );
+        ok(!$hook_dialect{'connect:aside'}->{in_txn}, 'the aside dialect clone has no primary transaction residue');
+        is(refaddr($con->dialect->dbh), $primary_dbh_addr, 'the Connection dialect remains bound to the primary handle');
+        $con->_release_private_dbh($aside, 'aside', $$);
+    });
+    is(
+        $hook_dialect{'disconnect:aside'}->{dialect_dbh},
+        refaddr($aside),
+        'the aside disconnect-hook dialect is also bound to the private handle',
+    );
     is(
         [@{lifecycle_lines()}[-4 .. -1]],
         [
@@ -869,6 +909,55 @@ subtest hook_failures_and_no_hook_fast_path => sub {
         'replacement-handle release remains guarded against reconnect re-entry',
     );
     ok(lives { $quarantine_con->reconnect }, 'the quarantined Connection remains explicitly retryable');
+
+    my (@surviving_private_hooks, $surviving_private_context);
+    my $surviving_private_con = DBIx::QuickORM::ORM->new(
+        db => DBIx::QuickORM::DB->new(
+            dialect       => 'DBIx::QuickORM::Dialect::SQLite',
+            dsn           => $dsn,
+            db_name       => $file,
+            on_disconnect => sub {
+                my ($dbh, $context) = @_;
+                return unless $context->{purpose} eq 'aside';
+                push @surviving_private_hooks => 'aside';
+                $surviving_private_context = {
+                    dialect     => $context->{dialect},
+                    dialect_dbh => refaddr($context->{dialect}->dbh),
+                    dbh         => refaddr($dbh),
+                };
+            },
+        ),
+        autofill => DBIx::QuickORM::Schema::Autofill->new,
+    )->connection;
+    my $surviving_private         = $surviving_private_con->_establish_private_dbh('aside');
+    my $surviving_primary_dialect = refaddr($surviving_private_con->dialect);
+    {
+        no warnings qw/redefine once/;
+        local *DBIx::QuickORM::Connection::_cleanup_reconnected_schema = sub {
+            die "replacement schema cleanup failed with a surviving aside\n";
+        };
+        like(
+            dies { $surviving_private_con->reconnect },
+            qr/replacement schema cleanup failed with a surviving aside/,
+            'a replacement failure quarantines the primary while an aside survives',
+        );
+    }
+    is($surviving_private_con->dialect, undef, 'the failed reconnect removes the primary dialect');
+    ok(
+        lives { $surviving_private_con->_release_private_dbh($surviving_private, 'aside', $$) },
+        'a surviving aside still releases through its disconnect hooks',
+    );
+    is(\@surviving_private_hooks, ['aside'], 'the surviving aside runs its disconnect hook exactly once');
+    is(
+        $surviving_private_context->{dialect_dbh},
+        refaddr($surviving_private),
+        'the surviving aside disconnect context is bound to its private handle',
+    );
+    isnt(
+        refaddr($surviving_private_context->{dialect}),
+        $surviving_primary_dialect,
+        'the surviving aside disconnect context receives a fresh clone',
+    );
 
     my @released;
     my $release_orm = DBIx::QuickORM::ORM->new(

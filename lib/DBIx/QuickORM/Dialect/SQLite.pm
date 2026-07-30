@@ -11,7 +11,7 @@ use DBIx::QuickORM::Affinity qw/affinity_from_type/;
 use DBIx::QuickORM::Util qw/column_key stringify_safely warn_safely/;
 
 use parent 'DBIx::QuickORM::Dialect';
-use Object::HashBase qw{ +all_triggers +in_txn };
+use Object::HashBase qw{+in_txn};
 
 use DBIx::QuickORM::Schema;
 use DBIx::QuickORM::Schema::Table;
@@ -240,6 +240,11 @@ True if a transaction is in progress. For a transaction this dialect started
 the engine's own autocommit state is authoritative, so a transaction that ends
 behind the ORM's back is reported as ended.
 
+=item @keys = $dialect->per_session_state_keys
+
+Appends the transaction marker to the inherited connection-local trigger state
+so a dialect clone starts clean on another handle.
+
 =cut
 
 # {{{ Transactions
@@ -362,6 +367,11 @@ sub in_txn {
     return $engine if $own && $self->{+IN_TXN};
     return 1       if $engine;
     return $self->SUPER::in_txn(%params);
+}
+
+sub per_session_state_keys {
+    my $self = shift;
+    return ($self->SUPER::per_session_state_keys, IN_TXN);
 }
 
 # }}} Transactions

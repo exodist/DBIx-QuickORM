@@ -574,16 +574,16 @@ Runtime `P()` composition never alters hook lists.
   reconnect-replacement, aside-private, fork-child) after its DBI
   attributes are applied. A primary or replacement handle also has its
   dialect built, and therefore its dialect session setup performed, before
-  hooks see it; a private aside or fork-child handle does not — no dialect
-  instance is constructed for those. Entries are coderefs (`$dbh,
-  $context` — a plain hash of dialect, DB definition, purpose tag, pid) or
-  nonempty SQL strings run through `$dbh->do`. The context's `dialect` is
-  always the Connection's own instance, which is bound to the **primary**
-  handle (in a fork child, the parent's), so a hook that must act on the
-  handle being established must use the `$dbh` argument. A failure croaks
-  naming the entry's list position and provenance, and the handle is closed
-  before it can become observable. Dialect-detection probes and
-  `aside_dbh` handles run no hooks.
+  hooks see it. A private aside or fork-child handle runs no per-handle
+  dialect setup; its hook context instead carries a hook-scoped shallow
+  dialect clone bound to that private handle, with connection-local trigger
+  metadata/catalog status and subclass-declared per-session state removed.
+  Fork children build that clone around the child's handle. Entries are
+  coderefs (`$dbh, $context` — a plain hash of
+  dialect, DB definition, purpose tag, pid) or nonempty SQL strings run
+  through `$dbh->do`. A failure croaks naming the entry's list position and
+  provenance, and the handle is closed before it can become observable.
+  Dialect-detection probes and `aside_dbh` handles run no hooks.
 - `on_disconnect` — runs in deterministic order before an owned live handle
   is closed, same entry forms. Every hook runs; a failure warns and the
   list continues; the actual disconnect still happens. Skipped for an
