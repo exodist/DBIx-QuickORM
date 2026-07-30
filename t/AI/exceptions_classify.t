@@ -156,7 +156,7 @@ subtest dialect_factory_and_throw_helper => sub {
     is($exception->operation,   'execute',                            'factory preserves operation');
     is($exception->statement,   'INSERT INTO people (id) VALUES (1)', 'factory preserves statement');
     is($exception->source_name, 'people',                             'factory preserves source display name');
-    for my $field (qw/message location category sqlstate dberr operation dbi_method statement source_name retry_count context/) {
+    for my $field (qw/message location category sqlstate dberr operation dbi_method statement source_name transaction_never_began retry_count context/) {
         ok(!ref($exception->$field), "$field metadata retains no live database or ORM object");
     }
 

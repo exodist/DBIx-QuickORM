@@ -967,7 +967,9 @@ All other params are passed to C<txn()>.
 
 C<< retry_if => sub { my ($error) = @_; ... } >> replaces the default category
 test, but cannot override unsafe transaction provenance. The callback receives
-the original action error. If it throws, its exception propagates.
+the original action error, or the classified begin error when the database
+confirmed that the transaction never began. If it throws, its exception
+propagates.
 
 On final failure the exact propagated value is rethrown. A native QuickORM
 exception is enriched in place with the actual retry count and readable retry
@@ -1012,15 +1014,25 @@ sub auto_retry_txn {
             $stop = 'exhausted';
             last;
         }
-        unless ($txn && $txn->_retryable) {
-            $stop =
-                $txn && $txn->committed
-                ? 'transaction committed; replay not applicable'
-                : 'transaction provenance did not permit replay';
-            last;
+        my $candidate;
+        if (   !$txn
+            && blessed($err)
+            && $err->isa('DBIx::QuickORM::Exception::DB')
+            && $err->transaction_never_began)
+        {
+            $candidate = $err;
+        }
+        else {
+            unless ($txn && $txn->_retryable) {
+                $stop =
+                    $txn && $txn->committed
+                    ? 'transaction committed; replay not applicable'
+                    : 'transaction provenance did not permit replay';
+                last;
+            }
+            $candidate = $txn->exception;
         }
 
-        my $candidate = $txn->exception;
         unless ($self->_retry_error_allowed($candidate, 'auto_retry_txn', $retry_if)) {
             $stop = 'policy did not approve replay';
             last;
@@ -3350,7 +3362,25 @@ sub _txn_begin {
 
     croak "A transaction is already open, but it is not controlled by DBIx::QuickORM" if $dialect->in_txn;
 
-    $self->_txn_dialect_call('start_txn', 'begin');
+    local $@;
+    my $started = eval { $self->_txn_dialect_call('start_txn', 'begin'); 1 };
+    my $error   = $@;
+    unless ($started) {
+        if (   blessed($error)
+            && $error->isa('DBIx::QuickORM::Exception::DB')
+            && !$error->is_connection_lost)
+        {
+            my $in_txn;
+            local $@;
+            my $probed      = eval { $in_txn = $dialect->in_txn; 1 };
+            my $probe_error = $@;
+            $error->_mark_transaction_never_began if $probed && !$in_txn;
+            warn_safely('Failed to determine whether the database transaction began: ' . stringify_safely($probe_error))
+                unless $probed;
+        }
+        die $error;
+    }
+
     return {mode => 'root'};
 }
 

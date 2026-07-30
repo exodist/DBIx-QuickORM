@@ -16,6 +16,7 @@ use Object::HashBase qw{
     <dbi_method
     <statement
     <source_name
+    <transaction_never_began
 };
 
 =pod
@@ -77,6 +78,12 @@ SQL statement text, otherwise undef. Bind values are not included.
 =item source_name
 
 Display name of the query source, otherwise undef.
+
+=item transaction_never_began
+
+True only when a failed transaction-start boundary was confirmed not to have
+opened a database transaction. Retry helpers use this provenance separately
+from the portable error category.
 
 =back
 
@@ -225,6 +232,10 @@ Return a versioned, JSON-safe scalar snapshot for forked-query transport.
 
 Validate a forked-query transport record and reconstruct the exception.
 
+=item $error->_mark_transaction_never_began
+
+Record confirmed pre-boundary transaction provenance on this exception.
+
 =back
 
 =cut
@@ -241,7 +252,8 @@ sub init {
     croak 'Multiple category selectors are true: ' . join(', ', @selected) if @selected > 1;
     croak "Cannot combine 'category' with a true category selector"        if exists($self->{+CATEGORY}) && @selected;
     $self->{+CATEGORY} = $selected[0]                                      if @selected;
-    $self->{+CATEGORY} //= CATEGORY_UNKNOWN;
+    $self->{+CATEGORY}                //= CATEGORY_UNKNOWN;
+    $self->{+TRANSACTION_NEVER_BEGAN} //= 0;
 
     $self->SUPER::init;
 
@@ -249,13 +261,21 @@ sub init {
     for my $field (qw/sqlstate dberr operation dbi_method statement source_name/) {
         croak "'$field' must be a plain scalar" if defined($self->{$field}) && ref($self->{$field});
     }
+    croak "'transaction_never_began' must be boolean"
+        unless $self->{+TRANSACTION_NEVER_BEGAN} eq '0' || $self->{+TRANSACTION_NEVER_BEGAN} eq '1';
 
     return;
 }
 
 sub _valid_fields {
     my $self = shift;
-    return $self->SUPER::_valid_fields, qw/category sqlstate dberr operation dbi_method statement source_name/;
+    return $self->SUPER::_valid_fields, qw/category sqlstate dberr operation dbi_method statement source_name transaction_never_began/;
+}
+
+sub _mark_transaction_never_began {
+    my $self = shift;
+    $self->{+TRANSACTION_NEVER_BEGAN} = 1;
+    return $self;
 }
 
 sub _fork_record {
@@ -273,11 +293,12 @@ sub _fork_record {
             # DBI error codes may be dualvars whose boolean magic makes
             # Cpanel::JSON::XS encode 1 as a JSON boolean object. Force the
             # documented plain scalar before fork transport.
-            dberr       => defined($self->dberr) ? '' . $self->dberr : undef,
-            operation   => $self->operation,
-            dbi_method  => $self->dbi_method,
-            statement   => $self->statement,
-            source_name => $self->source_name,
+            dberr                   => defined($self->dberr) ? '' . $self->dberr : undef,
+            operation               => $self->operation,
+            dbi_method              => $self->dbi_method,
+            statement               => $self->statement,
+            source_name             => $self->source_name,
+            transaction_never_began => $self->transaction_never_began,
         },
     };
 }
@@ -297,7 +318,7 @@ sub _from_fork_record {
 
     my @names = qw{
         message location retry_count context category sqlstate dberr
-        operation dbi_method statement source_name
+        operation dbi_method statement source_name transaction_never_began
     };
     my %valid   = map  { $_ => 1 } @names;
     my @missing = grep { !exists $fields->{$_} } @names;

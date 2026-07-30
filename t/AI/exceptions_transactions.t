@@ -160,6 +160,37 @@ subtest begin_and_savepoint_operations => sub {
     is(error_addresses($inner->errors), [refaddr($body), refaddr($error->errors->[1])], 'savepoint errors remain chronological');
 };
 
+subtest failed_begin_state_probe_is_reported => sub {
+    my $connection      = connection();
+    my $original_in_txn = Local::Txn::Dialect->can('in_txn');
+    my $begin_attempted = 0;
+    my ($error, $warnings);
+    {
+        no warnings qw/redefine once/;
+        local *Local::Txn::Dialect::start_txn = sub {
+            $begin_attempted = 1;
+            die "database is locked\n";
+        };
+        local *Local::Txn::Dialect::in_txn = sub {
+            my $self = shift;
+            die "transaction state probe sentinel\n" if $begin_attempted;
+            return $original_in_txn->($self, @_);
+        };
+        $warnings = warnings {
+            $error = dies {
+                $connection->txn(sub { })
+            };
+        };
+    }
+
+    isa_ok($error, ['DBIx::QuickORM::Exception::DB']);
+    like($error, qr/database is locked/, 'the original begin failure still surfaces');
+    unlike($error, qr/transaction state probe sentinel/, 'the probe failure does not replace the begin failure');
+    ok(!$error->transaction_never_began, 'an inconclusive probe does not mark the transaction as never begun');
+    is(scalar(@$warnings), 1, 'the discarded state-probe failure is reported once');
+    like($warnings->[0], qr/Failed to determine whether the database transaction began.*transaction state probe sentinel/, 'the warning retains the probe failure');
+};
+
 subtest root_boundary_and_recovery_failures => sub {
     my $connection = connection();
     $Local::Txn::Dialect::FAIL{commit_txn} = "database is locked\n";

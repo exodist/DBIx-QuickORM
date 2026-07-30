@@ -85,9 +85,12 @@ own boundary resolves. Durable `after_commit`, `after_rollback`, and
 `after_completion` callbacks promote only through successful children and run
 at the root outcome. Relative parent/root callback parameters were removed.
 
-`auto_retry_txn` retries only an action-body failure whose boundary is confirmed
-rolled back without another boundary or callback error. Commit, rollback,
-callback, and unknown-outcome failures are not replayed.
+`auto_retry_txn` normally retries only an action-body failure whose boundary is
+confirmed rolled back without another boundary or callback error. It also
+admits a classified transaction-start failure when no transaction facade
+exists and a follow-up alignment probe confirms that the database transaction
+never began. Commit, rollback, callback, and unknown-outcome failures are not
+replayed.
 
 ### Statements and external control
 

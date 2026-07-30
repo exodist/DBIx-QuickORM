@@ -28,8 +28,9 @@ package Local::Retry::ForeignError {
     sub new { bless {name => $_[1]}, $_[0] }
 }
 
-my $dir = tempdir(CLEANUP => 1);
-my $dsn = "dbi:SQLite:dbname=$dir/retry.sqlite";
+my $dir          = tempdir(CLEANUP => 1);
+my $dsn          = "dbi:SQLite:dbname=$dir/retry.sqlite";
+my $lock_fixture = 0;
 
 {
     my $dbh = DBI->connect($dsn, '', '', {RaiseError => 1, PrintError => 0});
@@ -47,6 +48,32 @@ sub connection {
     bless $connection, 'Local::Retry::Connection';
     $Local::Retry::Connection::RECONNECT_ERROR = undef;
     return $connection;
+}
+
+sub locked_connection {
+    my $lock_dsn = "dbi:SQLite:dbname=$dir/retry-lock-" . ++$lock_fixture . '.sqlite';
+    my $setup    = DBI->connect($lock_dsn, '', '', {RaiseError => 1, PrintError => 0});
+    $setup->do('CREATE TABLE locked_widgets (widget_id INTEGER PRIMARY KEY, name TEXT)');
+    $setup->disconnect;
+
+    my $connection = DBIx::QuickORM->quick(
+        credentials => {
+            dsn   => $lock_dsn,
+            attrs => {
+                PrintError                       => 0,
+                sqlite_use_immediate_transaction => 1,
+            },
+        },
+        on_connect => sub { $_[0]->sqlite_busy_timeout(50) },
+    );
+    bless $connection, 'Local::Retry::Connection';
+    my $widgets = $connection->handle('locked_widgets');
+
+    my $holder = DBI->connect($lock_dsn, '', '', {RaiseError => 1, PrintError => 0});
+    $holder->do('BEGIN IMMEDIATE TRANSACTION');
+    $holder->do(q{INSERT INTO locked_widgets (widget_id, name) VALUES (99, 'held')});
+
+    return ($connection, $widgets, $holder);
 }
 
 sub db_error {
@@ -374,6 +401,70 @@ subtest transaction_policy_and_provenance => sub {
     ok($txn->committed, 'the two-element action form can retry a native transient exception');
     is($attempts,         2, 'the two-element action parser reaches the retry loop');
     is(scalar @$warnings, 1, 'the two-element action form warns for its one retry');
+};
+
+subtest transaction_begin_retry_provenance => sub {
+    my ($connection, $widgets, $holder) = locked_connection();
+    my $action_calls = 0;
+    my @warnings;
+    my $released = 0;
+    my $release  = sub {
+        return if $released++;
+        $holder->do('ROLLBACK');
+        $holder->disconnect;
+    };
+
+    my ($txn, $begin_error);
+    {
+        local $SIG{__WARN__} = sub {
+            push @warnings => @_;
+            $release->();
+        };
+        $begin_error = dies {
+            $txn = $connection->auto_retry_txn(
+                count  => 1,
+                action => sub {
+                    $action_calls++;
+                    $widgets->insert({widget_id => 1, name => 'retried'});
+                    return;
+                },
+            );
+        };
+    }
+    $release->();
+
+    ok(!$begin_error,           'a lock failure before the transaction boundary is retried');
+    ok($txn && $txn->committed, 'the retried transaction commits');
+    is($action_calls,     1, 'the action runs only after a transaction actually begins');
+    is(scalar(@warnings), 1, 'the pre-boundary replay emits one retry warning');
+    like($warnings[0], qr/attempt 2 of 2/, 'the warning reports the second transaction attempt');
+    my $row = $widgets->by_id(1);
+    is($row ? $row->field('name') : undef, 'retried', 'the retried transaction returns its committed result');
+
+    ($connection, $widgets, $holder) = locked_connection();
+    $action_calls = 0;
+    my ($seen, $caught);
+    my $warnings = warnings {
+        $caught = dies {
+            $connection->auto_retry_txn(
+                count    => 1,
+                retry_if => sub { $seen = $_[0]; return 0 },
+                action   => sub { $action_calls++ },
+            );
+        };
+    };
+
+    $holder->do('ROLLBACK');
+    $holder->disconnect;
+
+    ref_is($seen, $caught, 'retry_if receives the caught classified begin error');
+    ok(
+        $caught->can('transaction_never_began') && $caught->transaction_never_began,
+        'the begin error records that no database transaction began',
+    );
+    is($action_calls,      0, 'a rejected begin retry never invokes the action');
+    is(scalar(@$warnings), 0, 'a policy rejection emits no retry warning');
+    like($caught->context, qr/policy did not approve replay/, 'policy can still reject the pre-boundary retry');
 };
 
 subtest nested_retry_enrichment => sub {

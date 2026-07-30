@@ -2576,12 +2576,14 @@ constructed directly. `is_transient` is false.
 `Exception::DB` adds `category` (default `unknown`), `sqlstate`, `dberr`,
 stable `operation`, `dbi_method`, `statement` (bind values are never
 retained; statements and driver messages may still contain sensitive
-values), and `source_name`, plus per-category predicates and
-`is_transient`. One-true-selector construction (`unique_violation => 1`)
-is supported but predicates are the preferred inspection API; competing
-selectors, or a selector plus an explicit category, are rejected. It has
-a versioned, JSON-safe record form for fork transport, degrading to
-generic text on an invalid record.
+values), `source_name`, and `transaction_never_began`, plus per-category
+predicates and `is_transient`. The last field is set only when a failed
+managed begin is followed by a successful alignment probe confirming that no
+database transaction exists. One-true-selector construction
+(`unique_violation => 1`) is supported but predicates are the preferred
+inspection API; competing selectors, or a selector plus an explicit category,
+are rejected. It has a versioned, JSON-safe record form for fork transport,
+degrading to generic text on an invalid record.
 
 `Exception::Aggregate` holds an ordered `errors` list (two or more), a
 `primary` that must be a member, optional `outcome`/`operation`; never
@@ -2656,10 +2658,14 @@ live manual transaction) and runs each attempt as a fresh transaction,
 replaying only when the transaction controller confirms a body-phase
 failure with a complete confirmed rollback and no additional error; only
 then is `Transaction->exception` tested against policy (default: any
-native transient category). `retry_if` replaces the category test but
-cannot bypass provenance. Commit, rollback, callback, recovery,
-joined-boundary, alignment, aggregate, and unknown-outcome failures are
-never replayed.
+native transient category). A classified transaction-start failure may also
+reach policy when no Transaction facade exists and an alignment probe
+confirms the database transaction never began; the caught begin error is the
+policy candidate. If that probe itself fails, its error is warned without
+replacing the original begin failure, and the begin failure gains no retryable
+provenance. `retry_if` replaces the category test but cannot bypass provenance.
+Commit, rollback, callback, recovery, joined-boundary, alignment, aggregate,
+and unknown-outcome failures are never replayed.
 
 Neither helper may start inside an open transaction. `count` is the
 number of repeats (0 = one attempt, no retries; non-negative integers
