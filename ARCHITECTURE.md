@@ -697,7 +697,31 @@ validation; an unresolvable vendor warns and runs as base `MySQL`.
 ### 6.3 Flavor notes
 
 - **SQLite:** full RETURNING (requires `DBD::SQLite` 1.70+, the enforced
-  minimum); no native async; standard savepoints. A plain
+  minimum); no native async; standard savepoints, but transactions are
+  issued as explicit SQL instead of through the driver's `begin_work`,
+  which only defers `BEGIN` until the next ordinary statement and would
+  let a savepoint own the engine transaction — and releasing the outermost
+  savepoint of a savepoint-owned transaction commits it durably. `in_txn`
+  therefore trusts the engine's own autocommit state for a transaction the
+  dialect started, and DBI's flags otherwise, so an external transaction
+  the driver has so far only recorded in its flags is still detected. One
+  consequence is deliberate and worth stating: when SQLite itself discards
+  the whole transaction (a `SELECT RAISE(ROLLBACK, ...)` trigger, an
+  `... ON CONFLICT ROLLBACK` constraint, an `INSERT OR ROLLBACK`), the
+  driver leaves DBI's flags claiming a transaction while the engine has
+  none, so the alignment probe reports no database transaction and the root
+  outcome is `unknown` — which quarantines the Connection and advances the
+  Row epoch (§13.2). Data integrity is unaffected (the engine really did
+  discard everything) and `reconnect()` recovers, but the exact
+  trigger/constraint error is reported inside an aggregate rather than as a
+  clean `rolled_back`. Statement-level rollbacks (`RAISE(ABORT)`, a plain
+  `UNIQUE`) are unaffected. A failed transaction *start* is not affected
+  either: the failure path restores the driver's flags, so a lock timeout
+  stays an ordinary transient error on a usable Connection. A `COMMIT` or
+  `ROLLBACK` the engine rejects also fails the boundary in either driver
+  reporting mode, because the statement's own result is consulted alongside
+  the exception, so §13.2's recovery and classification run instead of a
+  rejected commit being confirmed. A plain
   `INTEGER PRIMARY KEY` column is a rowid alias and is marked identity even
   without `AUTOINCREMENT`; AUTOINCREMENT detection matches the column's own
   DDL, not unrelated `sqlite_master` rows. All metadata is keyed by
