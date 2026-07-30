@@ -194,6 +194,29 @@ subtest classifier_failure_preserves_original => sub {
     like(join('' => @$warning), qr/Failed to classify database error.*classifier broke/s, 'classifier failure is warned');
 };
 
+subtest rollback_probe_cannot_replace_failure_metadata => sub {
+    my $dbh     = Local::ChangingErrorHandle->new;
+    my $dialect = Local::MetadataProbeDialect->new(
+        dbh     => $dbh,
+        db_name => 'test',
+    );
+
+    my $error = dies {
+        $dialect->_dbi_call(
+            target                 => $dbh,
+            dbh                    => $dbh,
+            method                 => 'fail',
+            operation              => 'execute',
+            transaction_connection => {},
+        );
+    };
+
+    isa_ok($error, ['DBIx::QuickORM::Exception::DB']);
+    is($error->sqlstate, '40001',                 'the failing call supplies SQLSTATE');
+    is($error->dberr,    5,                       'the failing call supplies the native error');
+    is($error->category, 'serialization_failure', 'classification uses the failure-point snapshot');
+};
+
 subtest sqlite_extended_result_codes_default => sub {
     require DBIx::QuickORM::Dialect::SQLite;
 
@@ -243,4 +266,47 @@ BEGIN { @ISA = ('DBIx::QuickORM::Dialect') }
 sub db_exception {
     my $self = shift;
     die "classifier broke\n";
+}
+
+package Local::ChangingErrorHandle;
+
+sub new {
+    my $class = shift;
+    return bless {} => $class;
+}
+
+sub fail {
+    my $self = shift;
+    $self->{state} = '40001';
+    $self->{err}   = 5;
+    die "original serialization failure\n";
+}
+
+sub replace_error_metadata {
+    my $self = shift;
+    $self->{state} = '23505';
+    $self->{err}   = 19;
+    return;
+}
+
+sub state {
+    my $self = shift;
+    return $self->{state};
+}
+
+sub err {
+    my $self = shift;
+    return $self->{err};
+}
+
+package Local::MetadataProbeDialect;
+
+our @ISA;
+BEGIN { @ISA = ('DBIx::QuickORM::Dialect') }
+
+sub failed_call_ended_transaction_by_rollback {
+    my $self   = shift;
+    my %params = @_;
+    $params{dbh}->replace_error_metadata;
+    return 0;
 }

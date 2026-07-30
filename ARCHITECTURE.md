@@ -658,10 +658,10 @@ dead handle. The `DB` holds the dialect **class**; the Connection holds the
 | Identity | `dialect_name`, `dbi_driver`, `db_version` (and MySQL-branch `db_vendor`). |
 | DSN | `dsn`, database-name and socket field hooks. |
 | Quoting and binds | `identifier_quote_char`, `identifier_name_separator`, `quote_binary_data`. |
-| Feature flags | `supports_returning_insert`/`_update`/`_delete`, `supports_on_conflict`, `supports_writable_views`, `source_write_is_trigger_handled($source)`, `source_affected_count_trustworthy($source)`, `returning_reflects_write($source)`, `supports_type`, `supports_json_operation`, `cas_count_reliable`, `nested_txn_mode`, `default_dbi_attributes`, `datetime_formatter`, `async_supported`, `async_cancel_supported`. |
+| Feature flags | `supports_returning_insert`/`_update`/`_delete`, `supports_on_conflict`, `supports_writable_views`, `source_write_is_trigger_handled($source)`, `source_affected_count_trustworthy($source)`, `failed_call_ended_transaction_by_rollback(%params)`, `returning_reflects_write($source)`, `supports_type`, `supports_json_operation`, `cas_count_reliable`, `nested_txn_mode`, `default_dbi_attributes`, `datetime_formatter`, `async_supported`, `async_cancel_supported`. |
 | JSON rendering | Bind, path, and containment expression builders (consumed by the Internal producer, §10.5). |
 | Upsert | Conflict-clause statement and the no-op assignment form. |
-| Transactions | `start_txn`, `commit_txn`, `rollback_txn`, `create_savepoint`, `commit_savepoint`, `rollback_savepoint`, `in_txn`. |
+| Transactions | `start_txn`, `commit_txn`, `rollback_txn`, `reconcile_ended_txn`, `create_savepoint`, `commit_savepoint`, `rollback_savepoint`, `in_txn`. |
 | Async | `async_prepare_args`, `async_ready`, `async_result`, `async_cancel`. |
 | Errors | `error_category`, `db_exception`, `throw_db_exception`, and the single-call boundary `_dbi_call` (§18.3). |
 | Introspection | `build_schema_from_db` (full build), `table_catalog_from_db` (relation names plus build facts: at least `{db_name, type, is_temp}`, where `type` is the normalized `'table'`/`'view'` vocabulary), `build_table_subset_from_db` (replays the normal table-construction path over a caller-selected catalog subset — restricted loading never builds a second parallel schema), table/column/key/index builders, `triggers_for_table`, `column_is_volatile_by_metadata`, affinity resolution, `clear_schema_cache` (drops only memoized introspection facts). |
@@ -732,19 +732,24 @@ validation; an unresolvable vendor warns and runs as base `MySQL`.
   the whole transaction (a `SELECT RAISE(ROLLBACK, ...)` trigger, an
   `... ON CONFLICT ROLLBACK` constraint, an `INSERT OR ROLLBACK`), the
   driver leaves DBI's flags claiming a transaction while the engine has
-  none, so the alignment probe reports no database transaction and the root
-  outcome is `unknown` — which quarantines the Connection and advances the
-  Row epoch (§13.2). Data integrity is unaffected (the engine really did
-  discard everything) and `reconnect()` recovers, but the exact
-  trigger/constraint error is reported inside an aggregate rather than as a
-  clean `rolled_back`. Statement-level rollbacks (`RAISE(ABORT)`, a plain
-  `UNIQUE`) are unaffected. A failed transaction *start* is not affected
-  either: the failure path restores the driver's flags, so a lock timeout
-  stays an ordinary transient error on a usable Connection. A `COMMIT` or
-  `ROLLBACK` the engine rejects also fails the boundary in either driver
-  reporting mode, because the statement's own result is consulted alongside
-  the exception, so §13.2's recovery and classification run instead of a
-  rejected commit being confirmed. A plain
+  none. When the transaction already intends to roll back, that exact
+  alignment loss is reconciled by restoring the driver's flags, then warned
+  and classified as a confirmed rollback: the original trigger/constraint
+  error surfaces, and the Connection and Row epoch remain usable (§13.2).
+  The same physical handle continues — its temporary tables, pragmas,
+  attached databases and in-memory data all survive — while ordinary
+  Connection use is blocked until the boundary finishes.
+  Failure to reconcile the driver state leaves the outcome unknown and
+  quarantines the Connection. If the body swallows the database error and
+  instead reaches commit intent, the mismatch remains unknown and quarantines
+  the Connection; false commits are never accepted. Statement-level rollbacks
+  (`RAISE(ABORT)`, a plain `UNIQUE`) are unaffected. A failed transaction
+  *start* is not affected either: the failure path restores the driver's
+  flags, so a lock timeout stays an ordinary transient error on a usable
+  Connection. A `COMMIT` or `ROLLBACK` the engine rejects also fails the
+  boundary in either driver reporting mode, because the statement's own result
+  is consulted alongside the exception, so §13.2's recovery and
+  classification run instead of a rejected commit being confirmed. A plain
   `INTEGER PRIMARY KEY` column is a rowid alias and is marked identity even
   without `AUTOINCREMENT`; AUTOINCREMENT detection matches the column's own
   DDL, not unrelated `sqlite_master` rows. All metadata is keyed by
@@ -2123,9 +2128,32 @@ still on the stack, still resolvable):
 1. validate facade/stack ownership and database alignment;
 2. classify intent (body success minus explicit abort = commit; an
    alignment check that cannot confirm an open transaction degrades to
-   **unknown**; rollback-only downgrades commit to rollback; commit
-   preflights the RowScope merge, and a preflight failure converts to
-   rollback);
+   **unknown**, except that a confirmed already-ended database transaction
+   with rollback intent is accepted only when a failing ORM-observed database
+   call recorded dialect proof that it rolled back the whole transaction. The
+   driver's transaction flags are immediately reconciled with the engine and
+   the Connection is frozen for the rest of the boundary, so no ORM path can
+   start work under stale rollback proof; root teardown clears the freeze
+   before callbacks run, unless the root outcome is unknown — then the freeze
+   stays in force through the callbacks and is cleared only once the quarantine
+   has released the handle, so no callback can do ordinary work on a handle the
+   quarantine is about to discard. The boundary is then warned and accepted as an
+   engine-completed rollback. The physical handle is never disconnected or
+   replaced: the session it carries (temporary tables, pragmas, attached
+   databases, in-memory data) survives, no connect or disconnect hook runs,
+   the Row epoch does not advance, and every Row fetched before the
+   transaction stays usable. A raw DBI handle the caller retained before the
+   failure also stays live through the frozen window; driving one there is
+   outside the ORM's contract, and the ORM guards its own paths rather than
+   that handle. An ended boundary without that proof (including a raw
+   `COMMIT`) or with failed reconciliation leaves the outcome unknown, and an
+   unknown root outcome quarantines as always — the quarantine releases the
+   handle and advances the epoch itself; rollback-only downgrades commit to
+   rollback; commit preflights the RowScope merge, and a preflight failure
+   converts to rollback). The freeze guard still permits the active
+   transaction facades themselves to resolve in LIFO order, including manual
+   and nested rollback; it blocks ordinary Connection work, not the teardown
+   that clears the freeze;
 3. resolve the database boundary (a failed root commit attempts a
    recovery rollback — only a successful recovery classifies as confirmed
    rollback; otherwise unknown);

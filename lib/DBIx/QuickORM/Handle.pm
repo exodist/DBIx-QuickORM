@@ -2711,10 +2711,14 @@ sub _db_error_context {
         blessed($source) && $source->can('source_orm_name')
         ? $source->source_orm_name
         : undef;
+    my $connection             = $self->{+CONNECTION};
+    my $managed_primary        = !$self->is_aside && !$self->is_forked && $connection->current_txn;
+    my $transaction_connection = $managed_primary ? $connection : undef;
 
     return (
-        statement   => $structured ? $sql->{statement} : undef,
-        source_name => $source_name,
+        statement              => $structured ? $sql->{statement} : undef,
+        source_name            => $source_name,
+        transaction_connection => $transaction_connection,
     );
 }
 

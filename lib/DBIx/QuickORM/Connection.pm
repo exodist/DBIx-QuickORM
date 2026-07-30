@@ -66,6 +66,7 @@ use Object::HashBase qw{
     <autoload_links
     +initial_tables
     +reconnecting
+    +transaction_rollback_observed
 };
 
 =pod
@@ -410,6 +411,8 @@ sub pid_check {
     confess "Connections cannot be used across multiple processes, you must reconnect post-fork" unless $$ == $self->{+PID};
     croak "Connection is unavailable while reconnect is in progress"
         if $self->{+RECONNECTING};
+    croak "Connection is unavailable until the engine-completed rollback boundary finishes"
+        if exists $self->{+TRANSACTION_ROLLBACK_OBSERVED};
     croak "Connection is unavailable because reconnect failed: $self->{+CONNECTION_ERROR}"
         if exists $self->{+CONNECTION_ERROR};
     return 1;
@@ -479,12 +482,13 @@ sub dbh_call {
     $self->_mark_row_scope_work($self->_current_row_scope);
 
     my %call = (
-        target     => $dbh,
-        dbh        => $dbh,
-        method     => $method,
-        args       => \@args,
-        operation  => 'dbh_call',
-        dbi_method => $method,
+        target                 => $dbh,
+        dbh                    => $dbh,
+        method                 => $method,
+        args                   => \@args,
+        operation              => 'dbh_call',
+        dbi_method             => $method,
+        transaction_connection => $self->current_txn ? $self : undef,
     );
 
     my $want = wantarray;
@@ -3342,7 +3346,68 @@ Issues the database-side transaction start and returns a root, savepoint, or
 joined boundary descriptor. Croaks before SQL when nesting is unsupported or
 when an unmanaged transaction is already open.
 
+=item $con->_mark_failed_call_transaction_rollback($dbh)
+
+=item $bool = $con->_failed_call_transaction_rollback_observed
+
+=item $failure = $con->_failed_call_transaction_rollback_failure
+
+=item $con->_clear_failed_call_transaction_rollback
+
+Freeze the Connection after an ORM-observed failing call rolls back the active
+root transaction, then inspect or clear the recorded result. Freezing
+reconciles the driver's transaction flags with the engine and blocks ordinary
+Connection use until the boundary finishes, which is what root teardown clears:
+before its callbacks run when the boundary resolved, and only after the
+quarantine has released the handle when the root outcome is unknown. A resolved
+boundary never disconnects or replaces the physical handle: the session it
+carries (temporary tables, pragmas, attached databases, in-memory data) belongs
+to the caller, not to the boundary, and every Row keeps its state.
+
 =cut
+
+sub _mark_failed_call_transaction_rollback {
+    my $self = shift;
+    my ($dbh) = @_;
+    return if exists $self->{+TRANSACTION_ROLLBACK_OBSERVED};
+
+    $self->{+TRANSACTION_ROLLBACK_OBSERVED} = {freezing => 1};
+
+    local $@;
+    my $reconciled      = eval { $self->{+DIALECT}->reconcile_ended_txn(dbh => $dbh); 1 };
+    my $reconcile_error = $@;
+
+    if ($reconciled) {
+        $self->{+TRANSACTION_ROLLBACK_OBSERVED} = {confirmed => 1};
+    }
+    else {
+        $self->{+TRANSACTION_ROLLBACK_OBSERVED} = {
+            failure => {
+                error     => $reconcile_error,
+                operation => 'reconcile_transaction_state',
+            },
+        };
+    }
+    return;
+}
+
+sub _failed_call_transaction_rollback_observed {
+    my $self  = shift;
+    my $state = $self->{+TRANSACTION_ROLLBACK_OBSERVED} or return 0;
+    return $state->{confirmed} ? 1 : 0;
+}
+
+sub _failed_call_transaction_rollback_failure {
+    my $self  = shift;
+    my $state = $self->{+TRANSACTION_ROLLBACK_OBSERVED} or return undef;
+    return $state->{failure};
+}
+
+sub _clear_failed_call_transaction_rollback {
+    my $self = shift;
+    delete $self->{+TRANSACTION_ROLLBACK_OBSERVED};
+    return;
+}
 
 sub _txn_begin {
     my $self = shift;
@@ -3360,6 +3425,7 @@ sub _txn_begin {
         croak "Dialect '" . $dialect->dialect_name . "' does not support nested transactions";
     }
 
+    $self->_clear_failed_call_transaction_rollback;
     croak "A transaction is already open, but it is not controlled by DBIx::QuickORM" if $dialect->in_txn;
 
     local $@;

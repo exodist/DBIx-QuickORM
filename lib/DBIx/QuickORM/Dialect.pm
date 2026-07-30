@@ -143,6 +143,12 @@ True when a zero affected-row count for C<$source> proves that no row matched.
 The base implementation returns true. A dialect may return false for a source
 whose write path can change stored rows while reporting zero.
 
+=item $bool = $dialect->failed_call_ended_transaction_by_rollback(%params)
+
+True when an ordinary database call that began inside an aligned managed
+transaction failed by rolling back the whole database transaction. The
+conservative base implementation returns false.
+
 =item $bool = $dialect->returning_reflects_write($source)
 
 True if a write's C<RETURNING> clause can be trusted to reflect the final stored
@@ -219,8 +225,9 @@ sub identifier_quote_char {
     return $quote;
 }
 
-sub source_write_is_trigger_handled   { return 0 }
-sub source_affected_count_trustworthy { return 1 }
+sub source_write_is_trigger_handled           { return 0 }
+sub source_affected_count_trustworthy         { return 1 }
+sub failed_call_ended_transaction_by_rollback { return 0 }
 
 sub returning_reflects_write {
     my $self = shift;
@@ -308,6 +315,8 @@ sub db_version { my $self = shift; confess "Not Implemented" }
 
 =item $dialect->rollback_txn(%params)
 
+=item $dialect->reconcile_ended_txn(%params)
+
 =item $dialect->create_savepoint(%params)
 
 =item $dialect->commit_savepoint(%params)
@@ -320,12 +329,16 @@ name. The defaults drive transactions through the driver's
 C<begin_work>/C<commit>/C<rollback> and savepoints through standard
 C<SAVEPOINT> / C<RELEASE SAVEPOINT> / C<ROLLBACK TO SAVEPOINT> SQL; dialects
 whose engine or driver needs different handling override.
+C<reconcile_ended_txn> lets a dialect repair driver-local transaction state
+after the engine is confirmed to have ended the transaction itself; the
+default has no state to repair.
 
 =cut
 
-sub start_txn    { my ($self, %p) = @_; my $dbh = $p{dbh} // $self->dbh; $dbh->begin_work }
-sub commit_txn   { my ($self, %p) = @_; my $dbh = $p{dbh} // $self->dbh; $dbh->commit }
-sub rollback_txn { my ($self, %p) = @_; my $dbh = $p{dbh} // $self->dbh; $dbh->rollback }
+sub start_txn           { my ($self, %p) = @_; my $dbh = $p{dbh} // $self->dbh; $dbh->begin_work }
+sub commit_txn          { my ($self, %p) = @_; my $dbh = $p{dbh} // $self->dbh; $dbh->commit }
+sub rollback_txn        { my ($self, %p) = @_; my $dbh = $p{dbh} // $self->dbh; $dbh->rollback }
+sub reconcile_ended_txn { my $self = shift; return }
 
 sub create_savepoint   { my ($self, %p) = @_; my $dbh = $p{dbh} // $self->dbh; my $sp = $dbh->quote_identifier($p{savepoint}); $dbh->do("SAVEPOINT $sp") }
 sub commit_savepoint   { my ($self, %p) = @_; my $dbh = $p{dbh} // $self->dbh; my $sp = $dbh->quote_identifier($p{savepoint}); $dbh->do("RELEASE SAVEPOINT $sp") }
@@ -787,6 +800,12 @@ Invoke exactly one method on a supplied DBI handle while preserving caller
 context. A plain failure is promoted using immediately captured driver
 metadata; a reference failure is rethrown unchanged.
 
+=item $dialect->_record_failed_call_rollback($connection, $dbh, $operation)
+
+Records rollback provenance when a dialect can prove that a failed ordinary
+database call ended an aligned managed transaction by rollback. A failed
+provenance probe warns without replacing the original database failure.
+
 =item ($error, $result) = $dialect->_screen_dbi_call($dbh, $callback, $fallback)
 
 Run one DBI call on C<$dbh> and describe a failure the driver may only have
@@ -861,9 +880,11 @@ sub _dbi_call {
     my $self   = shift;
     my %params = @_;
 
-    my $target = delete $params{target} or croak "A DBI call target is required";
-    my $method = delete $params{method} or croak "A DBI method is required";
-    my $args   = delete $params{args} // [];
+    my $transaction_connection = delete $params{transaction_connection};
+    my $target                 = delete $params{target} or croak "A DBI call target is required";
+    my $method                 = delete $params{method} or croak "A DBI method is required";
+    my $args                   = delete $params{args} // [];
+    my $probe_dbh              = $params{dbh};
     croak "DBI call arguments must be an arrayref" unless ref($args) eq 'ARRAY';
 
     my $want = wantarray;
@@ -909,6 +930,11 @@ sub _dbi_call {
             die $error;
         }
 
+        $self->_record_failed_call_rollback(
+            $transaction_connection,
+            $probe_dbh,
+            $params{operation},
+        );
         $params{sqlstate} = $sqlstate if defined($sqlstate) && length($sqlstate);
         $params{dberr}    = $dberr    if defined($dberr)    && length($dberr);
         $self->throw_db_exception($error, %params);
@@ -916,6 +942,30 @@ sub _dbi_call {
 
     return unless defined $want;
     return $want ? @list : $scalar;
+}
+
+sub _record_failed_call_rollback {
+    my $self = shift;
+    my ($connection, $dbh, $operation) = @_;
+    return unless $connection;
+
+    my $observed;
+    local $@;
+    my $probed = eval {
+        $observed = $self->failed_call_ended_transaction_by_rollback(
+            dbh       => $dbh,
+            operation => $operation,
+        );
+        1;
+    };
+    my $probe_error = $@;
+    unless ($probed) {
+        warn_safely('Failed to determine whether the database call rolled back the transaction: ' . stringify_safely($probe_error));
+        return;
+    }
+
+    $connection->_mark_failed_call_transaction_rollback($dbh) if $observed;
+    return;
 }
 
 sub _screen_dbi_call {

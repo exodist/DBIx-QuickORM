@@ -74,6 +74,12 @@ accepts at all was performed by an C<INSTEAD OF> trigger, and the statement
 reports zero affected rows and a C<RETURNING> pseudo-row regardless of what the
 trigger stored.
 
+=item $bool = $dialect->failed_call_ended_transaction_by_rollback(%params)
+
+True when a failed ordinary call ended this dialect's active managed
+transaction. SQLite only ends such a transaction on these error paths by
+rolling it back.
+
 =item $attributes = $dialect->default_dbi_attributes
 
 Returns C<sqlite_extended_result_codes =E<gt> 1> so constraint failures retain
@@ -193,6 +199,14 @@ sub source_write_is_trigger_handled {
     return $source->is_view ? 1 : 0;
 }
 
+sub failed_call_ended_transaction_by_rollback {
+    my $self   = shift;
+    my %params = @_;
+    my $dbh    = $params{dbh} // $self->dbh;
+    return 0 unless $self->{+IN_TXN} && $dbh && $dbh->{Active};
+    return $dbh->sqlite_get_autocommit ? 1 : 0;
+}
+
 sub db_version { my $self = shift; $self->dbh->{sqlite_version} }
 
 # }}} Feature flags, version info, and async stubs
@@ -205,6 +219,8 @@ sub db_version { my $self = shift; $self->dbh->{sqlite_version} }
 
 =item $dialect->rollback_txn(%params)
 
+=item $dialect->reconcile_ended_txn(%params)
+
 Transaction control, issued as SQL so the engine's transaction exists before
 any savepoint can claim it. Each accepts an optional C<dbh> parameter,
 defaulting to the dialect's own handle. Savepoints use the inherited
@@ -214,7 +230,9 @@ driver's transaction flags before rethrowing that error, so the handle is left
 matching the database instead of claiming a transaction that never began. A
 rejected C<COMMIT> or C<ROLLBACK> is reported as a failed boundary rather than a
 confirmed one. Every rejection is detected whether the driver reported it by
-dying or only through its own error state.
+dying or only through its own error state. C<reconcile_ended_txn> verifies
+that the engine has no transaction, then restores the driver's transaction
+flags and clears the dialect's local marker.
 
 =item $bool = $dialect->in_txn(%params)
 
@@ -267,7 +285,7 @@ sub start_txn {
     # operation would report an external transaction nobody started. DBI's own
     # rollback restores the flags without sending anything to the engine.
     if ($dbh->{Active} && $dbh->{BegunWork} && $dbh->sqlite_get_autocommit) {
-        my $reset       = eval { $dbh->rollback; 1 };
+        my $reset       = eval { $self->reconcile_ended_txn(dbh => $dbh); 1 };
         my $reset_error = $@;
         warn_safely('Failed to reset the transaction flags after a failed BEGIN: ' . stringify_safely($reset_error))
             unless $reset;
@@ -294,6 +312,34 @@ sub rollback_txn {
 
     my ($error) = $self->_screen_dbi_call($dbh, sub { $dbh->do('ROLLBACK') });
     die $error if defined $error;
+}
+
+sub reconcile_ended_txn {
+    my $self = shift;
+    my %p    = @_;
+    my $own  = !$p{dbh} || $p{dbh} == $self->dbh;
+    my $dbh  = $p{dbh} // $self->dbh;
+
+    die "Cannot reconcile transaction state on an inactive SQLite handle"
+        unless $dbh->{Active};
+    die "Cannot reconcile transaction state while SQLite still has an active transaction"
+        unless $dbh->sqlite_get_autocommit;
+
+    my $stale = !$dbh->{AutoCommit} || $dbh->{BegunWork};
+    if ($stale) {
+        my ($error) = $self->_screen_dbi_call(
+            $dbh,
+            sub { $dbh->rollback },
+            'DBD::SQLite did not restore its transaction flags',
+        );
+        die $error if defined $error;
+    }
+
+    die "DBD::SQLite did not restore its transaction flags"
+        unless $dbh->{AutoCommit} && !$dbh->{BegunWork};
+
+    $self->{+IN_TXN} = 0 if $own;
+    return;
 }
 
 # DBI's flags cannot tell "the transaction we started ended outside the ORM" from
