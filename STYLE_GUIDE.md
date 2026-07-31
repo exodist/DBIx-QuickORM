@@ -151,8 +151,8 @@ primitive. If you find existing code doing it, replace with
 - Use `Test2::V0` as the test library for everything new under `t/`.
   Avoid `Test::More` and `Test::Simple` in new code; existing `t/`
   imports may stay as they are until touched.
-- AI-generated tests live in `t/AI/` and must mirror the main test
-  directory's layout.
+- Test layout, naming, fixtures, provenance, and execution policy live in
+  `TESTING.md`.
 
 ## Databases
 

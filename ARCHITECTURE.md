@@ -22,6 +22,12 @@ Everything ships in one distribution (`DBIx-QuickORM`) under the
 `DBIx::QuickORM` namespace. There is no compatibility contract with any
 earlier experimental iteration.
 
+## Testing
+
+Test taxonomy, layout, provenance, fixtures, and execution policy are defined
+in `TESTING.md`. This document specifies runtime architecture rather than
+duplicating contributor test policy.
+
 ## 1. Purpose and guiding principles
 
 ### 1.1 What this is

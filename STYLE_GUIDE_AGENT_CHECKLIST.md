@@ -10,6 +10,7 @@ This checklist mirrors three authoritative documents:
 - **`STYLE_GUIDE.md`** — style, formatting, and language-feature rules.
 - **`AGENTS.md`** — workflow, pre-review checks, project conventions.
 - **`ARCHITECTURE.md`** — architectural constraints.
+- **`TESTING.md`** — test layout, provenance, fixture, and execution policy.
 
 When the checklist disagrees with any of those, the source document
 wins and this file gets fixed.
@@ -204,8 +205,15 @@ Search the diff for `eval`, `die`, `croak`, `$@`, `warn`, `fork`.
       or `Test::Simple`.
 - [ ] Existing test files using `Test::More` may stay until touched; once
       touched substantively, migrate to `Test2::V0`.
-- [ ] AI-generated tests live under `t/AI/` mirroring `t/`'s subdirectory
-      layout (e.g. `t/unit/Foo.t` ↔ `t/AI/unit/Foo.t`).
+- [ ] Every `.t` file has the origin header required by `TESTING.md`; every
+      substantial new AI section in a mixed file is marked at its boundary.
+- [ ] `perl agent_scripts/audit-test-layout --mode strict` passes before final
+      review. Use the applicable progressive mode while the tree is incomplete.
+- [ ] Agent-run `prove` commands use `--timer`; optional local `yath` commands
+      use `-T`.
+- [ ] A test reported over 60 seconds has been checked against
+      `TEST_TIMING.md` and, when required, rerun alone with
+      `DBIXQORM_TEST_CONCURRENCY=1 DBIXQORM_TEST_TIMING=1`.
 
 ## 10. Databases
 
@@ -387,7 +395,7 @@ disagreement is `AGENTS.md`:
   HashBase rule.
 - POD `ATTRIBUTES` section for HashBase-style classes (§15) — agent
   workflow expectation.
-- `t/AI/` mirror layout (§9) — agent workflow expectation.
+- Test layout and origin enforcement (§9) — `TESTING.md` workflow expectation.
 - No emojis in commit messages (§0) — repository agent-hygiene rule;
   not style-guide content, but agents are responsible for it.
 

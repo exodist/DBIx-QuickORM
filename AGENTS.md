@@ -105,7 +105,9 @@ non-trivial.
    walk through every touched file before handing changes back to
    the user. Mirrors `STYLE_GUIDE.md` and the pre-review checks
    below.
-4. **This file (`AGENTS.md`)** — Per-repository agent / contributor
+4. **`TESTING.md`** — Test taxonomy, layout, naming, fixture, provenance,
+   execution, and timing policy.
+5. **This file (`AGENTS.md`)** — Per-repository agent / contributor
    workflow, pre-review checks, and project conventions that are
    not pure style.
 
@@ -223,24 +225,25 @@ reference.
 Tests run via:
 
 ```
-prove -Ilib -j16 -r t/
+prove --timer -Ilib -j16 -r t/
 ```
 
 The stricter author suite also enables observational ORM contract checks:
 
 ```
-AUTHOR_TESTING=1 AUTOMATED_TESTING=0 prove -Ilib -j16 -r t/
+AUTHOR_TESTING=1 AUTOMATED_TESTING=0 prove --timer -Ilib -j16 -r t/
 ```
 
-Test layout:
+Follow `TESTING.md` for test categories, layout, naming, origin markers,
+fixtures, TODO disposition, timing investigation, and future `xt/` policy.
+Run `perl agent_scripts/audit-test-layout --mode strict` before final review;
+use its progressive modes while a reorganization or coverage effort is still
+incomplete.
 
-- `t/` — human-authored tests.
-- `t/scripts/` — helper scripts invoked by human-authored tests.
-- `t/AI/` — AI-generated tests. Mirror whatever subdirectory layout
-  `t/` uses (e.g. `t/unit/Row.t` ↔ `t/AI/unit/Row.t`).
-- `t/AI/scripts/` — helper scripts invoked by AI-generated tests.
-- Tests copied from an `old*/` tree count as human-authored even when
-  the copy is done by AI.
+If a concurrent run reports a file over 60 seconds, follow the isolated timing
+workflow in `TESTING.md`. Do not split a test merely to hide its total runtime.
+Escalate slow tests without a straightforward optimization and significant
+contract decisions, while continuing unblocked work.
 
 The default backend for tests is SQLite via `DBD::SQLite`. For
 non-default flavors (Postgres, MySQL, MariaDB, Percona) and ephemeral
