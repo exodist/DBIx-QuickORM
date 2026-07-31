@@ -5,10 +5,35 @@ use warnings;
 use Test2::V0 '!meta', '!pass';
 use Test2::IPC qw/cull/;
 use List::Util qw/first/;
-use Time::HiRes qw/sleep/;
+use Time::HiRes qw/CLOCK_MONOTONIC clock_gettime sleep/;
 use Importer Importer => 'import';
 
 use DBIx::QuickORM::Util qw/debug/;
+
+=pod
+
+=encoding UTF-8
+
+=head1 NAME
+
+DBIx::QuickORM::Test - Shared database test helpers
+
+=head1 DESCRIPTION
+
+Provides database-set discovery, ephemeral database startup, schema-fixture
+selection, and synchronization helpers for the distribution's test suite.
+
+=head1 SYNOPSIS
+
+    use lib 't/lib';
+    use DBIx::QuickORM::Test;
+
+    do_for_all_dbs {
+        my ($db) = @_;
+        ...;
+    };
+
+=cut
 
 our @EXPORT = qw{
     psql
@@ -28,47 +53,29 @@ our @EXPORT = qw{
 
 use version ();
 
-sub psql {
+sub _get_db {
+    my ($driver, @args) = @_;
     require Test2::Tools::QuickDB;
-    my @args = @_;
-    eval { Test2::Tools::QuickDB::get_db({driver => 'PostgreSQL', fast_destroy => 1, @args}) } or diag(clean_err($@));
+
+    my $db;
+    my $ok = eval {
+        $db = Test2::Tools::QuickDB::get_db({driver => $driver, fast_destroy => 1, @args});
+        1;
+    };
+    my $err = $@;
+    return $db if $ok;
+
+    diag(clean_err($err));
+    return;
 }
 
-sub mysql {
-    require Test2::Tools::QuickDB;
-    my @args = @_;
-    eval { Test2::Tools::QuickDB::get_db({driver => 'MySQL', fast_destroy => 1, @args}) } or diag(clean_err($@));
-}
-
-sub mysqlcom {
-    require Test2::Tools::QuickDB;
-    my @args = @_;
-    eval { Test2::Tools::QuickDB::get_db({driver => 'MySQLCom', fast_destroy => 1, @args}) } or diag(clean_err($@));
-}
-
-sub mariadb {
-    require Test2::Tools::QuickDB;
-    my @args = @_;
-    eval { Test2::Tools::QuickDB::get_db({driver => 'MariaDB', fast_destroy => 1, @args}) } or diag(clean_err($@));
-}
-
-sub percona {
-    require Test2::Tools::QuickDB;
-    my @args = @_;
-    eval { Test2::Tools::QuickDB::get_db({driver => 'Percona', fast_destroy => 1, @args}) } or diag(clean_err($@));
-}
-
-sub sqlite {
-    require Test2::Tools::QuickDB;
-    my @args = @_;
-    eval { Test2::Tools::QuickDB::get_db({driver => 'SQLite', fast_destroy => 1, @args}) } or diag(clean_err($@));
-}
-
-sub duckdb {
-    require Test2::Tools::QuickDB;
-    my @args = @_;
-    eval { Test2::Tools::QuickDB::get_db({driver => 'DuckDB', fast_destroy => 1, @args}) } or diag(clean_err($@));
-}
+sub psql     { _get_db('PostgreSQL', @_) }
+sub mysql    { _get_db('MySQL',      @_) }
+sub mysqlcom { _get_db('MySQLCom',   @_) }
+sub mariadb  { _get_db('MariaDB',    @_) }
+sub percona  { _get_db('Percona',    @_) }
+sub sqlite   { _get_db('SQLite',     @_) }
+sub duckdb   { _get_db('DuckDB',     @_) }
 
 # Static sets that do not live under ~/dbs: the system-installed servers and
 # sqlite. These are always offered (and skipped at runtime if unavailable).
@@ -197,6 +204,99 @@ sub wait_ready {
 
 our $END_DELAY = 0;
 
+sub _schema_prefix {
+    my ($pkg, $file) = @_;
+    return $pkg->SCHEMA_DIR if $pkg->can('SCHEMA_DIR');
+
+    my $prefix = $file;
+    $prefix =~ s{\.t$}{.fixtures};
+    return $prefix if -d $prefix;
+
+    $prefix = $file;
+    $prefix =~ s{\.t$}{};
+    return $prefix;
+}
+
+sub _schema_file {
+    my ($prefix, $set) = @_;
+
+    my $lc_dial = lc($set->{dialect});
+    $lc_dial =~ s/::/_/g;
+
+    my $sql_file = "${prefix}/$lc_dial";
+    my @check    = ("${sql_file}$set->{ver}.sql", "${sql_file}.sql");
+    push @check => "${prefix}/mariadb.sql" if $sql_file =~ m/mariadb/;
+    push @check => "${prefix}/mysql.sql"   if $sql_file =~ m/(mysql|mariadb)/;
+    return first { -f $_ } @check;
+}
+
+sub _install_db_test_api {
+    my ($pkg, $set, $dbi) = @_;
+
+    no strict 'refs';
+    no warnings 'redefine';
+    *{"$pkg\::curdb"}      = $set->{db};
+    *{"$pkg\::curname"}    = sub { $set->{name} };
+    *{"$pkg\::curdbi"}     = sub { "DBD::$dbi" };
+    *{"$pkg\::curqdb"}     = sub { $set->{quickdb} };
+    *{"$pkg\::curdialect"} = sub { $set->{dialect} };
+}
+
+sub _run_db_subtest {
+    my ($code, $pkg, $file, $set, $dbi) = @_;
+
+    subtest "$set->{name} x DBD::$dbi" => sub {
+        local $CURRENT_QDB = $set->{quickdb};
+        local $CURRENT_SET = $set;
+        $ENV{$_} = $set->{env}->{$_} for keys %{$set->{env}};
+
+        my $qdb      = "DBIx::QuickDB::Driver::$set->{quickdb}";
+        my %dbd_args = $dbi =~ m/^(?:mysql|MariaDB)$/ ? (dbd_driver => "DBD::$dbi") : ();
+        my $have_qdb = eval {
+            require "DBIx/QuickDB/Driver/$set->{quickdb}.pm";
+            my ($viable, $why) = $qdb->viable({load_sql => 1, bootstrap => 1, %dbd_args});
+            die $why unless $viable;
+            1;
+        };
+        note $@ unless $have_qdb;
+        my $have_dbi = eval { require "DBD/$dbi.pm"; 1 };
+        note $@ unless $have_dbi;
+
+        unless ($have_qdb && $have_dbi) {
+            skip_all "Skipping $set->{name} (DBD::$dbi)...";
+            return;
+        }
+        note "Running $set->{name} (DBD::$dbi)";
+
+        _install_db_test_api($pkg, $set, $dbi);
+        my $prefix   = _schema_prefix($pkg, $file);
+        my $sql_file = _schema_file($prefix, $set);
+        my $db;
+        if ($sql_file) {
+            note "Loading SQL file: $sql_file\n";
+            $db = $set->{db}->(%dbd_args, load_sql => [quickdb => $sql_file]);
+        }
+        else {
+            note "No sql file found, skipping...\n";
+            $db = $set->{db}->(%dbd_args);
+        }
+
+        unless ($db) {
+            skip_all "Failed to boot $set->{name}";
+            return;
+        }
+
+        $code->($db);
+        sleep $END_DELAY if $END_DELAY;
+    };
+}
+
+sub _report_db_timing {
+    my ($set, $dbi, $elapsed) = @_;
+    return unless $ENV{DBIXQORM_TEST_TIMING};
+    diag(sprintf("DB timing: %s x DBD::%s: %.3fs", $set->{name}, $dbi, $elapsed));
+}
+
 sub do_for_all_dbs(&;@) {
     my $code = shift;
     my %only = map { $_ => 1 } @_;
@@ -221,69 +321,10 @@ sub do_for_all_dbs(&;@) {
                     # one temp dir -> initdb / disk I/O failures under concurrency.
                     srand();
 
-                    subtest "$set->{name} x DBD::$dbi" => sub {
-                        local $CURRENT_QDB = $set->{quickdb};
-                        local $CURRENT_SET = $set;
-                        $ENV{$_} = $set->{env}->{$_} for keys %{$set->{env}};
-                        my $qdb      = "DBIx::QuickDB::Driver::$set->{quickdb}";
-                        my %dbd_args = $dbi =~ m/^(?:mysql|MariaDB)$/ ? (dbd_driver => "DBD::$dbi") : ();
-                        my $have_qdb = eval { require "DBIx/QuickDB/Driver/$set->{quickdb}.pm"; my ($v, $why) = $qdb->viable({load_sql => 1, bootstrap => 1, %dbd_args}); $v || die $why } or note $@;
-                        my $have_dbi = eval { require "DBD/$dbi.pm"; 1 } or note $@;
-
-                        unless ($have_qdb && $have_dbi) {
-                            skip_all "Skipping $set->{name} (DBD::$dbi)...";
-                            return;
-                        }
-                        note "Running $set->{name} (DBD::$dbi)";
-
-                        {
-                            no strict 'refs';
-                            no warnings 'redefine';
-                            *{"$pkg\::curdb"}      = $set->{db};
-                            *{"$pkg\::curname"}    = sub { $set->{name} };
-                            *{"$pkg\::curdbi"}     = sub { "DBD::$dbi" };
-                            *{"$pkg\::curqdb"}     = sub { $set->{quickdb} };
-                            *{"$pkg\::curdialect"} = sub { $set->{dialect} };
-                        }
-
-                        my $lc_dial = lc($set->{dialect});
-                        $lc_dial =~ s/::/_/g;
-
-                        my $prefix;
-                        if ($pkg->can('SCHEMA_DIR')) {
-                            $prefix = $pkg->SCHEMA_DIR;
-                        }
-                        else {
-                            $prefix = $file;
-                            $prefix =~ s{\.t$}{}g;
-                        }
-
-                        my $sql_file = "${prefix}/$lc_dial";
-                        my @check    = ("${sql_file}$set->{ver}.sql", "${sql_file}.sql");
-                        push @check => "${prefix}/mariadb.sql" if $sql_file =~ m/mariadb/;
-                        push @check => "${prefix}/mysql.sql"   if $sql_file =~ m/(mysql|mariadb)/;
-                        $sql_file = first { -f $_ } @check;
-                        my $db;
-                        if ($sql_file) {
-                            note "Loading SQL file: $sql_file\n";
-                            $db = $set->{db}->(%dbd_args, load_sql => [quickdb => $sql_file]);
-                        }
-                        else {
-                            note "No sql file found, skipping...\n";
-                            $db = $set->{db}->(%dbd_args);
-                        }
-
-                        # The db getters return diag()'s value (false) when the boot
-                        # fails, so guard before handing a non-object to the test body.
-                        unless ($db) {
-                            skip_all "Failed to boot $set->{name}";
-                            return;
-                        }
-
-                        $code->($db);
-
-                        sleep $END_DELAY if $END_DELAY;
-                    };
+                    my $start = clock_gettime(CLOCK_MONOTONIC);
+                    _run_db_subtest($code, $pkg, $file, $set, $dbi);
+                    my $elapsed = clock_gettime(CLOCK_MONOTONIC) - $start;
+                    _report_db_timing($set, $dbi, $elapsed);
                 },
                 'force_fork'
             );
@@ -294,3 +335,37 @@ sub do_for_all_dbs(&;@) {
 }
 
 1;
+
+__END__
+
+=head1 SOURCE
+
+The source code repository for DBIx::QuickORM can be found at
+L<https://github.com/exodist/DBIx-QuickORM>.
+
+=head1 MAINTAINERS
+
+=over 4
+
+=item Chad Granum E<lt>exodist7@gmail.comE<gt>
+
+=back
+
+=head1 AUTHORS
+
+=over 4
+
+=item Chad Granum E<lt>exodist7@gmail.comE<gt>
+
+=back
+
+=head1 COPYRIGHT
+
+Copyright Chad Granum E<lt>exodist7@gmail.comE<gt>.
+
+This program is free software; you can redistribute it and/or modify it under
+the same terms as Perl itself.
+
+See L<https://dev.perl.org/licenses/>
+
+=cut

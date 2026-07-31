@@ -13,6 +13,7 @@
 *.test_info.json
 *~
 .yath-persist.json
+/TEST_TIMING.md
 /*.gz
 /*.jsonl
 /*.zip
