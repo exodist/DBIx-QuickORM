@@ -63,6 +63,61 @@ subtest self_join_alias_not_duplicated => sub {
     is($got->aliases,     ['manager'], "the merged link's alias list is de-duplicated");
 };
 
+subtest same_local_columns_distinct_other_columns => sub {
+    my $users = DBIx::QuickORM::Schema::Table->new(
+        name        => 'users',
+        columns     => {id => col('id', 1)},
+        primary_key => ['id'],
+        links       => [
+            L(
+                local_table   => 'users',
+                other_table   => 'messages',
+                local_columns => ['id'],
+                other_columns => ['sender_id'],
+                unique        => 0,
+            ),
+            L(
+                local_table   => 'users',
+                other_table   => 'messages',
+                local_columns => ['id'],
+                other_columns => ['recipient_id'],
+                unique        => 0,
+            ),
+        ],
+    );
+    my $messages = DBIx::QuickORM::Schema::Table->new(
+        name    => 'messages',
+        columns => {
+            id           => col('id',           1),
+            sender_id    => col('sender_id',    2),
+            recipient_id => col('recipient_id', 3),
+        },
+        primary_key => ['id'],
+    );
+    my $schema = DBIx::QuickORM::Schema->new(
+        name   => 's4',
+        tables => {
+            users    => $users,
+            messages => $messages,
+        },
+    );
+
+    like(
+        dies { $schema->table('users')->resolve_link(table => 'messages', columns => ['id']) },
+        qr/Ambiguous/,
+        'matching local columns do not collapse relationships with distinct destination columns',
+    );
+    is(
+        $schema->table('users')->resolve_link(
+            table         => 'messages',
+            columns       => ['id'],
+            other_columns => ['sender_id'],
+        )->other_columns,
+        ['sender_id'],
+        'destination columns disambiguate the retained relationship',
+    );
+};
+
 subtest hashref_spec_without_local_table_on_a_join => sub {
     my $users = DBIx::QuickORM::Schema::Table->new(name => 'users', columns => {id => col('id', 1)}, primary_key => ['id']);
     my $posts = DBIx::QuickORM::Schema::Table->new(name => 'posts', columns => {id => col('id', 1), user_id => col('user_id', 2)}, primary_key => ['id']);

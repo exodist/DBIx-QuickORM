@@ -2,7 +2,7 @@ use Test2::V0 -target => 'DBIx::QuickORM', '!meta', '!pass';
 use DBIx::QuickORM;
 
 use Scalar::Util qw/blessed/;
-use Time::HiRes qw/sleep/;
+use Time::HiRes ();
 
 use lib 't/lib';
 use DBIx::QuickORM::Test;
@@ -45,7 +45,7 @@ do_for_all_dbs {
     my $ready;
     until ($ready = $async->ready) {
         $counter++;
-        sleep 0.1 if $counter > 1;
+        Time::HiRes::sleep(0.1) if $counter > 1;
     }
 
     ok($nasync,         "We were in a sync query back when we stashed the value");
@@ -54,14 +54,14 @@ do_for_all_dbs {
     ok($counter > 1, "We waited at least once ($counter)");
 
     isa_ok($ready, ['DBIx::QuickORM::Row'], "Row was returned from ready()");
-    ref_is($ready, $row, "same ref");
+    ref_is_not($ready->row_identity, $row->row_identity, "an opaque projection returns a detached Row identity");
 
     is(blessed($async), 'DBIx::QuickORM::Row::Async', "Still async");
     my $copy = $async->row;
     is($async->field('name'), 'a',                   "Can get value");
     is(blessed($async),       'DBIx::QuickORM::Row', "Not async anymore!");
-    ref_is($async, $row, "Same ref");
-    ref_is($copy,  $row, "Same ref");
+    ref_is($async,              $copy,                "proxy and row() resolve to the same facade");
+    ref_is($copy->row_identity, $ready->row_identity, "materialized facade retains the detached Row identity");
 
     is(blessed($other_ref), 'DBIx::QuickORM::Row::Async', "Other ref is unchanged");
 
@@ -71,7 +71,7 @@ do_for_all_dbs {
     my $async3 = $orm->async(example => (where => {}))->one;
 
     like(
-        dies { sleep 0.1 until $async3->ready },
+        dies { Time::HiRes::sleep(0.1) until $async3->ready },
         qr/Expected only 1 row, but got more than one/,
         "used one() but got multiple rows"
     );

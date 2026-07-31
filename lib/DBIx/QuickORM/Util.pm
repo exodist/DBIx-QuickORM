@@ -6,6 +6,7 @@ our $VERSION = '0.000029';
 
 use Data::Dumper;
 use Scalar::Util qw/blessed refaddr/;
+use Sub::Util qw/set_subname subname/;
 use Carp qw/croak confess/;
 use Role::Tiny ();
 
@@ -24,6 +25,7 @@ use Importer Importer => 'import';
 
 our @EXPORT_OK = qw{
     load_class
+    load_class_for_method
     find_modules
     merge_hash_of_objs
     clone_hash_of_objs
@@ -31,11 +33,18 @@ our @EXPORT_OK = qw{
     column_key
     debug
     normalize_bool
+    valid_raw_primary_key
     parse_conflate_args
     mask
     unmask
     masked
     literal_write_value
+    named_sub
+    validate_method_name
+    validate_declared_name
+    warn_safely
+    stringify_safely
+    screen_dbi_result
 };
 
 =pod
@@ -61,6 +70,85 @@ Nothing is exported by default; request the functions you need by name.
 =cut
 
 sub column_key { return join ', ' => sort @_ }
+
+sub valid_raw_primary_key {
+    my ($key) = @_;
+    return 0 unless ref($key) eq 'ARRAY' && @$key;
+    return 0 if grep { !defined($_) || ref($_) } @$key;
+    return 1;
+}
+
+sub named_sub {
+    my ($name, $code) = @_;
+    my $current = subname($code) // '__ANON__';
+    return $code unless $current =~ m{(?:^|::)__ANON__\z};
+    return set_subname($name => $code);
+}
+
+sub warn_safely {
+    my ($message) = @_;
+    my $ok;
+    {
+        local $@;
+        $ok = eval {
+            warn $message;
+            1;
+        };
+    }
+    return $ok ? 1 : 0;
+}
+
+sub stringify_safely {
+    my ($value, $label) = @_;
+    $label //= 'Exception';
+
+    my ($string, $ok, $error);
+    {
+        local $@;
+        $ok    = eval { $string = "$value"; 1 };
+        $error = $@;
+    }
+    return $string if $ok;
+
+    my ($reason, $reason_ok);
+    {
+        local $@;
+        $reason_ok = eval { $reason = "$error"; 1 };
+    }
+    $reason = 'the failure reason could not be stringified either' unless $reason_ok;
+
+    return "$label could not be stringified: $reason";
+}
+
+sub screen_dbi_result {
+    my ($dbh, $result, $fallback) = @_;
+
+    return undef if defined $result;
+
+    $fallback //= 'the driver reported neither success nor an error';
+
+    # Defensive raw-driver calls may report a rejection only by returning
+    # nothing and setting their own error state. An empty error state describes
+    # nothing, while an errstr of '0' is a message the driver really recorded.
+    my $reported = $dbh->errstr;
+    return $reported if defined($reported) && length($reported);
+    return $fallback;
+}
+
+sub validate_method_name {
+    my ($method, $label) = @_;
+    croak "Invalid $label name"
+        if !defined($method)
+        || ref($method)
+        || $method !~ m{\A[A-Za-z_][A-Za-z0-9_]*\z};
+    return;
+}
+
+sub validate_declared_name {
+    my ($value, $attribute, $context) = @_;
+    return if defined($value) && !ref($value) && length($value);
+    croak "The '$attribute' attribute must be a defined, nonempty, non-reference string" . ($context // '');
+}
 
 # True when a write value (an insert/update/cas/upsert column value) is an
 # intentional SQL literal rather than data to bind: a scalar ref of SQL
@@ -126,6 +214,12 @@ sub load_class {
     $file .= ".pm";
 
     eval { require $file; $class };
+}
+
+sub load_class_for_method {
+    my ($class, $method) = @_;
+    return $class if $class->can($method);
+    return load_class($class);
 }
 
 sub find_modules {
@@ -264,9 +358,13 @@ sub parse_conflate_args {
                 $is_class = 0;
             }
             else {
+                # %INC alone misses a type class declared inline and never
+                # loaded from a file, so ask the package itself as well.
                 my $file = "$proto.pm";
                 $file =~ s{::}{/}g;
                 $is_class = $INC{$file} ? 1 : 0;
+                $is_class ||= Role::Tiny::does_role($proto, 'DBIx::QuickORM::Role::Type')          ? 1 : 0;
+                $is_class ||= $proto =~ m{^[A-Za-z_]\w*(?:::\w+)*$} && $proto->can('qorm_inflate') ? 1 : 0;
             }
 
             if ($is_class) {
@@ -308,11 +406,64 @@ Loads the class, optionally prefixing it with C<$prefix> (a leading C<+>
 on C<$class> suppresses the prefix). On success it returns the class
 name. On failure it returns false and C<$@> is set to the error.
 
+=item $class_or_false = load_class_for_method($class, $method)
+
+Return an inline or already loaded class when it provides C<$method>;
+otherwise load its module. A successfully loaded class is returned even when
+it does not provide the method so the caller can report its own contract
+diagnostic. Load failures return false and leave the exception in C<$@>.
+
 =item $string = column_key(@column_names)
 
 Returns a stable key string for a set of column names by sorting them
 and joining with C<', '>. The same set of names always yields the same
 key regardless of input order.
+
+=item $bool = valid_raw_primary_key(\@values)
+
+Return true for a nonempty raw primary-key tuple containing only defined plain
+scalars.
+
+=item $code = named_sub($name, $code)
+
+Give an anonymous coderef the supplied fully qualified name while preserving
+the existing name of a named sub.
+
+=item $emitted = warn_safely($message)
+
+Emit a warning without allowing a fatal warning handler to replace the
+operation being diagnosed. Returns false when the warning handler threw.
+
+=item $string = stringify_safely($value)
+
+=item $string = stringify_safely($value, $label)
+
+Stringify any value, including one whose string overload throws, without
+letting that failure escape. On failure the return is
+C<"$label could not be stringified: REASON">, where C<$label> defaults to
+C<Exception>.
+
+=item $error = screen_dbi_result($dbh, $result, $fallback)
+
+Describe a rejection a DBI call reported only by returning nothing and recording
+it in the handle's own error state: undef when C<$result> is defined, otherwise
+the handle's C<errstr>, or C<$fallback> when the driver describes nothing at all.
+Only for calls that cannot return undef on success, because a successful undef
+return is reported as a failure.
+
+=item validate_method_name($method, $label)
+
+Croak unless C<$method> is a plain Perl method identifier.
+
+=item validate_declared_name($value, $attribute)
+
+=item validate_declared_name($value, $attribute, $context)
+
+Croak unless C<$value> is a defined, nonempty, non-reference string naming a
+declared C<$attribute>. C<'0'> is a valid name. Callers name the attribute they
+actually received, because C<name> and C<db_name> default from each other.
+C<$context> is appended to the message when the declaration knows where it was
+defined.
 
 =item @modules = find_modules(@prefixes)
 
@@ -358,12 +509,16 @@ normalized boolean value. C<$name> is used in the caller-facing diagnostic.
 Normalizes the flexible argument forms accepted by the type-conflation
 interface into a single hash ref. Resolves C<class>, C<value>, and
 C<affinity> from the supplied prototype and key/value arguments. Croaks
-unless a C<value> can be determined.
+unless a C<value> can be determined. A bare string prototype is taken as a
+class when it names a loaded module or when the package itself reports the
+type interface, so a type class declared inline is recognized as readily as
+one loaded from a file.
 
-=item $mask = mask(string => $str, generator => sub { ... }, mask_class => $class)
+=item $mask = mask(string => $str, generator => sub { ... }, class => $class, mask_class => $class)
 
 Build a L<DBIx::QuickORM::Util::Mask> - a lazily-built wrapper that hides a
-heavy object from dumps and stack traces. See that module for details.
+heavy object from dumps and stack traces. An optional C<class> names what the
+generator returns so type checks need no build. See that module for details.
 
 =item $bool = masked($thing)
 

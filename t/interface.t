@@ -873,9 +873,12 @@ BEGIN {
     schema xyz_a => sub {
         table 'Test::ORM::Table::XYZ';
 
-        table clone_xyz_a => 'Test::ORM::Table::XYZ';
+        table clone_xyz_a => 'Test::ORM::Table::XYZ', sub {
+            db_name 'clone_xyz_a';
+        };
 
         table clone_xyz_b => 'Test::ORM::Table::XYZ', sub {
+            db_name 'clone_xyz_b';
             column zzz => sub { affinity 'string' };
         };
     };
@@ -939,8 +942,10 @@ BEGIN {
         tables 'Test::ORM::Table' => sub {
             my $table = shift;
             return if $table->{name} eq 'abc';
-            $table->{meta}->{foo} = 'added';
-            return ($table->{name} . "2", $table);
+            my $name = $table->{name} . "2";
+            $table->{meta}->{foo}     = 'added';
+            $table->{meta}->{db_name} = $name;
+            return ($name, $table);
         };
 
         # This comes second to make sure the change to $table above does not bleed.
@@ -983,7 +988,7 @@ BEGIN {
                 },
             },
         },
-        "Found both tables under the specified parent namespace, also added just xyz as xyz2 with modification"
+        "Found both tables under the specified parent namespace, also added an independently named xyz2 clone with modification"
     );
 
     schema test_column => sub {
@@ -1028,7 +1033,7 @@ BEGIN {
 
             like(
                 dies { column x => '+Test2::API' },
-                qr/Class 'Test2::API' does not implement DBIx::QuickORM::Role::Type/,
+                qr/Class 'Test2::API' does not implement '?DBIx::QuickORM::Role::Type'?/,
                 "Not a type class"
             );
 

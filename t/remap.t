@@ -40,8 +40,8 @@ do_for_all_dbs {
         is($row->stored_data->{my_uuid}, $uuid_bin, "Stored as binary");
         isnt($row->stored_data->{my_uuid}, $uuid, "Sanity check that original uuid and binary do not match");
         is($row->field('my_uuid'), $uuid, "Round trip returned the original UUID, no loss");
-        ref_is($s->one({my_uuid => $uuid}),     $row, "Found a by UUID string");
-        ref_is($s->one({my_uuid => $uuid_bin}), $row, "Found a by UUID binary");
+        ref_is($s->one({my_uuid => $uuid})->row_identity,     $row->row_identity, "Found a by UUID string");
+        ref_is($s->one({my_uuid => $uuid_bin})->row_identity, $row->row_identity, "Found a by UUID binary");
     };
 
     subtest json => sub {
@@ -71,12 +71,12 @@ do_for_all_dbs {
         my $oldid = $row->field('my_id');
         my $newid = $oldid + 1000;
 
-        ref_is($s->by_id($oldid), $row, "row resolves under its current aliased primary key");
+        ref_is($s->by_id($oldid)->row_identity, $row->row_identity, "row resolves under its current aliased primary key");
 
         $s->where({my_id => $oldid})->update({my_id => $newid});
 
         is($s->by_id($oldid), undef, "old primary key is absent after a rowless pk change");
-        ref_is($s->by_id($newid), $row, "the same row resolves under the new primary key");
+        ref_is($s->by_id($newid)->row_identity, $row->row_identity, "the same Row identity resolves under the new primary key");
         is($row->field('my_id'), $newid, "row identity reflects the new primary key");
     };
 };

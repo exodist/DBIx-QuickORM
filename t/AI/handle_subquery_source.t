@@ -181,13 +181,12 @@ subtest writes_through_a_subquery_source_croak => sub {
     );
 };
 
-subtest omit_on_a_subquery_source_croaks => sub {
-    my $sub = $con->handle('events')->subquery_alias('o');
-    like(
-        dies { $con->handle($sub)->omit('ts')->all },
-        qr/Cannot omit fields on a source whose columns are not enumerable/,
-        "omit on a subquery source croaks instead of silently no-opping",
-    );
+subtest omit_on_an_enumerable_subquery_source => sub {
+    my $sub  = $con->handle('events')->subquery_alias('o');
+    my @rows = $con->handle($sub)->omit('ts')->order_by('id')->all;
+
+    is([map { $_->field('id') } @rows], [1, 2, 3, 4], "derived omit preserves the remaining fields");
+    is($rows[0]->field('ts'),           undef,        "the omitted derived output is absent");
 };
 
 done_testing;

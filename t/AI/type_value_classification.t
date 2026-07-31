@@ -1,11 +1,11 @@
 use Test2::V0 '!meta', '!pass';
 
-use DBIx::QuickORM::Raw;
+use DBIx::QuickORM::Type::Raw;
 use DBIx::QuickORM::Type::DateTime;
 use DBIx::QuickORM::Type::JSON;
 use DBIx::QuickORM::Type::UUID;
 
-is(DBIx::QuickORM::Raw->qorm_value_type(value => 'anything'), undef, 'the type-role default is unclassified');
+is(DBIx::QuickORM::Type::Raw->qorm_value_type(value => 'anything'), undef, 'the type-role default is unclassified');
 
 is(DBIx::QuickORM::Type::JSON->qorm_value_type(value => {a => 1}), 'inflated', 'a JSON hash is inflated');
 is(DBIx::QuickORM::Type::JSON->qorm_value_type(value => [1, 2]),   'inflated', 'a JSON array is inflated');

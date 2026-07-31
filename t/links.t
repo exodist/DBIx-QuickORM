@@ -32,10 +32,17 @@ do_for_all_dbs {
     my $has_foo_a2 = $con->insert('has_foo' => {foo_id => $foo_a->field('foo_id')});
     my $has_foo_b  = $con->insert('has_foo' => {foo_id => $foo_b->field('foo_id')});
 
-    my $sel = $foo_a->follow('get_has_foo');
-    is([$sel->order_by('foo_id')->all], [$has_foo_a1, $has_foo_a2], "Got both has_foo rows");
+    my $sel     = $foo_a->follow('get_has_foo');
+    my @related = $sel->order_by('foo_id')->all;
+    is(scalar(@related), 2, "Got both has_foo rows");
+    ref_is($related[0]->row_identity, $has_foo_a1->row_identity, "Got the first has_foo Row identity");
+    ref_is($related[1]->row_identity, $has_foo_a2->row_identity, "Got the second has_foo Row identity");
 
-    is($has_foo_a1->obtain('get_foo'), $foo_a, "Got foo_a");
+    ref_is(
+        $has_foo_a1->obtain('get_foo')->row_identity,
+        $foo_a->row_identity,
+        "Got foo_a Row identity",
+    );
 
     like(
         dies { $foo_a->obtain('get_has_foo') },

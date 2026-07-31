@@ -43,9 +43,14 @@ C<connect>:
 
     my $con = $orm->connect;   # a fresh DBIx::QuickORM::Connection, not cached
 
-It may override strict validation for that connection only:
+It may override strict validation, the initial table restriction, and bounded
+relationship autoload for that connection only:
 
     my $strict = $orm->connect(debug => 1);
+    my $small  = $orm->connect(
+        only_tables    => [qw/users audit_log/],
+        autoload_links => 0,
+    );
 
 The independent connection is not installed as the ORM's managed connection.
 C<< $orm->disconnect >> and C<< $orm->reconnect >> therefore do not affect it.
@@ -63,11 +68,21 @@ There are two distinct "reconnect" operations, and they behave differently.
     $con->reconnect;
 
 This swaps out the underlying C<DBI> handle for a fresh one B<on the same
-connection object>. The schema and C<$con> reference remain valid, but
-reconnect starts a new Row epoch. Rows and unfinished iterators from the old
-epoch cannot observe data through the new handle. Reconnect croaks while a
-managed transaction is active. The Connection's C<debug> setting is fixed for
-its lifetime and survives this in-place reconnect.
+connection object>. The original permanent schema and C<$con> reference
+remain valid, but reconnect starts a new Row epoch. Rows and unfinished
+iterators from the old epoch cannot observe data through the new handle.
+Session-local relations and relations discovered after the initial schema
+snapshot are retired because they may not exist in the new database session.
+Reconnect croaks while a managed transaction is active. The Connection's
+C<debug> setting is fixed for its lifetime and survives this in-place
+reconnect. The complete transition is guarded: failure while releasing the old
+handle, establishing the replacement, retiring session-local metadata, or
+rebinding SQL builders leaves the Connection unavailable with the original
+error. The guard is active before old-handle disconnect hooks run; lifecycle
+hooks must use their supplied C<$dbh> and C<$context> rather than managed
+database operations. Pure construction of objects such as Handles does not
+access the database and is not guarded. A later explicit C<reconnect> may retry
+and restore it.
 
 =head2 ORM->reconnect (drop and rebuild)
 
@@ -99,6 +114,120 @@ and C<TEST_ACTIVE> are true and C<AUTOMATED_TESTING> is false. This makes
 ordinary applications and automated smoke machines default off while an
 author's active strict test suite defaults on. Changing the environment later
 does not change an existing ORM.
+
+=head1 ORDERED LIFECYCLE AND QUERY HOOKS
+
+Database and ORM definitions may contribute ordered C<on_connect>,
+C<on_disconnect>, and C<on_query> entries:
+
+    orm app => sub {
+        on_connect 'PRAGMA foreign_keys = ON';
+
+        on_query sub {
+            my ($event) = @_;
+            warn "$event->{duration}: $event->{statement}\n";
+            return;
+        };
+    };
+
+Database entries run before ORM entries. Connect and disconnect lists accept
+SQL strings or coderefs; query lists accept coderefs only. Connect coderefs
+receive C<($dbh, $context)>, after dialect setup on a primary or replacement
+handle. Private aside and fork-child handles run no per-handle dialect setup;
+their context instead carries a hook-scoped dialect clone bound to the supplied
+C<$dbh>. Disconnect hooks run before a live handle is closed; failures warn and
+do not prevent later hooks or the disconnect.
+
+During C<reconnect>, the Connection is deliberately unavailable until its
+replacement DBH, connection-local schema cleanup, and SQL-builder rebinding
+all succeed. This guard begins before old-handle disconnect hooks run.
+Reconnect disconnect and connect callbacks must use the supplied C<$dbh> and
+C<$context>; attempting managed database work through the transitioning
+Connection croaks with an in-progress diagnostic. Pure object construction,
+such as creating a Handle for later use, remains available because it does not
+access the database.
+
+A query callback receives a hashref containing C<statement>, C<binds>,
+C<duration>, C<source>, C<connection>, C<pid>, and C<error>. Bind values may
+contain passwords, tokens, and other sensitive data. Hook failures warn and do
+not replace the query result or exception. A query made recursively by a hook
+on the same Connection does not emit another event.
+
+Generated data statements are observed when their result or error is
+available. Successful native async and aside statements report at terminal
+finalization, after releasing their primary async slot or private handle, so a
+callback's non-observed query on the same Connection can proceed. Deferred
+failures also release owned resources before delivery. A fork child sends
+observation data through its result pipe, but callbacks run in the parent.
+Schema introspection, transaction control, liveness checks, lifecycle SQL, and
+raw C<dbh> or C<dbh_call> work are outside this observation boundary.
+
+Dropping an unread ORM-owned aside handle drains its private query so the
+terminal observation is still delivered. Destruction may block until that
+query finishes; retain and collect the handle explicitly when that timing
+matters.
+
+C<aside_dbh> is also outside this boundary. It returns an unmanaged raw handle
+which receives no connect, disconnect, or query hooks and which the caller
+must disconnect. ORM-managed aside and fork query paths retain their private
+owned-handle lifecycle and parent-side observation.
+
+The configured lists are fixed when the Connection is built. An application
+may append one query observer later:
+
+    $con->add_query_hook(sub {
+        my ($event) = @_;
+        ...
+    });
+
+Build-time plugins may append hook metadata. Runtime object C<P()> composition
+does not replay connect hooks or mutate these lists. See
+L<DBIx::QuickORM::Manual::Extensions>.
+
+=head1 CONNECTION-LOCAL SCHEMA LIFECYCLE
+
+An autofilled Connection may begin with a restricted table set and grow later:
+
+    my $con = DBIx::QuickORM->quick(
+        credentials => \%credentials,
+        only_tables => [qw/users audit_log/, qr/^report_/],
+    );
+
+    $con->load_tables('new_table', qr/^report_/);
+    $con->load_all;
+
+C<load_tables> accepts exact names or patterns. Exact names can discover newly
+created permanent or temporary tables and views. Patterns stay bounded to the
+initial catalog snapshot. C<load_all> loads every remaining initial relation
+and makes the schema unrestricted.
+
+Metadata can also be removed without issuing DDL:
+
+    $con->unload_tables('scratch_results');
+
+Rows and Handles tied to an unloaded source object are permanently invalid;
+they never attach themselves to a later Table object with the same name.
+Unloading does not remove package-global Perl methods already generated by
+C<autorow>; unload followed by another load is not a supported hot-schema
+refresh mechanism.
+
+Schema growth is additive. QuickORM deliberately does not replace metadata
+for an already loaded relation. Schema changes normally require corresponding
+application-code changes, so restart the process or establish a fresh
+application lifecycle after a migration. Give temporary tables and views
+distinct names rather than shadowing loaded permanent relations.
+
+Managed transactions permit only exact additive loads. An explicitly loaded
+transaction-local source is retired at outer completion. A source loaded by
+successful bounded relationship traversal survives commit but is retired on
+rollback. Pattern loading, C<load_all>, and unloading a pre-existing source
+are rejected inside a managed transaction.
+
+Restricted schemas are useful for focused tools, tests, migration code, and
+temporary-relation workflows. Eager introspection remains preferable for a
+long-lived application server because it validates the complete schema before
+requests begin. See L<DBIx::QuickORM::Manual::Schema> for initial selection
+and L<DBIx::QuickORM::Connection> for the exact API.
 
 =head1 FORK SAFETY
 
@@ -171,8 +300,10 @@ Credentials passed through to C<< DBI->connect >>.
 
 =item attributes
 
-A hashref of C<DBI> attributes. Sensible defaults (C<RaiseError>,
-C<PrintError>, C<AutoCommit>, C<AutoInactiveDestroy>) are filled in for you.
+A hashref of C<DBI> attributes. C<RaiseError>, C<AutoCommit>, and
+C<AutoInactiveDestroy> default on, while C<PrintError> defaults off.
+C<RaiseError> cannot be disabled because QuickORM's error handling is
+exception-based.
 
 =item dbi_driver
 
@@ -185,9 +316,10 @@ The C<DBI> driver name associated with the database.
 Alternatively, supply a C<connect> coderef that returns a fresh C<DBI> handle.
 When present it is used instead of the DSN-based path, giving you full control
 over how the handle is opened (custom drivers, connection pools, extra setup,
-and so on):
+and so on). The handle you return must have C<RaiseError> enabled; C<DBI>
+leaves it off unless you ask for it, and a non-raising handle is rejected:
 
-    connect => sub { DBI->connect($dsn, $user, $pass, \%attrs) },
+    connect => sub { DBI->connect($dsn, $user, $pass, {%attrs, RaiseError => 1}) },
 
 Each new handle - whether for the first connection, a reconnect, or a forked
 child - is produced the same way: via your callback if you provided one,
@@ -222,6 +354,11 @@ Classified database exceptions, exact DBI calls, and retry policy.
 =item L<DBIx::QuickORM::Manual::Caching>
 
 Row identity, scoped state, query caching, and invalidation.
+
+=item L<DBIx::QuickORM::Manual::Extensions>
+
+Build-time plugins, runtime Mixin subclasses, and lifecycle/query hook
+selection.
 
 =item L<DBIx::QuickORM::Manual::QuickStart>
 

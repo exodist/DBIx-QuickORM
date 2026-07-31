@@ -26,7 +26,11 @@ my $pairs = $con->handle('pairs');
 subtest cache_hit_with_extra_constraints => sub {
     my $row = $users->insert({id => 1, name => 'alice', color => 'red'});
 
-    ref_is($users->by_id(1), $row, "bare by_id hits the cache");
+    ref_is(
+        $users->by_id(1)->row_identity,
+        $row->row_identity,
+        "bare by_id hits the cache",
+    );
     is($users->by_id({id => 1, name => 'alice'})->field('color'), 'red', "matching extra hash constraint can still fetch");
     is($users->by_id({id => 1, name => 'bob'}),                   undef, "non-matching extra hash constraint does not return the cached row");
 };

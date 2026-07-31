@@ -28,15 +28,18 @@ use DBIx::QuickORM::STH::Async;
 }
 
 my $make = sub {
-    my $con = Fake::Con->new;
-    my $sth = DBIx::QuickORM::STH::Async->new(
-        connection => $con,
-        source     => bless({}, 'Fake::Source'),
-        dbh        => bless({}, 'Fake::DBH'),
-        sth        => bless({}, 'Fake::STH'),
-        dialect    => Fake::Dialect->new,
-        sql        => 'SELECT 1',
-        owner_pid  => $$,
+    my $con    = Fake::Con->new;
+    my $source = bless({}, 'Fake::Source');
+    my $sth    = DBIx::QuickORM::STH::Async->new(
+        connection   => $con,
+        source       => $source,
+        row_source   => $source,
+        row_identity => 1,
+        dbh          => bless({}, 'Fake::DBH'),
+        sth          => bless({}, 'Fake::STH'),
+        dialect      => Fake::Dialect->new,
+        sql          => 'SELECT 1',
+        owner_pid    => $$,
     );
     return ($sth, $con);
 };
@@ -66,7 +69,7 @@ subtest finalize_is_clean => sub {
     $sth->mark_invalidated;
 
     my @warns;
-    local $SIG{__WARN__} = sub { push @warns, @_ };
+    local $SIG{__WARN__} = sub { push @warns => @_ };
 
     ok(lives { $sth->finalize_invalidated }, "finalize_invalidated does not touch the dead driver");
     ok($sth->done,                           "handle is marked done");
@@ -76,7 +79,7 @@ subtest finalize_is_clean => sub {
 
 subtest destroy_is_clean => sub {
     my @warns;
-    local $SIG{__WARN__} = sub { push @warns, @_ };
+    local $SIG{__WARN__} = sub { push @warns => @_ };
 
     my $con;
     {

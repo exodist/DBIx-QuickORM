@@ -4,6 +4,7 @@ use warnings;
 use Test2::V0;
 
 use DBIx::QuickORM::IdentityMap;
+use DBIx::QuickORM::RowIdentity;
 
 {
 
@@ -11,13 +12,11 @@ use DBIx::QuickORM::IdentityMap;
     use Object::HashBase;
 }
 
-{
-
-    package Local::IdentityRow;
-    use Object::HashBase;
-}
-
 my $source = Local::IdentitySource->new;
+
+sub build_cell {
+    return bless({}, 'DBIx::QuickORM::RowIdentity');
+}
 
 subtest collision_safe_keys => sub {
     my $map = DBIx::QuickORM::IdentityMap->new(epoch => 7);
@@ -73,7 +72,7 @@ subtest utf8_flag_dedup_both_directions => sub {
 
     for my $values ([$bytes, $upgraded], [$upgraded, $bytes]) {
         my $map = DBIx::QuickORM::IdentityMap->new(epoch => 1);
-        my $row = Local::IdentityRow->new;
+        my $row = build_cell();
         $map->install($source, [$values->[0]], $row);
         ref_is($map->lookup($source, [$values->[1]]), $row, 'lookup normalizes either flag direction');
     }
@@ -81,7 +80,7 @@ subtest utf8_flag_dedup_both_directions => sub {
 
 subtest weak_entries_and_tombstones => sub {
     my $map = DBIx::QuickORM::IdentityMap->new(epoch => 1);
-    my $row = Local::IdentityRow->new;
+    my $row = build_cell();
     $map->install($source, [10], $row);
 
     ref_is($map->lookup($source, [10]), $row, 'a live facade is found');
@@ -96,7 +95,7 @@ subtest weak_entries_and_tombstones => sub {
     is($map->entry_status($source, [10]), 'tombstone', 'a tombstone remains explicit');
     is($map->lookup($source, [10]),       undef,       'a tombstone does not resolve');
 
-    my $replacement = Local::IdentityRow->new;
+    my $replacement = build_cell();
     like(
         dies { $map->install($source, [10], $replacement) },
         qr/tombstoned database identity/,
@@ -107,15 +106,15 @@ subtest weak_entries_and_tombstones => sub {
 
 subtest collision_and_rekey_guards => sub {
     my $map   = DBIx::QuickORM::IdentityMap->new(epoch => 1);
-    my $first = Local::IdentityRow->new;
-    my $other = Local::IdentityRow->new;
+    my $first = build_cell();
+    my $other = build_cell();
     $map->install($source, [1], $first);
     $map->install($source, [2], $other);
 
     like(
         dies { $map->install($source, [1], $other) },
-        qr/different live row facade/,
-        'two facades cannot claim one identity',
+        qr/different live Row identity cell/,
+        'two cells cannot claim one identity',
     );
     like(
         dies { $map->move($source, [1], [2], $first) },
@@ -136,9 +135,9 @@ subtest collision_and_rekey_guards => sub {
 
 subtest guarded_remove_and_collected_replacement => sub {
     my $map         = DBIx::QuickORM::IdentityMap->new(epoch => 1);
-    my $row         = Local::IdentityRow->new;
-    my $other       = Local::IdentityRow->new;
-    my $replacement = Local::IdentityRow->new;
+    my $row         = build_cell();
+    my $other       = build_cell();
+    my $replacement = build_cell();
     $map->install($source, [1], $row);
 
     ok(!$map->remove($source, [1], $other), 'a different facade cannot remove a live identity');
@@ -152,7 +151,7 @@ subtest amortized_dead_entry_sweep => sub {
     my $map   = DBIx::QuickORM::IdentityMap->new(epoch => 1);
     my $count = 2_000;
     for my $id (1 .. $count) {
-        my $row = Local::IdentityRow->new;
+        my $row = build_cell();
         $map->install($source, [$id], $row);
     }
 
@@ -163,8 +162,8 @@ subtest amortized_dead_entry_sweep => sub {
 
 subtest deferred_swap_and_preflight_copy => sub {
     my $map   = DBIx::QuickORM::IdentityMap->new(epoch => 1);
-    my $row_a = Local::IdentityRow->new;
-    my $row_b = Local::IdentityRow->new;
+    my $row_a = build_cell();
+    my $row_b = build_cell();
     $map->install($source, [1], $row_a);
     $map->install($source, [2], $row_b);
 

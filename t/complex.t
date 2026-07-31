@@ -99,8 +99,8 @@ do_for_all_dbs {
     $a_row = $s->one(name => 'a');
     is($a_row->stored_data->{data}, match qr/{"name":\s*"a3"}/, "Updated in storage");
 
-    ref_is($s->one({uuid => $a_uuid}),   $a_row, "Found a by UUID string");
-    ref_is($s->one({uuid => $uuid_bin}), $a_row, "Found a by UUID binary");
+    ref_is($s->one({uuid => $a_uuid})->row_identity,   $a_row->row_identity, "Found a by UUID string");
+    ref_is($s->one({uuid => $uuid_bin})->row_identity, $a_row->row_identity, "Found a by UUID binary");
 
     isnt($a_uuid, $uuid_bin, "Binary and string forms are not the same");
 
@@ -118,13 +118,13 @@ do_for_all_dbs {
             like(dies { $s->one({id => 2}) }, qr/Can't locate object method "prepare" via package "oops"/, "Sanity check, db requests do not work");
 
             ok(lives { $a_row2 = $s->by_id(2) }, "Did not make a query, fetched from cache (single value id)");
-            ref_is($a_row2, $a_row, "Got the row");
+            ref_is($a_row2->row_identity, $a_row->row_identity, "Got the Row identity");
 
             ok(lives { $a_row2 = $s->by_id([2]) }, "Did not make a query, fetched from cache (array id)");
-            ref_is($a_row2, $a_row, "Got the row");
+            ref_is($a_row2->row_identity, $a_row->row_identity, "Got the Row identity");
 
             ok(lives { $a_row2 = $s->by_id({id => 2}) }, "Did not make a query, fetched from cache (hash id)");
-            ref_is($a_row2, $a_row, "Got the row");
+            ref_is($a_row2->row_identity, $a_row->row_identity, "Got the Row identity");
         }
 
     }

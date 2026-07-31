@@ -1,6 +1,26 @@
 {{$NEXT}}
 
+    Owner Rulings:
+    - Manual and nested transaction facades can now finish an engine-completed SQLite rollback while ordinary connection use remains frozen.
+    - Confirmed SQLite engine rollbacks now block ordinary connection use until the boundary finishes, keeping the same physical handle, its session state (temporary tables, pragmas, attached databases) and every already-fetched Row usable.
+    - A transaction boundary that quarantines its connection now stays frozen through its completion callbacks, so a callback can no longer be told that database work succeeded on a handle the quarantine is about to discard.
+    - Database failures now preserve their original SQLSTATE and native error before transaction-rollback provenance checks run.
+    - Engine-completed rollback recovery now requires proof from a failed ORM-observed call, so a raw commit cannot be reported as rolled back.
+    - Private dialect clones now discard connection-local trigger metadata and catalog-failure state before lifecycle hooks use another handle.
+    - PostgreSQL view CAS now remains conservative when trigger metadata is unavailable and decodes trigger timing independently of DBD::Pg boolean-string settings.
+    - Failed transaction starts now warn when their follow-up state probe also fails while preserving the original begin error.
+    - PostgreSQL trigger metadata now follows search-path visibility, so hidden same-named relations cannot affect CAS outcomes.
+    - SQLite engine-completed rollbacks now restore DBI transaction flags before preserving a usable connection.
+    - Private aside and fork lifecycle hooks now receive a hook-scoped dialect clone bound to their own database handle.
+    - SQLite whole-transaction engine rollbacks now resolve rollback-intent transactions cleanly while swallowed errors still quarantine attempted commits.
+    - auto_retry_txn can now retry a classified transient transaction-start failure when the database confirms that no transaction began.
+    - QuickORM now requires raising DBI handles, defaults PrintError off, and rejects explicit or callback-supplied non-raising connections.
+    - PostgreSQL temporary views are now cataloged and built as views while temporary tables remain tables.
+    - PostgreSQL compare-and-set through an INSTEAD OF trigger view now reports an unknown outcome, rather than a confirmed loss, when the trigger changes data but returns no row.
+
     SQL Producer Features:
+    - Generated SELECTs now carry ordered projection metadata, emit stable ORM result labels in Internal/SQLAbstractPlus, and expose enumerable derived-handle outputs.
+    - A derived (subquery) source whose inner outputs are not enumerable answers type and affinity probes from its inner source, so a binary or typed condition through such a source still matches and typed columns fetched through it still inflate.
     - Add configurable partial SQL producers, deterministic Handle selection, semantic capability reporting, structured execution envelopes, and opt-in strict producer validation.
     - Add native-only SQLAbstract, extended SQLAbstractPlus, and trusted-fragment LiteralSQL producers.
     - Join, LiteralSource, and exact same-producer derived Handle sources now retain structure for their selected producer to render.
@@ -24,14 +44,35 @@
     - Insert and upsert reject ordinary WHERE state or unrelated mandatory criteria instead of silently broadening the write.
     - Standalone qorm_where() rejects pagination instead of silently discarding it.
     - Add ORM debug and qorm_debug configuration for observational producer validation, defaulting on only in active, non-automated author tests; producers own fresh execution-envelope containers.
-    - ORM connect() accepts only the debug override and rejects unknown options.
+    - ORM connect() accepts debug, initial table-selection, and bounded-link-autoload overrides and rejects unknown options.
     - Join and other non-writable sources reject insert, update, delete, and compare-and-set before SQL construction.
+    - Views stay writable sources and the database decides: dialects now report supports_writable_views ('native' for PostgreSQL and the MySQL family, 'trigger' for SQLite, false for DuckDB), a non-updatable view fails with the engine's own error, and a write through a view on DuckDB croaks before SQL naming the flavor.
+    - A write the database performs through an INSTEAD OF trigger on a view no longer believes the statement's own report: compare-and-set answers 'unknown' rather than a loss for a write that may have landed, and RETURNING is never trusted for identity or values.
+    - An insert through such a view requires the caller to supply plain values for the declared primary key (literal SQL is no more usable than a missing value, since the database never reports what it computed), croaking before SQL instead of returning a Row without identity, and completes as write-plus-refresh in one internal transaction so a refresh failure cannot leave a committed write behind.
+    - An explicit volatile marker on a view column now survives schema construction, so the documented escape for an unparseable trigger works and the column is re-read after a write instead of holding the sent value; introspection decides a view column's volatility when it reads the metadata rather than clearing flags afterward, and a default reported through a view (which the MySQL family invents for NOT NULL columns) still does not mark one while an ON UPDATE clause reported through a view does, so a timestamp the database refreshes is re-read instead of staying stale.
+    - Literal SQL sources are non-writable: insert, upsert, update, delete, and compare-and-set through one now croak before SQL instead of rewriting or emptying the named relation.
+    - Unbound Row-returning queries with a known field list must select every primary-key field; use data_only for intentionally partial results.
+    - The bare-name form of fields() is idempotent: appending a name the effective list already carries keeps the first occurrence instead of selecting it twice, under either column spelling.
+    - omit() accepts a column's physical name as well as its ORM name, including a field list that spells the primary key physically; previously an aliased column's physical spelling was silently ignored.
+    - A single hash-form omit argument naming one field under both spellings with disagreeing values croaks instead of resolving by hash order.
+    - omit() carries its values through accumulation, so a hash-form "do not omit" survives a later omit() call and a hashref handed to the appending form omits its fields instead of silently omitting nothing; an appended name addresses its field under either column spelling, and the last instruction for a field wins.
+    - omit() rejects an undefined name, including an undefined or reference entry in the list form (previously stringified into a key that omitted nothing, warning first for an undefined entry), or any reference other than a hashref (or a sole arrayref, which replaces the set), instead of silently omitting nothing.
+    - A constructor-supplied omit of one falsey field name (omit => '0') now omits that column instead of being silently ignored, and an empty-string omit name croaks in every input form instead of quietly omitting nothing.
+    - fields() and omit() name a joined column in either spelling on any join: appending a bare field name the qualified list already carries is a no-op instead of a duplicate-output error, and omitting by the bare name drops the same field the qualified name does instead of silently doing nothing.
 
     Documentation:
     - Add a classified-errors guide covering portable catches, exact DBI calls, multi-error propagation, and safe retry policy.
     - Add a SQL-builder manual covering producer selection, reusable extensions, literal writes, Internal JSON, and custom partial builders.
+    - Add an extensions guide covering runtime Mixin subclasses, Row facade identity, connection hooks, query observation, and additive schema growth.
 
     Features:
+    - Handle construction accepts a plain table name as a named source (source => '2024'), resolved through the connection, so digit-only table names are addressable.
+    - Add explicit table load, bounded relationship autoload, metadata unload, transaction-local source ownership, and reconnect cleanup.
+    - Add initial table restrictions with shared ORM, quick(), and connect selection semantics while retaining deferred declarations and links. A declaration whose Schema key is a different physical relation's name is rejected there too, instead of silently shadowing that relation for the life of the connection.
+    - Add ordered connection lifecycle hooks and parent-side query observation across synchronous, asynchronous, aside, and forked execution. The DB and ORM hook-list readers hand out copies, as the Connection's already did, so nothing done to a returned list changes what later Connections inherit.
+    - Add generated runtime Mixin subclasses with per-kind class defaults, rows_as()/iterators_as() selection, and explicit construction/recomposition lifecycle callbacks.
+    - Store canonical managed Row identity and scoped state behind public facades so different Row subclasses can represent the same database row.
+    - Structural query sources may now materialize canonical Rows through an explicitly validated row_source, while opaque result shapes remain detached for both ordinary and derived Handles.
     - Automatic retry now uses transient database categories plus confirmed transaction provenance, supports retry_if overrides, and rethrows exact final errors with native retry context.
     - Managed transaction and savepoint failures are classified, exact single errors retain identity, and independent body, boundary, recovery, or callback failures propagate as structured aggregates.
     - Deferred async and aside failures are classified, and forked queries transport native database exceptions back to the parent without promoting other child errors.
@@ -46,8 +87,15 @@
     - Transactions, savepoints, and ORM-managed multi-statement writes now use connection-owned RowScopes, with joined logical nesting on DuckDB and confirmed-outcome state publication.
 
     Behavior Changes:
+    - Breaking: move the per-value raw wrapper to DBIx::QuickORM::Type::Raw, add raw()/RAW() factories, and reject it as a schema column type.
+    - Breaking: require every physical database relation to have only one ORM Table declaration in a Schema.
+    - Breaking: a Schema key must be a defined, nonempty string ('0' stays valid); '' is rejected at declaration, and eager introspection of an unnamed relation (possible only on SQLite) croaks pointing at only_tables, while a restricted schema treats such a relation as unselectable and skips it, including under load_all.
+    - Breaking: deduplication guarantees one canonical Row identity and state, but public facades may be different references; compare row_identity tokens instead of Row references.
+    - A positional digit-only handle argument is always the limit and never consults the schema; a source-less construction that consumed one now croaks naming every consumed value and both explicit spellings instead of only reporting a missing source.
     - quick() now configures row reuse and query caching with dedup/cache booleans; row_manager, manager, RowData frame APIs, for_txn, and per-handle internal-transaction switches have been removed.
-    - One managed Row facade now resolves base, root, savepoint, and joined state directly; rows without complete primary keys are immutable detached snapshots.
+    - Managed Row facades resolve shared canonical identity and base, root, savepoint, and joined state directly; unbound results without complete primary keys are immutable detached snapshots, while Row-bound partial projections retain established identity.
+    - Public aside_dbh handles are unmanaged conveniences which bypass Connection hooks, while ORM-owned aside/fork query paths retain lifecycle and query observation.
+    - Queries made recursively by an on_query callback on the same Connection do not emit nested query events, including native async callbacks delivered after statement finalization.
     - Statements and iterators materialize into their birth RowScope; aside and forked queries are base-scoped and no longer block transaction start.
     - Transaction callbacks now distinguish local on_* queues from root-durable after_* queues, reject relative parent/root callbacks, enforce LIFO close, and never publish state from an unknown outcome.
     - Raw stored-field readers now preserve the exact database bytes, including JSON formatting and key order.
@@ -57,8 +105,47 @@
     - Classes consuming Role::Row must now provide inflated_field and literal_field in addition to the existing field accessors.
 
     Bug Fixes:
+    - Row-bound reads, counts, updates, and deletes now preflight established managed identity before SQL, retain their launch identity, and reject invalidated, rekeyed, or mismatched materialization. Embedding a Row-bound Handle as a derived (subquery) source preflights the same contract with the same diagnostics.
+    - Row Mixin init callbacks see usable pre-delete state before unconditional cache invalidation, even across child scopes or callback failure, and run after other Row construction state is fully installed.
+    - RAW() wrong-arity calls now reliably produce their intended diagnostic without depending on another module having loaded Carp.
+    - A raw-value wrapper staged into an untyped Row field now reaches the database as its wrapped value; previously the wrapper object itself was stored as a stringified reference.
+    - Failed async construction drains active driver results with controlled driver diagnostics, unread aside destruction drains results and may block while delivering terminal query events, and reconnect guards release through failed replacement cleanup while preserving exact failures until explicit retry.
+    - Fatal warning handlers no longer let hook-failure diagnostics replace query outcomes, skip later hooks, or interrupt database-handle cleanup.
+    - Query observation contains every foreign stringification, so a hook failure or a bind value whose string overload dies degrades to fallback diagnostic text instead of replacing a successful query result.
+    - Connection, statement, and fork-child cleanup diagnostics contain foreign stringification too, so an error whose string overload dies cannot escape from handle release, reconnect quarantine, async statement cleanup, or a failed deferred construction, and cannot replace the deferred query error or the primary release failure it was diagnosing.
+    - A statement handle whose result callback fails now still releases its resources, so a private aside handle is disconnected through its hooks instead of being leaked.
+    - Schema growth and retirement now preflight complete batches, preserve authoritative Schema keys and trustworthy deferred relationships, select catalog facts deterministically, and report retirement from retained Rows.
+    - Every dialect reports one normalized relation type for its catalog facts, so on PostgreSQL, MySQL/MariaDB, and DuckDB a temporary relation that vanished across a reconnect is forgotten (leaving load_all() working and the dead name genuinely unknown instead of permanently unloadable) and unloading a relation no longer appends a duplicate catalog entry.
+    - A DuckDB temporary view is recognized as temporary too: DuckDB spells one plain 'VIEW' and records its temporariness elsewhere, so such a view used to survive a reconnect that destroyed it and leave behind a name load_all() could never satisfy.
+    - A MySQL-family or PostgreSQL server whose trigger catalog cannot be read now says so once per connection, in one diagnostic naming what is lost, instead of discarding the failure or letting the driver print it on every schema build. The report happens whether the driver raised the failure or only recorded it in its own error state, and trigger detection still degrades to reporting no triggers.
+    - A transaction-local schema cleanup failure is recorded and rethrown as the exact value caught, so an exception that is boolean-false can no longer turn a failed cleanup into a silent success and one whose string overload dies cannot replace it; the confirmed database outcome is unchanged.
+    - Reconnect retirement, link-definition collection, pending-link targets, join component addressing, and volatile-free table listings identify declarations by their authoritative Schema keys, so a declaration whose key differs from its Table object's name survives reconnect, resolves and autoloads links, and stays addressable in joins.
+    - Falsey Schema keys such as '0' now work as link endpoints, link lookups, join component addresses, cross-join tables, and join aliases; presence checks on keys and aliases are defined-ness tests.
+    - follow(), obtain(), insert_related(), and generated relationship accessors now reach tables whose Schema key is digit-only, and siblings() accepts a link alias of '0'.
+    - A Schema key equal to a different declaration's physical relation name is rejected at Schema construction, so spelling-map lookups cannot become order-dependent.
+    - Runtime Mixin construction safely recognizes optimized inherited constants, rejects malformed plugin prefixes, closes Connections after init failures (containing foreign stringification in that cleanup diagnostic so it cannot replace the Mixin init error), and runs Iterator init exactly once around custom from_generator implementations.
+    - Two runtime Mixins declaring the same attribute name now croak at composition, naming both Mixins, instead of silently sharing one storage slot.
+    - Iterator->P() now works when only DBIx::QuickORM::Iterator has been loaded; the module loads the plugin factory itself.
+    - all_fields() copies the source's memoized field list, so mutating the arrayref a handle returns can no longer change what every future handle for that table fetches.
+    - delete() runs its process and async guards before the Row-bound identity preflight, matching update(), so identical misuse yields identical diagnostics.
+    - Preflight autorow method growth atomically so failed table loads cannot partially change the live Schema.
     - Transaction setup recovery preserves facade-construction and rollback exceptions structurally instead of stringifying them.
+    - auto_retry() and auto_retry_txn() test their recovery result for definedness, so a reconnect failure that is boolean-false stops the helper and is combined with the trigger instead of being dropped and the callback replayed.
+    - The pre-retry health check and the database-error classification and metadata-capture diagnostics contain foreign stringification, so an error whose string overload dies cannot replace the retry trigger or the original driver error.
     - dbh_call rejects PostgreSQL SET SESSION CHARACTERISTICS transaction control alongside the other transaction-management statements.
+    - dbh_call and transaction start on a disconnected Connection now croak with a plain "not connected" error instead of an internal undef-method failure or an unknown-outcome transaction aggregate.
+    - Polling, reading, waiting on, cancelling, or fetching rows from an inherited async or aside statement handle in a forked child now croaks instead of driving the query over the owner process's database socket.
+    - creds() accepts falsey credentials, so a user named '0' and an empty password are no longer reported as missing keys.
+    - Classes composing only Role::Row now reject delete() on a detached row snapshot, matching insert() and save().
+    - LiteralSQL rejects a 'distinct' parameter to standalone where() instead of ignoring it, and accepts a single returning field name in place of a one-element list.
+    - A type class declared inline is now recognized as a class by the conflation argument parser instead of being misread as a plain value.
+    - A lazy mask may declare the class it wraps; isa() is then answered without building the wrapped object whenever that class is loaded, and DateTime masks built from a real DateTime declare it.
+    - Table and Column declarations validate both name and db_name as defined, nonempty, non-reference strings ('0' stays valid), so an explicit empty or reference db_name is rejected at construction; the diagnostic names the spelling the caller supplied and no longer calls either one required, since the two default from each other.
+    - type() no longer warns about an uninitialized value while rejecting a reference type argument.
+    - autoskip() and creds() report wrong-context misuse before rejecting their arguments.
+    - autoskip table now accepts several table names in one call as its documentation always promised; autoskip column remains one (table, column) pair.
+    - Asking for a server definition as a value now explains that a server is a container for the db definitions nested inside it instead of failing internally.
+    - Correct stale documentation: type() takes no construction arguments and no blessed instance, alt() works in column builders rather than a nonexistent row builder, dialects no longer claim to generate SQL, and the type contract is documented as expected rather than composition-enforced with qorm_sql_type marked reserved.
     - Retry context now says when a transaction committed and replay is inapplicable instead of implying that rollback provenance failed.
     - Database error classification recognizes SQLite ROWID conflicts, MySQL duplicate keys, and MySQL-family shutdown or killed-connection codes.
     - Aggregate exception text marks only the first matching scalar error as primary when duplicate errors are present.
@@ -85,6 +172,17 @@
     - An explicitly falsy invalidation reason (reason => 0 or "") now survives to the invalid-row diagnostic instead of being replaced by the call site.
     - A handle copies the source's memoized fetch-field list, so mutating one handle's fields cannot corrupt the table's memo.
     - The public dbh() accessor enforces the fork contract; a forked child must reconnect instead of receiving the parent's socket.
+    - A forked query child whose failure cannot be stringified now sends its terminal error frame with contained diagnostic text instead of leaving the parent reporting only that the child produced no result.
+    - Reading a base-scoped Row whose database identity the active transaction holds separately (typically an aside or forked result collected inside a transaction) now names the unsupported combination and both escapes instead of reporting an internal identity collision.
+    - Relations and columns literally named "0" are now introspected, declared, and rendered like any other name; only autorow accessors skip them, since "0" is not a legal Perl method name.
+    - A lone field name given as a string (fields => '0') now renders as that column instead of croaking that 'fields' is required.
+    - A DSL variant named "0" is now selectable: name:0 compiles that variant and concatenates its ordered hooks, and an undeclared variant name is rejected instead of silently returning the base definition.
+    - On SQLite a managed transaction now issues its own BEGIN, so a transaction whose first database statement is a savepoint (a nested transaction, or the ORM's internal savepoint around a cache-maintaining bulk write) no longer keeps that work durably when the transaction rolls back; in_txn now reports the engine's own transaction state.
+    - A SQLite transaction start that fails, typically a write-lock timeout under contention, stays a plain transient failure: the driver's transaction flags are restored, so the connection remains usable and later operations no longer report an external transaction nobody started.
+    - A COMMIT or ROLLBACK the SQLite engine rejects is reported as a failed transaction boundary even when the driver returns failure without throwing, so a rejected commit resolves through the usual recovery path instead of confirming a commit and publishing Row state for work the database discarded.
+    - Note for SQLite users: if RAISE(ROLLBACK), ON CONFLICT ROLLBACK, or INSERT OR ROLLBACK ends the engine transaction, rollback intent is reported as a confirmed rollback with the original error and the connection stays usable; swallowed errors reaching commit intent remain unknown and quarantine the connection, while statement-level RAISE(ABORT) remains unaffected.
+    - An asynchronous, aside, or forked statement handle left uncollected until global destruction, where its connection may already be gone, now finishes quietly instead of leaking an internal method-on-undefined error during cleanup. Its terminal query event can only be delivered while the connection still exists, which the aside documentation now states.
+    - Reaping a forked query's child process no longer changes $?, whether the handle is collected in ordinary scope or finalized during destruction, so an ORM read can no longer replace the caller's wait status or the process exit code with the child's.
 
 0.000028  2026-07-07 15:13:35-07:00 America/Los_Angeles
 

@@ -220,8 +220,12 @@ subtest relationship_scope_lifetime_and_transformations => sub {
 
     my $target = $con->handle('children')->vivify({id => 13, name => 'bound target'});
     my $bound  = $weak_parent->follow($children)->row($target)->insert;
-    is($bound,                                $target, 'a compatible unstored target Row preserves relationship scope');
-    is($bound->raw_stored_field('parent_id'), 1,       'the relationship populates the bound target Row');
+    ref_is(
+        $bound->row_identity,
+        $target->row_identity,
+        'a compatible unstored target Row preserves relationship identity',
+    );
+    is($bound->raw_stored_field('parent_id'), 1, 'the relationship populates the bound target Row');
 
     like(
         dies { my $moved = $scope->source($parents) },

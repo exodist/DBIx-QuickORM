@@ -38,10 +38,12 @@ sub fork_handle {
     undef $wh;
     my $con = My::Mock::Connection->new;
     my $sth = DBIx::QuickORM::STH::Fork->new(
-        connection => $con,
-        source     => 'fake-source',
-        pid        => $pid,
-        pipe       => $rh,
+        connection   => $con,
+        source       => 'fake-source',
+        row_source   => 'fake-source',
+        row_identity => 1,
+        pid          => $pid,
+        pipe         => $rh,
         %{$params{extra} // {}},
     );
 

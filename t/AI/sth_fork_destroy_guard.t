@@ -27,12 +27,15 @@ require DBIx::QuickORM::Dialect;
     sub clear_async { }
 }
 
-my $con = t::AsyncCon->new;
-my $sth = DBIx::QuickORM::STH::Async->new(
-    connection => $con,
-    source     => bless({}, 't::Src'),
-    sth        => bless({}, 't::Sth'),
-    dbh        => bless({}, 't::Dbh'),
+my $con    = t::AsyncCon->new;
+my $source = bless({}, 't::Src');
+my $sth    = DBIx::QuickORM::STH::Async->new(
+    connection   => $con,
+    source       => $source,
+    row_source   => $source,
+    row_identity => 1,
+    sth          => bless({}, 't::Sth'),
+    dbh          => bless({}, 't::Dbh'),
 );
 
 my $pid = fork;

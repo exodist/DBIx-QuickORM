@@ -7,8 +7,9 @@ use Hash::Merge qw/merge/;
 Hash::Merge::set_behavior('RIGHT_PRECEDENT');
 
 my %BASE_SCHEMA = (
-    row_class => 'DBIx::QuickORM::Row',
-    tables    => {
+    row_class        => 'DBIx::QuickORM::Row',
+    link_definitions => T(),
+    tables           => {
         aliases => {
             name        => 'aliases',
             db_name     => 'aliases',

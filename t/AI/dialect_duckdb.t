@@ -187,7 +187,7 @@ subtest classified_joined_failures => sub {
             },
         );
     };
-    like($inner_error, qr/joined child failed after dbh_call/, 'the joined child reports its action failure');
+    like($inner_error, qr/joined child failed after dbh_call/,             'the joined child reports its action failure');
     like($outer_error, qr/rollback-only|joined nested transaction failed/, 'a pure-looking dbh_call marks joined work and dooms the root');
 };
 

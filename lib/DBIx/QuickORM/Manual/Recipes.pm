@@ -115,7 +115,8 @@ callback and set it on the ORM:
     my $con = $orm->connection;
 
 The C<connect> callback must hand back a B<new> handle each time it is called
-and must not cache or reuse one; the connection manages the handle's lifecycle
+and must not cache or reuse one, and that handle must have C<RaiseError>
+enabled; the connection manages the handle's lifecycle
 (see L<DBIx::QuickORM::Manual::Connections>).
 
 =head2 RENAMING EXPORTS

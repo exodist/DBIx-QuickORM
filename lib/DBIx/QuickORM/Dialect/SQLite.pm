@@ -8,10 +8,10 @@ use DBD::SQLite 1.70;
 
 use Carp qw/croak/;
 use DBIx::QuickORM::Affinity qw/affinity_from_type/;
-use DBIx::QuickORM::Util qw/column_key/;
+use DBIx::QuickORM::Util qw/column_key stringify_safely warn_safely/;
 
 use parent 'DBIx::QuickORM::Dialect';
-use Object::HashBase qw{ +all_triggers };
+use Object::HashBase qw{+in_txn};
 
 use DBIx::QuickORM::Schema;
 use DBIx::QuickORM::Schema::Table;
@@ -29,9 +29,9 @@ DBIx::QuickORM::Dialect::SQLite - SQLite dialect for DBIx::QuickORM.
 =head1 DESCRIPTION
 
 The SQLite-specific L<DBIx::QuickORM::Dialect>. Introspects schema metadata
-from SQLite's C<pragma_*> tables and C<sqlite_master>, drives transactions
-and savepoints via the SQLite driver, and reports SQLite's feature set
-(C<RETURNING> support, no async support).
+from SQLite's C<pragma_*> tables and C<sqlite_master>, brokers transactions
+and savepoints, and reports SQLite's feature set (C<RETURNING> support, no
+async support).
 
 =head1 SYNOPSIS
 
@@ -57,12 +57,28 @@ and savepoints via the SQLite driver, and reports SQLite's feature set
 
 =item $bool = $dialect->supports_on_conflict
 
+=item $how = $dialect->supports_writable_views
+
 =item $bool = $dialect->async_supported
 
 =item $bool = $dialect->async_cancel_supported
 
 Feature flags and constants describing the SQLite dialect. SQLite does not
-support async queries.
+support async queries. A write through a view needs an C<INSTEAD OF> trigger
+on that view.
+
+=item $bool = $dialect->source_write_is_trigger_handled($source)
+
+True for every view source: SQLite has no updatable views, so a write a view
+accepts at all was performed by an C<INSTEAD OF> trigger, and the statement
+reports zero affected rows and a C<RETURNING> pseudo-row regardless of what the
+trigger stored.
+
+=item $bool = $dialect->failed_call_ended_transaction_by_rollback(%params)
+
+True when a failed ordinary call ended this dialect's active managed
+transaction. SQLite only ends such a transaction on these error paths by
+rolling it back.
 
 =item $attributes = $dialect->default_dbi_attributes
 
@@ -171,9 +187,25 @@ sub supports_returning_update { 1 }
 sub supports_returning_insert { 1 }
 sub supports_returning_delete { 1 }
 sub supports_on_conflict      { 1 }
+sub supports_writable_views   { 'trigger' }
 
 sub async_supported        { 0 }
 sub async_cancel_supported { 0 }
+
+sub source_write_is_trigger_handled {
+    my $self = shift;
+    my ($source) = @_;
+    return 0 unless $source && $source->can('is_view');
+    return $source->is_view ? 1 : 0;
+}
+
+sub failed_call_ended_transaction_by_rollback {
+    my $self   = shift;
+    my %params = @_;
+    my $dbh    = $params{dbh} // $self->dbh;
+    return 0 unless $self->{+IN_TXN} && $dbh && $dbh->{Active};
+    return $dbh->sqlite_get_autocommit ? 1 : 0;
+}
 
 sub db_version { my $self = shift; $self->dbh->{sqlite_version} }
 
@@ -181,10 +213,174 @@ sub db_version { my $self = shift; $self->dbh->{sqlite_version} }
 
 =pod
 
+=item $dialect->start_txn(%params)
+
+=item $dialect->commit_txn(%params)
+
+=item $dialect->rollback_txn(%params)
+
+=item $dialect->reconcile_ended_txn(%params)
+
+Transaction control, issued as SQL so the engine's transaction exists before
+any savepoint can claim it. Each accepts an optional C<dbh> parameter,
+defaulting to the dialect's own handle. Savepoints use the inherited
+C<SAVEPOINT> / C<RELEASE SAVEPOINT> / C<ROLLBACK TO SAVEPOINT> defaults. A
+C<start_txn> the database rejects, typically a write-lock timeout, restores the
+driver's transaction flags before rethrowing that error, so the handle is left
+matching the database instead of claiming a transaction that never began. A
+rejected C<COMMIT> or C<ROLLBACK> is reported as a failed boundary rather than a
+confirmed one. Every rejection is detected whether the driver reported it by
+dying or only through its own error state. C<reconcile_ended_txn> verifies
+that the engine has no transaction, then restores the driver's transaction
+flags and clears the dialect's local marker.
+
+=item $bool = $dialect->in_txn(%params)
+
+True if a transaction is in progress. For a transaction this dialect started
+the engine's own autocommit state is authoritative, so a transaction that ends
+behind the ORM's back is reported as ended.
+
+=item @keys = $dialect->per_session_state_keys
+
+Appends the transaction marker to the inherited connection-local trigger state
+so a dialect clone starts clean on another handle.
+
+=cut
+
+# {{{ Transactions
+
+# $dbh->begin_work does not start the engine's transaction: DBD::SQLite flips
+# DBI's flags and defers BEGIN until the next ordinary statement, and a SAVEPOINT
+# statement does not flush that deferral. The savepoint then owns the engine
+# transaction, releasing the outermost savepoint of a savepoint-owned transaction
+# commits it durably, and the transaction's own rollback has nothing left to undo.
+# Issue the transaction-control SQL directly instead, using the same BEGIN the
+# driver's deferred flush would have used. DBD::SQLite recognizes these
+# statements and keeps DBI's AutoCommit/BegunWork flags in step with the engine.
+#
+# The flag is only meaningful for the dialect's own handle, so only touch it when
+# acting on that handle. On commit/rollback the flag is cleared before the
+# statement runs: if the engine rejects the COMMIT/ROLLBACK the error still
+# propagates, but the flag does not wedge on.
+#
+# In all three the statement's own result decides success alongside the exception,
+# through the shared screen: a boundary the database refused has to fail the same
+# way in both driver reporting modes. Treating a rejected COMMIT as confirmed would
+# publish Row state for work the engine still holds and later discards.
+
+sub start_txn {
+    my ($self, %p) = @_;
+    my $own   = !$p{dbh} || $p{dbh} == $self->dbh;
+    my $dbh   = $p{dbh} // $self->dbh;
+    my $begin = $dbh->{sqlite_use_immediate_transaction} ? 'BEGIN IMMEDIATE TRANSACTION' : 'BEGIN TRANSACTION';
+
+    # A rejection the driver only recorded in its error state poisons the flags
+    # below exactly the same way as one it raised.
+    my ($error) = $self->_screen_dbi_call($dbh, sub { $dbh->do($begin) });
+
+    unless (defined $error) {
+        $self->{+IN_TXN} = 1 if $own;
+        return;
+    }
+
+    # The driver recognizes the statement before it runs, so a BEGIN that failed
+    # (write contention on a busy database) still leaves DBI believing a
+    # transaction is open while the engine has none. That pair is
+    # indistinguishable from a deferred external begin_work, so every later
+    # operation would report an external transaction nobody started. DBI's own
+    # rollback restores the flags without sending anything to the engine.
+    if ($dbh->{Active} && $dbh->{BegunWork} && $dbh->sqlite_get_autocommit) {
+        my $reset       = eval { $self->reconcile_ended_txn(dbh => $dbh); 1 };
+        my $reset_error = $@;
+        warn_safely('Failed to reset the transaction flags after a failed BEGIN: ' . stringify_safely($reset_error))
+            unless $reset;
+    }
+
+    die $error;
+}
+
+sub commit_txn {
+    my ($self, %p) = @_;
+    my $own = !$p{dbh} || $p{dbh} == $self->dbh;
+    my $dbh = $p{dbh} // $self->dbh;
+    $self->{+IN_TXN} = 0 if $own;
+
+    my ($error) = $self->_screen_dbi_call($dbh, sub { $dbh->do('COMMIT') });
+    die $error if defined $error;
+}
+
+sub rollback_txn {
+    my ($self, %p) = @_;
+    my $own = !$p{dbh} || $p{dbh} == $self->dbh;
+    my $dbh = $p{dbh} // $self->dbh;
+    $self->{+IN_TXN} = 0 if $own;
+
+    my ($error) = $self->_screen_dbi_call($dbh, sub { $dbh->do('ROLLBACK') });
+    die $error if defined $error;
+}
+
+sub reconcile_ended_txn {
+    my $self = shift;
+    my %p    = @_;
+    my $own  = !$p{dbh} || $p{dbh} == $self->dbh;
+    my $dbh  = $p{dbh} // $self->dbh;
+
+    die "Cannot reconcile transaction state on an inactive SQLite handle"
+        unless $dbh->{Active};
+    die "Cannot reconcile transaction state while SQLite still has an active transaction"
+        unless $dbh->sqlite_get_autocommit;
+
+    my $stale = !$dbh->{AutoCommit} || $dbh->{BegunWork};
+    if ($stale) {
+        my ($error) = $self->_screen_dbi_call(
+            $dbh,
+            sub { $dbh->rollback },
+            'DBD::SQLite did not restore its transaction flags',
+        );
+        die $error if defined $error;
+    }
+
+    die "DBD::SQLite did not restore its transaction flags"
+        unless $dbh->{AutoCommit} && !$dbh->{BegunWork};
+
+    $self->{+IN_TXN} = 0 if $own;
+    return;
+}
+
+# DBI's flags cannot tell "the transaction we started ended outside the ORM" from
+# "an external begin_work has not issued its deferred BEGIN yet", so for our own
+# transaction the engine's autocommit state decides, which is what lets the
+# managed/database alignment check see a transaction that ended behind our back.
+# Otherwise the engine is consulted first and DBI's view second, so an external
+# transaction the driver has so far only recorded in its flags is still detected.
+sub in_txn {
+    my $self   = shift;
+    my %params = @_;
+    my $dbh    = $params{dbh} // $self->dbh;
+
+    # sqlite_get_autocommit() reads the driver's database pointer, which is gone
+    # once the handle is disconnected: asking a dead handle segfaults the process.
+    return $self->SUPER::in_txn(%params) unless $dbh->{Active};
+
+    my $engine = $dbh->sqlite_get_autocommit ? 0 : 1;
+    my $own    = !$params{dbh} || $params{dbh} == $self->dbh;
+    return $engine if $own && $self->{+IN_TXN};
+    return 1       if $engine;
+    return $self->SUPER::in_txn(%params);
+}
+
+sub per_session_state_keys {
+    my $self = shift;
+    return ($self->SUPER::per_session_state_keys, IN_TXN);
+}
+
+# }}} Transactions
+
+=pod
+
 =item $dsn = $dialect->dsn($db)
 
-Builds a SQLite DSN string from a database config object. Transactions and
-savepoints use the inherited driver-level defaults.
+Builds a SQLite DSN string from a database config object.
 
 =back
 
@@ -196,9 +392,10 @@ sub dsn { my $self_or_class = shift; $self_or_class->_dsn_dbname_only(@_) }
 # {{{ Schema Builder Code
 ###############################################################################
 
-my %TABLE_TYPES = (
-    'table' => 'DBIx::QuickORM::Schema::Table',
-    'view'  => 'DBIx::QuickORM::Schema::View',
+# sqlite_master.type spelled as the normalized catalog vocabulary.
+my %CATALOG_TYPES = (
+    'table' => 'table',
+    'view'  => 'view',
 );
 
 # Permanent and temporary schema catalogs. A temporary object shadows a
@@ -216,6 +413,11 @@ my @SCHEMAS = ('main',          'temp');
 
 =over 4
 
+=item $catalog = $dialect->table_catalog_from_db(%params)
+
+Enumerate permanent and temporary tables and views without constructing Table
+objects.
+
 =item $tables = $dialect->build_tables_from_db(%params)
 
 Introspects all tables and views (including temp ones) and returns a hashref
@@ -223,25 +425,41 @@ of name to schema-table object.
 
 =cut
 
-sub build_tables_from_db {
-    my $self   = shift;
-    my %params = @_;
-
-    my $dbh = $self->{+DBH};
+sub table_catalog_from_db {
+    my $self = shift;
 
     my @queries = (
         "SELECT name, type, 0 FROM sqlite_master      WHERE type IN ('table', 'view')",
         "SELECT name, type, 1 FROM sqlite_temp_master WHERE type IN ('table', 'view')",
     );
 
-    my @table_list;
+    my @catalog;
     for my $q (@queries) {
-        my $sth = $dbh->prepare($q);
+        my $sth = $self->{+DBH}->prepare($q);
         $sth->execute();
-        while (my ($tname, $type, $temp) = $sth->fetchrow_array) {
-            push @table_list => [$tname, $type, $temp];
+        while (my ($name, $type, $is_temp) = $sth->fetchrow_array) {
+            next if $name =~ m/^sqlite_/;
+            push @catalog => {
+                db_name => $name,
+                type    => $CATALOG_TYPES{lc($type)} // 'table',
+                is_temp => $is_temp,
+            };
         }
     }
+    return \@catalog;
+}
+
+sub clear_schema_cache {
+    my $self = shift;
+    delete $self->{+ALL_TRIGGERS};
+    return;
+}
+
+sub build_tables_from_db {
+    my $self   = shift;
+    my %params = @_;
+
+    my $table_list = $self->_table_catalog_for_build(%params);
 
     # Sweep column, index, foreign-key, and DDL metadata for every table in one
     # query each (per catalog) instead of a query-per-table. The pragma_* table
@@ -255,9 +473,10 @@ sub build_tables_from_db {
     my $all_ddl     = $self->_fetch_all_ddl;
 
     my %tables;
-    for my $row (@table_list) {
-        my ($tname, $type, $temp) = @$row;
-        next if $tname =~ m/^sqlite_/;
+    for my $row (@$table_list) {
+        my $tname = $row->{db_name};
+        my $type  = $row->{type};
+        my $temp  = $row->{is_temp};
         next if $params{autofill}->skip(table => $tname);
 
         # Pre-fetched metadata is keyed by (is_temp, name): a temporary object
@@ -269,10 +488,10 @@ sub build_tables_from_db {
         my $identity_col = $self->_rowid_alias_from($xinfo, $all_ddl->{$temp}{$tname});
 
         my $table = {name => $tname, db_name => $tname, is_temp => $temp};
-        my $class = $TABLE_TYPES{lc($type)} // 'DBIx::QuickORM::Schema::Table';
+        my $class = $self->_relation_class_for_type($type);
         $params{autofill}->hook(pre_table => {table => $table, class => \$class});
 
-        $table->{columns} = $self->build_columns_from_db($tname, %params, column_rows => $xinfo, identity_col => $identity_col);
+        $table->{columns} = $self->build_columns_from_db($tname, %params, relation_class => $class, column_rows => $xinfo, identity_col => $identity_col);
         $params{autofill}->hook(columns => {columns => $table->{columns}, table => $table});
 
         $table->{indexes} = $self->build_indexes_from_db($tname, %params, index_rows => ($all_indexes->{$temp}{$tname} // []), pk_fallback => \@pk);
@@ -380,7 +599,7 @@ sub table_has_autoinc {
     my $self = shift;
     my ($table) = @_;
 
-    croak "A table name is required" unless $table;
+    croak "A table name is required" unless defined($table) && length($table);
 
     my $ddl = $self->_table_ddl($table) // return 0;
 
@@ -406,7 +625,7 @@ sub build_columns_from_db {
     my $self = shift;
     my ($table, %params) = @_;
 
-    croak "A table name is required" unless $table;
+    croak "A table name is required" unless defined($table) && length($table);
 
     # pragma_table_xinfo (SQLite 3.31.0+, 2020-01-22) lists every column
     # including hidden virtual-table columns and GENERATED columns; the
@@ -436,7 +655,7 @@ sub build_columns_from_db {
         $col->{order}     = $res->{cid} + 1;
         $col->{identity}  = 1 if defined($identity_col) && $res->{name} eq $identity_col;
         $col->{generated} = 1 if $hidden >= 2;
-        $col->{volatile} //= 1 if $self->column_is_volatile_by_metadata($col, default => $res->{dflt_value});
+        $col->{volatile} //= 1 if $self->column_is_volatile_by_metadata($col, default => $res->{dflt_value}, relation_class => $params{relation_class});
 
         my $type = $res->{type};
         $type =~ s/\(.*$//;

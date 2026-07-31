@@ -25,9 +25,9 @@ use DBIx::QuickORM::Exception::DB;
     use Role::Tiny::With qw/with/;
     with 'DBIx::QuickORM::Role::Type';
 
-    sub qorm_inflate { die "deadlock while inflating application value\n" }
-    sub qorm_deflate { my $class = shift; my %params = @_; return $params{value} }
-    sub qorm_compare { return $_[1] eq $_[2] }
+    sub qorm_inflate  { die "deadlock while inflating application value\n" }
+    sub qorm_deflate  { my $class = shift; my %params = @_; return $params{value} }
+    sub qorm_compare  { return $_[1] eq $_[2] }
     sub qorm_affinity { 'string' }
 }
 

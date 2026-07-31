@@ -14,7 +14,7 @@ use DBIx::QuickORM::Schema::Table::Column;
 use DBIx::QuickORM::Schema::View;
 
 use parent 'DBIx::QuickORM::Dialect';
-use Object::HashBase qw{ +all_triggers };
+use Object::HashBase;
 
 =pod
 
@@ -57,11 +57,15 @@ queries, and maps logical types (such as C<uuid>) to native ones.
 
 =item $bool = $dialect->supports_on_conflict
 
+=item $how = $dialect->supports_writable_views
+
 =item $bool = $dialect->async_supported
 
 =item $bool = $dialect->async_cancel_supported
 
-Feature flags and constants describing the PostgreSQL dialect.
+Feature flags and constants describing the PostgreSQL dialect. PostgreSQL
+writes through a simple view without help; the server decides which views
+qualify.
 
 =item $dialect->async_prepare_args
 
@@ -88,6 +92,7 @@ sub supports_returning_update { 1 }
 sub supports_returning_insert { 1 }
 sub supports_returning_delete { 1 }
 sub supports_on_conflict      { 1 }
+sub supports_writable_views   { 'native' }
 
 sub async_supported        { 1 }
 sub async_cancel_supported { 1 }
@@ -238,16 +243,12 @@ sub db_version {
 # {{{ Schema Builder Code
 ###############################################################################
 
-my %TABLE_TYPES = (
-    'BASE TABLE'      => 'DBIx::QuickORM::Schema::Table',
-    'VIEW'            => 'DBIx::QuickORM::Schema::View',
-    'LOCAL TEMPORARY' => 'DBIx::QuickORM::Schema::Table',
-);
-
-my %TEMP_TYPES = (
-    'BASE TABLE'      => 0,
-    'VIEW'            => 0,
-    'LOCAL TEMPORARY' => 1,
+# information_schema.tables.table_type mapped to the normalized catalog
+# vocabulary plus the temporariness it implies.
+my %CATALOG_TYPES = (
+    'BASE TABLE'      => {type => 'table', is_temp => 0},
+    'VIEW'            => {type => 'view',  is_temp => 0},
+    'LOCAL TEMPORARY' => {type => 'table', is_temp => 1},
 );
 
 =pod
@@ -255,6 +256,11 @@ my %TEMP_TYPES = (
 =head1 PUBLIC METHODS
 
 =over 4
+
+=item $catalog = $dialect->table_catalog_from_db(%params)
+
+Enumerate the first visible table or view for each unqualified name on the
+connection's C<search_path>.
 
 =item $tables = $dialect->build_tables_from_db(%params)
 
@@ -266,14 +272,12 @@ unqualified names.
 
 =cut
 
-sub build_tables_from_db {
-    my $self   = shift;
-    my %params = @_;
-
-    my $dbh = $self->{+DBH};
+sub table_catalog_from_db {
+    my $self = shift;
+    my $dbh  = $self->{+DBH};
 
     my $schemas = $self->_search_path_schemas;
-    return {} unless @$schemas;
+    return [] unless @$schemas;
 
     my $in  = join(', ' => ('?') x @$schemas);
     my $sth = $dbh->prepare(<<"    EOT");
@@ -292,30 +296,80 @@ sub build_tables_from_db {
     while (my ($tname, $type, $tschema) = $sth->fetchrow_array) {
         my $cur = $found{$tname};
         next if $cur && $rank{$cur->{schema}} <= $rank{$tschema};
-        $found{$tname} = {type => $type, schema => $tschema};
+        my $facts = $CATALOG_TYPES{$type} // {type => 'table', is_temp => 0};
+        $found{$tname} = {
+            db_name     => $tname,
+            type        => $facts->{type},
+            schema      => $tschema,
+            schema_rank => $rank{$tschema},
+            is_temp     => $facts->{is_temp},
+        };
     }
+
+    my $views = $dbh->prepare(<<"    EOT");
+        SELECT c.relname, n.nspname
+          FROM pg_catalog.pg_class c
+          JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+         WHERE c.relkind = 'v'
+           AND c.relpersistence = 't'
+           AND n.nspname IN ($in)
+    EOT
+
+    $views->execute(@$schemas);
+
+    while (my ($tname, $tschema) = $views->fetchrow_array) {
+        my $entry = $found{$tname} or next;
+        next unless $entry->{is_temp} && $entry->{schema} eq $tschema;
+        $entry->{type} = 'view';
+    }
+
+    return [map { $found{$_} } sort keys %found];
+}
+
+sub clear_schema_cache {
+    my $self = shift;
+    delete @{$self}{+ALL_TRIGGERS, +TRIGGER_CATALOG_AVAILABLE};
+    return;
+}
+
+sub build_tables_from_db {
+    my $self   = shift;
+    my %params = @_;
+
+    my $catalog = $self->_table_catalog_for_build(%params);
+    return {} unless @$catalog;
+
+    my %schema_rank;
+    for my $entry (@$catalog) {
+        my $rank = $entry->{schema_rank} // 0;
+        my $old  = $schema_rank{$entry->{schema}};
+        $schema_rank{$entry->{schema}} = $rank
+            if !defined($old) || $rank < $old;
+    }
+    my @schemas = sort { $schema_rank{$a} <=> $schema_rank{$b} } keys %schema_rank;
 
     # Sweep all columns, constraints, and indexes for the search-path schemas in
     # one query each, keyed by schema then table. The per-table builders below
     # consume these pre-fetched rows for the schema that won name resolution.
-    my $all_columns = $self->_fetch_all_columns($schemas);
-    my $all_indexes = $self->_fetch_all_indexes($schemas);
-    my $all_keys    = $self->_fetch_all_keys($schemas);
+    my $all_columns = $self->_fetch_all_columns(\@schemas);
+    my $all_indexes = $self->_fetch_all_indexes(\@schemas);
+    my $all_keys    = $self->_fetch_all_keys(\@schemas);
 
     my %tables;
 
-    for my $tname (sort keys %found) {
+    for my $entry (@$catalog) {
+        my $tname = $entry->{db_name};
         next if $params{autofill}->skip(table => $tname);
 
-        my $type    = $found{$tname}->{type};
-        my $tschema = $found{$tname}->{schema};
+        my $type    = $entry->{type};
+        my $tschema = $entry->{schema};
 
-        my $table = {name => $tname, db_name => $tname, is_temp => $TEMP_TYPES{$type} // 0};
-        my $class = $TABLE_TYPES{$type} // 'DBIx::QuickORM::Schema::Table';
+        my $table = {name => $tname, db_name => $tname, is_temp => $entry->{is_temp}};
+        my $class = $self->_relation_class_for_type($type);
 
         $params{autofill}->hook(pre_table => {table => $table, class => \$class});
 
-        $table->{columns} = $self->build_columns_from_db($tname, %params, table_schema => $tschema, column_rows => ($all_columns->{$tschema}{$tname} // []));
+        $table->{columns} = $self->build_columns_from_db($tname, %params, relation_class => $class, table_schema => $tschema, column_rows => ($all_columns->{$tschema}{$tname} // []));
         $params{autofill}->hook(columns => {columns => $table->{columns}, table => $table});
 
         $table->{indexes} = $self->build_indexes_from_db($tname, %params, table_schema => $tschema, index_rows => ($all_indexes->{$tschema}{$tname} // []));
@@ -398,7 +452,7 @@ sub build_columns_from_db {
     my $self = shift;
     my ($table, %params) = @_;
 
-    croak "A table name is required" unless $table;
+    croak "A table name is required" unless defined($table) && length($table);
 
     my $rows = $params{column_rows};
     unless ($rows) {
@@ -427,7 +481,7 @@ sub build_columns_from_db {
         # otherwise; _col_field_to_bool treats 'NEVER' as false.
         $col->{generated} = 1 if $self->_col_field_to_bool($res->{is_generated});
 
-        $col->{volatile} //= 1 if $self->column_is_volatile_by_metadata($col, default => $res->{column_default});
+        $col->{volatile} //= 1 if $self->column_is_volatile_by_metadata($col, default => $res->{column_default}, relation_class => $params{relation_class});
 
         $col->{affinity} //= affinity_from_type($res->{udt_name}) // affinity_from_type($res->{data_type});
         $col->{affinity} //= 'string'  if grep { $self->_col_field_to_bool($res->{$_}) } grep { m/character/ } keys %$res;
@@ -498,9 +552,9 @@ sub build_indexes_from_db {
 
 =item @triggers = $dialect->triggers_for_table($table)
 
-Returns the insert/update/delete triggers on a table (across the search-path
-schemas), each as a C<< { event => ..., body => $function_source } >> hashref,
-for volatile-column and has-triggers detection.
+Returns the insert/update/delete triggers on the visible table of that name,
+each as a C<< { event => ..., body => $function_source } >> hashref, for
+volatile-column and has-triggers detection.
 
 =back
 
@@ -514,15 +568,49 @@ sub triggers_for_table {
 
 =pod
 
+=over 4
+
+=item $bool = $dialect->source_affected_count_trustworthy($source)
+
+False for a visible view with an C<INSTEAD OF> trigger, whose function may
+change base rows and return no row to PostgreSQL. Also false for any view while
+the trigger catalog has not been read on this connection - either the catalog
+query failed, or the search path resolves to no schemas so nothing was queried -
+because neither case can prove the trigger is absent. True for every other
+source.
+
+=back
+
+=cut
+
+sub source_affected_count_trustworthy {
+    my $self = shift;
+    my ($source) = @_;
+
+    return 1 unless $source && $source->can('is_view') && $source->is_view;
+    my $name     = $source->source_db_moniker;
+    my $triggers = $self->_all_triggers;
+    return 0 unless $self->{+TRIGGER_CATALOG_AVAILABLE};
+    return 0 if grep { $_->{instead_of} } @{$triggers->{$name} // []};
+    return 1;
+}
+
+=pod
+
 =head1 PRIVATE METHODS (schema introspection)
 
 =over 4
 
 =item $by_table = $dialect->_all_triggers
 
-All non-internal triggers keyed by table name, fetched once per dialect from the
-C<pg_catalog> trigger/function catalogs (scoped to the search-path schemas and
-cached), so trigger detection adds a single query rather than one per table.
+All non-internal triggers on visible relations keyed by table name, fetched
+once per dialect from the C<pg_catalog> trigger/function catalogs and cached,
+so trigger detection adds a single query rather than one per table. An
+installation that cannot read those catalogs warns once per connection and
+reports no triggers rather than failing schema introspection; a search path
+that resolves to no schemas queries nothing and reports no triggers silently.
+Affected-row counts through views remain conservatively untrusted in both
+cases.
 
 =item $by_schema = $dialect->_fetch_all_columns($schemas)
 
@@ -559,7 +647,8 @@ sub _all_triggers {
     if (@$schemas) {
         my $in = join(', ' => ('?') x @$schemas);
 
-        # pg_trigger.tgtype is a bitmask: INSERT = 4, DELETE = 8, UPDATE = 16.
+        # pg_trigger.tgtype is a bitmask: INSERT = 4, DELETE = 8, UPDATE = 16,
+        # INSTEAD OF = 64.
         # tgisinternal excludes the system triggers backing foreign keys, etc.
         # The trigger's real logic lives in its function, so pull pg_proc.prosrc
         # for the best-effort column parse.
@@ -568,19 +657,25 @@ sub _all_triggers {
                    (CASE WHEN (tg.tgtype &  4) > 0 THEN 'INSERT ' ELSE '' END ||
                     CASE WHEN (tg.tgtype & 16) > 0 THEN 'UPDATE ' ELSE '' END ||
                     CASE WHEN (tg.tgtype &  8) > 0 THEN 'DELETE ' ELSE '' END) AS event,
-                   p.prosrc AS body
+                   p.prosrc AS body,
+                   CASE WHEN (tg.tgtype & 64) > 0 THEN 1 ELSE 0 END AS instead_of
               FROM pg_catalog.pg_trigger   tg
               JOIN pg_catalog.pg_class     c ON c.oid = tg.tgrelid
               JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
               JOIN pg_catalog.pg_proc      p ON p.oid = tg.tgfoid
              WHERE NOT tg.tgisinternal
                AND n.nspname IN ($in)
+               AND pg_catalog.pg_table_is_visible(c.oid)
         SQL
 
-        my $rows = eval { $self->dbh->selectall_arrayref($sql, {Slice => {}}, @$schemas) } || [];
+        my $rows = $self->_query_trigger_catalog($sql, @$schemas);
         for my $r (@$rows) {
             next unless defined $r->{tbl};
-            push @{$map{$r->{tbl}}} => {event => $r->{event}, body => $r->{body}};
+            push @{$map{$r->{tbl}}} => {
+                event      => $r->{event},
+                body       => $r->{body},
+                instead_of => $r->{instead_of} ? 1 : 0,
+            };
         }
     }
 

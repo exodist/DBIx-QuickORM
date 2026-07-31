@@ -99,8 +99,10 @@ Cached compiled form of the link.
 sub init {
     my $self = shift;
 
-    croak "'local_table' is a required attribute" unless $self->{+LOCAL_TABLE};
-    croak "'other_table' is a required attribute" unless $self->{+OTHER_TABLE};
+    # Table identifiers are Schema keys, which may be falsey strings such as
+    # '0', so requirements are defined-ness tests, never truthiness.
+    croak "'local_table' is a required attribute" unless defined $self->{+LOCAL_TABLE};
+    croak "'other_table' is a required attribute" unless defined $self->{+OTHER_TABLE};
     croak "'unique' is a required attribute"      unless defined $self->{+UNIQUE};
 
     croak "'local_columns' is a required attribute" unless $self->{+LOCAL_COLUMNS};
@@ -140,8 +142,11 @@ sub merge {
     croak "Links do not have the same 'other' table ($self->{+OTHER_TABLE} vs $other->{+OTHER_TABLE})"
         unless $self->{+OTHER_TABLE} eq $other->{+OTHER_TABLE};
 
-    croak "Links do not have the same columns ([$self->{+KEY}] vs [$other->{+KEY}])"
-        unless $self->{+KEY} eq $other->{+KEY};
+    my $self_other  = column_key(@{$self->{+OTHER_COLUMNS}});
+    my $other_other = column_key(@{$other->{+OTHER_COLUMNS}});
+    croak "Links do not have the same columns ([$self->{+KEY}] -> [$self_other] vs [$other->{+KEY}] -> [$other_other])"
+        unless $self->{+KEY} eq $other->{+KEY}
+        && $self_other eq $other_other;
 
     my $new = {%$self, %$other};
     $new->{+UNIQUE} = ($self->{+UNIQUE} || $other->{+UNIQUE}) ? 1 : 0;
@@ -208,83 +213,17 @@ than C<parse>.
 
 sub parse {
     my $class = shift;
-    my ($schema, $connection, $source, $link);
+    my $input = $class->_parse_inputs(\@_);
+    return $input->{existing} if $input->{existing};
+    my ($schema, $connection, $source, $link) = @{$input}{qw/schema connection source link/};
 
-    while (my $r = ref($_[0])) {
-        my $item = shift @_;
+    my $spec = $class->_parse_link_spec($link);
 
-        if (blessed($item)) {
-            if    ($item->isa(__PACKAGE__))                     { return $item }
-            elsif ($item->isa('DBIx::QuickORM::Schema'))        { $schema = $item; next }
-            elsif ($item->isa('DBIx::QuickORM::Connection'))    { $connection = $item; next }
-            elsif ($item->DOES('DBIx::QuickORM::Role::Source')) { $source = $item; next }
-        }
-        else {
-            if ($r eq 'HASH') { $link = $item; next }
-        }
+    my $local_table = $spec->{+LOCAL_TABLE};
+    $local_table = $class->_parse_local_table($schema, $source) unless defined $local_table;
 
-        croak "Not sure what to do with arg '$item'";
-    }
-
-    my %params = @_;
-
-    $link       //= delete $params{link};
-    $schema     //= delete $params{schema};
-    $connection //= delete $params{connection};
-    $source     //= delete $params{source};
-    $schema     //= $connection->schema if $connection;
-
-    $link = {%{$link // {}}, %params};
-
-    my $local_table = delete $link->{+LOCAL_TABLE};
-    my $other_table = delete $link->{+OTHER_TABLE} // delete $link->{table};
-
-    my $fields        = delete $link->{fields};
-    my $local_columns = delete $link->{+LOCAL_COLUMNS} // delete $link->{local_fields} // delete $link->{local};
-    my $other_columns = delete $link->{+OTHER_COLUMNS} // delete $link->{other_fields} // delete $link->{other};
-    my $unique        = delete $link->{+UNIQUE};
-    my $aliases       = delete $link->{+ALIASES};
-
-    my @keys = keys %$link;
-    if (@keys == 1 && !defined $other_table) {
-        ($other_table) = @keys;
-        my $val = delete $link->{$other_table};
-
-        croak "You must provide an arrayref of columns" unless $val;
-
-        my $cref = ref($val);
-        unless ($cref) {
-            $val  = [$val];
-            $cref = 'ARRAY';
-        }
-
-        if ($cref eq 'ARRAY') {
-            $local_columns //= $val;
-            $other_columns //= $val;
-        }
-        elsif ($cref eq 'HASH') {
-            %$link         = (%$link, %$val);
-            $local_columns = delete $link->{+LOCAL_COLUMNS} // delete $link->{local_fields} // delete $link->{local};
-            $other_columns = delete $link->{+OTHER_COLUMNS} // delete $link->{other_fields} // delete $link->{other};
-        }
-    }
-
-    # Drop link-object-internal keys a spec might carry, then reject anything
-    # genuinely unknown so a typo is surfaced rather than silently ignored or
-    # (with other_table already set) misread as the other-table name.
-    delete @{$link}{qw/key created compiled/};
-    croak "Unknown link specification key(s): " . join(', ', sort keys %$link)
-        if keys %$link;
-
-    unless (defined $local_table) {
-        croak "No local_table or source provided" unless $source;
-        # A Join source has no single local table, so it provides no name();
-        # tell the caller to be explicit rather than dying on a missing method.
-        croak "Cannot infer local_table from this source; pass local_table or from"
-            unless $source->can('name');
-        $local_table = $source->name;
-    }
-    croak "no other_table provided" unless $other_table;
+    my $other_table = $spec->{+OTHER_TABLE};
+    croak "no other_table provided" unless defined $other_table;
 
     my ($local, $other);
     if ($schema) {
@@ -292,15 +231,9 @@ sub parse {
         $other = $schema->table($other_table) or croak "other table '$other_table' does not exist in the provided schema";
     }
 
-    $local_columns //= $fields // croak "no local_columns provided";
-    $other_columns //= $fields // croak "no other_columns provided";
+    my ($local_columns, $other_columns) = $class->_parse_columns($spec);
 
-    $local_columns = [$local_columns] unless ref $local_columns;
-    $other_columns = [$other_columns] unless ref $other_columns;
-
-    croak "expected an arrayref in 'local_columns' got '$local_columns'" unless ref($local_columns) eq 'ARRAY' && @$local_columns;
-    croak "expected an arrayref in 'other_columns' got '$other_columns'" unless ref($other_columns) eq 'ARRAY' && @$other_columns;
-
+    my $unique = $spec->{+UNIQUE};
     if (!defined($unique) && $other) {
         my $key    = column_key(@$other_columns);
         my $pk_key = $other->primary_key ? column_key(@{$other->primary_key}) : undef;
@@ -314,8 +247,196 @@ sub parse {
         LOCAL_COLUMNS() => $local_columns,
         OTHER_COLUMNS() => $other_columns,
         UNIQUE()        => $unique,
-        ALIASES()       => $aliases // [],
+        ALIASES()       => $spec->{+ALIASES} // [],
     );
+}
+
+=pod
+
+=head1 PRIVATE METHODS
+
+=over 4
+
+=item $input = $class->_parse_inputs(\@args)
+
+Normalize positional and named schema, Connection, source, and link inputs.
+
+=item @parts = $class->_parse_short_spec(...)
+
+Expand the one-key shorthand link specification.
+
+=item $spec = $class->_parse_link_spec($link)
+
+Drain a link specification hashref into a normalized field set, croaking on
+any key left over.
+
+=item $table = $class->_parse_local_table($schema, $source)
+
+Infer the local table name from the source when the specification did not
+name one.
+
+=item ($local, $other) = $class->_parse_columns($spec)
+
+Resolve and validate the local and other column lists from a normalized
+specification.
+
+=back
+
+=cut
+
+sub _parse_inputs {
+    my $class = shift;
+    my ($args) = @_;
+    my ($schema, $connection, $source, $link);
+
+    while (my $type = ref($args->[0])) {
+        my $item = shift @$args;
+        if (blessed($item)) {
+            return {existing => $item} if $item->isa(__PACKAGE__);
+            if ($item->isa('DBIx::QuickORM::Schema')) {
+                $schema = $item;
+                next;
+            }
+            if ($item->isa('DBIx::QuickORM::Connection')) {
+                $connection = $item;
+                next;
+            }
+            if ($item->DOES('DBIx::QuickORM::Role::Source')) {
+                $source = $item;
+                next;
+            }
+            croak "Not sure what to do with arg '$item'";
+        }
+        if ($type eq 'HASH') {
+            $link = $item;
+            next;
+        }
+        croak "Not sure what to do with arg '$item'";
+    }
+
+    croak "Link named arguments must be key/value pairs" if @$args % 2;
+    my %params = @$args;
+    $link       //= delete $params{link};
+    $schema     //= delete $params{schema};
+    $connection //= delete $params{connection};
+    $source     //= delete $params{source};
+    $schema     //= $connection->schema if $connection;
+
+    return {
+        schema     => $schema,
+        connection => $connection,
+        source     => $source,
+        link       => {%{$link // {}}, %params},
+    };
+}
+
+sub _parse_short_spec {
+    my $class = shift;
+    my ($link, $other_table, $local_columns, $other_columns) = @_;
+    my @keys = keys %$link;
+    return ($other_table, $local_columns, $other_columns)
+        unless @keys == 1 && !defined $other_table;
+
+    ($other_table) = @keys;
+    my $value = delete $link->{$other_table};
+    croak "You must provide an arrayref of columns" unless defined($value) && (ref($value) || length($value));
+
+    my $type = ref($value);
+    unless ($type) {
+        $value = [$value];
+        $type  = 'ARRAY';
+    }
+    if ($type eq 'ARRAY') {
+        $local_columns //= $value;
+        $other_columns //= $value;
+    }
+    elsif ($type eq 'HASH') {
+        %$link         = (%$link, %$value);
+        $local_columns = delete $link->{+LOCAL_COLUMNS} // delete $link->{local_fields} // delete $link->{local};
+        $other_columns = delete $link->{+OTHER_COLUMNS} // delete $link->{other_fields} // delete $link->{other};
+    }
+
+    return ($other_table, $local_columns, $other_columns);
+}
+
+sub _parse_link_spec {
+    my $class = shift;
+    my ($link) = @_;
+
+    my $local_table = delete $link->{+LOCAL_TABLE};
+    my $other_table = delete $link->{+OTHER_TABLE} // delete $link->{table};
+
+    my $fields        = delete $link->{fields};
+    my $local_columns = delete $link->{+LOCAL_COLUMNS} // delete $link->{local_fields} // delete $link->{local};
+    my $other_columns = delete $link->{+OTHER_COLUMNS} // delete $link->{other_fields} // delete $link->{other};
+    my $unique        = delete $link->{+UNIQUE};
+    my $aliases       = delete $link->{+ALIASES};
+
+    ($other_table, $local_columns, $other_columns) = $class->_parse_short_spec($link, $other_table, $local_columns, $other_columns);
+
+    # Drop link-object-internal keys a spec might carry, then reject anything
+    # genuinely unknown so a typo is surfaced rather than silently ignored or
+    # (with other_table already set) misread as the other-table name.
+    delete @{$link}{qw/key created compiled/};
+    croak "Unknown link specification key(s): " . join(', ', sort keys %$link)
+        if keys %$link;
+
+    return {
+        LOCAL_TABLE()   => $local_table,
+        OTHER_TABLE()   => $other_table,
+        LOCAL_COLUMNS() => $local_columns,
+        OTHER_COLUMNS() => $other_columns,
+        UNIQUE()        => $unique,
+        ALIASES()       => $aliases,
+        fields          => $fields,
+    };
+}
+
+sub _parse_local_table {
+    my $class = shift;
+    my ($schema, $source) = @_;
+
+    croak "No local_table or source provided" unless $source;
+
+    # Recover the authoritative Schema key for this exact source object.
+    # The Table object's own name is not a Schema identifier and may
+    # differ from the key the declaration is stored under; the physical
+    # db_name is unique per Schema, so its canonical spelling is a sound
+    # fallback for a source that is not installed by identity.
+    my $local_table;
+    if ($schema) {
+        $local_table = $schema->_schema_key_for_source($source);
+        $local_table //= $schema->_canonical_table_spelling($source->db_name)
+            if $source->can('db_name');
+    }
+
+    return $local_table if defined $local_table;
+
+    # A Join source has no single local table, so it provides no
+    # name(); tell the caller to be explicit rather than dying on a
+    # missing method.
+    croak "Cannot infer local_table from this source; pass local_table or from"
+        unless $source->can('name');
+
+    return $source->name;
+}
+
+sub _parse_columns {
+    my $class = shift;
+    my ($spec) = @_;
+
+    my $fields = $spec->{fields};
+
+    my $local_columns = $spec->{+LOCAL_COLUMNS} // $fields // croak "no local_columns provided";
+    my $other_columns = $spec->{+OTHER_COLUMNS} // $fields // croak "no other_columns provided";
+
+    $local_columns = [$local_columns] unless ref $local_columns;
+    $other_columns = [$other_columns] unless ref $other_columns;
+
+    croak "expected an arrayref in 'local_columns' got '$local_columns'" unless ref($local_columns) eq 'ARRAY' && @$local_columns;
+    croak "expected an arrayref in 'other_columns' got '$other_columns'" unless ref($other_columns) eq 'ARRAY' && @$other_columns;
+
+    return ($local_columns, $other_columns);
 }
 
 1;

@@ -49,10 +49,13 @@ C<dbd>), so you usually do not need to think about it.
     );
 
 If you would rather hand DBIx::QuickORM a callback that produces a fresh DBI
-handle, use C<connect> instead of C<credentials>:
+handle, use C<connect> instead of C<credentials>. The handle your callback
+returns must have C<RaiseError> enabled: DBIx::QuickORM's error handling is
+exception-based, and C<DBI> leaves C<RaiseError> off unless you ask for it, so
+pass it yourself.
 
     my $con = DBIx::QuickORM->quick(
-        connect => sub { DBI->connect($dsn, $user, $pass) },
+        connect => sub { DBI->connect($dsn, $user, $pass, {RaiseError => 1}) },
     );
 
 C<$con> is a L<DBIx::QuickORM::Connection>. It can reconnect in place and
@@ -86,6 +89,29 @@ select a different query or database path. The normal default is off; when
 omitted it defaults on only while an author test harness is active and
 automated smoke testing is not.
 
+=item only_tables => \@names_or_patterns
+
+Restrict initial introspection to exact relation names and C<qr//> patterns.
+An empty arrayref starts with no loaded tables. The Connection can later use
+C<load_tables>, C<load_all>, and C<unload_tables>. See
+L<DBIx::QuickORM::Manual::Schema> and
+L<DBIx::QuickORM::Manual::Connections>.
+
+=item autoload_links => 0 | 1
+
+Allow one omitted, catalog-known relationship target to load when direct link
+traversal needs it. This defaults on for a restricted schema and off otherwise.
+
+=item row_plugins / handle_plugins / connection_plugins / iterator_plugins
+
+Independent arrayrefs of runtime plugin prefixes to compose into generated
+native subclasses. See L<DBIx::QuickORM::Manual::Extensions>.
+
+=item on_connect / on_disconnect / on_query
+
+Ordered database-handle lifecycle and generated-query callbacks. See
+L<DBIx::QuickORM::Manual::Extensions>.
+
 =item autorow => 0 | 1 | $prefix
 
 Whether to generate a row class per table (with named field and relation
@@ -96,8 +122,9 @@ C<My::Row::Users>. See L<DBIx::QuickORM::Manual::Schema>.
 
 =item dedup => 0 | 1
 
-Reuse a live Row facade when the same database identity is fetched again.
-Defaults to B<1>.
+Reuse one canonical Row identity cell and scoped state when the same database
+identity is fetched again. Public Row facades may still use different
+subclasses. Defaults to B<1>.
 
 =item cache => 0 | 1
 

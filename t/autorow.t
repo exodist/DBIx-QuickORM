@@ -45,8 +45,11 @@ do_for_all_dbs {
     ok(my $baz_a = $con->insert('baz' => {name => 'a', foo_id => $one->get_foo_id}), "Got a baz");
     ok(my $baz_b = $con->insert('baz' => {name => 'b', foo_id => $one->get_foo_id}), "Got a baz");
 
-    is([$one->select_bazs->all], [$baz_a, $baz_b], "Got both baz instances");
-    ref_is($baz_a->obtain_foo, $one, "Got the foo from the baz");
+    my @selected_baz = $one->select_bazs->all;
+    is(scalar(@selected_baz), 2, "Got both baz rows");
+    ref_is($selected_baz[0]->row_identity,   $baz_a->row_identity, "Got the first baz Row identity");
+    ref_is($selected_baz[1]->row_identity,   $baz_b->row_identity, "Got the second baz Row identity");
+    ref_is($baz_a->obtain_foo->row_identity, $one->row_identity,   "Got the foo Row identity from the baz");
 };
 
 done_testing;

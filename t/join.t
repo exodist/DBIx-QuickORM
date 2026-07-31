@@ -42,32 +42,32 @@ do_for_all_dbs {
     my $iter = $sel->iterator;
     my $one  = $iter->next;
     isa_ok($one, ['DBIx::QuickORM::Join::Row'], "Correct row type");
-    ref_is($one->by_alias('a'), $foo_a, "Got the foo_a reference");
-    ref_is($one->by_alias('b'), $bar_a, "Got the bar_a reference");
-    ref_is($one->by_alias('c'), $baz,   "Got the baz reference");
+    ref_is($one->by_alias('a')->row_identity, $foo_a->row_identity, "Got the foo_a identity");
+    ref_is($one->by_alias('b')->row_identity, $bar_a->row_identity, "Got the bar_a identity");
+    ref_is($one->by_alias('c')->row_identity, $baz->row_identity,   "Got the baz identity");
 
     my $two = $iter->next;
     isa_ok($two, ['DBIx::QuickORM::Join::Row'], "Correct row type");
-    ref_is($two->by_alias('a'), $foo_a,  "Got the foo_a reference");
-    ref_is($two->by_alias('b'), $bar_a2, "Got the bar_a2 reference");
-    ref_is($two->by_alias('c'), $baz,    "Got the baz reference");
+    ref_is($two->by_alias('a')->row_identity, $foo_a->row_identity,  "Got the foo_a identity");
+    ref_is($two->by_alias('b')->row_identity, $bar_a2->row_identity, "Got the bar_a2 identity");
+    ref_is($two->by_alias('c')->row_identity, $baz->row_identity,    "Got the baz identity");
 
     my $three = $iter->next;
     isa_ok($three, ['DBIx::QuickORM::Join::Row'], "Correct row type");
-    ref_is($three->by_alias('a'), $foo_a,  "Got the foo_a reference");
-    ref_is($three->by_alias('b'), $bar_a3, "Got the bar_a3 reference");
-    ref_is($three->by_alias('c'), $baz,    "Got the baz reference");
+    ref_is($three->by_alias('a')->row_identity, $foo_a->row_identity,  "Got the foo_a identity");
+    ref_is($three->by_alias('b')->row_identity, $bar_a3->row_identity, "Got the bar_a3 identity");
+    ref_is($three->by_alias('c')->row_identity, $baz->row_identity,    "Got the baz identity");
 
     my $four = $iter->next;
     isa_ok($four, ['DBIx::QuickORM::Join::Row'], "Correct row type");
-    ref_is($four->by_alias('a'), $foo_b, "Got the foo_b reference");
-    ref_is($four->by_alias('b'), $bar_b, "Got the bar_b reference");
+    ref_is($four->by_alias('a')->row_identity, $foo_b->row_identity, "Got the foo_b identity");
+    ref_is($four->by_alias('b')->row_identity, $bar_b->row_identity, "Got the bar_b identity");
     ok(!defined($four->by_alias('c')), "No baz reference");
 
     my $five = $iter->next;
     isa_ok($five, ['DBIx::QuickORM::Join::Row'], "Correct row type");
-    ref_is($five->by_alias('a'), $foo_c, "Got the foo_c reference");
-    ref_is($five->by_alias('b'), $bar_c, "Got the bar_c reference");
+    ref_is($five->by_alias('a')->row_identity, $foo_c->row_identity, "Got the foo_c identity");
+    ref_is($five->by_alias('b')->row_identity, $bar_c->row_identity, "Got the bar_c identity");
     ok(!defined($five->by_alias('c')), "No baz reference");
 
     ok(!$iter->next, "Got all rows");

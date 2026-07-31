@@ -86,11 +86,15 @@ was created.
 ## Retry policy
 
 Error policy and transaction replay safety are independent gates.
-`auto_retry_txn` first asks the completed transaction whether the action-body
-failure ended in a clean, confirmed rollback. It then applies policy to the
-original `txn->exception`, never the propagated aggregate or annotated string.
-A caller-supplied `retry_if` may replace category policy but cannot override
-provenance.
+`auto_retry_txn` normally asks the completed transaction whether the
+action-body failure ended in a clean, confirmed rollback, then applies policy
+to the original `txn->exception`, never the propagated aggregate or annotated
+string. A classified transaction-start failure is also eligible when no
+transaction facade exists and a follow-up alignment probe confirms that the
+database transaction never began; that caught begin exception is the policy
+candidate. If the probe fails or finds a transaction, no pre-facade replay is
+allowed. A caller-supplied `retry_if` may replace category policy but cannot
+override either provenance gate.
 
 The generic helper defaults to deadlock, serialization failure, and lock
 timeout. It excludes connection loss because an arbitrary callback may have

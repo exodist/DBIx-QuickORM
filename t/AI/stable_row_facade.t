@@ -44,7 +44,11 @@ subtest managed_identity_and_safe_views => sub {
         source  => $artists,
         fetched => {id => 1, name => 'Ada'},
     );
-    ref_is($again, $row, 'the same identity returns the stable facade');
+    ref_is(
+        $again->row_identity,
+        $row->row_identity,
+        'the same database identity returns facades over one shared Row identity',
+    );
 
     my $stored = $row->stored_data;
     $stored->{name} = 'mutated copy';

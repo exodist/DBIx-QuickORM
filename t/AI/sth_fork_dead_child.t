@@ -36,11 +36,14 @@ if (!$pid) {
 
 undef $wh;    # parent drops its own write end so the pipe can reach EOF
 
-my $sth = DBIx::QuickORM::STH::Fork->new(
-    pid        => $pid,
-    pipe       => $rh,
-    connection => bless({}, 't::FakeCon'),
-    source     => bless({}, 't::FakeSource'),
+my $source = bless({}, 't::FakeSource');
+my $sth    = DBIx::QuickORM::STH::Fork->new(
+    pid          => $pid,
+    pipe         => $rh,
+    connection   => bless({}, 't::FakeCon'),
+    source       => $source,
+    row_source   => $source,
+    row_identity => 1,
 );
 
 my $ok = eval {

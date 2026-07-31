@@ -5,6 +5,8 @@ use warnings;
 our $VERSION = '0.000029';
 
 use Carp qw/croak/;
+use Scalar::Util qw/blessed/;
+use DBIx::QuickORM::Util qw/valid_raw_primary_key/;
 
 use Role::Tiny;
 
@@ -32,8 +34,13 @@ C<only_one> policing iteration built on the required C<_next>/C<set_done>).
 
 =head1 REQUIRED METHODS
 
-C<connection>, C<source>, C<only_one>, C<got_result>, C<result>, C<ready>,
-C<done>, C<set_done>, C<clear>, C<_next>, C<row_scope>, C<row_epoch>.
+C<connection>, C<source>, C<row_source>, C<row_identity>, C<only_one>,
+C<got_result>, C<result>, C<ready>, C<done>, C<set_done>, C<clear>, C<_next>,
+C<row_scope>, C<row_epoch>.
+
+QuickORM's native statement handles also provide optional
+C<row_identity_cell> and C<row_primary_key> accessors together for a
+Row-bound query.
 
 =head1 PUBLIC METHODS
 
@@ -88,6 +95,36 @@ sub next {
     }
 
     return $row;
+}
+
+=pod
+
+=head1 PRIVATE METHODS
+
+=over 4
+
+=item $sth->_validate_row_identity_snapshot
+
+Validate the optional bound-Row identity cell and raw primary-key tuple.
+
+=back
+
+=cut
+
+sub _validate_row_identity_snapshot {
+    my $self = shift;
+
+    my $cell = $self->row_identity_cell;
+    my $key  = $self->row_primary_key;
+    croak "'row_identity_cell' and 'row_primary_key' must be provided together"
+        if defined($cell) != defined($key);
+    return unless $cell;
+
+    croak "'row_identity_cell' must be a DBIx::QuickORM::RowIdentity"
+        unless blessed($cell) && $cell->isa('DBIx::QuickORM::RowIdentity');
+    croak "'row_primary_key' must be a nonempty arrayref of defined plain scalars"
+        unless valid_raw_primary_key($key);
+    return;
 }
 
 1;

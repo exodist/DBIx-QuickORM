@@ -8,6 +8,7 @@ use Carp qw/croak/;
 use List::Util qw/zip/;
 
 use Role::Tiny;
+with 'DBIx::QuickORM::Role::RawValueFactory';
 
 =pod
 
@@ -121,8 +122,10 @@ Return a handle scoped to this row's source and row.
 =cut
 
 sub handle {
-    my $self = shift;
-    $self->connection->handle(source => $self->source, row => $self)->handle(@_);
+    my $self       = shift;
+    my $connection = $self->connection;
+    my $handle     = $connection->_new_handle(source => $self->source, row => $self)->handle(@_);
+    return $handle;
 }
 
 =pod
@@ -223,7 +226,8 @@ state first; a no-op when there is nothing pending.
 
 =item $row->delete
 
-Delete the row from storage (requires a primary key).
+Delete the row from storage (requires a primary key). Like the other write
+methods it rejects an immutable (detached) row.
 
 =back
 
@@ -246,7 +250,7 @@ sub insert {
     croak "This row is already in the database" if $self->is_stored;
     croak "This row has no data to write" unless $self->has_pending;
 
-    $self->connection->insert($self->source, $self);
+    $self->connection->_new_handle($self->source)->insert($self);
 
     return $self;
 }
@@ -262,19 +266,20 @@ sub save {
 
     return $self unless $self->has_pending;
 
-    $self->connection->update($self->source, $self);
+    $self->connection->_new_handle($self->source)->update($self);
 
     return $self;
 }
 
 sub delete {
     my $self = shift;
+    $self->_assert_mutable;
 
     $self->check_pk;
 
     croak "This row is not in the database yet" unless $self->is_stored;
 
-    $self->connection->delete($self->source, $self);
+    $self->connection->_new_handle($self->source)->delete($self);
 }
 
 ############################
@@ -348,7 +353,7 @@ sub follow {
     my $self = shift;
     my ($link) = @_;
 
-    $link = $self->source->resolve_link($link);
+    $link = $self->source->resolve_link($link, connection => $self->connection);
 
     my @pairs;
     my $pending = $self->raw_pending_fields;
@@ -376,19 +381,24 @@ sub follow {
         push @pairs => \%pair;
     }
 
-    return $self->connection->handle($link->other_table)->_with_relationship_scope(
+    my $connection = $self->connection;
+
+    # The target is addressed by name: a positional digit-only string is always
+    # a limit, so a Schema key like '2024' must travel as source => $key.
+    my $handle = $connection->_new_handle(source => $link->other_table)->_with_relationship_scope(
         row         => $self,
         link        => $link,
         pairs       => \@pairs,
         write_error => $write_error,
     );
+    return $handle;
 }
 
 sub obtain {
     my $self = shift;
     my ($link) = @_;
 
-    $link = $self->source->resolve_link($link);
+    $link = $self->source->resolve_link($link, connection => $self->connection);
     croak "The specified link does not point to a unique row" unless $link->unique;
 
     $self->follow($link)->one;
@@ -407,20 +417,23 @@ sub siblings {    # This includes the original
     my $self = shift;
     my ($link_or_fields) = @_;
 
-    croak "You must specify a link or arrayref of fields to search on" unless $link_or_fields;
+    my $have_spec = ref($link_or_fields) || (defined($link_or_fields) && length($link_or_fields));
+    croak "You must specify a link or arrayref of fields to search on" unless $have_spec;
 
     my $fields;
     if (ref($link_or_fields) eq 'ARRAY') {
         $fields = $link_or_fields;
     }
     else {
-        my $link = $self->source->resolve_link($link_or_fields);
+        my $link = $self->source->resolve_link($link_or_fields, connection => $self->connection);
         $fields = $link->local_columns;
     }
 
     $self->_require_detached_field($_) for @$fields;
-    my $where = +{map { $_ => $self->field($_) } @$fields};
-    return $self->connection->handle($self->source)->_with_equality_criteria($where);
+    my $where      = +{map { $_ => $self->field($_) } @$fields};
+    my $connection = $self->connection;
+    my $handle     = $connection->_new_handle($self->source)->_with_equality_criteria($where);
+    return $handle;
 }
 
 =pod

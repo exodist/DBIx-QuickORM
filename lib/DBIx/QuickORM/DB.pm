@@ -6,6 +6,7 @@ our $VERSION = '0.000029';
 
 use Carp qw/croak/;
 use Scalar::Util qw/blessed/;
+use DBIx::QuickORM::Util::Hooks qw/normalize_hook_list/;
 
 use Object::HashBase qw{
     <name
@@ -22,6 +23,9 @@ use Object::HashBase qw{
     <compiled
     <dialect
     <dbi_driver
+    +on_connect
+    +on_disconnect
+    +on_query
 };
 
 =pod
@@ -66,9 +70,11 @@ of building one from the DSN.
 
 =item attributes
 
-Hashref of DBI connection attributes. Sensible defaults (C<RaiseError>,
-C<PrintError>, C<AutoCommit>, C<AutoInactiveDestroy>) are filled in at
-construction, followed by any dialect defaults. Explicit values win.
+Hashref of DBI connection attributes. C<RaiseError>, C<AutoCommit>, and
+C<AutoInactiveDestroy> default on; C<PrintError> defaults off. Dialect defaults
+fill any remaining gaps, and explicit values otherwise win. QuickORM's error
+handling is exception-based, so an explicitly false C<RaiseError> is rejected
+at construction.
 
 =item db_name
 
@@ -107,6 +113,18 @@ DSN and to construct per-connection dialect instances.
 
 The DBI driver name associated with this database.
 
+=item on_connect
+
+=item on_disconnect
+
+Ordered SQL-string or coderef lifecycle hooks. A Connection runs them for
+each database handle it owns.
+
+=item on_query
+
+Ordered query-observer coderefs inherited by Connections using this database.
+These configured hooks are separate from runtime C<P()> Mixin composition.
+
 =back
 
 =head1 PUBLIC METHODS
@@ -117,9 +135,22 @@ The DBI driver name associated with this database.
 
 The database name, defaulting to C<name> when C<db_name> is unset.
 
+=item $list = $db->on_connect
+
+=item $list = $db->on_disconnect
+
+=item $list = $db->on_query
+
+The normalized hook lists, each returned as a fresh arrayref so a caller
+cannot change what later Connections inherit.
+
 =cut
 
 sub db_name { $_[0]->{+DB_NAME} // $_[0]->{+NAME} }
+
+sub on_connect    { [@{$_[0]->{+ON_CONNECT}    // []}] }
+sub on_disconnect { [@{$_[0]->{+ON_DISCONNECT} // []}] }
+sub on_query      { [@{$_[0]->{+ON_QUERY}      // []}] }
 
 =pod
 
@@ -137,9 +168,12 @@ sub init {
 
     delete $self->{+NAME} unless defined $self->{+NAME};
 
-    $self->{+ATTRIBUTES}                        //= {};
+    $self->{+ATTRIBUTES} //= {};
+    croak "DBIx::QuickORM requires DBI's RaiseError attribute; non-raising connections are unsupported"
+        if defined($self->{+ATTRIBUTES}->{RaiseError}) && !$self->{+ATTRIBUTES}->{RaiseError};
+
     $self->{+ATTRIBUTES}->{RaiseError}          //= 1;
-    $self->{+ATTRIBUTES}->{PrintError}          //= 1;
+    $self->{+ATTRIBUTES}->{PrintError}          //= 0;
     $self->{+ATTRIBUTES}->{AutoCommit}          //= 1;
     $self->{+ATTRIBUTES}->{AutoInactiveDestroy} //= 1;
 
@@ -147,6 +181,10 @@ sub init {
     $self->{+ATTRIBUTES}->{$_} //= $dialect_attributes->{$_} for keys %$dialect_attributes;
 
     croak "Cannot provide both a socket and a host" if $self->{+SOCKET} && $self->{+HOST};
+
+    $self->{+ON_CONNECT}    = normalize_hook_list(on_connect    => $self->{+ON_CONNECT},    allow_sql => 1);
+    $self->{+ON_DISCONNECT} = normalize_hook_list(on_disconnect => $self->{+ON_DISCONNECT}, allow_sql => 1);
+    $self->{+ON_QUERY}      = normalize_hook_list(on_query      => $self->{+ON_QUERY});
 }
 
 =pod
@@ -182,8 +220,17 @@ sub dsn {
 
 Returns a new DBI handle, using the C<connect> callback when present or
 C<< DBI->connect >> with the resolved DSN and credentials otherwise. Croaks if
-the connection attempt throws or fails to produce a handle (possible when
-C<RaiseError> is disabled or the callback misbehaves).
+the connection attempt throws, fails to produce a handle, or a callback
+produces a non-raising handle.
+
+This method returns a raw configured DBI handle; it never runs connection
+lifecycle hooks itself. Hooks run only once a L<DBIx::QuickORM::Connection>
+has adopted the handle: a primary or replacement handle sees them after that
+Connection has built its dialect and so performed the dialect's session setup,
+while private aside and fork-child handles run no per-handle dialect setup but
+their hook context carries a hook-scoped dialect clone bound to that handle.
+Dialect-detection probes and C<< $con->aside_dbh >> handles run no hooks at
+all.
 
 =back
 
@@ -214,6 +261,9 @@ sub new_dbh {
         croak "Could not connect to the database: $reason";
     }
 
+    croak "DBIx::QuickORM requires DBI's RaiseError attribute; non-raising connections are unsupported"
+        if $self->{+CONNECT} && defined($dbh->{RaiseError}) && !$dbh->{RaiseError};
+
     # A connect callback returns its own handle, so the attributes the DSN path
     # passes to DBI->connect never reach it. Enforce the same attributes here
     # (RaiseError, so the eval-based error handling throughout the codebase
@@ -222,6 +272,9 @@ sub new_dbh {
     # every defined attribute onto the handle. Harmless on the DSN path, which
     # already has them.
     $dbh->{$_} = $attrs->{$_} for grep { defined $attrs->{$_} } keys %$attrs;
+
+    croak "DBIx::QuickORM requires DBI's RaiseError attribute; non-raising connections are unsupported"
+        unless $dbh->{RaiseError};
 
     return $dbh;
 }

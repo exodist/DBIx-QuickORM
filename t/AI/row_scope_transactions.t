@@ -39,7 +39,7 @@ sub disk_value {
     return $value;
 }
 
-subtest root_scope_queries_and_reuses_facade => sub {
+subtest root_scope_queries_and_reuses_identity => sub {
     my ($connection, $items, $dsn) = fixture();
     my $row = $items->by_id(1);
 
@@ -49,7 +49,11 @@ subtest root_scope_queries_and_reuses_facade => sub {
 
     $connection->txn(sub {
         is($row->field('name'), 'Augusta', 'first root use observes the database instead of copying base data');
-        ref_is($items->by_id(1), $row, 'the transaction view keeps the same facade');
+        ref_is(
+            $items->by_id(1)->row_identity,
+            $row->row_identity,
+            'the transaction view keeps the same Row identity',
+        );
         is($row->stored_data, {id => 1, name => 'Augusta', note => 'first'}, 'root observation is complete');
     });
 
@@ -514,7 +518,11 @@ subtest child_state_wins_over_ancestor_iterator => sub {
         my $iterator = $items->where({id => 1})->iterator;
         $connection->txn(sub {
             $row->update({name => 'child wins'});
-            ref_is($iterator->next, $row, 'ancestor iterator materializes the same stable facade');
+            ref_is(
+                $iterator->next->row_identity,
+                $row->row_identity,
+                'ancestor iterator materializes the same canonical Row identity',
+            );
         });
         is($row->field('name'), 'child wins', 'child merge replaces the older ancestor observation');
     });
@@ -532,7 +540,11 @@ subtest delete_then_insert_same_identity => sub {
     });
 
     ok(!$old->is_valid, 'deleted facade remains invalid');
-    ref_is($items->by_id(1), $new, 'replacement owns the committed identity');
+    ref_is(
+        $items->by_id(1)->row_identity,
+        $new->row_identity,
+        'replacement owns the committed identity',
+    );
     is($new->field('name'), 'replacement', 'replacement data survives commit');
 };
 

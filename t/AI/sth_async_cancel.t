@@ -32,13 +32,16 @@ require DBIx::QuickORM::Dialect;
 
 my $con          = t::AsyncCon->new;
 my $ran_on_ready = 0;
+my $source       = bless({}, 't::Src');
 
 my $sth = DBIx::QuickORM::STH::Async->new(
-    connection => $con,
-    source     => bless({}, 't::Src'),
-    sth        => bless({}, 't::Sth'),
-    dbh        => bless({}, 't::Dbh'),
-    on_ready   => sub { $ran_on_ready++; return },
+    connection   => $con,
+    source       => $source,
+    row_source   => $source,
+    row_identity => 1,
+    sth          => bless({}, 't::Sth'),
+    dbh          => bless({}, 't::Dbh'),
+    on_ready     => sub { $ran_on_ready++; return },
 );
 
 ok(lives { $sth->cancel }, "cancel() does not run async_result on the cancelled query")

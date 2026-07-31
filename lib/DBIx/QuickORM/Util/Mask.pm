@@ -12,6 +12,7 @@ $Carp::Internal{(__PACKAGE__)}++;
 use constant STR          => 0;
 use constant GEN          => 1;
 use constant INFLATED_REF => 2;
+use constant CLASS        => 3;
 
 use overload(
     fallback => 1,
@@ -50,17 +51,25 @@ generator, so printing a value is always cheap.
 The real object lives inside the generator closure, never in a visible slot,
 so it stays hidden from dumps even after it has been built.
 
+An optional C<class> names the exact class the generator will return. When it
+is given and that class is loaded, C<isa> is answered from the class alone -
+true or false - so a type check never forces a build. Declare it only when the
+generator's return class is known exactly; without it (or before the class is
+loaded) C<isa> falls back to building and asking the object.
+
 =head1 SYNOPSIS
 
     use DBIx::QuickORM::Util::Mask;
 
     my $mask = DBIx::QuickORM::Util::Mask->new(
-        string    => "2026-05-24 12:00:00",   # what it stringifies to
-        generator => sub { expensive_parse(...) },
+        string     => "2026-05-24 12:00:00",   # what it stringifies to
+        generator  => sub { expensive_parse(...) },
+        class      => 'DateTime',              # optional, what the generator returns
         mask_class => 'My::Subclass',          # optional, defaults to this class
     );
 
     print "$mask";        # the display string, nothing is built
+    $mask->isa('DateTime');  # true, still nothing is built
     $mask->some_method;   # builds the object (once) and delegates
 
 =cut
@@ -75,6 +84,8 @@ sub new {
 
     my $mask_class = $params{mask_class} // $class;
 
+    croak "'class' must be a class name" if defined($params{class}) && ref($params{class});
+
     # Memoize inside the closure so the built object never lives in a visible
     # slot (keeps it out of dumps even after inflation). INFLATED_REF points at
     # the same lexical flag so callers can peek without forcing a build.
@@ -85,18 +96,61 @@ sub new {
         $obj;
     };
 
-    return bless(["$params{string}", $gen, \$built], $mask_class);
+    return bless(["$params{string}", $gen, \$built, $params{class}], $mask_class);
 }
+
+=pod
+
+=head1 PUBLIC METHODS
+
+=over 4
+
+=item $obj = $mask->qorm_unmask
+
+The wrapped object, building it on first use.
+
+=item $string = $mask->qorm_mask_string
+
+The display string, never building anything.
+
+=item $bool = $mask->qorm_mask_inflated
+
+True once the wrapped object has been built.
+
+=item $class = $mask->qorm_mask_class
+
+The declared class of the wrapped object, or undef when none was declared.
+
+=item $bool = $mask->isa($class)
+
+=item $sub = $mask->can($method)
+
+Report the mask's own class and methods first, then the wrapped object's.
+C<can> returns a delegating coderef for a method only the wrapped object has.
+
+=back
+
+=cut
 
 sub qorm_unmask        { $_[0]->[GEN]->() }
 sub qorm_mask_string   { $_[0]->[STR] }
 sub qorm_mask_inflated { ${$_[0]->[INFLATED_REF]} ? 1 : 0 }
+sub qorm_mask_class    { $_[0]->[CLASS] }
 
 sub isa {
     my $self = shift;
 
     return 1 if $self->UNIVERSAL::isa(@_);
     return 0 unless blessed($self);
+
+    # A declared wrapped class answers either way without running the
+    # generator; that is the whole point of declaring it. Perl answers false
+    # for every question about a class whose package does not exist yet,
+    # including its own name, so an unloaded declared class cannot answer and
+    # the build path takes over.
+    if (my $class = $self->[CLASS]) {
+        return $class->isa(@_) ? 1 : 0 if $class->isa($class);
+    }
 
     my $obj = $self->qorm_unmask // return 0;
     return $obj->isa(@_);

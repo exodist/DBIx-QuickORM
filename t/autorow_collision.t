@@ -25,8 +25,8 @@ sub check_both_directions {
         }
     );
 
-    ref_is($msg->sender,    $alice, "forward accessor 'sender' returns the sender");
-    ref_is($msg->recipient, $bob,   "forward accessor 'recipient' returns the recipient");
+    ref_is($msg->sender->row_identity,    $alice->row_identity, "forward accessor 'sender' returns the sender");
+    ref_is($msg->recipient->row_identity, $bob->row_identity,   "forward accessor 'recipient' returns the recipient");
 
     is([map { $_->field('body') } $alice->sender_messages->all], ['hi'], "reverse accessor 'sender_messages' finds sent messages");
     is([$bob->sender_messages->all],                             [],     "bob is only a recipient, sent nothing");
@@ -40,11 +40,11 @@ sub check_defaults_preserved {
 
     my $carol = $con->insert(users => {name => 'carol'});
     my $team  = $con->insert(team  => {name => 'red', owner_id => $carol->field('user_id')});
-    ref_is($team->users, $carol, "single FK keeps its default 'users' accessor");
+    ref_is($team->users->row_identity, $carol->row_identity, "single FK keeps its default 'users' accessor");
 
     my $root  = $con->insert(node => {name => 'root'});
     my $child = $con->insert(node => {name => 'child', parent_id => $root->field('node_id')});
-    ref_is($child->node, $root, "self-ref forward 'node' accessor returns the parent");
+    ref_is($child->node->row_identity, $root->row_identity, "self-ref forward 'node' accessor returns the parent");
     is([map { $_->field('name') } $root->nodes->all], ['child'], "self-ref reverse 'nodes' accessor returns children");
 }
 

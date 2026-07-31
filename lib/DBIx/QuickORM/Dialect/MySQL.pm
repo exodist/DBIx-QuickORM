@@ -20,7 +20,6 @@ use parent 'DBIx::QuickORM::Dialect';
 use Object::HashBase qw{
     +dbi_driver
     +db_vendor
-    +all_triggers
 };
 
 =pod
@@ -123,9 +122,16 @@ sub cas_count_reliable {
 
 Returns C<'MySQL'>.
 
+=item $how = $dialect->supports_writable_views
+
+Returns C<'native'>. The MySQL family writes through a simple view without
+help; the server decides which views qualify.
+
 =cut
 
 sub dialect_name { 'MySQL' }
+
+sub supports_writable_views { 'native' }
 
 =pod
 
@@ -429,6 +435,10 @@ sub upsert_noop_assignment {
 
 =over 4
 
+=item $catalog = $dialect->table_catalog_from_db(%params)
+
+Enumerate tables and views visible in the configured database.
+
 =item $tables = $dialect->build_tables_from_db(%params)
 
 =item ($pk, $unique, $links) = $dialect->build_table_keys_from_db($table, %params)
@@ -445,27 +455,45 @@ each piece of metadata is built.
 
 =cut
 
-my %TABLE_TYPES = (
-    'BASE TABLE' => 'DBIx::QuickORM::Schema::Table',
-    'VIEW'       => 'DBIx::QuickORM::Schema::View',
-    'TEMPORARY'  => 'DBIx::QuickORM::Schema::Table',
+# information_schema.tables.table_type mapped to the normalized catalog
+# vocabulary plus the temporariness it implies.
+my %CATALOG_TYPES = (
+    'BASE TABLE' => {type => 'table', is_temp => 0},
+    'VIEW'       => {type => 'view',  is_temp => 0},
+    'TEMPORARY'  => {type => 'table', is_temp => 1},
 );
 
-my %TEMP_TYPES = (
-    'BASE TABLE' => 0,
-    'VIEW'       => 0,
-    'TEMPORARY'  => 1,
-);
+sub table_catalog_from_db {
+    my $self = shift;
+
+    my $sth = $self->{+DBH}->prepare(
+        'SELECT table_name, table_type FROM information_schema.tables WHERE table_schema = ?',
+    );
+    $sth->execute($self->{+DB_NAME});
+
+    my @catalog;
+    while (my ($name, $type) = $sth->fetchrow_array) {
+        my $facts = $CATALOG_TYPES{$type} // {type => 'table', is_temp => 0};
+        push @catalog => {
+            db_name => $name,
+            type    => $facts->{type},
+            is_temp => $facts->{is_temp},
+        };
+    }
+    return \@catalog;
+}
+
+sub clear_schema_cache {
+    my $self = shift;
+    delete $self->{+ALL_TRIGGERS};
+    return;
+}
 
 sub build_tables_from_db {
     my $self   = shift;
     my %params = @_;
 
-    my $dbh = $self->{+DBH};
-
-    my $sth = $dbh->prepare('SELECT table_name, table_type FROM information_schema.tables WHERE table_schema = ?');
-    $sth->execute($self->{+DB_NAME});
-    my @table_list = @{$sth->fetchall_arrayref};
+    my $table_list = $self->_table_catalog_for_build(%params);
 
     # Sweep all columns, indexes, and constraints for the database in one query
     # each, grouped by table, rather than a query-per-table. The per-table
@@ -476,15 +504,16 @@ sub build_tables_from_db {
 
     my %tables;
 
-    for my $row (@table_list) {
-        my ($tname, $type) = @$row;
+    for my $row (@$table_list) {
+        my $tname = $row->{db_name};
+        my $type  = $row->{type};
         next if $params{autofill}->skip(table => $tname);
 
-        my $table = {name => $tname, db_name => $tname, is_temp => $TEMP_TYPES{$type} // 0};
-        my $class = $TABLE_TYPES{$type} // 'DBIx::QuickORM::Schema::Table';
+        my $table = {name => $tname, db_name => $tname, is_temp => $row->{is_temp}};
+        my $class = $self->_relation_class_for_type($type);
         $params{autofill}->hook(pre_table => {table => $table, class => \$class});
 
-        $table->{columns} = $self->build_columns_from_db($tname, %params, column_rows => $all_columns->{$tname} // []);
+        $table->{columns} = $self->build_columns_from_db($tname, %params, relation_class => $class, column_rows => $all_columns->{$tname} // []);
         $params{autofill}->hook(columns => {columns => $table->{columns}, table => $table});
 
         $table->{indexes} = $self->build_indexes_from_db($tname, %params, index_rows => $all_indexes->{$tname} // []);
@@ -547,7 +576,7 @@ sub build_columns_from_db {
     my $self = shift;
     my ($table, %params) = @_;
 
-    croak "A table name is required" unless $table;
+    croak "A table name is required" unless defined($table) && length($table);
 
     my $rows = $params{column_rows} // $self->_query_columns($table);
 
@@ -579,8 +608,9 @@ sub build_columns_from_db {
 
         $col->{volatile} //= 1 if $self->column_is_volatile_by_metadata(
             $col,
-            default   => $res->{COLUMN_DEFAULT},
-            on_update => ($res->{EXTRA} && $res->{EXTRA} =~ m/\bon update\b/i) ? 1 : 0,
+            default        => $res->{COLUMN_DEFAULT},
+            on_update      => ($res->{EXTRA} && $res->{EXTRA} =~ m/\bon update\b/i) ? 1 : 0,
+            relation_class => $params{relation_class},
         );
 
         $col->{affinity} //= affinity_from_type($res->{DATA_TYPE});
@@ -716,7 +746,7 @@ sub _all_triggers {
          WHERE trigger_schema = ?
     SQL
 
-    my $rows = eval { $self->dbh->selectall_arrayref($sql, {Slice => {}}, $self->{+DB_NAME}) } || [];
+    my $rows = $self->_query_trigger_catalog($sql, $self->{+DB_NAME});
     for my $r (@$rows) {
         next unless defined $r->{tbl};
         push @{$map{$r->{tbl}}} => {event => $r->{event}, body => $r->{body}};

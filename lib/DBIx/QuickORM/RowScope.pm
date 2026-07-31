@@ -9,7 +9,9 @@ use Hash::Util::FieldHash qw/fieldhash/;
 use Scalar::Util qw/blessed refaddr weaken/;
 
 use DBIx::QuickORM::IdentityMap;
+use DBIx::QuickORM::RowIdentity ();
 use DBIx::QuickORM::RowState;
+use DBIx::QuickORM::Util qw/valid_raw_primary_key/;
 
 use Object::HashBase qw{
     +connection
@@ -28,6 +30,7 @@ use Object::HashBase qw{
     +rollback_only
     +work_started
     +savepoint
+    <loaded_sources
     +invalidations
     +invalidated_sources
     +invalidated_keys
@@ -46,10 +49,10 @@ DBIx::QuickORM::RowScope - Row identity and state at one transaction level.
 
 =head1 DESCRIPTION
 
-A RowScope owns one level of a connection's row identity and mutable RowState.
-The connection strongly owns the active scope stack; parent links, row
-facades, and identity entries are weak. Full state remains alive only while
-its facade does.
+A RowScope owns one level of a connection's RowIdentity cells and mutable
+RowState. The connection strongly owns the active scope stack; parent links,
+lineage indexes, and identity entries are weak. Full state remains alive only
+while its identity cell does.
 
 Child state is independent. Before database success, C<prepare_merge> validates
 and captures an exact merge plan. After success, C<finish_commit> applies the
@@ -93,7 +96,7 @@ Connection epoch to which the scope belongs.
 
 =item dedup
 
-Whether database identities resolve to one live facade.
+Whether database identities resolve to one live RowIdentity cell.
 
 =item cache
 
@@ -113,7 +116,7 @@ Scope-local L<DBIx::QuickORM::IdentityMap>.
 
 =item rows
 
-Weak lineage-to-facade index used to enumerate live scoped state.
+Weak lineage-to-RowIdentity index used to enumerate live scoped state.
 
 =item row_operations
 
@@ -134,6 +137,11 @@ True after database work occurs inside the scope.
 =item savepoint
 
 Database savepoint name for a real savepoint scope.
+
+=item loaded_sources
+
+Connection-local schema sources introduced by this scope, keyed by ORM name
+with C<explicit> or C<traversal> completion policy.
 
 =item invalidations
 
@@ -193,6 +201,7 @@ sub init {
     $self->{+ROWS}                = {};
     $self->{+ROW_OPERATIONS}      = 0;
     $self->{+EFFECTS}             = [];
+    $self->{+LOADED_SOURCES}      = {};
     $self->{+INVALIDATIONS}       = [];
     $self->{+INVALIDATED_SOURCES} = {};
     $self->{+INVALIDATED_KEYS}    = {};
@@ -335,6 +344,7 @@ deduplication disabled it returns the row without indexing it.
 sub register_identity {
     my $self = shift;
     my ($source, $primary_key, $row) = @_;
+    $row = $self->_identity_cell($row);
     $self->assert_active;
     return $row unless $self->{+DEDUP};
 
@@ -359,6 +369,7 @@ Hides an identity in this scope and records the parent effect.
 sub tombstone_identity {
     my $self = shift;
     my ($source, $primary_key, $row) = @_;
+    $row = $self->_identity_cell($row) if $row;
     $self->assert_active;
     return 1 unless $self->{+DEDUP};
 
@@ -380,6 +391,7 @@ Moves a scope-local identity and records one compact rekey effect.
 sub move_identity {
     my $self = shift;
     my ($source, $old_primary_key, $new_primary_key, $row) = @_;
+    $row = $self->_identity_cell($row);
     $self->assert_active;
     return $row unless $self->{+DEDUP};
 
@@ -399,25 +411,26 @@ sub move_identity {
 
 =pod
 
-=item $state = $scope->install_state($row, $lineage, $state)
+=item $state = $scope->install_state($cell, $lineage, $state)
 
-Associates state with a facade and lineage. The scope retains the facade
-weakly; the facade's collection releases the state automatically.
+Associates state with an identity cell and lineage. The scope retains the cell
+weakly; the cell's collection releases the state automatically.
 
 =cut
 
 sub install_state {
     my $self = shift;
     my ($row, $lineage, $state) = @_;
+    $row = $self->_identity_cell($row);
     $self->assert_active;
-    croak "A blessed row facade is required"        unless blessed($row);
     croak "A scalar lineage identifier is required" unless defined($lineage) && !ref($lineage);
     croak "State must be a DBIx::QuickORM::RowState"
         unless blessed($state) && $state->isa('DBIx::QuickORM::RowState');
     croak "State belongs to another connection" unless $state->connection == $self->{+CONNECTION};
 
     my $current = $self->{+ROWS}->{$lineage};
-    croak "Lineage '$lineage' belongs to another live facade" if $current && $current != $row;
+    croak "Lineage '$lineage' belongs to another live Row identity cell"
+        if $current && $current != $row;
 
     $ROW_STATES{$row}->{$self->{+ID}} = $state;
     $self->{+ROWS}->{$lineage} = $row;
@@ -436,13 +449,66 @@ Return live state already materialized in this scope.
 
 =cut
 
-sub state_for { $_[0]->active && $ROW_STATES{$_[1]} ? $ROW_STATES{$_[1]}->{$_[0]->{+ID}} : undef }
+sub state_for {
+    my $self = shift;
+    my ($candidate) = @_;
+    return undef unless $self->active;
+    my $cell = $self->_identity_cell($candidate);
+    return $ROW_STATES{$cell} ? $ROW_STATES{$cell}->{$self->{+ID}} : undef;
+}
 
 sub state_for_lineage {
     my $self      = shift;
     my ($lineage) = @_;
     my $row       = $self->{+ROWS}->{$lineage} or return undef;
     return $self->state_for($row);
+}
+
+=pod
+
+=item $state = $scope->visible_state_for($row)
+
+Return state materialized in this scope or its nearest visible ancestor.
+An invalidation in an intervening scope hides ancestor state.
+
+=cut
+
+sub visible_state_for {
+    my $self = shift;
+    my ($row) = @_;
+    $row = $self->_identity_cell($row);
+
+    my $state = $self->state_for($row);
+    return $state if $state;
+
+    for (my $ancestor = $self->{+PARENT}; $ancestor; $ancestor = $ancestor->{+PARENT}) {
+        $state = $ancestor->state_for($row) or next;
+        for (my $barrier = $self; $barrier && $barrier != $ancestor; $barrier = $barrier->{+PARENT}) {
+            return undef if $barrier->_invalidates_state($state);
+        }
+        return $state;
+    }
+    return undef;
+}
+
+=pod
+
+=item $state = $scope->recoverable_state_for($row)
+
+Return valid state suitable for re-querying a Row in this scope. Current
+invalid state is a barrier. When this scope has no state, the nearest valid
+ancestor may supply the established identity even when a nearer ancestor has
+an invalid observation.
+
+=cut
+
+sub recoverable_state_for {
+    my $self = shift;
+    my ($row) = @_;
+
+    my $state = $self->state_for($row);
+    return $state->valid ? $state : undef if $state;
+    return $self->closest_ancestor_state($row, valid => 1);
 }
 
 =pod
@@ -457,6 +523,7 @@ when the parent has not materialized the lineage.
 sub inherit_state {
     my $self = shift;
     my ($row, $lineage) = @_;
+    $row = $self->_identity_cell($row);
     $self->assert_active;
     my $parent = $self->{+PARENT} or croak "The base RowScope cannot inherit state";
     my $state;
@@ -486,6 +553,7 @@ invalidated states.
 sub closest_ancestor_state {
     my $self = shift;
     my ($row, %params) = @_;
+    $row = $self->_identity_cell($row);
     for (my $scope = $self->{+PARENT}; $scope; $scope = $scope->{+PARENT}) {
         my $state = $scope->state_for($row);
         next          if $state && $params{valid} && !$state->valid;
@@ -502,8 +570,12 @@ sub closest_ancestor_state {
 
 =item $scope->invalidate_all($reason)
 
+=item $scope->retire_source($source, $reason)
+
 Invalidate cached state at source, key, or scope-wide granularity. Child
 invalidations shadow ancestors and reach the parent only after commit.
+C<retire_source> is structural instead: it invalidates local retained Rows
+and purges identity state without recording a scoped effect.
 
 =cut
 
@@ -522,6 +594,7 @@ sub invalidate_source {
 sub invalidate_key {
     my $self = shift;
     my ($source, $primary_key, $reason, $row) = @_;
+    $row = $self->_identity_cell($row) if $row;
     $self->assert_active;
     $reason //= 'row cache invalidated';
 
@@ -560,6 +633,30 @@ sub invalidate_all {
     return;
 }
 
+sub retire_source {
+    my $self = shift;
+    my ($source, $reason) = @_;
+    return unless $self->active;
+    $reason //= 'source metadata retired';
+
+    # Structural retirement must finish even when this scope is rollback-only.
+    # Do not use tombstone_identity(), whose ordinary transaction mutation
+    # contract rejects rollback-only scopes; purge_source() below removes every
+    # identity entry for the retired source in one non-scoped operation.
+    for my $row (values %{$self->{+ROWS}}) {
+        next unless $row;
+        my $state = $self->state_for($row) or next;
+        next unless $state->source == $source;
+        $state->invalidate($reason);
+    }
+
+    $self->{+IDENTITY_MAP}->purge_source($source);
+    delete $self->{+INVALIDATED_SOURCES}->{refaddr($source)};
+    @{$self->{+EFFECTS}}       = grep { !$_->{source} || $_->{source} != $source } @{$self->{+EFFECTS}};
+    @{$self->{+INVALIDATIONS}} = grep { !$_->{source} || $_->{source} != $source } @{$self->{+INVALIDATIONS}};
+    return;
+}
+
 =pod
 
 =item $plan = $scope->prepare_merge
@@ -580,7 +677,7 @@ sub prepare_merge {
         my $row        = $self->{+ROWS}->{$lineage} or next;
         my $state      = $self->state_for($row)     or next;
         my $parent_row = $parent->{+ROWS}->{$lineage};
-        croak "Parent lineage '$lineage' belongs to another live facade"
+        croak "Parent lineage '$lineage' belongs to another live Row identity cell"
             if $parent_row && $parent_row != $row;
         my $parent_state = $parent->state_for($row);
         croak "Child state source differs from its parent state"
@@ -642,7 +739,7 @@ sub finish_commit {
     if ($parent->{+PARENT}) {
         for my $effect (@{$plan->{effects}}) {
             # Invalidation replay may record the same key first. Keep this
-            # ordered facade-specific effect so a later install is not revived.
+            # ordered identity-specific effect so a later install is not revived.
             $parent->_record_effect(
                 $effect->{operation},
                 $effect->{source},
@@ -695,12 +792,21 @@ sub finish_unknown {
 
 =over 4
 
+=item $cell = $scope->_identity_cell($candidate)
+
+Normalize a Row facade or RowIdentity cell to the canonical cell.
+
 =item $scope->_hide_identity($source, \@raw_primary_key, $row)
 
 Hides an ancestor identity in a child scope. A base scope has no ancestor to
 hide, so it removes the local identity without retaining a tombstone.
 
 =cut
+
+sub _identity_cell {
+    my $self = shift;
+    return DBIx::QuickORM::RowIdentity->coerce(@_);
+}
 
 sub _hide_identity {
     my $self = shift;
@@ -737,7 +843,7 @@ sub _validate_parent {
 
 =item $scope->_record_effect($operation, $source, $old_key, $new_key, $row)
 
-Stores a compact identity effect with a weak facade reference.
+Stores a compact identity effect with a weak RowIdentity reference.
 
 =cut
 
@@ -851,17 +957,17 @@ sub _state_primary_key {
 
     my @primary_key;
     for my $field (@$fields) {
-        return undef unless exists($stored->{$field}) && defined($stored->{$field}) && !ref($stored->{$field});
+        return undef unless exists $stored->{$field};
         push @primary_key => $stored->{$field};
     }
-    return \@primary_key;
+    return valid_raw_primary_key(\@primary_key) ? \@primary_key : undef;
 }
 
 =pod
 
 =item $effect = $scope->_copy_effect($effect)
 
-Copies an identity effect and pins its still-live facade through merge.
+Copies an identity effect and pins its still-live RowIdentity through merge.
 
 =cut
 
@@ -924,7 +1030,7 @@ sub _prepare_identity_plan {
     my %claims;
     for my $claim (values %final_by_row) {
         my $current = $claims{$claim->{id}};
-        croak "Different live row facades would have the same database identity after commit"
+        croak "Different live Row identity cells would have the same database identity after commit"
             if $current && $current->{row} != $claim->{row};
         $claims{$claim->{id}} = $claim;
     }

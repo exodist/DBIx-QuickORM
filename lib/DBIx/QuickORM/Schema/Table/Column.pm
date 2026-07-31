@@ -10,6 +10,10 @@ use DBIx::QuickORM::Affinity qw{
     validate_affinity
     affinity_from_type
 };
+use DBIx::QuickORM::Util qw/load_class validate_declared_name/;
+use DBIx::QuickORM::Util::Type qw/assert_column_type/;
+use Scalar::Util qw/blessed/;
+use Role::Tiny ();
 
 use Object::HashBase qw{
     +name
@@ -125,15 +129,34 @@ sub db_name { $_[0]->{+DB_NAME} //= $_[0]->{+NAME} }
 sub init {
     my $self = shift;
 
+    my $debug = $self->{+CREATED} ? " (defined in $self->{+CREATED})" : "";
+
+    # Validate what the caller supplied before the two names default from each
+    # other, so an invalid 'db_name' is not copied into 'name' and reported
+    # against an attribute the caller never set.
+    validate_declared_name($self->{+NAME}, 'name', $debug)
+        if defined($self->{+NAME}) || !defined($self->{+DB_NAME});
+    validate_declared_name($self->{+DB_NAME}, 'db_name', $debug) if defined $self->{+DB_NAME};
+
     $self->{+DB_NAME} //= $self->{+NAME};
     $self->{+NAME}    //= $self->{+DB_NAME};
 
-    my $debug = $self->{+CREATED} ? " (defined in $self->{+CREATED})" : "";
-
-    croak "A 'name' is a required${debug}"           unless $self->{+NAME};
     croak "Column must have an order number${debug}" unless $self->{+ORDER};
     croak "'$self->{+AFFINITY}' is not a valid affinity${debug}"
         if $self->{+AFFINITY} && !validate_affinity($self->{+AFFINITY});
+
+    return unless defined $self->{+TYPE};
+    return if ref($self->{+TYPE}) eq 'SCALAR';
+
+    my $type = $self->{+TYPE};
+    croak "'$type' is not a valid column type${debug}" if ref($type) && !blessed($type);
+
+    unless (Role::Tiny::does_role($type, 'DBIx::QuickORM::Role::Type')) {
+        $type = load_class($type, 'DBIx::QuickORM::Type')
+            or croak "Could not load column type '$self->{+TYPE}'${debug}: $@";
+    }
+
+    $self->{+TYPE} = assert_column_type($type, "Column type '$type'");
 }
 
 =pod
@@ -190,9 +213,10 @@ sub affinity {
 
 =item $col->clear_volatile
 
-Set or clear the column's volatile flag. Used by schema introspection (e.g. to
-flag a column a trigger modifies, or to clear an inherited flag from a view
-column, which is never written through).
+Set or clear the column's volatile flag. Schema introspection marks a column it
+sees a trigger modify; a C<column> or C<table> autofill hook, which receives the
+constructed objects, can clear a mark when it knows better than what
+introspection derived.
 
 =cut
 
@@ -230,6 +254,29 @@ sub clone {
     my %params = @_;
 
     return ref($self)->new(%$self, %params);
+}
+
+=pod
+
+=head1 PRIVATE METHODS
+
+=over 4
+
+=item $affinity_or_undef = $col->_projection_affinity($dialect)
+
+Return affinity metadata when the column has enough information to provide
+it. Projection shape remains usable when an application-created column omits
+both affinity and type metadata.
+
+=back
+
+=cut
+
+sub _projection_affinity {
+    my $self = shift;
+    return $self->{+AFFINITY} if defined $self->{+AFFINITY};
+    return undef unless defined $self->{+TYPE};
+    return $self->affinity(@_);
 }
 
 1;

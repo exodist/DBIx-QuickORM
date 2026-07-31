@@ -70,6 +70,18 @@ package Local::Txn::Error {
     sub new { bless {name => $_[1]}, $_[0] }
 }
 
+package Local::Txn::FalseError {
+    use overload 'bool' => sub { 0 }, '""' => sub { 'schema cleanup exploded (false)' }, fallback => 1;
+
+    sub new { bless {}, $_[0] }
+}
+
+package Local::Txn::UnprintableError {
+    use overload '""' => sub { die "this exception cannot be stringified\n" }, fallback => 0;
+
+    sub new { bless {}, $_[0] }
+}
+
 my $dir = tempdir(CLEANUP => 1);
 my $dsn = "dbi:SQLite:dbname=$dir/transactions.sqlite";
 
@@ -146,6 +158,37 @@ subtest begin_and_savepoint_operations => sub {
     is($error->operation,               'rollback_savepoint',                           'failed savepoint rollback is aggregate primary');
     is($error->outcome,                 'unknown',                                      'failed savepoint rollback records unknown outcome');
     is(error_addresses($inner->errors), [refaddr($body), refaddr($error->errors->[1])], 'savepoint errors remain chronological');
+};
+
+subtest failed_begin_state_probe_is_reported => sub {
+    my $connection      = connection();
+    my $original_in_txn = Local::Txn::Dialect->can('in_txn');
+    my $begin_attempted = 0;
+    my ($error, $warnings);
+    {
+        no warnings qw/redefine once/;
+        local *Local::Txn::Dialect::start_txn = sub {
+            $begin_attempted = 1;
+            die "database is locked\n";
+        };
+        local *Local::Txn::Dialect::in_txn = sub {
+            my $self = shift;
+            die "transaction state probe sentinel\n" if $begin_attempted;
+            return $original_in_txn->($self, @_);
+        };
+        $warnings = warnings {
+            $error = dies {
+                $connection->txn(sub { })
+            };
+        };
+    }
+
+    isa_ok($error, ['DBIx::QuickORM::Exception::DB']);
+    like($error, qr/database is locked/, 'the original begin failure still surfaces');
+    unlike($error, qr/transaction state probe sentinel/, 'the probe failure does not replace the begin failure');
+    ok(!$error->transaction_never_began, 'an inconclusive probe does not mark the transaction as never begun');
+    is(scalar(@$warnings), 1, 'the discarded state-probe failure is reported once');
+    like($warnings->[0], qr/Failed to determine whether the database transaction began.*transaction state probe sentinel/, 'the warning retains the probe failure');
 };
 
 subtest root_boundary_and_recovery_failures => sub {
@@ -234,6 +277,73 @@ subtest body_and_callback_identity => sub {
     is(error_addresses($txn->errors), [refaddr($success), refaddr($durable)], 'committed transaction exposes callback errors');
 };
 
+subtest confirmed_outcome_schema_cleanup_failure => sub {
+    my $connection = connection();
+    my $txn;
+    my $error;
+    {
+        no warnings 'redefine';
+        local *DBIx::QuickORM::Connection::_schema_txn_outcome = sub {
+            die "schema cleanup exploded\n";
+        };
+        $error = dies {
+            $connection->txn(
+                action => sub {
+                    $txn = shift;
+                    $connection->handle('widgets')->insert(
+                        {
+                            widget_id => 850,
+                            name      => 'committed before cleanup failure',
+                        },
+                    );
+                },
+            );
+        };
+    }
+    like($error, qr/schema cleanup exploded/, 'post-commit schema cleanup failure is reported exactly');
+    ok($txn->committed, 'schema cleanup failure does not rewrite the confirmed transaction state');
+    is($txn->result, 1, 'the confirmed database outcome is still reported');
+    is(
+        $connection->handle('widgets')->where({widget_id => 850})->count,
+        1,
+        'the committed write remains visible after schema cleanup reports failure',
+    );
+};
+
+subtest unusable_schema_cleanup_exception_values => sub {
+    for my $case (['false', 861, Local::Txn::FalseError->new], ['unstringifiable', 862, Local::Txn::UnprintableError->new]) {
+        my ($label, $id, $thrown) = @$case;
+        my $connection = connection();
+        my ($txn, $ok, $error);
+        {
+            no warnings 'redefine';
+            local *DBIx::QuickORM::Connection::_schema_txn_outcome = sub { die $thrown };
+            local $@;
+            $ok = eval {
+                $connection->txn(
+                    action => sub {
+                        $txn = shift;
+                        $connection->handle('widgets')->insert({widget_id => $id, name => "committed before $label cleanup failure"});
+                    },
+                );
+                1;
+            };
+            $error = $@;
+        }
+
+        ok(!$ok, "a $label schema-cleanup exception is not silently dropped");
+        is(refaddr($error), refaddr($thrown), "the exact $label schema-cleanup exception is rethrown");
+        ok($txn->committed, "a $label schema-cleanup exception does not rewrite the confirmed commit");
+        is($txn->result,                  1,                  "the confirmed database outcome is still reported for a $label cleanup exception");
+        is(error_addresses($txn->errors), [refaddr($thrown)], "the $label cleanup failure is recorded exactly");
+        is(
+            $connection->handle('widgets')->where({widget_id => $id})->count,
+            1,
+            "the committed write survives a $label schema-cleanup exception",
+        );
+    }
+};
+
 subtest live_statement_error_identity => sub {
     my $connection = connection();
     $connection->handle('widgets')->insert({widget_id => 900, name => 'live duplicate'});
@@ -250,7 +360,7 @@ subtest live_statement_error_identity => sub {
     };
     isa_ok($error, ['DBIx::QuickORM::Exception::DB']);
     ok($error->is_unique_violation, 'a real statement error inside a root transaction is classified');
-    ref_is($error, $seen, 'the classified root error retains identity through rollback callbacks');
+    ref_is($error,          $seen,  'the classified root error retains identity through rollback callbacks');
     ref_is($txn->exception, $error, 'the root transaction retains the exact classified action error');
     ok($txn->rolled_back, 'the failed root transaction confirms rollback');
 
@@ -270,10 +380,10 @@ subtest live_statement_error_identity => sub {
     );
     isa_ok($inner_error, ['DBIx::QuickORM::Exception::DB']);
     ok($inner_error->is_unique_violation, 'a real statement error inside a savepoint is classified');
-    ref_is($inner_error, $inner_seen, 'the classified savepoint error retains identity through rollback callbacks');
+    ref_is($inner_error,      $inner_seen,  'the classified savepoint error retains identity through rollback callbacks');
     ref_is($inner->exception, $inner_error, 'the savepoint retains the exact classified action error');
     ok($inner->rolled_back, 'the failed savepoint confirms rollback');
-    ok($outer->committed, 'the outer transaction can commit after the savepoint failure is handled');
+    ok($outer->committed,   'the outer transaction can commit after the savepoint failure is handled');
 };
 
 subtest scope_construction_and_recovery => sub {
@@ -308,7 +418,9 @@ subtest facade_construction_and_recovery => sub {
     {
         no warnings qw/redefine once/;
         local *DBIx::QuickORM::Connection::_new_txn_facade = sub { die $facade };
-        $error = dies { $connection->txn(sub { }) };
+        $error = dies {
+            $connection->txn(sub { })
+        };
     }
     ref_is($error, $facade, 'sole facade-construction failure retains identity');
     ok(!$connection->in_txn, 'successful facade recovery closes the boundary');
@@ -320,7 +432,9 @@ subtest facade_construction_and_recovery => sub {
     {
         no warnings qw/redefine once/;
         local *DBIx::QuickORM::Connection::_new_txn_facade = sub { die $facade };
-        $error = dies { $connection->txn(sub { }) };
+        $error = dies {
+            $connection->txn(sub { })
+        };
     }
     isa_ok($error, ['DBIx::QuickORM::Exception::Aggregate']);
     is(

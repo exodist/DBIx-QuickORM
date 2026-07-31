@@ -62,11 +62,12 @@ sub qorm_inflate {
     my $dialect = $params->{dialect} or croak "The DateTime type requires a dialect to inflate";
     my $fmt     = $class->_formatter($dialect);
 
-    my ($string, $generator);
+    my ($string, $generator, $wrapped_class);
     if (blessed($val) && $val->isa('DateTime')) {
         my $dt = $val;
-        $string    = $fmt->format_datetime($dt);
-        $generator = sub { $dt };
+        $string        = $fmt->format_datetime($dt);
+        $generator     = sub { $dt };
+        $wrapped_class = ref($dt);
     }
     else {
         my $raw = "$val";
@@ -77,6 +78,7 @@ sub qorm_inflate {
     return DBIx::QuickORM::Util::Mask->new(
         string     => $string,
         generator  => $generator,
+        class      => $wrapped_class,
         mask_class => $class,
     );
 }

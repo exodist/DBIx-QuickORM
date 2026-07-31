@@ -14,7 +14,10 @@ use Role::Tiny ();
 
 use DBIx::QuickORM::Schema::Autofill();
 
-use DBIx::QuickORM::Util qw/load_class find_modules normalize_bool/;
+use DBIx::QuickORM::Util qw/load_class load_class_for_method find_modules normalize_bool/;
+use DBIx::QuickORM::Util::Hooks qw/normalize_hook_list/;
+use DBIx::QuickORM::Util::TableSelector qw/normalize_table_selector/;
+use DBIx::QuickORM::Util::Type qw/assert_column_type/;
 use DBIx::QuickORM::Affinity qw/validate_affinity/;
 
 use constant DBS     => 'dbs';
@@ -31,8 +34,20 @@ my @EXPORT = qw{
     meta
     orm
      handle_class
+     connection_class
+     iterator_class
      default_sql_builder
      qorm_debug
+     autoload_links
+     row_plugins
+     handle_plugins
+     connection_plugins
+     iterator_plugins
+     on_connect
+     on_disconnect
+     on_query
+     only_tables
+     no_tables
     autofill
      autotype
      autohook
@@ -204,64 +219,47 @@ sub quick {
     my $class  = shift;
     my %params = @_;
 
-    my $creds       = delete $params{credentials};
-    my $connect     = delete $params{connect};
-    my $types       = delete $params{auto_types} // [];
-    my $dialect     = delete $params{dialect};
-    my $sql_builder = delete $params{default_sql_builder};
-    my ($debug_set, $debug) = (exists($params{debug}), delete($params{debug}));
+    my $creds            = delete $params{credentials};
+    my $connect          = delete $params{connect};
+    my $types            = delete $params{auto_types} // [];
+    my $dialect          = delete $params{dialect};
+    my $sql_builder      = delete $params{default_sql_builder};
+    my $handle_class     = delete $params{handle_class};
+    my $connection_class = delete $params{connection_class};
+    my $iterator_class   = delete $params{iterator_class};
+    my %runtime_plugins  = $class->_quick_runtime_plugins(\%params);
+    my %hooks            = $class->_quick_hooks(\%params);
+    my ($only_tables_set, $only_tables)       = (exists($params{only_tables}), delete($params{only_tables}));
+    my ($autoload_links_set, $autoload_links) = (exists($params{autoload_links}), delete($params{autoload_links}));
+    my ($debug_set, $debug)                   = (exists($params{debug}), delete($params{debug}));
     my $autorow = delete $params{autorow};            # 0 = off (default), 1 = generated namespace, or a class-name prefix
     my ($dedup_set, $cache_set) = (exists $params{dedup}, exists $params{cache});
     my $dedup       = delete $params{dedup};
     my $cache       = delete $params{cache};
     my $no_volatile = delete $params{no_volatile};    # 1 = every table, or an arrayref of table names
 
-    croak "Unknown parameter(s) to quick(): " . join(', ', sort keys %params) if keys %params;
+    $class->_validate_quick_args(\%params, $creds, $connect, $types);
 
     ($dedup, $cache, $debug) = $class->_quick_runtime_flags($dedup_set, $dedup, $cache_set, $cache, $debug_set, $debug);
 
     croak "'no_volatile' must be a true scalar (every table) or an arrayref of table names"
         if defined($no_volatile) && ref($no_volatile) && ref($no_volatile) ne 'ARRAY';
 
-    croak "quick() requires exactly one of 'credentials' or 'connect'"
-        unless (($creds ? 1 : 0) + ($connect ? 1 : 0)) == 1;
-
-    croak "'credentials' must be a hashref"  if $creds   && ref($creds) ne 'HASH';
-    croak "'connect' must be a coderef"      if $connect && ref($connect) ne 'CODE';
-    croak "'auto_types' must be an arrayref" if ref($types) ne 'ARRAY';
-
     my ($dialect_class, $db_name) = $class->_quick_detect($dialect, $creds, $connect);
 
-    require DBIx::QuickORM::DB;
-    my %db_params = (dialect => $dialect_class, db_name => $db_name);
-    if ($creds) {
-        if (my @bad = grep { $_ !~ /^(?:dsn|user|pass|attrs|dbd)$/ } keys %$creds) {
-            croak "Unknown credentials key(s): " . join(', ' => sort @bad) . " (valid: dsn, user, pass, attrs, dbd)";
-        }
-        $db_params{dsn}        = $creds->{dsn}   if defined $creds->{dsn};
-        $db_params{user}       = $creds->{user}  if defined $creds->{user};
-        $db_params{pass}       = $creds->{pass}  if defined $creds->{pass};
-        $db_params{attributes} = $creds->{attrs} if defined $creds->{attrs};
-        $db_params{dbi_driver} = $creds->{dbd}   if defined $creds->{dbd};
-    }
-    else {
-        $db_params{connect} = $connect;
-    }
-    my $db = DBIx::QuickORM::DB->new(%db_params);
+    my $db = $class->_quick_db($dialect_class, $db_name, $creds, $connect);
 
-    my (%type_map, %affinities);
-    for my $type (@$types) {
-        my $type_class = load_class($type, 'DBIx::QuickORM::Type') or croak "Could not load type '$type': $@";
-        $type_class->qorm_register_type(\%type_map, \%affinities);
-    }
+    my ($type_map, $affinities) = $class->_quick_types($types);
 
-    my %autofill_args = (types => \%type_map, affinities => \%affinities, hooks => {}, skip => {});
+    my %autofill_args = (types => $type_map, affinities => $affinities, hooks => {}, skip => {});
     $autofill_args{no_volatile} = $no_volatile if defined $no_volatile;
     if ($autorow) {
         my $base = "$autorow" eq '1' ? $class->_generate_autorow_base : $autorow;
         $autofill_args{hooks}{post_table} = [$class->_autorow_hook($base, undef, (caller)[1])];
     }
     my $autofill = DBIx::QuickORM::Schema::Autofill->new(%autofill_args);
+
+    my %class_params = $class->_quick_classes($handle_class, $connection_class, $iterator_class);
 
     require DBIx::QuickORM::ORM;
     my $orm = DBIx::QuickORM::ORM->new(
@@ -270,7 +268,12 @@ sub quick {
         dedup               => $dedup,
         cache               => $cache,
         default_sql_builder => $sql_builder,
-        ($debug_set ? (debug => $debug) : ()),
+        %class_params,
+        %runtime_plugins,
+        %hooks,
+        ($only_tables_set    ? (only_tables    => normalize_table_selector($only_tables, name => 'quick() only_tables')) : ()),
+        ($autoload_links_set ? (autoload_links => normalize_bool($autoload_links, "quick() 'autoload_links'"))           : ()),
+        ($debug_set          ? (debug          => $debug)                                                                : ()),
     );
 
     return $orm->connection;
@@ -282,14 +285,146 @@ sub quick {
 
 =over 4
 
+=item ($types, $affinities) = $class->_quick_types(\@classes)
+
+Load and register the requested quick-interface column types.
+
+=item $db = $class->_quick_db(...)
+
+Build the database definition from the validated quick-interface connection
+parameters.
+
+=item %classes = $class->_quick_classes(...)
+
+Load the configured application base classes.
+
+=item $class_name = $class->_load_object_class($prototype, $prefix, $label, $method)
+
+Resolve a short or exact object class, accepting an already declared inline
+class without requiring a matching file. C<$method> defaults to C<new>.
+
 =item ($dedup, $cache, $debug) = $class->_quick_runtime_flags(...)
 
 Resolve and validate the C<quick()> runtime booleans while preserving explicit
 false values.
 
+=item %plugins = $class->_quick_runtime_plugins(\%params)
+
+Extract and validate the four per-kind runtime plugin specifications.
+
+=item %hooks = $class->_quick_hooks(\%params)
+
+Extract and normalize ordered lifecycle and query hook lists.
+
+=item $class->_validate_quick_args(\%remaining, $credentials, $connect, $types)
+
+Validate the mutually exclusive connection source, type list, and any
+unconsumed quick-interface arguments.
+
 =back
 
 =cut
+
+sub _quick_types {
+    my $class = shift;
+    my ($types) = @_;
+
+    my (%type_map, %affinities);
+    for my $type (@$types) {
+        my $type_class = load_class($type, 'DBIx::QuickORM::Type')
+            or croak "Could not load type '$type': $@";
+        assert_column_type($type_class, "Type '$type_class'");
+        $type_class->qorm_register_type(\%type_map, \%affinities);
+    }
+
+    return (\%type_map, \%affinities);
+}
+
+sub _quick_db {
+    my $class = shift;
+    my ($dialect, $db_name, $creds, $connect) = @_;
+
+    require DBIx::QuickORM::DB;
+    my %params = (dialect => $dialect, db_name => $db_name);
+    if ($creds) {
+        if (my @bad = grep { $_ !~ /^(?:dsn|user|pass|attrs|dbd)$/ } keys %$creds) {
+            croak "Unknown credentials key(s): " . join(', ' => sort @bad) . " (valid: dsn, user, pass, attrs, dbd)";
+        }
+        $params{dsn}        = $creds->{dsn}   if defined $creds->{dsn};
+        $params{user}       = $creds->{user}  if defined $creds->{user};
+        $params{pass}       = $creds->{pass}  if defined $creds->{pass};
+        $params{attributes} = $creds->{attrs} if defined $creds->{attrs};
+        $params{dbi_driver} = $creds->{dbd}   if defined $creds->{dbd};
+    }
+    else {
+        $params{connect} = $connect;
+    }
+    return DBIx::QuickORM::DB->new(%params);
+}
+
+sub _quick_classes {
+    my $class = shift;
+    my ($handle, $connection, $iterator) = @_;
+    my %out;
+
+    for my $selection (
+        [$handle,     default_handle_class     => 'DBIx::QuickORM::Handle',     'new'],
+        [$connection, default_connection_class => 'DBIx::QuickORM::Connection', 'new'],
+        [$iterator,   default_iterator_class   => 'DBIx::QuickORM::Iterator',   'from_generator'],
+        )
+    {
+        my ($proto, $name, $prefix, $method) = @$selection;
+        next unless defined $proto;
+        $out{$name} = $class->_load_object_class($proto, $prefix, $name, $method);
+    }
+    return %out;
+}
+
+sub _load_object_class {
+    my $class = shift;
+    my ($proto, $prefix, $label, $method) = @_;
+    $method //= 'new';
+
+    croak "$label must be a class name"
+        if !defined($proto) || ref($proto) || !length($proto);
+
+    my $resolved = $proto;
+    my $exact    = $resolved =~ s/^\+//;
+    $resolved = "${prefix}::${resolved}"
+        unless $exact || $resolved =~ m/^\Q$prefix\E\b/;
+    my $loaded = load_class_for_method($resolved, $method);
+    my $error  = $@;
+    croak "Could not load $label '$proto': $error" unless $loaded;
+    return $loaded;
+}
+
+sub _quick_runtime_plugins {
+    my $class = shift;
+    my ($params) = @_;
+    my %out;
+    for my $kind (qw/row handle connection iterator/) {
+        my $name = "${kind}_plugins";
+        my $spec = delete($params->{$name}) // [];
+        croak "'$name' must be an arrayref" unless ref($spec) eq 'ARRAY';
+        $out{$name} = $spec;
+    }
+    return %out;
+}
+
+sub _quick_hooks {
+    my $class = shift;
+    my ($params) = @_;
+    my %out;
+    for my $name (qw/on_connect on_disconnect on_query/) {
+        next unless exists $params->{$name};
+        my $value = delete $params->{$name};
+        $out{$name} = normalize_hook_list(
+            $name => $value,
+            ($name eq 'on_query' ? () : (allow_sql => 1)),
+        );
+    }
+    return %out;
+}
 
 sub _quick_runtime_flags {
     my $class = shift;
@@ -300,6 +435,21 @@ sub _quick_runtime_flags {
     croak "Row caching requires deduplication"         if $cache && !$dedup;
     $debug = normalize_bool($debug, "quick() 'debug'") if $debug_set;
     return ($dedup, $cache, $debug);
+}
+
+sub _validate_quick_args {
+    my $class = shift;
+    my ($remaining, $creds, $connect, $types) = @_;
+
+    croak "Unknown parameter(s) to quick(): " . join(', ', sort keys %$remaining)
+        if keys %$remaining;
+    croak "quick() requires exactly one of 'credentials' or 'connect'"
+        unless (($creds ? 1 : 0) + ($connect ? 1 : 0)) == 1;
+    croak "'credentials' must be a hashref"  if $creds   && ref($creds) ne 'HASH';
+    croak "'connect' must be a coderef"      if $connect && ref($connect) ne 'CODE';
+    croak "'auto_types' must be an arrayref" if ref($types) ne 'ARRAY';
+
+    return;
 }
 
 sub _generate_autorow_base {
@@ -624,8 +774,27 @@ sub handle_class {
 
     my $top = $self->_in_builder(qw{orm});
 
-    $top->{meta}->{default_handle_class} = load_class($proto, 'DBIx::QuickORM::Handle') or croak "Could not load handle class '$proto': $@";
+    $top->{meta}->{default_handle_class} =
+        $self->_load_object_class($proto, 'DBIx::QuickORM::Handle', 'handle class');
 
+    return;
+}
+
+sub connection_class {
+    my $self    = shift;
+    my ($proto) = @_;
+    my $top     = $self->_in_builder(qw{orm});
+    $top->{meta}->{default_connection_class} =
+        $self->_load_object_class($proto, 'DBIx::QuickORM::Connection', 'connection class');
+    return;
+}
+
+sub iterator_class {
+    my $self    = shift;
+    my ($proto) = @_;
+    my $top     = $self->_in_builder(qw{orm});
+    $top->{meta}->{default_iterator_class} =
+        $self->_load_object_class($proto, 'DBIx::QuickORM::Iterator', 'iterator class', 'from_generator');
     return;
 }
 
@@ -660,6 +829,78 @@ sub qorm_debug {
     return;
 }
 
+sub autoload_links {
+    my $self    = shift;
+    my ($value) = @_;
+    my $top     = $self->_in_builder(qw{orm});
+    $top->{meta}->{autoload_links} = normalize_bool($value, 'autoload_links');
+    return;
+}
+
+sub row_plugins        { shift->_runtime_plugins(row        => @_) }
+sub handle_plugins     { shift->_runtime_plugins(handle     => @_) }
+sub connection_plugins { shift->_runtime_plugins(connection => @_) }
+sub iterator_plugins   { shift->_runtime_plugins(iterator   => @_) }
+
+sub on_connect    { shift->_ordered_hooks(on_connect    => 1, @_) }
+sub on_disconnect { shift->_ordered_hooks(on_disconnect => 1, @_) }
+sub on_query      { shift->_ordered_hooks(on_query      => 0, @_) }
+
+sub only_tables {
+    my $self = shift;
+    croak 'only_tables() requires at least one table name or pattern; use no_tables() to load none'
+        unless @_;
+    my $top = $self->_in_builder(qw{orm});
+    $top->{meta}->{only_tables} = normalize_table_selector([@_]);
+    return;
+}
+
+sub no_tables {
+    my $self = shift;
+    croak 'no_tables() does not accept arguments' if @_;
+    my $top = $self->_in_builder(qw{orm});
+    $top->{meta}->{only_tables} = [];
+    return;
+}
+
+sub _runtime_plugins {
+    my $self = shift;
+    my ($kind, @spec) = @_;
+    my $top = $self->_in_builder(qw{orm});
+    croak "${kind}_plugins() requires at least one plugin or a nonempty composition hash"
+        unless @spec;
+
+    my $compose = ref($spec[0]) eq 'HASH' ? shift(@spec) : {};
+    croak "${kind}_plugins() accepts only a leading composition hash followed by plugin class strings"
+        if grep { ref($_) || !defined($_) || !length($_) } @spec;
+    croak "${kind}_plugins({}) requires at least one plugin"
+        if !keys(%$compose) && !@spec;
+
+    my $key             = "${kind}_plugins";
+    my @current         = @{$top->{meta}->{$key} // []};
+    my $current_compose = ref($current[0]) eq 'HASH' ? shift(@current) : {};
+    my %combined        = (%$current_compose, %$compose);
+    $top->{meta}->{$key} = [
+        (keys(%combined) ? (\%combined) : ()),
+        @current,
+        @spec,
+    ];
+    return;
+}
+
+sub _ordered_hooks {
+    my $self = shift;
+    my ($name, $allow_sql, @entries) = @_;
+    my $top = $self->_in_builder(qw{db server orm});
+    croak "$name() requires one hook entry or an arrayref"
+        unless @entries == 1;
+
+    my $added   = normalize_hook_list($name => $entries[0],           allow_sql => $allow_sql);
+    my $current = normalize_hook_list($name => $top->{meta}->{$name}, allow_sql => $allow_sql);
+    $top->{meta}->{$name} = [@$current, @$added];
+    return;
+}
+
 sub autofill {
     my $self = shift;
 
@@ -688,6 +929,7 @@ sub autotype {
 
     my $class = load_class($type, 'DBIx::QuickORM::Type') or croak "Could not load type '$type': $@";
 
+    assert_column_type($class, "Type '$class'");
     $class->qorm_register_type($top->{meta}->{types} //= {}, $top->{meta}->{affinities} //= {});
 
     return;
@@ -739,7 +981,11 @@ sub autoname {
             pre_table => sub {
                 my %params = @_;
                 my $table  = $params{table} // return;
-                $table->{name} = $callback->(table => $table, name => $table->{name}) || $table->{name};
+
+                # An undefined or empty return means "no opinion"; a falsey but
+                # nonempty name such as '0' is a real rename.
+                my $renamed = $callback->(table => $table, name => $table->{name});
+                $table->{name} = $renamed if defined($renamed) && length($renamed);
                 return $table;
             }
         );
@@ -754,17 +1000,18 @@ sub autoname {
                 for my $link_pair (@$links) {
                     my ($a, $b) = @$link_pair;
 
-                    # Only claim an alias when the callback actually returns one; a
-                    # falsy ("no opinion") return must leave the pair unaliased so
-                    # later naming hooks still get a chance at it.
+                    # Only claim an alias when the callback actually returns one;
+                    # an undefined or empty ("no opinion") return must leave the
+                    # pair unaliased so later naming hooks still get a chance at
+                    # it. A falsey but nonempty alias such as '0' is a real name.
                     unless (@$a > 2) {    # Skip if it already has an alias
                         my $name = $callback->(in_table => $a->[0], fetch_table => $b->[0], in_fields => $a->[1], fetch_fields => $b->[1]);
-                        push @$a => $name if $name;
+                        push @$a => $name if defined($name) && length($name);
                     }
 
                     unless (@$b > 2) {    # Skip if it already has an alias
                         my $name = $callback->(in_table => $b->[0], fetch_table => $a->[0], in_fields => $b->[1], fetch_fields => $a->[1]);
-                        push @$b => $name if $name;
+                        push @$b => $name if defined($name) && length($name);
                     }
                 }
                 return $links;
@@ -793,27 +1040,32 @@ sub autohook {
     return;
 }
 
+# arity is the number of arguments the shortest form takes; multi says whether
+# the trailing name may be repeated.
 my %SKIP_TYPES = (
-    table  => 1,
-    column => 2,
+    table  => {arity => 1, multi => 1},
+    column => {arity => 2, multi => 0},
 );
 
 sub autoskip {
     my $self = shift;
     my ($type, @args) = @_;
 
-    my $cnt = $SKIP_TYPES{$type} or croak "'$type' is not a valid type to skip";
-    croak "Incorrect number of arguments" unless @args == $cnt;
-
     my $top = $self->_in_builder(qw{autofill});
 
-    my $last = pop @args;
-    my $into = $top->{meta}->{skip}->{$type} //= {};
+    my $spec = $SKIP_TYPES{$type} or croak "'$type' is not a valid type to skip";
+    croak "Incorrect number of arguments" if @args < $spec->{arity};
+    croak "Incorrect number of arguments" if @args > $spec->{arity} && !$spec->{multi};
+
+    my @names = splice(@args, $spec->{arity} - 1);
+    my $into  = $top->{meta}->{skip}->{$type} //= {};
     while (@args) {
         my $level = shift @args;
         $into = $into->{$level} //= {};
     }
-    $into->{$last} = 1;
+    $into->{$_} = 1 for @names;
+
+    return;
 }
 
 sub driver {
@@ -865,9 +1117,9 @@ sub creds {
     my $self = shift;
     my ($in) = @_;
 
-    croak "creds() accepts only a coderef as an argument" unless $in && ref($in) eq 'CODE';
-
     my $top = $self->_in_builder(qw{db server});
+
+    croak "creds() accepts only a coderef as an argument" unless $in && ref($in) eq 'CODE';
 
     my $data = $in->();
 
@@ -875,13 +1127,19 @@ sub creds {
 
     my %creds;
 
-    $creds{user}   = $data->{user} or croak "No 'user' key in the hash returned by the credential subroutine";
-    $creds{pass}   = $data->{pass} or croak "No 'pass' key in the hash returned by the credential subroutine";
-    $creds{socket} = $data->{socket} if $data->{socket};
-    $creds{host}   = $data->{host}   if $data->{host};
-    $creds{port}   = $data->{port}   if $data->{port};
+    # Credentials are matched on defined-ness, not truth: a user named '0' and
+    # an empty password are both legitimate.
+    croak "No 'user' key in the hash returned by the credential subroutine" unless defined $data->{user};
+    croak "No 'pass' key in the hash returned by the credential subroutine" unless defined $data->{pass};
 
-    croak "Neither 'host' or 'socket' keys were provided by the credential subroutine" unless $creds{host} || $creds{socket};
+    $creds{user}   = $data->{user};
+    $creds{pass}   = $data->{pass};
+    $creds{socket} = $data->{socket} if defined $data->{socket};
+    $creds{host}   = $data->{host}   if defined $data->{host};
+    $creds{port}   = $data->{port}   if defined $data->{port};
+
+    croak "Neither 'host' or 'socket' keys were provided by the credential subroutine"
+        unless defined($creds{host}) || defined($creds{socket});
 
     my @keys = keys %creds;
     @{$top->{meta}}{@keys} = @creds{@keys};
@@ -942,7 +1200,7 @@ sub tables {
     for my $mod (find_modules(@modules)) {
         my $table = $self->_load_table($mod);
         my ($name, $data) = $cb->($table);
-        next unless $name && $data;
+        next unless defined($name) && length($name) && $data;
         $into->{$name} = $data;
     }
 
@@ -1123,12 +1381,8 @@ sub column {
                 my $arg = shift @$extra;
                 local $@;
                 if (blessed($arg)) {
-                    if (Role::Tiny::does_role($arg, 'DBIx::QuickORM::Role::Type')) {
-                        $meta->{type} = $arg;
-                    }
-                    else {
-                        croak "'$arg' does not implement 'DBIx::QuickORM::Role::Type'";
-                    }
+                    assert_column_type($arg);
+                    $meta->{type} = $arg;
                 }
                 elsif (my $ref = ref($arg)) {
                     if ($ref eq 'SCALAR') {
@@ -1160,7 +1414,7 @@ sub column {
                     $meta->{affinity} = $arg;
                 }
                 elsif (my $class = load_class($arg, 'DBIx::QuickORM::Type')) {
-                    croak "Class '$class' does not implement DBIx::QuickORM::Role::Type" unless Role::Tiny::does_role($class, 'DBIx::QuickORM::Role::Type');
+                    assert_column_type($class, "Class '$class'");
                     $meta->{type} = $class;
                 }
                 else {
@@ -1237,10 +1491,11 @@ sub _check_type {
 
     return $type if ref($type) eq 'SCALAR';
     return undef if ref($type);
-    return $type if Role::Tiny::does_role($type, 'DBIx::QuickORM::Role::Type');
+    return assert_column_type($type, "Type '$type'")
+        if Role::Tiny::does_role($type, 'DBIx::QuickORM::Role::Type');
 
     my $class = load_class($type, 'DBIx::QuickORM::Type') or return undef;
-    return $class;
+    return assert_column_type($class, "Type '$class'");
 }
 
 sub type {
@@ -1255,7 +1510,7 @@ sub type {
     my $use_type = $self->_check_type($type);
     unless ($use_type) {
         my $err = "Type must be a scalar reference, or a class that implements 'DBIx::QuickORM::Role::Type', got: $type";
-        $err .= "\nGot exception: $@" if $@ =~ m/^Can't locate .+ in \@INC/;
+        $err .= "\nGot exception: $@" if defined($@) && $@ =~ m/^Can't locate .+ in \@INC/;
         confess $err;
     }
 
@@ -1416,7 +1671,7 @@ sub link {
         my $tname = $table->{name};
 
         $local = [$tname, $cols];
-        push @$local => $alias if $alias;
+        push @$local => $alias if defined($alias) && length($alias);
     }
 
     my @nodes;
@@ -1484,21 +1739,34 @@ my %RECURSE = (
     SCHEMA   => {tables  => 2},
     TABLE    => {columns => 2},
 );
+my %ORDERED_HOOK = map { $_ => 1 } qw/on_connect on_disconnect on_query/;
+
+# Frames that only carry settings into the definitions nested inside them.
+# There is no object to build, so they can never be asked for as a value.
+my %CONTAINER_ONLY = (SERVER => 'server');
 
 sub compile {
     my $self = shift;
     my ($frame, $alt_arg) = @_;
 
-    my $alt = $alt_arg || ':';
+    # A variant name may be a falsey string such as '0', so "a variant was
+    # selected" is defined-and-nonempty, never truthiness. ':' is the
+    # base-compilation cache sentinel.
+    my $have_alt = defined($alt_arg) && length($alt_arg);
+    my $alt      = $have_alt ? $alt_arg : ':';
 
     # Already compiled
     return $frame->{__COMPILED__}->{$alt} if $frame->{__COMPILED__}->{$alt};
 
-    my $bld     = $frame->{building} or confess "Not currently building anything";
-    my $recurse = $RECURSE{$bld}     or croak "Not sure how to compile '$bld'";
+    my $bld = $frame->{building} or confess "Not currently building anything";
+
+    croak "A '$CONTAINER_ONLY{$bld}' definition is a container for the definitions nested inside it, not a value: define it in void context and use the definitions it contains"
+        if $CONTAINER_ONLY{$bld};
+
+    my $recurse = $RECURSE{$bld} or croak "Not sure how to compile '$bld'";
 
     my $meta = $frame->{meta};
-    my $alta = $alt_arg && $frame->{alt}->{$alt_arg} ? $frame->{alt}->{$alt_arg}->{meta} // {} : {};
+    my $alta = $have_alt && $frame->{alt}->{$alt_arg} ? $frame->{alt}->{$alt_arg}->{meta} // {} : {};
 
     my %obj_data;
 
@@ -1506,7 +1774,11 @@ sub compile {
     for my $field (keys %$meta, keys %$alta) {
         next if $seen{$field}++;
 
-        my $val = $self->_merge($alta->{$field}, $meta->{$field}) // next;
+        my $val =
+            $ORDERED_HOOK{$field} && ref($alta->{$field}) eq 'ARRAY' && ref($meta->{$field}) eq 'ARRAY'
+            ? [@{$meta->{$field}}, @{$alta->{$field}}]
+            : $self->_merge($alta->{$field}, $meta->{$field});
+        next unless defined $val;
 
         unless ($recurse->{$field}) {
             $obj_data{$field} = $val;
@@ -1611,8 +1883,10 @@ sub _build_parse_args {
     for my $arg (@$args) {
         my $ref = ref($arg);
         if (!$ref) {
-            if ($name) { push @extra => $arg }
-            else       { $name = $arg }
+            # A name may be a falsey string such as '0', so the "already have a
+            # name" test is defined-and-nonempty, never truthiness.
+            if (defined($name) && length($name)) { push @extra => $arg }
+            else                                 { $name = $arg }
         }
         elsif ($ref eq 'CODE') {
             if (@extra && $extra[-1] eq 'perl_default') {
@@ -1638,7 +1912,7 @@ sub _store_build_frame {
 
     my $ref = ref($into);
     if ($ref eq 'HASH') {
-        if ($name) {
+        if (defined $name) {
             croak "$type '$name' has already been defined"
                 if $into->{$name} && $into->{$name} != $frame;
 
@@ -1666,7 +1940,10 @@ sub _build {
 
     my ($name, $builder, $meta_arg, $extra) = $self->_build_parse_args($args);
     my $force_build = $params{force_build} || @$extra;
-    my $alt         = $name && $name =~ s/:(\S+)$// ? $1 : undef;
+    my $alt         = defined($name) && $name =~ s/:(\S+)$// ? $1 : undef;
+
+    # An empty name is no name at all; every later test is then defined-ness,
+    # so a falsey but nonempty name such as '0' behaves like any other name.
     $name = undef if defined($name) && !length($name);
 
     my $meta     = $meta_arg // {};
@@ -1675,9 +1952,12 @@ sub _build {
     croak "Multiple names provided: " . join(', ' => $name, @$extra)                                         if @$extra;
 
     # Simple fetch
-    if ($name && !$builder && !$meta_arg && !$force_build) {
+    if (defined($name) && !$builder && !$meta_arg && !$force_build) {
         croak "'$name' is not a defined $type" unless $into->{$name};
-        croak "'$alt' is not a defined $type variant for '$name'" if $alt && !$self->_variant_exists($into->{$name}, $alt);
+
+        # A variant name may be a falsey string such as '0', so "a variant was
+        # selected" is a defined-and-nonempty test, never truthiness.
+        croak "'$alt' is not a defined $type variant for '$name'" if defined($alt) && length($alt) && !$self->_variant_exists($into->{$name}, $alt);
         return $self->compile($into->{$name}, $alt) unless $params{no_compile};
         return $into->{$name};
     }
@@ -1694,7 +1974,7 @@ sub _build {
 
     $frame->{meta} = {%{$frame->{meta} // {}}, %{$meta}};
 
-    $frame->{meta}->{name} = $name if $name && $type ne 'Alt';
+    $frame->{meta}->{name} = $name if defined($name) && $type ne 'Alt';
 
     $frame->{meta}->{created} = $created;
 
@@ -1720,7 +2000,7 @@ sub _build {
         return $frame;
     }
 
-    return if $name;
+    return if defined $name;
 
     croak "No name provided, but called in void context!";
 }
@@ -1883,9 +2163,12 @@ You can also compose using databases or schemas you defined previously:
         schema 'myschema1';
     };
 
-Used at the top level. Can contain C<db>, C<schema>, C<handle_class>,
-C<default_sql_builder>, C<qorm_debug>, C<autofill>, plus C<alt>, C<plugin>, C<plugins>,
-C<meta>, and C<build_class>.
+Used at the top level. Can contain C<db>, C<schema>, C<connection_class>,
+C<handle_class>, C<iterator_class>, C<default_sql_builder>, C<qorm_debug>,
+C<autoload_links>, C<row_plugins>, C<handle_plugins>, C<connection_plugins>,
+C<iterator_plugins>, C<on_connect>, C<on_disconnect>, C<on_query>,
+C<only_tables>, C<no_tables>, C<autofill>, plus C<alt>, C<plugin>,
+C<plugins>, C<meta>, and C<build_class>.
 
 =item C<< alt $VARIANT => sub { ... } >>
 
@@ -1928,9 +2211,10 @@ Variants can be fetched using the colon C<:> in the name:
     my $pg_orm    = orm('my_orm:pgsql');
     my $mysql_orm = orm('my_orm:mysql');
 
-This works in C<orm()>, C<db()>, C<schema()>, C<table()>, and C<row()> builders. It does
-cascade, so if you ask for the C<mysql> variant of an ORM, it will also give you
-the C<mysql> variants of the database, schema, tables and rows.
+This works in the C<orm()>, C<db()>, C<schema()>, C<table()>, and C<column()>
+builders. It does cascade, so if you ask for the C<mysql> variant of an ORM, it
+will also give you the C<mysql> variants of the database, schema, tables and
+columns.
 
 Can be nested under any builder. Can contain whatever the builder it is nested
 under can contain.
@@ -2146,6 +2430,9 @@ necessary database connection fields.
 This is mainly useful if you credentials are in an encrypted YAML or JSON file
 and you have a method to decrypt and read it returning it as a hash.
 
+Each key the hash provides must have a defined value, but the value itself may
+be falsey: a user named C<'0'> and an empty password are both accepted.
+
     db mydb => sub {
         creds sub { ... };
     };
@@ -2160,7 +2447,9 @@ Instead of providing all the other fields, you may specify a coderef that
 returns a L<DBI> connection.
 
 B<IMPORTANT:> This function must always return a new L<DBI> connection it
-B<MUST NOT> cache it!
+B<MUST NOT> cache it! The handle it returns must also have C<RaiseError>
+enabled; L<DBI> leaves it off unless you ask for it, and a non-raising handle
+is rejected.
 
     sub mydb => sub {
         connect sub { ... };
@@ -2184,6 +2473,10 @@ Can be nested under C<db> or C<server>.
 
 Used to define a server with multiple databases. This is a way to avoid
 re-specifying credentials for each database you connect to.
+
+A server definition is a container: its settings flow into the C<db>
+definitions nested inside it, and there is no server object to hand back. So
+it is defined in void context only -- asking for one as a value croaks.
 
 You can use C<< db('server_name.db_name') >> to fetch the database.
 
@@ -2563,13 +2856,7 @@ Can be nested under C<column>.
 
 =item C<< type("+My::Custom::Type") # The + is stripped off >>
 
-=item C<< type("+My::Custom::Type", @CONSTRUCTION_ARGS) >>
-
 =item C<< type("MyType") # Short for "DBIx::QuickORM::Type::MyType" >>
-
-=item C<< type("MyType", @CONSTRUCTION_ARGS) >>
-
-=item C<< type(My::Type->new(...)) >>
 
 Used to specify the type for the column. You can provide custom SQL in the form
 of a scalar referernce. You can also provide the class of a type, if you prefix
@@ -2577,10 +2864,14 @@ the class name with a plus C<+> then it will strip the C<+> off and make no furt
 modifications. If you provide a string without a C<+> it will attempt to load
 C<DBIx::QuickORM::Type::YOUR_STRING> and use that.
 
+A type is named, never constructed here: the class itself is the type, so
+C<type()> takes exactly one argument and rejects both extra arguments and an
+already-blessed instance.
+
 In a column builder this will directly apply the type to the column being
 built.
 
-In scalar context this will return the constructed type object.
+In scalar context this will return the type.
 
     column foo => sub {
         type 'MyType';
@@ -2877,6 +3168,26 @@ is assumed.
 
 Can be nested under C<orm>.
 
+=item C<connection_class '+My::Connection::Class'>
+
+=item C<connection_class 'MyConnectionClass'>
+
+Set the application base class for Connections. Short names resolve below
+C<DBIx::QuickORM::Connection>; a leading C<+> selects an exact class. Runtime
+Connection Mixins are composed onto this base before construction.
+
+Can be nested under C<orm>.
+
+=item C<iterator_class '+My::Iterator::Class'>
+
+=item C<iterator_class 'MyIteratorClass'>
+
+Set the application base class for Iterators. Short names resolve below
+C<DBIx::QuickORM::Iterator>; a leading C<+> selects an exact class. Runtime
+Iterator Mixins are composed onto this base before construction.
+
+Can be nested under C<orm>.
+
 =item C<default_sql_builder 'LiteralSQL'>
 
 =item C<default_sql_builder '+My::SQLBuilder'>
@@ -2901,6 +3212,106 @@ connections built by this ORM. Strict checking is observational: valid work
 uses the same producer and database path. When omitted, it defaults on only
 for an active, non-automated author test. The C<qorm_> prefix avoids colliding
 with commonly imported test and diagnostic functions named C<debug>.
+
+Can be nested under C<orm>.
+
+=item C<autoload_links 0>
+
+=item C<autoload_links 1>
+
+Control bounded relationship autoload for restricted schemas. It defaults on
+for a restricted connection and off otherwise. When enabled, a failed direct
+relationship traversal may load its one catalog-known target and retry once;
+it never probes an arbitrary unknown name or recursively loads a relationship
+closure.
+
+The same option is accepted by C<quick()> and
+L<DBIx::QuickORM::ORM/connect>.
+
+Can be nested under C<orm>.
+
+=item C<< row_plugins(@plugin_classes) >>
+
+=item C<< handle_plugins(@plugin_classes) >>
+
+=item C<< connection_plugins(@plugin_classes) >>
+
+=item C<< iterator_plugins(@plugin_classes) >>
+
+Configure independent ordered runtime-Mixin defaults for public Rows, Handles,
+Connections, and Iterators. Each accepts plugin-prefix strings and an optional
+leading composition hash:
+
+    handle_plugins(
+        {delete => \&My::Policy::delete},
+        'Audit',
+        '+My::Application::Policy',
+    );
+
+Short names resolve under C<DBIx::QuickORM::Plugin>. A leading C<+> selects an
+exact external prefix. Repeated declarations append in order and merge their
+composition hashes.
+
+These functions are separate from C<plugin> and C<plugins>. Those existing
+builders construct build-time plugin objects which modify schema and DSL
+frames. Runtime declarations do not construct plugin objects or run C<munge>,
+and selecting a build-time plugin does not activate runtime Mixins.
+
+The same configuration is accepted by C<quick()> and direct
+L<DBIx::QuickORM::ORM> construction as arrayrefs named C<row_plugins>,
+C<handle_plugins>, C<connection_plugins>, and C<iterator_plugins>.
+
+Can be nested under C<orm>.
+
+=item C<< on_connect($sql_or_coderef) >>
+
+=item C<< on_disconnect($sql_or_coderef) >>
+
+=item C<< on_query(sub { my ($event) = @_; ... }) >>
+
+Append an entry to an ordered native lifecycle hook list. Each function also
+accepts an arrayref of entries. Connect and disconnect SQL strings run through
+C<< $dbh->do >>; their coderefs receive C<($dbh, $context)>. Query hooks
+receive a hashref with C<statement>, C<binds>, C<duration>, C<source>,
+C<connection>, C<pid>, and C<error>. The bind list contains values sent to the
+driver and may contain passwords, tokens, or other sensitive application data.
+
+Connect hooks run after dialect setup on a primary or replacement handle.
+Private aside and fork-child handles run no per-handle dialect setup; their
+context carries a hook-scoped dialect clone bound to the supplied handle.
+Disconnect hook failures warn and do not prevent later hooks or disconnection.
+Query hook failures likewise warn without replacing a database result or
+exception. Query events cover QuickORM-generated data statements, not schema
+introspection, transaction control, liveness checks, or raw
+C<dbh>/C<dbh_call> work. Cancellation, reconnect invalidation, and destruction
+in a non-owner process obtain no query result and produce no event.
+
+Build-time plugins may append these entries while munging DB or ORM metadata.
+Runtime C<P()> activation changes an object's interface and does not replay
+connect hooks or mutate lifecycle lists.
+
+These functions can be nested under C<db>, C<server>, or C<orm>. Repeated
+declarations append. The same names are accepted by C<quick()> and direct DB
+or ORM constructors; C<on_query> accepts coderefs only.
+
+=item C<< only_tables(@names_or_patterns) >>
+
+=item C<no_tables()>
+
+Restrict initial database introspection to exact relation names and C<qr//>
+patterns. Patterns match both declared ORM names and physical database names,
+may match nothing, and silently omit relations excluded by C<autoskip>. An
+exact unknown or autoskipped name croaks. Views and temporary views are
+selected with the same semantics as tables.
+
+C<only_tables> requires at least one argument. Use C<no_tables> for an empty
+initial scope. A sole C<undef> or C<*> means unrestricted introspection;
+mixing either value with other selectors is invalid.
+
+The equivalent C<only_tables> option is accepted by C<quick()> and
+L<DBIx::QuickORM::ORM/connect>. Direct configuration uses an empty arrayref
+for an empty scope. Restrictions require C<autofill>; a declared-only schema
+has no database introspection sweep to restrict.
 
 Can be nested under C<orm>.
 
@@ -2962,11 +3373,23 @@ automatically.
 
 Can be nested under C<autofill>.
 
-=item C<autoskip table => qw/table1 table2 .../>
+=item C<< autoskip table => $table >>
 
-=item C<autoskip column => qw/col1 col2 .../>
+=item C<< autoskip table => @tables >>
 
-Skip defining schema entries for the specified tables or columns.
+=item C<< autoskip column => ($table, $column) >>
+
+Skip defining schema entries for the named tables, or for one column of one
+table.
+
+The C<table> form takes any number of table names. The C<column> form takes
+exactly two arguments and they are B<not> a list of column names: the first
+is the table, the second is the one column in it to skip. Skipping several
+columns takes one call each.
+
+    autoskip table  => qw/audit_log sessions/;
+    autoskip column => (users => 'password_hash');
+    autoskip column => (users => 'reset_token');
 
 Can be nested under C<autofill>.
 

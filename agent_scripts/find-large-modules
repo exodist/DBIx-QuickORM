@@ -6,9 +6,9 @@ use warnings;
 # exceeds the 10,000-line threshold (see STYLE_GUIDE.md).
 #
 # Usage:
-#   perl scripts/find-large-modules                   # threshold = 10000
-#   perl scripts/find-large-modules --threshold 500   # custom threshold
-#   perl scripts/find-large-modules lib/Foo.pm        # specific files
+#   perl agent_scripts/find-large-modules                   # threshold = 10000, walks lib
+#   perl agent_scripts/find-large-modules --threshold 500   # custom threshold
+#   perl agent_scripts/find-large-modules lib/Foo.pm lib    # files and/or directories
 #
 # Exits 0 when no files exceed the threshold, 1 otherwise.
 
@@ -18,16 +18,28 @@ use Getopt::Long qw/GetOptions/;
 my $threshold = 10_000;
 GetOptions('threshold=i' => \$threshold) or die "bad arguments\n";
 
-my @files = @ARGV;
-unless (@files) {
-    File::Find::find(
-        {
-            no_chdir => 1,
-            wanted   => sub { push @files, $_ if /\.pm\z/ && -f $_ },
-        },
-        'lib',
-    );
+# A directory argument is walked for .pm files; anything that is neither a
+# readable file nor a directory is an error instead of a silent empty scan.
+sub collect_files {
+    my @out;
+    for my $arg (@_) {
+        if (-d $arg) {
+            File::Find::find(
+                {
+                    no_chdir => 1,
+                    wanted   => sub { push @out => $_ if /\.pm\z/ && -f $_ },
+                },
+                $arg,
+            );
+            next;
+        }
+        die "'$arg' is not a file or directory\n" unless -f $arg;
+        push @out => $arg;
+    }
+    return @out;
 }
+
+my @files = collect_files(@ARGV ? @ARGV : 'lib');
 
 my $found = 0;
 for my $file (sort @files) {

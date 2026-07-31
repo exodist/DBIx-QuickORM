@@ -23,7 +23,7 @@ do_for_all_dbs {
     ok(my $orm = orm('my_orm')->connect, "Got a connection");
     my $h = $orm->handle('example');
     ok(my $row = $h->insert({name => 'a'}), "Inserted a row");
-    ref_is($h->one({id => 1}), $row, "Can fetch row");
+    ref_is($h->one({id => 1})->row_identity, $row->row_identity, "Can fetch the Row identity");
     is($row->field('id'), 1, "Got generated primary key");
     ok($row->in_storage, "stored");
 
@@ -82,4 +82,3 @@ do_for_all_dbs {
 };
 
 done_testing;
-

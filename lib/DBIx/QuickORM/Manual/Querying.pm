@@ -101,8 +101,12 @@ outer handle refines around it:
 The derived table is aliased C<subquery> by default;
 C<< $h->subquery_alias($alias) >> returns a clone with a different alias
 (needed when two subqueries share one statement). A subquery source is
-read-only: C<insert>, C<upsert>, C<update>, C<delete>, C<cas>, and C<omit>
-through it croak. See L<DBIx::QuickORM::Handle/subquery_alias>.
+read-only: C<insert>, C<upsert>, C<update>, C<delete>, and C<cas> through it
+croak. When the inner SELECT has a fully enumerable output list, the outer
+handle can use C<omit> with those output names and retains their type metadata.
+An opaque literal or computed selection cannot be enumerated, so C<omit>
+croaks rather than silently doing nothing. See
+L<DBIx::QuickORM::Handle/subquery_alias>.
 
 =head1 THE IMMUTABLE BUILDER MODEL
 
@@ -151,17 +155,17 @@ A value in a WHERE clause is normally deflated to its database form before it is
 bound, so you can pass an inflated value (a hashref for a JSON column, a
 C<DateTime> object, and so on) and it is matched correctly. When you already
 hold the database-form value -- for example one read straight from a row's
-stored data -- wrap it in L<DBIx::QuickORM::Raw> so it binds as-is instead of
+stored data -- wrap it in L<DBIx::QuickORM::Type::Raw> so it binds as-is instead of
 being deflated a second time:
 
-    use DBIx::QuickORM::Raw;
+    use DBIx::QuickORM::Type::Raw qw/raw/;
 
-    my $raw = DBIx::QuickORM::Raw->new($row->raw_stored_field('data'));
+    my $raw = raw($row->raw_stored_field('data'));
     $con->handle('events')->where({data => {'-value' => $raw}})->all;
 
 This matters for types whose deflation is not idempotent (encoding a JSON string
-again would double-encode it), and it is the mechanism C<cas> uses for its
-field-name guards.
+again would double-encode it). Common QuickORM runtime objects also provide
+C<RAW($value)> as a convenient method spelling.
 
 =head2 ORDER BY, LIMIT, and OFFSET
 

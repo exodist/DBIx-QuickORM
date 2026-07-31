@@ -93,6 +93,11 @@ Row identity, transaction-scoped state, query caching, and invalidation.
 
 The connection lifecycle: reconnecting, fork safety, and the ORM's connection.
 
+=item L<DBIx::QuickORM::Manual::Extensions>
+
+Build-time plugins, Mixin-composed runtime subclasses, and ordered
+connection and query hooks.
+
 =item L<DBIx::QuickORM::Manual::SQLBuilder>
 
 Replace the SQL builder: the builder contract, the statement/bind structure,

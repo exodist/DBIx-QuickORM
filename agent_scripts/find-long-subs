@@ -3,14 +3,14 @@ use strict;
 use warnings;
 
 # Walk lib/**.pm and report any sub whose body exceeds the line
-# threshold (see ARCHITECTURE.md §25). POD blocks and __END__
-# trailers are stripped before counting; the limit applies to
-# executable Perl only.
+# threshold (see STYLE_GUIDE.md "Subroutine size"). POD blocks and
+# __END__ trailers are stripped before counting; the limit applies
+# to executable Perl only.
 #
 # Usage:
-#   perl author/find-long-subs                   # threshold = 75
-#   perl author/find-long-subs --threshold 100   # custom threshold
-#   perl author/find-long-subs lib/Foo.pm        # specific files
+#   perl agent_scripts/find-long-subs                   # threshold = 75, walks lib
+#   perl agent_scripts/find-long-subs --threshold 100   # custom threshold
+#   perl agent_scripts/find-long-subs lib/Foo.pm lib    # files and/or directories
 #
 # Exits 0 when no subs exceed the threshold, 1 otherwise. Suitable
 # for CI as a tripwire on regressions.
@@ -21,16 +21,28 @@ use Getopt::Long qw/GetOptions/;
 my $threshold = 75;
 GetOptions('threshold=i' => \$threshold) or die "bad arguments\n";
 
-my @files = @ARGV;
-unless (@files) {
-    File::Find::find(
-        {
-            no_chdir => 1,
-            wanted   => sub { push @files, $_ if /\.pm\z/ && -f $_ },
-        },
-        'lib',
-    );
+# A directory argument is walked for .pm files; anything that is neither a
+# readable file nor a directory is an error instead of a silent empty scan.
+sub collect_files {
+    my @out;
+    for my $arg (@_) {
+        if (-d $arg) {
+            File::Find::find(
+                {
+                    no_chdir => 1,
+                    wanted   => sub { push @out => $_ if /\.pm\z/ && -f $_ },
+                },
+                $arg,
+            );
+            next;
+        }
+        die "'$arg' is not a file or directory\n" unless -f $arg;
+        push @out => $arg;
+    }
+    return @out;
 }
+
+my @files = collect_files(@ARGV ? @ARGV : 'lib');
 
 my $found = 0;
 for my $file (sort @files) {
@@ -88,7 +100,7 @@ for my $file (sort @files) {
 }
 
 if ($found) {
-    print STDERR "\n$found sub(s) exceed the $threshold-line threshold (ARCHITECTURE.md \xc2\xa725).\n";
+    print STDERR "\n$found sub(s) exceed the $threshold-line threshold (STYLE_GUIDE.md).\n";
     exit 1;
 }
 exit 0;

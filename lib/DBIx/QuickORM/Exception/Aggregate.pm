@@ -6,6 +6,7 @@ our $VERSION = '0.000029';
 
 use Carp qw/croak/;
 use Scalar::Util qw/refaddr/;
+use DBIx::QuickORM::Util qw/stringify_safely/;
 
 use parent 'DBIx::QuickORM::Exception';
 use Object::HashBase qw{
@@ -90,11 +91,7 @@ sub qorm_exception_string {
     my $primary_found = 0;
     for my $error (@{$self->{+ERRORS}}) {
         $number++;
-        my $string;
-        local $@;
-        my $ok           = eval { $string = "$error"; 1 };
-        my $string_error = $@;
-        $string = "Error could not be stringified: $string_error" unless $ok;
+        my $string = stringify_safely($error, 'Error');
         $string =~ s{\s+\z}{};
         $string =~ s{\n}{\n     }g;
         my $primary = '';

@@ -42,7 +42,9 @@ identifier when rendering the derived table.
 
 Literal sources carry no schema metadata: they expose no fields, no primary
 key, and no row class, so the field/key accessors return nothing and the
-source is not cachable. C<fields_to_fetch> is C<['*']>.
+source is not cachable. C<fields_to_fetch> is C<['*']>. They are also not
+writable: an insert, upsert, update, delete, or compare-and-set through one
+croaks before any SQL is built.
 
 =head1 SYNOPSIS
 
@@ -140,6 +142,10 @@ sub new {
 # No primary key, so Role::Source's cachable default already returns 0.
 
 sub source_orm_name { 'LITERAL' }
+
+# No fields, no primary key, and no row class, so no write through this source
+# can be correct; writes croak before statement construction.
+sub is_writable { 0 }
 
 sub fields_list_all { ['*'] }
 sub fields_to_fetch { ['*'] }

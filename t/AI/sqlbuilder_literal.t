@@ -240,8 +240,8 @@ subtest result_materialization => sub {
     is($detached->stored_data->{display}, 'one', 'an unknown explicit alias remains unchanged');
 
     my $claimed = $aliased->fields(['rank AS id', 'name'])->where('id = 1')->one;
-    ok(!$claimed->_detached, 'an alias matching a physical key is an authoritative identity claim');
-    is($claimed->field('item_id'), 10, 'the authoritative physical alias receives ORM key semantics');
+    ok($claimed->_detached, 'an opaque alias matching a physical key does not claim canonical identity');
+    is($claimed->field('item_id'), 10, 'the opaque physical alias still receives ORM key semantics');
 
     like(
         dies { $aliased->fields(['id', 'rank AS item_id'])->where('id = 1')->data_only->one },

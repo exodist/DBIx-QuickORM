@@ -9,10 +9,12 @@ use Cpanel::JSON::XS();
 
 our $VERSION = '0.000029';
 
-use DBIx::QuickORM::Util qw/load_class/;
+use DBIx::QuickORM::Util qw/load_class screen_dbi_result stringify_safely warn_safely/;
 use DBIx::QuickORM::Util::DBError qw/db_error_category/;
 
 use DBIx::QuickORM::Schema;
+use DBIx::QuickORM::Schema::Table;
+use DBIx::QuickORM::Schema::View;
 use DBIx::QuickORM::Exception::DB;
 
 use DBIx::QuickORM::Affinity qw/affinity_from_type affinity_from_sql_type_code/;
@@ -24,6 +26,9 @@ use Object::HashBase qw{
     +affinity_cache
     +db_type_code_map
     +warned_types
+    +trigger_catalog_failed
+    +trigger_catalog_available
+    +all_triggers
 };
 
 =pod
@@ -38,8 +43,11 @@ DBIx::QuickORM::Dialect - Base class for database-specific dialects.
 
 A dialect adapts the ORM to a specific database engine. It owns the live
 database handle, knows how to build a DSN, introspects schema metadata from
-the live database, generates SQL from a schema, and brokers transactions,
-savepoints, and (where supported) async queries.
+the live database, reports the engine's capabilities (quoting, C<RETURNING>,
+upsert and JSON support, nesting mode, async), brokers transactions,
+savepoints, and (where supported) async queries, and classifies driver
+failures into portable categories. Statements are rendered by the SQL
+producers (see L<DBIx::QuickORM::Manual::SQLBuilder>), not by the dialect.
 
 This class is the abstract base: most of its database-specific methods are
 stubs that C<confess>/C<croak> until overridden by a concrete subclass such
@@ -113,6 +121,35 @@ True if the dialect supports a C<RETURNING> clause on the relevant statement.
 True if the dialect supports PostgreSQL/SQLite-style C<ON CONFLICT> clauses.
 The conservative base implementation returns false.
 
+=item $how = $dialect->supports_writable_views
+
+How, if at all, the database can write through a view: C<'native'> when simple
+views are updatable on their own, C<'trigger'> when a write needs an
+C<INSTEAD OF> trigger on the view, and false when the flavor has no path at
+all. Whether one particular view accepts one particular write is still the
+database's decision; this only reports whether any path exists. The
+conservative base implementation returns false.
+
+=item $bool = $dialect->source_write_is_trigger_handled($source)
+
+True when a write through C<$source> is not performed by the statement itself
+but by an C<INSTEAD OF> trigger, so the statement reports the trigger's own
+view of the operation: an affected-row count that says nothing about the rows
+the trigger stored, and a C<RETURNING> clause describing the view's pseudo-row
+rather than stored data. The base implementation returns false.
+
+=item $bool = $dialect->source_affected_count_trustworthy($source)
+
+True when a zero affected-row count for C<$source> proves that no row matched.
+The base implementation returns true. A dialect may return false for a source
+whose write path can change stored rows while reporting zero.
+
+=item $bool = $dialect->failed_call_ended_transaction_by_rollback(%params)
+
+True when an ordinary database call that began inside an aligned managed
+transaction failed by rolling back the whole database transaction. The
+conservative base implementation returns false.
+
 =item $bool = $dialect->returning_reflects_write($source)
 
 True if a write's C<RETURNING> clause can be trusted to reflect the final stored
@@ -120,7 +157,8 @@ row for C<$source>. On every engine C<RETURNING> is computed before AFTER
 triggers run, so this returns false for a source with triggers (unless it is
 asserted volatile-free): such a write reads its row back with a follow-up fetch
 instead, so the in-memory result is consistent with engines that lack
-C<RETURNING>.
+C<RETURNING>. A trigger-handled write (see above) is never trusted at all, since
+its clause describes a pseudo-row rather than anything stored.
 
 =item $stype = $dialect->supports_type($type)
 
@@ -175,6 +213,7 @@ sub supports_returning_update { 0 }
 sub supports_returning_insert { 0 }
 sub supports_returning_delete { 0 }
 sub supports_on_conflict      { 0 }
+sub supports_writable_views   { 0 }
 
 sub identifier_quote_char {
     my $self = shift;
@@ -186,6 +225,10 @@ sub identifier_quote_char {
     return '"' unless $quote =~ m/\S/;
     return $quote;
 }
+
+sub source_write_is_trigger_handled           { return 0 }
+sub source_affected_count_trustworthy         { return 1 }
+sub failed_call_ended_transaction_by_rollback { return 0 }
 
 sub returning_reflects_write {
     my $self = shift;
@@ -199,8 +242,11 @@ sub returning_reflects_write {
     # a follow-up fetch instead, exactly as on engines without RETURNING, so the
     # result is consistent across flavors. A table asserted volatile-free
     # (no_volatile) declares its triggers change nothing, so RETURNING stays
-    # trustworthy for it.
+    # trustworthy for it. A write an INSTEAD OF trigger performs is different in
+    # kind: the clause describes the pseudo-row the statement was given, not any
+    # stored row, so no volatility assertion can make it trustworthy.
     return 1 unless $source;
+    return 0 if $self->source_write_is_trigger_handled($source);
     return 1 if $source->can('no_volatile')  && $source->no_volatile;
     return 0 if $source->can('has_triggers') && $source->has_triggers;
     return 1;
@@ -264,11 +310,45 @@ sub db_version { my $self = shift; confess "Not Implemented" }
 
 =pod
 
+=item $clone = $dialect->clone_for_dbh($dbh)
+
+Return a shallow clone of this exact dialect class bound to another database
+handle. Cached dialect and vendor facts are retained, while subclass-declared
+per-session state is removed. Construction and session setup are not rerun.
+
+=item @keys = $dialect->per_session_state_keys
+
+Return the internal object keys that C<clone_for_dbh> must remove. The base
+dialect removes its connection-local trigger cache and catalog status;
+subclasses append any further per-session state.
+
+=cut
+
+sub clone_for_dbh {
+    my $self = shift;
+    my ($dbh) = @_;
+    croak "A database handle is required to clone a dialect" unless $dbh;
+
+    my %clone = %$self;
+    $clone{+DBH} = $dbh;
+    delete @clone{$self->per_session_state_keys};
+    return bless \%clone, blessed($self);
+}
+
+sub per_session_state_keys {
+    my $self = shift;
+    return (ALL_TRIGGERS, TRIGGER_CATALOG_FAILED, TRIGGER_CATALOG_AVAILABLE);
+}
+
+=pod
+
 =item $dialect->start_txn(%params)
 
 =item $dialect->commit_txn(%params)
 
 =item $dialect->rollback_txn(%params)
+
+=item $dialect->reconcile_ended_txn(%params)
 
 =item $dialect->create_savepoint(%params)
 
@@ -282,12 +362,16 @@ name. The defaults drive transactions through the driver's
 C<begin_work>/C<commit>/C<rollback> and savepoints through standard
 C<SAVEPOINT> / C<RELEASE SAVEPOINT> / C<ROLLBACK TO SAVEPOINT> SQL; dialects
 whose engine or driver needs different handling override.
+C<reconcile_ended_txn> lets a dialect repair driver-local transaction state
+after the engine is confirmed to have ended the transaction itself; the
+default has no state to repair.
 
 =cut
 
-sub start_txn    { my ($self, %p) = @_; my $dbh = $p{dbh} // $self->dbh; $dbh->begin_work }
-sub commit_txn   { my ($self, %p) = @_; my $dbh = $p{dbh} // $self->dbh; $dbh->commit }
-sub rollback_txn { my ($self, %p) = @_; my $dbh = $p{dbh} // $self->dbh; $dbh->rollback }
+sub start_txn           { my ($self, %p) = @_; my $dbh = $p{dbh} // $self->dbh; $dbh->begin_work }
+sub commit_txn          { my ($self, %p) = @_; my $dbh = $p{dbh} // $self->dbh; $dbh->commit }
+sub rollback_txn        { my ($self, %p) = @_; my $dbh = $p{dbh} // $self->dbh; $dbh->rollback }
+sub reconcile_ended_txn { my $self = shift; return }
 
 sub create_savepoint   { my ($self, %p) = @_; my $dbh = $p{dbh} // $self->dbh; my $sp = $dbh->quote_identifier($p{savepoint}); $dbh->do("SAVEPOINT $sp") }
 sub commit_savepoint   { my ($self, %p) = @_; my $dbh = $p{dbh} // $self->dbh; my $sp = $dbh->quote_identifier($p{savepoint}); $dbh->do("RELEASE SAVEPOINT $sp") }
@@ -479,7 +563,8 @@ sub throw_db_exception {
     my $classification_error = $@;
 
     unless ($ok && $exception) {
-        warn "Failed to classify database error, propagating the original: $classification_error" unless $ok;
+        warn_safely('Failed to classify database error, propagating the original: ' . stringify_safely($classification_error))
+            unless $ok;
         die $error;
     }
 
@@ -512,18 +597,16 @@ sub build_schema_from_db {
     croak "No autofill object provided" unless $params{autofill};
 
     my $tables = $self->build_tables_from_db(%params);
+    $self->_finalize_tables_from_db($tables, %params);
 
-    # Volatile is a write-time concern, and views are not written through, so a
-    # view column that merely inherits a base column's default/identity during
-    # introspection should not carry the volatile flag. Clear it before the
-    # trigger pass (which does not touch views).
-    for my $table (values %$tables) {
-        next unless $table->can('is_view') && $table->is_view && $table->can('column_names');
-        for my $cname ($table->column_names) {
-            my $col = $table->column($cname) or next;
-            $col->clear_volatile if $col->can('clear_volatile');
-        }
-    }
+    return DBIx::QuickORM::Schema->new(
+        tables => $tables,
+    );
+}
+
+sub _finalize_tables_from_db {
+    my $self = shift;
+    my ($tables, %params) = @_;
 
     # Best-effort: flag columns a trigger is seen to modify as volatile, and warn
     # once per table when a table has an insert/update trigger whose effects we
@@ -531,10 +614,7 @@ sub build_schema_from_db {
     $self->_apply_trigger_volatility($tables, \%params);
 
     $params{autofill}->hook(tables => {tables => $tables});
-
-    return DBIx::QuickORM::Schema->new(
-        tables => $tables,
-    );
+    return $tables;
 }
 
 sub triggers_for_table {
@@ -549,6 +629,12 @@ sub triggers_for_table {
 
 =item $tables = $dialect->build_tables_from_db(%params)
 
+=item $catalog = $dialect->table_catalog_from_db(%params)
+
+=item $tables = $dialect->build_table_subset_from_db($catalog, %params)
+
+=item $dialect->clear_schema_cache()
+
 =item ($pk, $unique, $links) = $dialect->build_table_keys_from_db($table, %params)
 
 =item $columns = $dialect->build_columns_from_db($table, %params)
@@ -556,6 +642,16 @@ sub triggers_for_table {
 =item $indexes = $dialect->build_indexes_from_db($table, %params)
 
 Per-table introspection helpers. Stubs; subclasses override.
+
+C<table_catalog_from_db> enumerates relation names and the facts required to
+build them. Each entry carries at least C<db_name>, C<is_temp>, and a C<type>
+of C<'table'> or C<'view'>: the engine's own relation-type vocabulary is
+normalized to those two values by the dialect that produced it, so catalog
+entries from different flavors compare and match identically.
+C<build_table_subset_from_db> applies the same table construction path to a
+caller-selected catalog subset without creating a second Schema.
+C<clear_schema_cache> drops only memoized introspection facts whose values may
+change before an explicit introspection request.
 
 =item $affinity = $dialect->affinity_from_db_type(@type_names)
 
@@ -570,20 +666,68 @@ type, warns once (asking for a ticket so the type can be added) and defaults to
 C<string>. Always returns a defined affinity. Accepts more than one candidate
 name (e.g. a driver's concrete and standard names) and tries each in turn.
 
-=item $bool = $dialect->column_is_volatile_by_metadata(\%col, default => $raw, on_update => $bool)
+=item $bool = $dialect->column_is_volatile_by_metadata(\%col, default => $raw, on_update => $bool, relation_class => $class)
 
 Returns true when a column should be auto-marked volatile from its declarative
 metadata: it is generated, identity/sequence-backed, carries a server-side
 default, or has an on-update clause. Only the existence of a default matters, not
 its value; a bare C<NULL> default (including MySQL's literal C<'NULL'> string) is
-not treated as a default. Trigger effects are handled separately.
+not treated as a default. A view's column reports the underlying column's default
+(sometimes an invented one), so a C<relation_class> that is a view stops a
+default -- and only a default -- from marking it; an on-update clause,
+generated/identity metadata, triggers, and explicit markers all still do. Trigger
+effects are handled separately.
 
 =cut
+
+sub table_catalog_from_db {
+    my $self = shift;
+    croak ref($self) . ' does not implement table_catalog_from_db()';
+}
+
+sub build_table_subset_from_db {
+    my $self = shift;
+    my ($catalog, %params) = @_;
+    croak 'build_table_subset_from_db() requires a catalog arrayref'
+        unless ref($catalog) eq 'ARRAY';
+    return $self->build_tables_from_db(%params, table_catalog => $catalog);
+}
+
+my %RELATION_CLASSES = (
+    table => 'DBIx::QuickORM::Schema::Table',
+    view  => 'DBIx::QuickORM::Schema::View',
+);
+
+sub _relation_class_for_type {
+    my $self = shift;
+    my ($type) = @_;
+    return $RELATION_CLASSES{$type // ''} // 'DBIx::QuickORM::Schema::Table';
+}
+
+sub _table_catalog_for_build {
+    my $self   = shift;
+    my %params = @_;
+
+    # A caller-supplied catalog is an already-made selection, and an unnamed
+    # relation is never selectable, so drop it instead of failing a build the
+    # caller deliberately restricted.
+    if (my $selected = $params{table_catalog}) {
+        return [grep { length($_->{db_name} // '') } @$selected];
+    }
+
+    my $catalog = $self->table_catalog_from_db(%params);
+
+    croak 'Introspection found a database relation with an empty name; an ORM table name must be a nonempty string. Use only_tables to restrict introspection, which leaves the unnamed relation permanently unselectable'
+        if grep { !length($_->{db_name} // '') } @$catalog;
+
+    return $catalog;
+}
 
 sub build_tables_from_db     { my $self = shift; confess "Not Implemented" }
 sub build_table_keys_from_db { my $self = shift; confess "Not Implemented" }
 sub build_columns_from_db    { my $self = shift; confess "Not Implemented" }
 sub build_indexes_from_db    { my $self = shift; confess "Not Implemented" }
+sub clear_schema_cache       { return }
 
 sub column_is_volatile_by_metadata {
     my $self = shift;
@@ -597,8 +741,17 @@ sub column_is_volatile_by_metadata {
     # (they are not statically resolvable in general).
     return 1 if $col->{generated};
     return 1 if $col->{identity};
-    return 1 if $self->_has_real_default($sig{default});
     return 1 if $sig{on_update};
+
+    # A default read through a view is the one signal that is not the view's own
+    # fact: engines report the underlying column's default there, and
+    # MySQL/MariaDB invent one (0) for a NOT NULL column that has none, so it
+    # proves nothing about the write. Every other signal a view does report is
+    # the engine's own report about the view and marks the column.
+    my $class = $sig{relation_class};
+    return 0 if $class && $class->isa('DBIx::QuickORM::Schema::View');
+
+    return 1 if $self->_has_real_default($sig{default});
     return 0;
 }
 
@@ -680,6 +833,23 @@ Invoke exactly one method on a supplied DBI handle while preserving caller
 context. A plain failure is promoted using immediately captured driver
 metadata; a reference failure is rethrown unchanged.
 
+=item $dialect->_record_failed_call_rollback($connection, $dbh, $operation)
+
+Records rollback provenance when a dialect can prove that a failed ordinary
+database call ended an aligned managed transaction by rollback. A failed
+provenance probe warns without replacing the original database failure.
+
+=item ($error, $result) = $dialect->_screen_dbi_call($dbh, $callback, $fallback)
+
+Run one DBI call on C<$dbh> and describe a failure the driver may only have
+recorded in its own error state: a call that dies reports its exception, and a
+call that returns nothing reports the handle's C<errstr>, or C<$fallback> when
+the driver describes nothing at all. C<$error> is undef only when the call
+succeeded, so a rejection is detected identically whether the driver raises it
+or not, and the caller decides whether to throw or degrade. C<$callback> runs in
+scalar context, and only a call that cannot return undef on success may be
+screened this way, because a successful undef return is reported as a failure.
+
 =item $dsn = $dialect->_dsn_dbname_only($db)
 
 Builds a C<dbi:$driver:dbname=$name> DSN for embedded, file-backed engines
@@ -743,9 +913,11 @@ sub _dbi_call {
     my $self   = shift;
     my %params = @_;
 
-    my $target = delete $params{target} or croak "A DBI call target is required";
-    my $method = delete $params{method} or croak "A DBI method is required";
-    my $args   = delete $params{args} // [];
+    my $transaction_connection = delete $params{transaction_connection};
+    my $target                 = delete $params{target} or croak "A DBI call target is required";
+    my $method                 = delete $params{method} or croak "A DBI method is required";
+    my $args                   = delete $params{args} // [];
+    my $probe_dbh              = $params{dbh};
     croak "DBI call arguments must be an arrayref" unless ref($args) eq 'ARRAY';
 
     my $want = wantarray;
@@ -787,10 +959,15 @@ sub _dbi_call {
         };
         my $capture_error = $@;
         unless ($captured) {
-            warn "Failed to capture database error metadata, propagating the original: $capture_error";
+            warn_safely('Failed to capture database error metadata, propagating the original: ' . stringify_safely($capture_error));
             die $error;
         }
 
+        $self->_record_failed_call_rollback(
+            $transaction_connection,
+            $probe_dbh,
+            $params{operation},
+        );
         $params{sqlstate} = $sqlstate if defined($sqlstate) && length($sqlstate);
         $params{dberr}    = $dberr    if defined($dberr)    && length($dberr);
         $self->throw_db_exception($error, %params);
@@ -798,6 +975,45 @@ sub _dbi_call {
 
     return unless defined $want;
     return $want ? @list : $scalar;
+}
+
+sub _record_failed_call_rollback {
+    my $self = shift;
+    my ($connection, $dbh, $operation) = @_;
+    return unless $connection;
+
+    my $observed;
+    local $@;
+    my $probed = eval {
+        $observed = $self->failed_call_ended_transaction_by_rollback(
+            dbh       => $dbh,
+            operation => $operation,
+        );
+        1;
+    };
+    my $probe_error = $@;
+    unless ($probed) {
+        warn_safely('Failed to determine whether the database call rolled back the transaction: ' . stringify_safely($probe_error));
+        return;
+    }
+
+    $connection->_mark_failed_call_transaction_rollback($dbh) if $observed;
+    return;
+}
+
+sub _screen_dbi_call {
+    my $self = shift;
+    my ($dbh, $callback, $fallback) = @_;
+
+    my $result;
+    my $ok    = eval { $result = $callback->(); 1 };
+    my $error = $@;
+
+    return ($error, undef) unless $ok;
+
+    $error = screen_dbi_result($dbh, $result, $fallback);
+
+    return ($error, $result);
 }
 
 sub _dsn_dbname_only {
@@ -848,6 +1064,18 @@ Normalize a C<no_volatile> value (a true scalar meaning "every table", an
 arrayref of names, or a hashref) into a hashref set. A C<'*'> key means every
 table is asserted volatile-free.
 
+=item $class = $dialect->_relation_class_for_type($type)
+
+Map a normalized catalog relation type (C<'table'> or C<'view'>) to the Schema
+class that represents it. Anything else builds a plain table.
+
+=item $catalog = $dialect->_table_catalog_for_build(%params)
+
+Return the catalog a table build should use. An ORM table name must be a
+nonempty string, so a relation with an empty name can never be introspected: a
+freshly enumerated catalog containing one croaks, pointing at C<only_tables>,
+while a caller-supplied (already selected) catalog simply drops it.
+
 =item $dialect->_apply_trigger_volatility(\%tables, \%params)
 
 For each introspected table with an insert/update trigger, best-effort flag the
@@ -864,6 +1092,16 @@ is seen to assign (C<NEW.col => ...> or C<UPDATE ... SET col => ...>).
 
 Warn that a table has an insert/update trigger whose column effects could not be
 resolved.
+
+=item $rows = $dialect->_query_trigger_catalog($sql, @binds)
+
+Run one trigger-catalog query for a dialect whose engine keeps its triggers in a
+server-side catalog. Reading that catalog is best-effort: an installation that
+cannot read it degrades to "no triggers known" while retaining the fact that
+the metadata is unavailable. Because the failure repeats on every schema build,
+it is described once per connection whether the driver reported it by dying or
+only through its own error state. The configured driver reporting mode is left
+untouched.
 
 =cut
 
@@ -1015,6 +1253,32 @@ sub _warn_trigger_volatility {
     my ($table) = @_;
 
     carp "Table '$table' has an insert/update trigger, and QuickORM cannot " . "reliably determine which columns the trigger modifies, so a column it " . "changes may hold a stale value in memory after a write. Mark the " . "affected columns 'volatile', or assert the table has no volatile " . "columns (no_volatile) to silence this warning.";
+}
+
+sub _query_trigger_catalog {
+    my $self = shift;
+    my ($sql, @binds) = @_;
+
+    my $dbh = $self->dbh;
+    my ($error, $rows) = $self->_screen_dbi_call(
+        $dbh,
+        sub { $dbh->selectall_arrayref($sql, {Slice => {}}, @binds) },
+        'the driver reported neither rows nor an error',
+    );
+
+    if ($rows) {
+        $self->{+TRIGGER_CATALOG_AVAILABLE} = 1;
+        return $rows;
+    }
+
+    my $why = stringify_safely($error);
+    chomp($why);
+    $self->{+TRIGGER_CATALOG_AVAILABLE} = 0;
+    warn_safely(
+        "Could not read the trigger catalog for database '" . ($self->{+DB_NAME} // '') . "' ($why); columns a trigger changes will not be detected automatically on this connection, mark them 'volatile' if that matters.",
+    ) unless $self->{+TRIGGER_CATALOG_FAILED}++;
+
+    return [];
 }
 
 =pod

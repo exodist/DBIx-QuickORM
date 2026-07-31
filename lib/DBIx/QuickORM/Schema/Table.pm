@@ -6,7 +6,8 @@ our $VERSION = '0.000029';
 
 use Carp qw/croak/;
 use Scalar::Util qw/blessed/;
-use DBIx::QuickORM::Util qw/column_key merge_hash_of_objs clone_hash_of_objs/;
+use DBIx::QuickORM::Util qw/column_key merge_hash_of_objs clone_hash_of_objs validate_declared_name/;
+use DBIx::QuickORM::Projection ();
 
 use Role::Tiny ();
 use Role::Tiny::With qw/with/;
@@ -34,6 +35,7 @@ use Object::HashBase qw{
     +fields_to_fetch
     +fields_to_omit
     +fields_list_all
+    <retired_reason
 };
 
 =pod
@@ -114,6 +116,11 @@ Arrayref of column names making up the primary key.
 True when this table's declared primary key is an intentional override.
 During a merge, a declared primary key that conflicts with the introspected
 one is an error unless this flag is set, in which case the declared key wins.
+
+=item retired_reason
+
+Reason this connection-local source was structurally unloaded or replaced.
+Retired sources reject later query use.
 
 =back
 
@@ -275,11 +282,17 @@ sub init {
     delete $self->{+FIELDS_TO_OMIT};
     delete $self->{+FIELDS_LIST_ALL};
 
+    my $debug = $self->{+CREATED} ? " (defined in $self->{+CREATED})" : "";
+
+    # Validate what the caller supplied before the two names default from each
+    # other, so an invalid 'db_name' is not copied into 'name' and reported
+    # against an attribute the caller never set.
+    validate_declared_name($self->{+NAME}, 'name', $debug)
+        if defined($self->{+NAME}) || !defined($self->{+DB_NAME});
+    validate_declared_name($self->{+DB_NAME}, 'db_name', $debug) if defined $self->{+DB_NAME};
+
     $self->{+DB_NAME} //= $self->{+NAME};
     $self->{+NAME}    //= $self->{+DB_NAME};
-    croak "The 'name' attribute is required" unless $self->{+NAME};
-
-    my $debug = $self->{+CREATED} ? " (defined in $self->{+CREATED})" : "";
 
     my $cols = $self->{+COLUMNS} //= {};
     croak "The 'columns' attribute must be a hashref${debug}" unless ref($cols) eq 'HASH';
@@ -311,6 +324,31 @@ sub init {
         }
     }
 
+    $self->_validate_table_constraints($debug);
+    $self->{+UNIQUE}  //= {};
+    $self->{+LINKS}   //= [];
+    $self->{+INDEXES} //= [];
+}
+
+=pod
+
+=head1 PRIVATE METHODS TO VALIDATE TABLE METADATA
+
+=over 4
+
+=item $table->_validate_table_constraints($debug)
+
+Validate unique, index, and resolved-link container shapes after columns and
+the primary key have been checked.
+
+=back
+
+=cut
+
+sub _validate_table_constraints {
+    my $self = shift;
+    my ($debug) = @_;
+
     if (my $unique = $self->{+UNIQUE}) {
         croak "The 'unique' attribute must be a hashref${debug}" unless ref($unique) eq 'HASH';
         for my $ckey (sort keys %$unique) {
@@ -341,10 +379,7 @@ sub init {
             croak "Links must be 'DBIx::QuickORM::Link' instances, got '" . (defined($link) ? $link : 'undef') . "'${debug}";
         }
     }
-
-    $self->{+UNIQUE}  //= {};
-    $self->{+LINKS}   //= [];
-    $self->{+INDEXES} //= [];
+    return;
 }
 
 # {{{ Role::Source interface
@@ -396,8 +431,8 @@ callers skip name translation entirely when there is nothing to translate.
 
 =cut
 
-sub source_db_moniker { $_[0]->{+DB_NAME} }
-sub source_orm_name   { $_[0]->{+NAME} }
+sub source_db_moniker { $_[0]->_assert_source_active; $_[0]->{+DB_NAME} }
+sub source_orm_name   { $_[0]->_assert_source_active; $_[0]->{+NAME} }
 
 # row_class     # In HashBase at top of file
 # primary_key   # In HashBase at top of file
@@ -502,13 +537,80 @@ sub field_affinity {
 
 =pod
 
-=head1 PRIVATE METHODS
+=head1 PRIVATE METHODS TO DESCRIBE SELECT PROJECTIONS
+
+=over 4
+
+=item $projection = $table->_projection($fields, $dialect)
+
+Describe an ordered SELECT list. Known columns retain their physical
+expression and ORM-facing output name; opaque producer expressions remain in
+place and make the shape incomplete.
+
+=back
+
+=cut
+
+sub _projection {
+    my $self = shift;
+    my ($fields, $dialect) = @_;
+    return DBIx::QuickORM::Projection->opaque($fields)
+        unless ref($fields) eq 'ARRAY';
+
+    my @records;
+    my $complete = 1;
+    for my $field (@$fields) {
+        unless (defined($field) && !ref($field) && $self->has_field($field)) {
+            push @records => {expression => $field};
+            $complete = 0;
+            next;
+        }
+
+        my $name     = $self->field_orm_name($field);
+        my $type     = $self->field_type($name);
+        my $affinity = $self->_column($name)->_projection_affinity($dialect);
+        push @records => {
+            name         => $name,
+            source       => $self,
+            source_field => $name,
+            expression   => {
+                source => $self,
+                field  => $name,
+            },
+            type => $type,
+            (defined($affinity) ? (affinity => $affinity) : ()),
+            computed => 0,
+        };
+    }
+
+    return DBIx::QuickORM::Projection->new(
+        records  => \@records,
+        complete => $complete,
+    );
+}
+
+=pod
+
+=head1 PRIVATE METHODS TO MANAGE TABLE METADATA
 
 =over 4
 
 =item $links = $table->_links()
 
 Internal accessor that fetches and clears the pending raw link definitions.
+
+=item $table->_replace_links(\@links)
+
+Replace the resolved link list while a restricted Schema defers endpoints.
+
+=item $table->_retire($reason)
+
+Permanently reject later query use of this connection-local source.
+
+=item $table->_assert_source_active()
+
+Croak with the structural retirement reason when this source was unloaded or
+replaced.
 
 =item $pk = $table->_merge_primary_key($other, \%db_to_orm)
 
@@ -559,6 +661,26 @@ and those have no ORM column to check against.
 =cut
 
 sub _links { delete $_[0]->{+_LINKS} }
+
+sub _replace_links {
+    my $self = shift;
+    my ($links) = @_;
+    $self->{+LINKS} = $links;
+    return;
+}
+
+sub _retire {
+    my $self = shift;
+    my ($reason) = @_;
+    $self->{+RETIRED_REASON} = $reason // 'source metadata retired';
+    return;
+}
+
+sub _assert_source_active {
+    my $self = shift;
+    croak $self->{+RETIRED_REASON} if $self->{+RETIRED_REASON};
+    return 1;
+}
 
 sub _merge_primary_key {
     my $self = shift;
@@ -674,7 +796,8 @@ sub _column {
     my $cols = $self->{+COLUMNS};
     return $cols->{$name} if $cols->{$name};
 
-    my $orm = $self->_db_to_orm->{$name} or return undef;
+    my $orm = $self->_db_to_orm->{$name};
+    return undef unless defined $orm;
     return $cols->{$orm};
 }
 

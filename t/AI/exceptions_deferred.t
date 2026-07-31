@@ -13,9 +13,10 @@ use DBIx::QuickORM::STH::Async;
 use DBIx::QuickORM::STH::Fork;
 
 package Local::Deferred::Handle {
-    sub new   { bless {state => $_[1], err => $_[2]}, $_[0] }
-    sub state { $_[0]->{state} }
-    sub err   { $_[0]->{err} }
+    sub new    { bless {state => $_[1], err => $_[2]}, $_[0] }
+    sub state  { $_[0]->{state} }
+    sub err    { $_[0]->{err} }
+    sub finish { $_[0]->{finished}++; return }
 }
 
 package Local::Deferred::Source {
@@ -34,10 +35,11 @@ package Local::Deferred::Dialect {
 }
 
 package Local::Deferred::Connection {
-    sub new         { bless {dialect => $_[1]}, $_[0] }
-    sub dialect     { $_[0]->{dialect} }
-    sub clear_async { $_[0]->{async_cleared}++; return }
-    sub clear_aside { $_[0]->{aside_cleared}++; return }
+    sub new                  { bless {dialect => $_[1]}, $_[0] }
+    sub dialect              { $_[0]->{dialect} }
+    sub clear_async          { $_[0]->{async_cleared}++;    return }
+    sub clear_aside          { $_[0]->{aside_cleared}++;    return }
+    sub _release_private_dbh { $_[0]->{private_released}++; return }
 }
 
 package Local::Deferred::ForeignError {
@@ -54,12 +56,15 @@ my $JSON = Cpanel::JSON::XS->new->utf8(1)->allow_nonref(1);
 sub deferred_sth {
     my ($class, $dialect) = @_;
     my $connection = Local::Deferred::Connection->new($dialect);
+    my $source     = Local::Deferred::Source->new;
     my $sth        = $class->new(
-        connection => $connection,
-        source     => Local::Deferred::Source->new,
-        sth        => Local::Deferred::Handle->new(undef, 5),
-        dbh        => Local::Deferred::Handle->new(undef, 5),
-        sql        => {statement => 'SELECT * FROM widgets'},
+        connection   => $connection,
+        source       => $source,
+        row_source   => $source,
+        row_identity => 1,
+        sth          => Local::Deferred::Handle->new(undef, 5),
+        dbh          => Local::Deferred::Handle->new(undef, 5),
+        sql          => {statement => 'SELECT * FROM widgets'},
     );
     return ($sth, $connection);
 }
@@ -80,10 +85,12 @@ sub fork_sth {
     undef $wh;
     my $connection = Local::Fork::Connection->new;
     my $sth        = DBIx::QuickORM::STH::Fork->new(
-        connection => $connection,
-        source     => 'widgets',
-        pid        => $pid,
-        pipe       => $rh,
+        connection   => $connection,
+        source       => 'widgets',
+        row_source   => 'widgets',
+        row_identity => 1,
+        pid          => $pid,
+        pipe         => $rh,
     );
 
     return ($sth, $connection);

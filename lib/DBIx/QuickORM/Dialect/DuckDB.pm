@@ -73,6 +73,8 @@ DuckDB has no async query support; the C<async_*> methods C<croak>.
 
 =item $bool = $dialect->supports_on_conflict
 
+=item $how = $dialect->supports_writable_views
+
 =item $bool = $dialect->async_supported
 
 =item $bool = $dialect->async_cancel_supported
@@ -80,7 +82,8 @@ DuckDB has no async query support; the C<async_*> methods C<croak>.
 =item $mode = $dialect->nested_txn_mode
 
 Feature flags and constants describing the DuckDB dialect. DuckDB does not
-support async queries or savepoints. Nested ORM transactions use a logical
+support async queries, savepoints, or writing through a view (it has no
+C<INSTEAD OF> triggers). Nested ORM transactions use a logical
 boundary that dooms the enclosing transaction if inner work fails.
 
 =item $dialect->async_prepare_args
@@ -110,6 +113,7 @@ sub supports_returning_update { 1 }
 sub supports_returning_insert { 1 }
 sub supports_returning_delete { 1 }
 sub supports_on_conflict      { 1 }
+sub supports_writable_views   { 0 }
 sub nested_txn_mode           { 'join_doom_parent' }
 
 # DuckDB binds binary data as BLOB; SQL_BINARY (the base default) makes
@@ -212,6 +216,11 @@ parameter, defaulting to the dialect's own handle.
 
 DuckDB does not support savepoints; these C<croak>.
 
+=item @keys = $dialect->per_session_state_keys
+
+Appends the transaction marker to the inherited connection-local trigger state
+so a dialect clone starts clean on another handle.
+
 =cut
 
 # {{{ Transactions (no savepoints)
@@ -265,6 +274,11 @@ sub in_txn {
     return 1;
 }
 
+sub per_session_state_keys {
+    my $self = shift;
+    return ($self->SUPER::per_session_state_keys, IN_TXN);
+}
+
 sub create_savepoint   { croak "Dialect '" . $_[0]->dialect_name . "' does not support savepoints (nested transactions)" }
 sub commit_savepoint   { croak "Dialect '" . $_[0]->dialect_name . "' does not support savepoints (nested transactions)" }
 sub rollback_savepoint { croak "Dialect '" . $_[0]->dialect_name . "' does not support savepoints (nested transactions)" }
@@ -287,17 +301,28 @@ sub dsn { my $self_or_class = shift; $self_or_class->_dsn_dbname_only(@_) }
 # {{{ Schema Builder Code
 ###############################################################################
 
-my %TABLE_TYPES = (
-    'BASE TABLE'      => 'DBIx::QuickORM::Schema::Table',
-    'LOCAL TEMPORARY' => 'DBIx::QuickORM::Schema::Table',
-    'VIEW'            => 'DBIx::QuickORM::Schema::View',
+# information_schema.tables.table_type mapped to the normalized catalog
+# vocabulary plus the temporariness it implies. DuckDB spells a temporary TABLE
+# 'LOCAL TEMPORARY' but a temporary VIEW plain 'VIEW', so the type alone cannot
+# decide temporariness -- the catalog the relation lives in ('temp') can, and
+# the query reads it.
+my %CATALOG_TYPES = (
+    'BASE TABLE'      => {type => 'table', is_temp => 0},
+    'LOCAL TEMPORARY' => {type => 'table', is_temp => 1},
+    'VIEW'            => {type => 'view',  is_temp => 0},
 );
+
+my $TEMP_CATALOG = 'temp';
 
 =pod
 
 =head1 SCHEMA INTROSPECTION
 
 =over 4
+
+=item $catalog = $dialect->table_catalog_from_db(%params)
+
+Enumerate tables and views in the current schema.
 
 =item $tables = $dialect->build_tables_from_db(%params)
 
@@ -306,19 +331,34 @@ of name to schema-table object.
 
 =cut
 
-sub build_tables_from_db {
-    my $self   = shift;
-    my %params = @_;
+sub table_catalog_from_db {
+    my $self = shift;
 
-    my $dbh = $self->{+DBH};
-
-    my $sth = $dbh->prepare(<<'    EOT');
-        SELECT table_name, table_type
+    my $sth = $self->{+DBH}->prepare(<<'    EOT');
+        SELECT table_name, table_type, table_catalog
           FROM information_schema.tables
          WHERE table_schema = current_schema()
     EOT
     $sth->execute();
-    my @table_list = @{$sth->fetchall_arrayref};
+
+    my @catalog;
+    while (my ($name, $type, $catalog) = $sth->fetchrow_array) {
+        my $facts   = $CATALOG_TYPES{$type} // {type => 'table', is_temp => 0};
+        my $is_temp = $facts->{is_temp} || lc($catalog // '') eq $TEMP_CATALOG;
+        push @catalog => {
+            db_name => $name,
+            type    => $facts->{type},
+            is_temp => $is_temp ? 1 : 0,
+        };
+    }
+    return \@catalog;
+}
+
+sub build_tables_from_db {
+    my $self   = shift;
+    my %params = @_;
+
+    my $table_list = $self->_table_catalog_for_build(%params);
 
     # Sweep all constraints, columns, indexes, and table DDL for the current
     # schema in one query each, grouped by table, rather than a query-per-table.
@@ -340,15 +380,16 @@ sub build_tables_from_db {
     my $all_generated = $self->_fetch_all_generated;
 
     my %tables;
-    for my $row (@table_list) {
-        my ($tname, $type) = @$row;
+    for my $row (@$table_list) {
+        my $tname = $row->{db_name};
+        my $type  = $row->{type};
         next if $params{autofill}->skip(table => $tname);
 
-        my $table = {name => $tname, db_name => $tname, is_temp => ($type eq 'LOCAL TEMPORARY' ? 1 : 0)};
-        my $class = $TABLE_TYPES{$type} // 'DBIx::QuickORM::Schema::Table';
+        my $table = {name => $tname, db_name => $tname, is_temp => $row->{is_temp}};
+        my $class = $self->_relation_class_for_type($type);
         $params{autofill}->hook(pre_table => {table => $table, class => \$class});
 
-        $table->{columns} = $self->build_columns_from_db($tname, %params, column_rows => ($all_columns->{$tname} // []), generated => ($all_generated->{$tname} // {}));
+        $table->{columns} = $self->build_columns_from_db($tname, %params, relation_class => $class, column_rows => ($all_columns->{$tname} // []), generated => ($all_generated->{$tname} // {}));
         $params{autofill}->hook(columns => {columns => $table->{columns}, table => $table});
 
         $table->{indexes} = $self->build_indexes_from_db($tname, %params, constraint_rows => ($all_constraints->{$tname} // []), index_rows => ($all_indexes->{$tname} // []));
@@ -422,7 +463,7 @@ sub build_columns_from_db {
     my $self = shift;
     my ($table, %params) = @_;
 
-    croak "A table name is required" unless $table;
+    croak "A table name is required" unless defined($table) && length($table);
 
     my $rows      = $params{column_rows} // $self->_query_columns($table);
     my $generated = $params{generated}   // {$self->_generated_columns($table)};
@@ -444,7 +485,7 @@ sub build_columns_from_db {
             if $res->{pk} && defined($res->{dflt_value}) && $res->{dflt_value} =~ /nextval/i;
 
         $col->{generated} = 1  if $generated->{lc $res->{name}};
-        $col->{volatile} //= 1 if $self->column_is_volatile_by_metadata($col, default => $res->{dflt_value});
+        $col->{volatile} //= 1 if $self->column_is_volatile_by_metadata($col, default => $res->{dflt_value}, relation_class => $params{relation_class});
 
         my $type = $res->{type};
         $type =~ s/\(.*$//;

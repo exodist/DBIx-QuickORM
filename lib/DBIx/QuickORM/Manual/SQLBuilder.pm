@@ -339,6 +339,16 @@ croaks rather than silently dropping a value. A custom producer can override
 this method when it has a different result-shaping or driver-specific naming
 contract.
 
+For a generated SELECT, Handle also supplies an internal immutable Projection
+with ordered output metadata. Internal and SQLAbstractPlus render known
+physical fields with ORM-facing output aliases and qualify physical ordering
+expressions. The mapping at fetch time is intentionally idempotent because a
+driver may therefore return either an already stable ORM label or a physical
+label. The narrow SQLAbstract producer does not adopt this QuickORM extension,
+and LiteralSQL remains opaque unless its caller supplies its own result
+contract. INSERT and UPDATE C<RETURNING> are unchanged: they use physical
+labels and the fetch-time mapper.
+
 =head2 CAS guard analysis
 
 C<qorm_analyze_guard($source, $condition)> may return

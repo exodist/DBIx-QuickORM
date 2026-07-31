@@ -8,6 +8,7 @@ use Carp qw/croak confess/;
 use Scalar::Util qw/blessed weaken/;
 
 use DBIx::QuickORM::Exception::Aggregate();
+use DBIx::QuickORM::Util qw/warn_safely/;
 
 use Object::HashBase qw{
     <id
@@ -41,6 +42,7 @@ use Object::HashBase qw{
     +retryable
     <pid
     <rollback_reason
+    <loaded_sources
 };
 
 =pod
@@ -165,6 +167,11 @@ Process that created this transaction facade.
 
 Reason supplied to an explicit C<rollback>, if any.
 
+=item loaded_sources
+
+Connection-local schema sources introduced by this boundary, keyed by name
+with C<explicit> or C<traversal> completion policy. Internal use only.
+
 =back
 
 =head1 PUBLIC METHODS
@@ -214,6 +221,7 @@ sub init {
     $self->{+STATUS}    = 'active';
     $self->{+RETRYABLE} = 0;
     $self->{+PID}       = $$;
+    $self->{+LOADED_SOURCES} //= {};
 
     $self->{+ON_SUCCESS}       = [$self->{+ON_SUCCESS}]       if 'CODE' eq ref($self->{+ON_SUCCESS});
     $self->{+ON_FAILURE}       = [$self->{+ON_FAILURE}]       if 'CODE' eq ref($self->{+ON_FAILURE});
@@ -312,10 +320,16 @@ sub _assert_innermost {
     # are running inside the transaction's own action, so the connection is
     # alive and it always has a current transaction (at least this one) --
     # neither being missing is a normal case, so croak rather than skip the
-    # check silently.
+    # check silently. Inspect the private stack after the process check:
+    # current_txn() also guards ordinary managed Connection use, but finalizing
+    # this boundary is precisely what must clear an engine-rollback freeze.
     my $con = $self->{+CONNECTION}
         or croak "Cannot $op a transaction whose connection is gone";
-    my $current = $con->current_txn
+    confess "Connections cannot be used across multiple processes, you must reconnect post-fork"
+        unless $con->pid == $$;
+    my $txns    = $con->_transaction_stack;
+    my $current = $txns && @$txns ? $txns->[-1] : undef;
+    $current
         or croak "Cannot $op: the connection reports no current transaction";
     return if $current == $self;
 
@@ -663,6 +677,11 @@ Promotes or discards durable queues and runs local and root callbacks.
 
 Build an internal error record with C<value>, C<phase>, and C<operation>.
 
+=item $record = $class->_alignment_failure_record(...)
+
+Build the alignment record for an unconfirmed ended transaction, preserving a
+stored reconciliation failure when available.
+
 =item $error = $class->_error_from_records(\@records, %params)
 
 Return the sole exact error value or construct an aggregate for multiple
@@ -691,14 +710,48 @@ sub _build_finalizer {
         return unless $class->_claim_finalization($connection, $txn, $scope, \$ran);
         my ($outcome, $plan) = $class->_classify_outcome($connection, $boundary, $scope, $txn, $body_ok, \@records);
         $class->_apply_scope_outcome($connection, $boundary, $scope, $outcome, $plan);
-        my $parent = $class->_pop_boundary($connection, $txn, $scope);
+        my $parent_scope = $scope->parent;
+        my $parent       = $class->_pop_boundary($connection, $txn, $scope);
+        my ($schema_ok, $schema_error);
+        {
+            local $@;
+            $schema_ok = eval {
+                $connection->_schema_txn_outcome($scope, $parent_scope, $outcome, $boundary->{mode});
+                1;
+            };
+            $schema_error = $@;
+        }
+        push @records => $class->_error_record(
+            value     => $schema_error,
+            phase     => 'cleanup',
+            operation => 'schema_cleanup',
+        ) unless $schema_ok;
+
+        my $quarantine = ($outcome eq 'unknown' && $boundary->{mode} eq 'root') ? 1 : 0;
+
+        # Root teardown is what the engine-rollback freeze was waiting for, and
+        # it releases the freeze on one of two paths. A root that resolved
+        # releases it before any callback runs: the physical handle it froze was
+        # never disconnected and needs nothing done to it, so callbacks get an
+        # ordinary Connection. A root headed for quarantine keeps the freeze in
+        # force through the callbacks -- its handle is known unsafe, and work a
+        # callback did on it would be discarded by the quarantine that follows --
+        # and releases the freeze only once the quarantine has dropped the
+        # handle. A quarantine is always a root, so it never has a parent.
+        $connection->_clear_failed_call_transaction_rollback unless $parent || $quarantine;
+
         $class->_run_outcome_callbacks($boundary, $txn, $parent, $outcome, \@records);
 
         my $has_body_error  = grep { $_->{phase} eq 'body' } @records;
         my $has_other_error = grep { $_->{phase} ne 'body' } @records;
         $txn->_set_retryable(!$txn->in_destroy && !$body_ok && $outcome eq 'rolled_back' && $has_body_error && !$has_other_error);
         $txn->{+ERRORS} = @records ? [map { $_->{value} } @records] : undef;
-        $connection->_quarantine_row_epoch if $outcome eq 'unknown' && $boundary->{mode} eq 'root';
+
+        if ($quarantine) {
+            $connection->_quarantine_row_epoch;
+            $connection->_clear_failed_call_transaction_rollback;
+        }
+
         $connection->_unwind_abandoned_scopes;
 
         if ($txn->in_destroy) {
@@ -766,15 +819,27 @@ sub _classify_outcome {
     local $@;
     my $alignment_ok    = eval { $database_active = $connection->dialect->in_txn ? 1 : 0; 1 };
     my $alignment_error = $@;
+    my $engine_rolled_back;
+    my $engine_rollback_observed =
+           $alignment_ok
+        && !$database_active
+        && $outcome eq 'rolled_back'
+        && $connection->_failed_call_transaction_rollback_observed;
+
     unless ($alignment_ok && $database_active) {
-        $outcome = 'unknown';
-        push @$records => $class->_error_record(
-            value => $alignment_ok
-            ? 'The database transaction ended outside DBIx::QuickORM'
-            : $alignment_error,
-            phase     => 'alignment',
-            operation => 'transaction_state',
-        );
+        if ($engine_rollback_observed) {
+            warn_safely('The database transaction ended before QuickORM resolved its rollback boundary; treating the boundary as rolled back');
+            $engine_rolled_back = 1;
+        }
+        else {
+            $outcome = 'unknown';
+            push @$records => $class->_alignment_failure_record(
+                $connection,
+                $alignment_ok,
+                $database_active,
+                $alignment_error,
+            );
+        }
     }
 
     my $rollback_only = $scope->rollback_only;
@@ -804,7 +869,7 @@ sub _classify_outcome {
         }
     }
 
-    if ($outcome ne 'unknown') {
+    if ($outcome ne 'unknown' && !$engine_rolled_back) {
         my ($confirmed, $db_records) = $connection->_txn_resolve_boundary($boundary, $outcome);
         push @$records => @$db_records if $db_records;
         $outcome = $confirmed;
@@ -844,7 +909,8 @@ sub _pop_boundary {
     $txn->throw('Transaction and RowScope stacks do not agree')
         unless @$scopes > 1 && $scopes->[-1] == $scope;
     pop @$scopes;
-    return @$txns ? $txns->[-1] : undef;
+    return $txns->[-1] if @$txns;
+    return undef;
 }
 
 sub _run_outcome_callbacks {
@@ -862,6 +928,27 @@ sub _run_outcome_callbacks {
         push @$records => @$durable_records unless $durable_ok;
     }
     return;
+}
+
+sub _alignment_failure_record {
+    my $class = shift;
+    my ($connection, $alignment_ok, $database_active, $alignment_error) = @_;
+    my $rollback_failure =
+          $alignment_ok && !$database_active
+        ? $connection->_failed_call_transaction_rollback_failure
+        : undef;
+
+    return $class->_error_record(
+        value => $rollback_failure ? $rollback_failure->{error}
+        : (
+              $alignment_ok ? 'The database transaction ended outside DBIx::QuickORM'
+            : $alignment_error
+        ),
+        phase     => 'alignment',
+        operation => $rollback_failure
+        ? $rollback_failure->{operation}
+        : 'transaction_state',
+    );
 }
 
 sub _error_record {
@@ -905,7 +992,7 @@ sub _primary_error_record {
     croak "Error records must be a non-empty arrayref"
         unless ref($records) eq 'ARRAY' && @$records;
 
-    my @superseding = grep { $_->{phase} =~ m{\A(?:alignment|scope|boundary|recovery)\z} } @$records;
+    my @superseding = grep { $_->{phase} =~ m{\A(?:alignment|scope|boundary|recovery|cleanup)\z} } @$records;
     return $superseding[-1] if @superseding;
 
     my ($body) = grep { $_->{phase} eq 'body' } @$records;

@@ -6,7 +6,8 @@ use Carp qw/confess croak/;
 use Storable qw/dclone/;
 use Scalar::Util qw/blessed reftype/;
 use DBIx::QuickORM::Util qw/literal_write_value/;
-use DBIx::QuickORM::Raw();
+use DBIx::QuickORM::Plugin::Factory ();
+use DBIx::QuickORM::Type::Raw();
 
 our $VERSION = '0.000029';
 
@@ -20,10 +21,7 @@ use DBIx::QuickORM::RowState qw{
 };
 
 use Object::HashBase qw{
-    +connection
-    +source
-    +lineage
-    +detached_state
+    +identity_cell
 };
 
 use Role::Tiny::With qw/with/;
@@ -44,10 +42,11 @@ supplies the higher-level operations (insert / save, primary-key helpers,
 link traversal); this class supplies the low-level state and field
 accessors that role builds on.
 
-Managed Rows are stable facades whose mutable state belongs to the active
-transaction scope. Stored database-format values remain separate from typed
-Perl values and unsaved proposals. C<DESYNC> flags fields whose stored value
-changed underneath a pending edit.
+Managed Rows are public facades over canonical RowIdentity cells whose mutable
+state belongs to the active transaction scope. Different facade classes may
+share one cell and RowState. Stored database-format values remain separate
+from typed Perl values and unsaved proposals. C<DESYNC> flags fields whose
+stored value changed underneath a pending edit.
 
 =head1 SYNOPSIS
 
@@ -62,17 +61,10 @@ changed underneath a pending edit.
 
 =over 4
 
-=item connection
+=item identity_cell
 
-=item source
-
-=item lineage
-
-Stable managed-row identity supplied by QuickORM's internal row constructor.
-
-=item detached_state
-
-Immutable state for a detached snapshot.
+Private L<DBIx::QuickORM::RowIdentity> shared by every facade for the same
+live row lineage.
 
 =back
 
@@ -85,6 +77,18 @@ Immutable state for a detached snapshot.
 =item $source = $row->source
 
 =item $conn = $row->connection
+
+=item $token = $row->row_identity
+
+Return the opaque token shared by all facades over the same canonical Row
+identity cell. Compare tokens by reference identity.
+
+=item $class = DBIx::QuickORM::Row->P(@plugins)
+
+=item $next = $row->P(@plugins)
+
+Compose a generated Row subclass, or create another facade over the same
+identity cell using that subclass.
 
 =item $stored = $row->stored_data
 
@@ -101,6 +105,10 @@ Immutable state for a detached snapshot.
 =item $data = $row->data
 
 =item $detached = $row->snapshot
+
+Return an immutable detached snapshot using the same public facade class as
+the invoking Row. Calling C<snapshot> on an already detached Row returns that
+same object.
 
 =item $bool = $row->is_invalid
 
@@ -122,8 +130,15 @@ State predicates and safe by-value inspection methods.
 
 sub track_desync { 1 }
 
-sub source     { $_[0]->{+SOURCE} }
-sub connection { $_[0]->{+CONNECTION}->() }
+sub source     { $_[0]->{+IDENTITY_CELL}->source }
+sub connection { $_[0]->{+IDENTITY_CELL}->connection }
+
+sub row_identity { $_[0]->{+IDENTITY_CELL}->token }
+
+sub P {
+    my $invocant = shift;
+    return DBIx::QuickORM::Plugin::Factory->compose($invocant, @_);
+}
 
 sub stored_data           { my $data = $_[0]->_state_data->{+STORED};           return $_[0]->_public_map($data) }
 sub pending_raw_data      { my $data = $_[0]->_state_data->{+PENDING_RAW};      return $_[0]->_public_map($data) }
@@ -135,7 +150,7 @@ sub data                  { $_[0]->fields }
 
 sub snapshot {
     my $self = shift;
-    return $self if $self->{+DETACHED_STATE};
+    return $self if $self->_detached;
     return $self->connection->_snapshot_row($self);
 }
 
@@ -152,18 +167,14 @@ sub has_pending { my $state = $_[0]->_state(no_fatal => 1); $state ? $state->has
 
 sub init {
     my $self = shift;
+    return $self->_validate_facade;
+}
 
-    my $connection = $self->{+CONNECTION} or confess "No 'connection' provided";
-    confess "No 'source' provided" unless $self->{+SOURCE};
-
-    my $managed  = defined $self->{+LINEAGE};
-    my $detached = $self->{+DETACHED_STATE};
-    confess "A row must be managed or detached, not both" if $managed && $detached;
-    confess "No 'lineage' or 'detached_state' provided" unless $managed || $detached;
-    confess "Invalid detached row state"
-        if $detached && !(blessed($detached) && $detached->isa('DBIx::QuickORM::RowState'));
-
-    $self->{+CONNECTION} = sub { $connection };
+sub _validate_facade {
+    my $self = shift;
+    my $cell = $self->{+IDENTITY_CELL};
+    confess "No 'identity_cell' provided"
+        unless blessed($cell) && $cell->isa('DBIx::QuickORM::RowIdentity');
     return;
 }
 
@@ -199,11 +210,13 @@ sub clone {
 
     my %literals = map { $_ => delete $data->{$_} } keys %literal_fields;
 
-    my $clone = $self->handle->vivify({});
-    $clone->_stage_fields($data,       'raw');
-    $clone->_stage_fields(\%literals,  'literal') if %literals;
-    $clone->_stage_fields(\%overrides, 'auto')    if %overrides;
-    return $clone;
+    return $self->connection->_row_clone(
+        source    => $self->source,
+        row_class => ref($self),
+        raw       => $data,
+        literals  => \%literals,
+        overrides => \%overrides,
+    );
 }
 
 #####################
@@ -368,7 +381,7 @@ sub cas {
     $self->_assert_mutable;
     $self->check_pk;
     $self->_cas_state;
-    return $self->connection->handle($self->source)->_cas_for_row($self, $input, $changes);
+    return $self->connection->_new_handle($self->source)->_cas_for_row($self, $input, $changes);
 }
 
 sub update {
@@ -607,8 +620,9 @@ sub field_is_desynced {
 
 =item $handle = $row->_stored_handle
 
-Assert the row has a primary key and is stored, then return a handle bound to
-it. Shared preamble for C<refresh> / C<delete> / C<cas>.
+Assert the row is mutable and current, has a primary key, and is stored, then
+return a handle bound to it. Shared preamble for C<refresh> / C<delete> /
+C<cas>.
 
 =item $state = $row->_state(%params)
 
@@ -668,7 +682,7 @@ explicit requested representation unchanged.
 =item $data = $row->_pending_write_data
 
 Return pending data in the shape consumed by the SQL layer. Raw values are
-wrapped in L<DBIx::QuickORM::Raw> so the SQL bind path does not deflate them a
+wrapped in L<DBIx::QuickORM::Type::Raw> so the SQL bind path does not deflate them a
 second time; literal values pass through unchanged.
 
 =item $val = $row->_pending_inflated_field($name)
@@ -692,7 +706,13 @@ Return an already-raw value unchanged.
 sub _state {
     my $self   = shift;
     my %params = @_;
-    return $self->{+DETACHED_STATE} if $self->{+DETACHED_STATE};
+    return $self->{+IDENTITY_CELL}->detached_state if $self->_detached;
+
+    my $source = $self->source;
+    if ($source->retired_reason) {
+        return undef if $params{no_fatal};
+        $source->_assert_source_active;
+    }
 
     my $connection = $self->connection;
     return undef if !$connection && $params{no_fatal};
@@ -725,19 +745,21 @@ sub _public_map {
 
 sub _assert_mutable {
     my $self = shift;
-    croak "Detached row snapshots are immutable" if $self->{+DETACHED_STATE};
+    croak "Detached row snapshots are immutable" if $self->_detached;
     return $self;
 }
 
-sub _lineage  { $_[0]->{+LINEAGE} }
-sub _detached { $_[0]->{+DETACHED_STATE} ? 1 : 0 }
+sub _identity_cell { $_[0]->{+IDENTITY_CELL} }
+sub _lineage       { $_[0]->{+IDENTITY_CELL}->lineage }
+sub _detached      { $_[0]->{+IDENTITY_CELL}->detached }
 
 sub _stored_handle {
     my $self = shift;
     $self->_assert_mutable;
+    $self->_check_stale;
     $self->check_pk;
     croak "This row is not in the database yet" unless $self->is_stored;
-    return $self->connection->handle($self);
+    return $self->connection->_new_handle($self);
 }
 
 sub _check_stale {
@@ -785,7 +807,7 @@ sub _field {
         unless (exists $st->{$field}) {
             return undef if $self->_detached;
 
-            my $data = $self->connection->handle($self->source, fields => [$field])->_with_equality_criteria(
+            my $data = $self->connection->_new_handle($self->source, fields => [$field])->_with_equality_criteria(
                 $self->primary_key_hashref,
                 fields         => [$self->primary_key_field_list],
                 representation => 'raw',
@@ -855,6 +877,10 @@ sub _stage_fields {
             $literal{$field} = $value;
         }
         elsif ($value_kind eq 'raw') {
+            # Pending raw state holds the plain database-form value, never a
+            # raw-value wrapper; the write path re-wraps at the Handle
+            # boundary.
+            $value = $$value if blessed($value) && $value->isa('DBIx::QuickORM::Type::Raw');
             $raw{$field} = $value;
         }
         else {
@@ -883,6 +909,12 @@ sub _value_kind {
         croak "Cannot tell whether value for field '$field' is data or a SQL literal; use ->literal_field('$field' => \$sql), ->raw_field('$field' => \$value), or ->inflated_field('$field' => \$value) to specify its representation";
     }
 
+    # A raw-value wrapper is already in database form regardless of whether
+    # the field has a type. This must precede the untyped shortcut below, or
+    # the wrapper object itself would be staged as data on an untyped field
+    # and reach the database as a stringified reference.
+    return 'raw' if blessed($value) && $value->isa('DBIx::QuickORM::Type::Raw');
+
     my $type = $self->source->field_type($field) or return 'raw';
     return 'raw' unless defined $value;
     return 'inflated' if blessed $value;
@@ -899,8 +931,11 @@ sub _pending_write_data {
     my $data = $self->_state_data;
     my %out  = %{$data->{+PENDING_LITERAL} // {}};
 
+    # The idempotent constructor: an already-wrapped value must not gain a
+    # second wrapper, which would survive one deflation and reach the
+    # database as a stringified reference.
     my $raw = $data->{+PENDING_RAW} // {};
-    $out{$_} = DBIx::QuickORM::Raw->new($raw->{$_}) for keys %$raw;
+    $out{$_} = DBIx::QuickORM::Type::Raw::raw($raw->{$_}) for keys %$raw;
     return \%out;
 }
 

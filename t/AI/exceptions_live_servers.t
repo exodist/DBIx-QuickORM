@@ -42,7 +42,7 @@ subtest postgresql_driver_metadata => sub {
     };
     isa_ok($error, ['DBIx::QuickORM::Exception::DB']);
     ok($error->is_foreign_key_violation, 'a deferred PostgreSQL constraint failure is classified');
-    is($error->sqlstate, '23503', 'the deferred constraint retains its SQLSTATE');
+    is($error->sqlstate,  '23503',  'the deferred constraint retains its SQLSTATE');
     is($error->operation, 'commit', 'the deferred constraint is attributed to commit');
     ok($txn->rolled_back, 'commit failure recovery confirms rollback');
 
@@ -50,7 +50,7 @@ subtest postgresql_driver_metadata => sub {
     my $iterator = $connection->handle('parents')->fields(\$division)->data_only->async->iterator;
     $error = dies { $iterator->next };
     isa_ok($error, ['DBIx::QuickORM::Exception::DB']);
-    is($error->sqlstate, '22012', 'an asynchronous result failure retains the PostgreSQL SQLSTATE');
+    is($error->sqlstate,  '22012',        'an asynchronous result failure retains the PostgreSQL SQLSTATE');
     is($error->operation, 'async_result', 'the asynchronous failure records result collection');
 };
 

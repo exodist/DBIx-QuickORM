@@ -249,7 +249,9 @@ sub qorm_delete {
 
 =item $sql = $builder->qorm_where(%params)
 
-Render a condition and optional ordering as a standalone SQL suffix.
+Render a condition and optional ordering as a standalone SQL suffix. Clauses
+a bare condition cannot express -- C<limit>, C<offset>, and C<distinct> -- are
+rejected rather than dropped.
 
 =item $condition = $builder->qorm_and($left, $right)
 
@@ -266,6 +268,7 @@ sub qorm_where {
     my $source = delete $params{source} or croak 'No source provided';
     croak "where() with a 'limit' clause is not supported"   if defined $params{limit};
     croak "where() with an 'offset' clause is not supported" if defined $params{offset};
+    croak "where() with distinct set is not supported"       if $params{distinct};
     my ($where, $where_bind) = $self->_optional_fragment($params{where}, scalar => $source);
     ($where, $where_bind) = $self->_apply_criteria($source, $params{criteria}, $where, $where_bind);
     my ($order, $order_bind) = $self->_optional_fragment_list($params{order_by}, order_by => $source);
@@ -645,7 +648,9 @@ Render one structural write value and its binds.
 
 =item $sql = $builder->_returning($source, \@fields)
 
-Render structural returning fields.
+Render structural returning fields. A single field name may be given in place
+of a one-element list, and only undef or an empty list renders nothing (a
+falsey name such as C<'0'> is a field); anything else croaks.
 
 =item $builder->_reject_write_refinements($operation, \%params)
 
@@ -676,7 +681,11 @@ sub _write_value {
 sub _returning {
     my $self = shift;
     my ($source, $returning) = @_;
-    return '' unless $returning && @$returning;
+    return ''                 unless defined($returning);
+    $returning = [$returning] unless ref($returning);
+    croak 'returning fields must be an arrayref'
+        unless ref($returning) eq 'ARRAY';
+    return '' unless @$returning;
     return ' RETURNING ' . join(', ' => map { $self->_quote_field($source, $_) } @$returning);
 }
 

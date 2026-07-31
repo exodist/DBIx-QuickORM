@@ -53,11 +53,12 @@ Convert an inflated Perl value back into the form to store in the database.
 =back
 
 The C<qorm_value_type> method classifies an unblessed value supplied to a row
-setter as C<raw>, C<inflated>, or undef when it cannot tell. The remaining
-contract methods (C<qorm_compare>, C<qorm_affinity>, and C<qorm_sql_type>) let
-the type compare two values for equality, declare its storage affinity, and
-pick a SQL column type. See
-L<DBIx::QuickORM::Role::Type> for the full contract.
+setter as C<raw>, C<inflated>, or undef when it cannot tell. C<qorm_compare>
+compares two values for equality and C<qorm_affinity> declares the storage
+affinity. C<qorm_sql_type> names a SQL column type but is reserved: the
+shipped types implement it and QuickORM itself never calls it, because it
+generates no schema DDL. See L<DBIx::QuickORM::Role::Type> for the full
+contract.
 
 =head1 RAW, INFLATED, AND PENDING ROW VALUES
 
@@ -280,8 +281,10 @@ name unchanged.
         type '+My::App::Type::Money';
     };
 
-See L<DBIx::QuickORM/type> for the full DSL reference, including passing
-construction arguments and supplying an already-built type object.
+See L<DBIx::QuickORM/type> for the full DSL reference. C<type> names a type
+and never constructs one: it takes exactly one argument (a type class, or a
+scalar reference holding custom SQL) and rejects both construction arguments
+and an already-built type object.
 
 =head1 AUTOMATIC APPLICATION WITH autotype
 
