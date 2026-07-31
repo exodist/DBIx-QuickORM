@@ -1,0 +1,31 @@
+# Test origin: AI
+use strict;
+use warnings;
+
+use Test2::V0;
+use DBIx::QuickORM::Schema::Autofill;
+use DBIx::QuickORM::Type::JSON;
+
+my $autofill = DBIx::QuickORM::Schema::Autofill->new(
+    types => {JSON => 'DBIx::QuickORM::Type::JSON'},
+    hooks => {
+        table => [
+            sub { my %args = @_; return $args{table} . '-first' },
+            sub { my %args = @_; return $args{table} . '-second' },
+        ],
+    },
+    skip => {tables => {audit => 1}},
+);
+
+ok($autofill->is_valid_hook('table'),      'known hook name is accepted');
+ok(!$autofill->is_valid_hook('imaginary'), 'unknown hook name is rejected');
+is($autofill->hook(table => {table => 'people'}), 'people-first-second', 'hook callbacks form an ordered value pipeline');
+ok($autofill->skip(qw/tables audit/),   'skip lookup follows a configured path');
+ok(!$autofill->skip(qw/tables people/), 'skip lookup returns false at a missing path');
+
+my $column = {type => \q{json}, affinity => 'string'};
+$autofill->process_column($column);
+is($column->{type},     'DBIx::QuickORM::Type::JSON', 'autofill resolves a configured SQL type case-insensitively');
+is($column->{affinity}, 'string',                     'autofill records the resolved type affinity');
+
+done_testing;
