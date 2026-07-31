@@ -45,3 +45,33 @@ phase 5. It is removed after every item has a durable disposition.
 - Proposed options: remove the unused TODO branch and always execute the
   callback normally; explicitly retain it with a dated phase-5 disposition;
   or identify and restore a genuinely intended TODO case if there is one.
+
+## D3: CAS count validation is incomplete and coerces nonnumeric values
+
+- Affected paths: `lib/DBIx/QuickORM/CAS/Result.pm:144-177` and
+  `t/unit/CAS/Result.t` (`pending_validation` and
+  `synchronous_count_validation`).
+- Contract: every resolved CAS count must be exactly `-1`, `0`, or `1`,
+  whether supplied directly for a synchronous result or returned by a pending
+  resolver. Every other defined value must be rejected with an `Invalid
+  count` exception and no numeric-conversion warning.
+- Evidence and current behavior: synchronous construction returns early from
+  `init()` for every defined `count`, so `count => 2`, `-2`, or `many` is
+  accepted without validation and later reports the fallback `lost` state.
+  Pending `_resolve()` validates with numeric `==`; a resolver result such as
+  `many` is coerced to numeric zero with a warning, accepted as a lost CAS
+  result, and cached. Pending numeric out-of-range values and `undef` are
+  rejected correctly. Narrow Test2 TODO scopes now cover synchronous invalid
+  counts, nonnumeric resolver rejection, and the no-warning requirement; the
+  rest of the unit test passes.
+- Why best judgment is insufficient: resolving this requires a shipped
+  runtime validation change and therefore belongs in phase 5 with its normal
+  `Changes` entry and focused compatibility review rather than being hidden in
+  the test-only coverage phase.
+- Blocking scope: this does not block the remaining phase-3 or phase-4 work.
+  It blocks final removal or explicit disposition of the new TODO and the
+  strict final audit.
+- Proposed disposition: centralize warning-free count validation so both
+  synchronous construction and pending resolution reject every value outside
+  the documented numeric `-1`, `0`, and `1`, then remove both TODO scopes after
+  the focused test passes.
