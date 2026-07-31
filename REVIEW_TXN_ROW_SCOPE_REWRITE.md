@@ -83,22 +83,22 @@ all result consumption until it is rolled back, including base-born streams.
 The full required suite is:
 
 ```text
-prove -Ilib -j16 -r t/
+prove --timer -Ilib -j16 -r t/
 ```
 
 Focused new coverage is in:
 
-- `t/AI/identity_map.t`
-- `t/AI/join_row_subrows.t`
-- `t/AI/row_state_scope_primitive.t`
-- `t/AI/row_scope_primitive.t`
-- `t/AI/row_scope_transactions.t`
-- `t/AI/row_identity_fixes.t`
-- `t/AI/stable_row_facade.t`
-- `t/AI/transaction_audit.t`
-- `t/AI/caching.t`
-- `t/AI/cache_fixes.t`
-- `t/AI/dialect_duckdb.t`
+- `t/unit/IdentityMap.t`
+- `t/regression/join_row_subrows.t`
+- `t/unit/RowState_scope.t`
+- `t/unit/RowScope.t`
+- `t/integration/RowScopeTransactions.t`
+- `t/regression/row_identity_fixes.t`
+- `t/unit/Connection/Rows.t`
+- `t/regression/transaction_audit.t`
+- `t/acceptance/Caching.t`
+- `t/regression/cache_fixes.t`
+- `t/integration/DuckDB.t`
 
 The multi-database suite may print known MySQL/MariaDB fixture warnings about a
 missing `mysql.event` table and slow test-server shutdown. Those warnings are
@@ -106,7 +106,7 @@ environmental; rely on the final prove result and per-file status.
 
 ## Verification at handoff
 
-- `prove -Ilib -j16 -r t/`: PASS, 160 files and 1,842 tests.
+- `prove --timer -Ilib -j16 -r t/`: PASS, 160 files and 1,842 tests.
 - `podchecker`: clean for every touched module.
 - `audit-methods-not-functions`: clean.
 - `find-long-subs`: clean for every touched module.

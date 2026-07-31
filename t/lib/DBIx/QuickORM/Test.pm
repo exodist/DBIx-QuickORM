@@ -45,37 +45,52 @@ our @EXPORT = qw{
     debug
 
     do_for_all_dbs
+    quiet_db_guard
     dialect_has_savepoints
     curdb_version
     pg_older_than
     wait_ready
 };
 
-use version ();
+my @DATABASES_FOR_CLEANUP;
 
-sub _get_db {
-    my ($driver, @args) = @_;
-    require Test2::Tools::QuickDB;
-
-    my $db;
-    my $ok = eval {
-        $db = Test2::Tools::QuickDB::get_db({driver => $driver, fast_destroy => 1, @args});
-        1;
-    };
-    my $err = $@;
-    return $db if $ok;
-
-    diag(clean_err($err));
-    return;
+END {
+    $_->destroy_quietly for @DATABASES_FOR_CLEANUP;
 }
 
-sub psql     { _get_db('PostgreSQL', @_) }
-sub mysql    { _get_db('MySQL',      @_) }
-sub mysqlcom { _get_db('MySQLCom',   @_) }
-sub mariadb  { _get_db('MariaDB',    @_) }
-sub percona  { _get_db('Percona',    @_) }
-sub sqlite   { _get_db('SQLite',     @_) }
-sub duckdb   { _get_db('DuckDB',     @_) }
+use version ();
+
+=pod
+
+=head1 EXPORTS
+
+=head2 psql(@args), mysql(@args), mariadb(@args), percona(@args), sqlite(@args), duckdb(@args)
+
+Provision a disposable database using the named QuickDB driver.
+
+=head2 debug(@args)
+
+Re-export the shared QuickORM debug helper.
+
+=head2 quiet_db_guard($database)
+
+Return a scope guard which tears down a disposable QuickDB instance quietly.
+The process-level cleanup registry remains a fallback for abnormal scope exit.
+
+=cut
+
+sub psql    { _get_db('PostgreSQL', @_) }
+sub mysql   { _get_db('MySQL',      @_) }
+sub mariadb { _get_db('MariaDB',    @_) }
+sub percona { _get_db('Percona',    @_) }
+sub sqlite  { _get_db('SQLite',     @_) }
+sub duckdb  { _get_db('DuckDB',     @_) }
+
+sub quiet_db_guard {
+    my ($db) = @_;
+    require Scope::Guard;
+    return Scope::Guard->new(sub { $db->destroy_quietly });
+}
 
 # Static sets that do not live under ~/dbs: the system-installed servers and
 # sqlite. These are always offered (and skipped at runtime if unavailable).
@@ -94,10 +109,30 @@ our $CURRENT_SET;
 
 # DuckDB has no savepoints, so it cannot run the nested-transaction (savepoint)
 # subtests. Tests that exercise nested transactions guard them with this.
+
+=pod
+
+=head1 EXPORTS (continued)
+
+=head2 dialect_has_savepoints()
+
+Return false only while the current database matrix job uses DuckDB.
+
+=cut
+
 sub dialect_has_savepoints { ($CURRENT_QDB // '') ne 'DuckDB' }
 
 # Full version of the ~/dbs set currently running ("9.3.15"), parsed from its
 # name, or undef for the static system sets whose name carries no version.
+
+=pod
+
+=head2 curdb_version()
+
+Return the version encoded in the current database-set name, when present.
+
+=cut
+
 sub curdb_version {
     my $set = $CURRENT_SET or return undef;
     my ($v) = $set->{name} =~ m/-(\d[\d.]*)$/;
@@ -107,12 +142,112 @@ sub curdb_version {
 # True when the running database is a versioned PostgreSQL install older than
 # the given major.minor (e.g. pg_older_than('9.5')). The static system
 # PostgreSQL set carries no version and is assumed current, so returns false.
+
+=pod
+
+=head2 pg_older_than($version)
+
+Return true when the current versioned PostgreSQL test install is older than
+the requested version.
+
+=cut
+
 sub pg_older_than {
     my ($want) = @_;
     return 0 unless ($CURRENT_QDB // '') eq 'PostgreSQL';
     my $have = curdb_version() or return 0;
     return version->parse("v$have") < version->parse("v$want");
 }
+
+my @SETS;
+
+# Poll an async/aside/forked object until it reports ready, bounded by a
+# timeout so a wedged or never-completing query cannot hang the whole suite.
+# Returns whatever ready() returned; bails out (fatal) once the timeout elapses.
+
+=pod
+
+=head1 EXPORTS (continued)
+
+=head2 wait_ready($object, $timeout)
+
+Poll an asynchronous test object until it is ready, bailing out when the
+timeout expires.
+
+=cut
+
+sub wait_ready {
+    my ($obj, $timeout) = @_;
+    $timeout //= 30;
+
+    my $start = time;
+    while (1) {
+        my $ready = $obj->ready;
+        return $ready                                                                       if $ready;
+        bail_out("Timed out after ${timeout}s waiting for an async result to become ready") if time - $start > $timeout;
+        sleep 0.1;
+    }
+}
+
+our $END_DELAY = 0;
+
+=pod
+
+=head2 do_for_all_dbs(&code, @set_names)
+
+Run a callback in forked subtests for every available database-set and DBI
+driver combination, optionally restricted to named sets.
+
+=cut
+
+sub do_for_all_dbs(&;@) {
+    my $code = shift;
+    my %only = map { $_ => 1 } @_;
+    require Parallel::Runner;
+    my $pr = Parallel::Runner->new(
+        $ENV{DBIXQORM_TEST_CONCURRENCY} // 4,
+        iteration_callback => \&cull,
+    );
+
+    my ($pkg, $file, $line) = caller;
+
+    for my $set (@SETS) {
+        next if @_ && !$only{$set->{name}};
+        for my $dbi (@{$set->{dbi}}) {
+            cull();
+            $pr->run(
+                sub {
+                    # Re-seed in the forked child. Test2::V0 seeds srand
+                    # deterministically (from the date), and fork inherits that
+                    # state, so sibling children otherwise produce identical
+                    # File::Temp 'DB-QUICK-XXXX' names -> two databases collide on
+                    # one temp dir -> initdb / disk I/O failures under concurrency.
+                    srand();
+
+                    my $start = clock_gettime(CLOCK_MONOTONIC);
+                    _run_db_subtest($code, $pkg, $file, $set, $dbi);
+                    my $elapsed = clock_gettime(CLOCK_MONOTONIC) - $start;
+                    _report_db_timing($set, $dbi, $elapsed);
+                },
+                'force_fork'
+            );
+        }
+    }
+
+    $pr->finish;
+}
+
+=pod
+
+=head1 PUBLIC METHODS
+
+=head2 mysqlcom(@args)
+
+Provision a disposable MySQL Community database.
+
+=cut
+
+sub mysqlcom { _get_db('MySQLCom', @_) }
 
 # Maps the engine prefix of a "~/dbs/<engine>-<version>" directory to its driver
 # metadata. 'server' is the binary that must exist under bin/ for the install to
@@ -129,6 +264,16 @@ my %ENGINE = (
 # with the server binary; that bin/ is prepended to PATH so QuickDB boots that
 # exact version. 'ver' is the major version, used to pick a version-specific SQL
 # schema file (e.g. postgresql17.sql) when one exists, falling back otherwise.
+
+=pod
+
+=head2 discover_db_sets()
+
+Discover usable versioned database installations below F<~/dbs> and return
+their matrix descriptors in stable order.
+
+=cut
+
 sub discover_db_sets {
     my $root = "$ENV{HOME}/dbs";
     return () unless -d $root;
@@ -167,7 +312,15 @@ sub discover_db_sets {
     } @sets;
 }
 
-my @SETS = (@STATIC_SETS, discover_db_sets());
+@SETS = (@STATIC_SETS, discover_db_sets());
+
+=pod
+
+=head2 clean_err($error)
+
+Trim repeated QuickDB abort details from a provisioning exception.
+
+=cut
 
 sub clean_err {
     my $err = shift;
@@ -186,23 +339,44 @@ sub clean_err {
     return $out;
 }
 
-# Poll an async/aside/forked object until it reports ready, bounded by a
-# timeout so a wedged or never-completing query cannot hang the whole suite.
-# Returns whatever ready() returned; bails out (fatal) once the timeout elapses.
-sub wait_ready {
-    my ($obj, $timeout) = @_;
-    $timeout //= 30;
+=pod
 
-    my $start = time;
-    while (1) {
-        my $ready = $obj->ready;
-        return $ready                                                                       if $ready;
-        bail_out("Timed out after ${timeout}s waiting for an async result to become ready") if time - $start > $timeout;
-        sleep 0.1;
+=head1 PRIVATE METHODS
+
+=head2 _get_db($driver, @args)
+
+Provision a disposable QuickDB instance for a test. Provisioning failures are
+reported as diagnostics and return no database.
+
+=cut
+
+sub _get_db {
+    my ($driver, @args) = @_;
+    require Test2::Tools::QuickDB;
+
+    my $db;
+    my $ok = eval {
+        $db = Test2::Tools::QuickDB::get_db({driver => $driver, fast_destroy => 1, @args});
+        1;
+    };
+    my $err = $@;
+    if ($ok) {
+        push @DATABASES_FOR_CLEANUP => $db;
+        return $db;
     }
+
+    diag(clean_err($err));
+    return;
 }
 
-our $END_DELAY = 0;
+=pod
+
+=head2 _schema_prefix($package, $test_file)
+
+Resolve a test's explicit shared fixture directory or its owned
+F<.fixtures> directory.
+
+=cut
 
 sub _schema_prefix {
     my ($pkg, $file) = @_;
@@ -210,12 +384,16 @@ sub _schema_prefix {
 
     my $prefix = $file;
     $prefix =~ s{\.t$}{.fixtures};
-    return $prefix if -d $prefix;
-
-    $prefix = $file;
-    $prefix =~ s{\.t$}{};
     return $prefix;
 }
+
+=pod
+
+=head2 _schema_file($prefix, $set)
+
+Choose the most specific SQL fixture available for a database-set descriptor.
+
+=cut
 
 sub _schema_file {
     my ($prefix, $set) = @_;
@@ -230,6 +408,14 @@ sub _schema_file {
     return first { -f $_ } @check;
 }
 
+=pod
+
+=head2 _install_db_test_api($package, $set, $dbi_driver)
+
+Install the current database-set accessors into a matrix test package.
+
+=cut
+
 sub _install_db_test_api {
     my ($pkg, $set, $dbi) = @_;
 
@@ -241,6 +427,14 @@ sub _install_db_test_api {
     *{"$pkg\::curqdb"}     = sub { $set->{quickdb} };
     *{"$pkg\::curdialect"} = sub { $set->{dialect} };
 }
+
+=pod
+
+=head2 _run_db_subtest($code, $package, $file, $set, $dbi_driver)
+
+Run one database-set and DBI-driver combination as a Test2 subtest.
+
+=cut
 
 sub _run_db_subtest {
     my ($code, $pkg, $file, $set, $dbi) = @_;
@@ -291,47 +485,18 @@ sub _run_db_subtest {
     };
 }
 
+=pod
+
+=head2 _report_db_timing($set, $dbi_driver, $elapsed)
+
+Emit an opt-in timing diagnostic for one database matrix job.
+
+=cut
+
 sub _report_db_timing {
     my ($set, $dbi, $elapsed) = @_;
     return unless $ENV{DBIXQORM_TEST_TIMING};
     diag(sprintf("DB timing: %s x DBD::%s: %.3fs", $set->{name}, $dbi, $elapsed));
-}
-
-sub do_for_all_dbs(&;@) {
-    my $code = shift;
-    my %only = map { $_ => 1 } @_;
-    require Parallel::Runner;
-    my $pr = Parallel::Runner->new(
-        $ENV{DBIXQORM_TEST_CONCURRENCY} // 4,
-        iteration_callback => \&cull,
-    );
-
-    my ($pkg, $file, $line) = caller;
-
-    for my $set (@SETS) {
-        next if @_ && !$only{$set->{name}};
-        for my $dbi (@{$set->{dbi}}) {
-            cull();
-            $pr->run(
-                sub {
-                    # Re-seed in the forked child. Test2::V0 seeds srand
-                    # deterministically (from the date), and fork inherits that
-                    # state, so sibling children otherwise produce identical
-                    # File::Temp 'DB-QUICK-XXXX' names -> two databases collide on
-                    # one temp dir -> initdb / disk I/O failures under concurrency.
-                    srand();
-
-                    my $start = clock_gettime(CLOCK_MONOTONIC);
-                    _run_db_subtest($code, $pkg, $file, $set, $dbi);
-                    my $elapsed = clock_gettime(CLOCK_MONOTONIC) - $start;
-                    _report_db_timing($set, $dbi, $elapsed);
-                },
-                'force_fork'
-            );
-        }
-    }
-
-    $pr->finish;
 }
 
 1;

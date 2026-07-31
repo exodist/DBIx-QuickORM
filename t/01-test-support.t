@@ -8,6 +8,7 @@ use File::Temp qw/tempdir/;
 
 use lib 't/lib';
 use DBIx::QuickORM::Test ();
+use DBIx::QuickORM::Test::SQLite;
 
 my $temp = tempdir(CLEANUP => 1);
 
@@ -22,14 +23,13 @@ subtest 'new owned fixture directory' => sub {
     );
 };
 
-subtest 'legacy owned fixture directory' => sub {
-    my $test = "$temp/Legacy.t";
-    make_path("$temp/Legacy");
+subtest 'missing owned fixture directory' => sub {
+    my $test = "$temp/Missing.t";
 
     is(
         DBIx::QuickORM::Test::_schema_prefix(__PACKAGE__, $test),
-        "$temp/Legacy",
-        'the unsuffixed fixture directory remains a migration fallback',
+        "$temp/Missing.fixtures",
+        'caller-derived lookup always uses the suffixed fixture path',
     );
 };
 
@@ -59,8 +59,40 @@ subtest 'database timing diagnostics are opt in' => sub {
     is($events->[0]->message, 'DB timing: postgresql-17.9 x DBD::Pg: 1.250s', 'diagnostic identifies the set and driver');
 };
 
+subtest 'direct QuickDB cleanup is scope-bound and quiet' => sub {
+    my $db = bless {destroyed => 0}, 'TestSupport::QuietDB';
+
+    {
+        my $guard = DBIx::QuickORM::Test::quiet_db_guard($db);
+        is($db->{destroyed}, 0, 'the database remains available within its scope');
+    }
+
+    is($db->{destroyed}, 1, 'leaving the scope destroys the database quietly');
+};
+
+subtest 'direct SQLite test database helpers' => sub {
+    my $dsn = make_sqlite_db(
+        'test-support' => sub {
+            my ($dbh) = @_;
+            $dbh->do('CREATE TABLE example (id INTEGER PRIMARY KEY, name TEXT NOT NULL)');
+            $dbh->do(q{INSERT INTO example (id, name) VALUES (1, 'ready')});
+        }
+    );
+
+    like($dsn, qr/^dbi:SQLite:dbname=/, 'the helper returns a SQLite DSN');
+    my $dbh = sqlite_dbh($dsn);
+    is($dbh->selectrow_array('SELECT name FROM example WHERE id = 1'), 'ready', 'the initialized database can be reopened');
+    ok($dbh->{RaiseError},  'helper connections enable RaiseError');
+    ok(!$dbh->{PrintError}, 'helper connections disable PrintError');
+    ok($dbh->disconnect,    'the reopened database disconnects cleanly');
+};
+
 done_testing;
 
 package TestSupport::ExplicitSchema;
 
 sub SCHEMA_DIR { "$temp/shared-fixtures" }
+
+package TestSupport::QuietDB;
+
+sub destroy_quietly { $_[0]->{destroyed}++; return }
