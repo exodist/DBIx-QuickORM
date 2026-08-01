@@ -1,5 +1,8 @@
 {{$NEXT}}
 
+    CAS:
+    - Compare-and-set results now reject invalid affected-row counts consistently without numeric-conversion warnings.
+
     Owner Rulings:
     - Manual and nested transaction facades can now finish an engine-completed SQLite rollback while ordinary connection use remains frozen.
     - Confirmed SQLite engine rollbacks now block ordinary connection use until the boundary finishes, keeping the same physical handle, its session state (temporary tables, pragmas, attached databases) and every already-fetched Row usable.

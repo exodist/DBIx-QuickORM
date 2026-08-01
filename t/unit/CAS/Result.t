@@ -91,45 +91,64 @@ subtest pending_validation => sub {
         'a pending result requires a statement',
     );
 
-    for my $invalid (undef, -2, 2) {
+    for my $invalid (undef, -2, 2, '', 'many', '1x', '0E0', '01', '1.0') {
         my $result = DBIx::QuickORM::CAS::Result->new(
             sth      => Local::PendingCASStatement->new,
             resolver => sub { $invalid },
         );
-        like(
-            dies { $result->count },
-            qr/Invalid count .*expected -1, 0, or 1/,
-            'resolver rejects ' . (defined($invalid) ? "'$invalid'" : 'undef'),
-        );
-    }
-
-    my $nonnumeric = DBIx::QuickORM::CAS::Result->new(
-        sth      => Local::PendingCASStatement->new,
-        resolver => sub { 'many' },
-    );
-    todo 'Phase 5: nonnumeric resolver counts are coerced to zero instead of rejected' => sub {
         my $error;
         my $warnings = warnings {
-            $error = dies { $nonnumeric->count }
+            $error = dies { $result->count }
         };
-        like($error, qr/Invalid count .*expected -1, 0, or 1/, 'resolver rejects a nonnumeric count');
-        is($warnings, [], 'resolver rejection does not emit numeric-conversion warnings');
-    };
+        my $label = defined($invalid) ? "'$invalid'" : 'undef';
+        like($error, qr/Invalid count .*expected -1, 0, or 1/, "resolver rejects $label");
+        is($warnings, [], "resolver rejection for $label emits no numeric-conversion warning");
+    }
 };
 
 subtest synchronous_count_validation => sub {
-    todo 'Phase 5: synchronous construction bypasses CAS count validation' => sub {
-        for my $invalid (-2, 2, 'many') {
-            my $error;
+    for my $invalid (undef, -2, 2, '', 'many', '1x', '0E0', '01', '1.0') {
+        my $error;
+        my $warnings = warnings {
+            $error = dies {
+                DBIx::QuickORM::CAS::Result->new(count => $invalid)
+            }
+        };
+        my $label = defined($invalid) ? "'$invalid'" : 'undef';
+        like($error, qr/Invalid count .*expected -1, 0, or 1/, "constructor rejects $label");
+        is($warnings, [], "constructor rejection for $label emits no numeric-conversion warning");
+    }
+};
+
+subtest canonical_count_forms => sub {
+    for my $case (
+        [-1   => -1],
+        ['-1' => -1],
+        [0    =>  0],
+        ['0'  =>  0],
+        [1    =>  1],
+        ['1'  =>  1],
+        )
+    {
+        my ($supplied, $expected) = @$case;
+
+        for my $kind (qw/constructor resolver/) {
+            my $result;
+            my $count;
             my $warnings = warnings {
-                $error = dies {
-                    DBIx::QuickORM::CAS::Result->new(count => $invalid)
-                }
+                $result =
+                    $kind eq 'constructor'
+                    ? DBIx::QuickORM::CAS::Result->new(count => $supplied)
+                    : DBIx::QuickORM::CAS::Result->new(
+                    sth      => Local::PendingCASStatement->new,
+                    resolver => sub { $supplied },
+                    );
+                $count = $result->count;
             };
-            like($error, qr/Invalid count .*expected -1, 0, or 1/, "constructor rejects '$invalid'");
-            is($warnings, [], "constructor rejection for '$invalid' emits no numeric-conversion warning");
+            is($count,    $expected, "$kind accepts '$supplied' as $expected");
+            is($warnings, [],        "$kind acceptance for '$supplied' emits no warning");
         }
-    };
+    }
 };
 
 done_testing;

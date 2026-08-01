@@ -94,6 +94,25 @@ resolution.
 
 =over 4
 
+=item $result->init
+
+Constructor hook that validates resolved counts and pending-result attributes.
+
+=cut
+
+sub init {
+    my $self = shift;
+    if (exists $self->{+COUNT}) {
+        $self->{+COUNT} = $self->_validated_count($self->{+COUNT});
+        return;
+    }
+
+    croak "A pending result requires 'sth' and 'resolver'"
+        unless $self->{+STH} && $self->{+RESOLVER};
+}
+
+=pod
+
 =item $bool = $result->ready
 
 True once the result is available: always true for a synchronous result, and
@@ -101,6 +120,16 @@ for an async result once the database has answered. Does not block and does not
 apply the row update, but it does reap the statement once the database answers,
 so a real database error surfaces here rather than being deferred to a later
 method.
+
+=cut
+
+sub ready {
+    my $self = shift;
+    return 1 if defined $self->{+COUNT};
+    return $self->{+STH}->ready ? 1 : 0;
+}
+
+=pod
 
 =item $int = $result->count
 
@@ -122,15 +151,59 @@ True on a loss (C<count> is 0).
 True when the driver could not report the affected count (C<count> is -1). The
 result is false, but this was not a confirmed loss.
 
+=cut
+
+sub count   { $_[0]->_resolve->{+COUNT} }
+sub won     { $_[0]->_resolve->{+COUNT} == 1  ? 1 : 0 }
+sub lost    { $_[0]->_resolve->{+COUNT} == 0  ? 1 : 0 }
+sub unknown { $_[0]->_resolve->{+COUNT} == -1 ? 1 : 0 }
+sub result  { $_[0]->won }
+
+=pod
+
 =item $string = $result->state
 
 One of C<'won'>, C<'lost'>, or C<'unknown'>. This is also the string overload.
 
 =back
 
+=cut
+
+sub state {
+    my $self = shift;
+    $self->_resolve;
+    return 'won'     if $self->{+COUNT} == 1;
+    return 'unknown' if $self->{+COUNT} == -1;
+    return 'lost';
+}
+
+=pod
+
 =head1 PRIVATE METHODS
 
 =over 4
+
+=item $count = $result->_validated_count($count)
+
+Validate and normalize an affected-row count supplied by construction or by a
+pending resolver.
+
+=cut
+
+sub _validated_count {
+    my $self = shift;
+    my ($count) = @_;
+
+    my $valid = defined($count) && !ref($count);
+    $valid &&= $count eq '-1' || $count eq '0' || $count eq '1';
+
+    croak "Invalid count '" . (defined($count) ? $count : 'undef') . "', expected -1, 0, or 1"
+        unless $valid;
+
+    return 0 + $count;
+}
+
+=pod
 
 =item $result->_resolve
 
@@ -141,42 +214,12 @@ A no-op once resolved.
 
 =cut
 
-sub init {
-    my $self = shift;
-    return if defined $self->{+COUNT};
-    croak "A pending result requires 'sth' and 'resolver'"
-        unless $self->{+STH} && $self->{+RESOLVER};
-}
-
-sub ready {
-    my $self = shift;
-    return 1 if defined $self->{+COUNT};
-    return $self->{+STH}->ready ? 1 : 0;
-}
-
-sub count   { $_[0]->_resolve->{+COUNT} }
-sub won     { $_[0]->_resolve->{+COUNT} == 1  ? 1 : 0 }
-sub lost    { $_[0]->_resolve->{+COUNT} == 0  ? 1 : 0 }
-sub unknown { $_[0]->_resolve->{+COUNT} == -1 ? 1 : 0 }
-sub result  { $_[0]->won }
-
-sub state {
-    my $self = shift;
-    $self->_resolve;
-    return 'won'     if $self->{+COUNT} == 1;
-    return 'unknown' if $self->{+COUNT} == -1;
-    return 'lost';
-}
-
 sub _resolve {
     my $self = shift;
     return $self if defined $self->{+COUNT};
 
     my $count = $self->{+RESOLVER}->($self->{+STH});
-    croak "Invalid count '" . (defined($count) ? $count : 'undef') . "', expected -1, 0, or 1"
-        unless defined($count) && ($count == -1 || $count == 0 || $count == 1);
-
-    $self->{+COUNT} = $count;
+    $self->{+COUNT} = $self->_validated_count($count);
 
     # Drop the statement handle and resolver now that the count is cached;
     # keeping them would pin the live database statement handle and the
