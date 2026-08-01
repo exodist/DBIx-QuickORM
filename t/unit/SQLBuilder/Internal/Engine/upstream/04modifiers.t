@@ -12,12 +12,6 @@ use DBIx::QuickORM::SQLBuilder::Internal::Engine::Test import => [qw(is_same_sql
 use DBIx::QuickORM::SQLBuilder::Internal::Engine;
 use Storable 'dclone';
 
-sub run_test_case {
-    my ($case, $code) = @_;
-    return $code->() unless $case->{todo};
-    return todo $case->{todo} => $code;
-}
-
 #### WARNING ####
 #
 # -nest has been undocumented on purpose, but is still supported for the
@@ -407,77 +401,62 @@ my @nest_tests = (
 );
 
 for my $case (@and_or_tests) {
-    run_test_case(
-        $case,
-        sub {
-            my $sql = DBIx::QuickORM::SQLBuilder::Internal::Engine->new($case->{args} || {});
+    my $sql = DBIx::QuickORM::SQLBuilder::Internal::Engine->new($case->{args} || {});
 
-            my $where_copy = dclone($case->{where});
+    my $where_copy = dclone($case->{where});
 
-            warnings_are {
-                lives_ok {
-                    my ($stmt, @bind) = $sql->where($case->{where});
-                    is_same_sql_bind(
-                        $stmt,
-                        \@bind,
-                        $case->{stmt},
-                        $case->{bind},
-                    ) || (diag_where($case->{where}), diag dumper([EXP => $sql->_expand_expr($case->{where})]));
-                } || (diag_where($case->{where}), diag dumper([EXP => $sql->_expand_expr($case->{where})]));
-            }
-            [], 'No warnings within and-or tests';
+    warnings_are {
+        lives_ok {
+            my ($stmt, @bind) = $sql->where($case->{where});
+            is_same_sql_bind(
+                $stmt,
+                \@bind,
+                $case->{stmt},
+                $case->{bind},
+            ) || (diag_where($case->{where}), diag dumper([EXP => $sql->_expand_expr($case->{where})]));
+        } || (diag_where($case->{where}), diag dumper([EXP => $sql->_expand_expr($case->{where})]));
+    }
+    [], 'No warnings within and-or tests';
 
-            is($case->{where}, $where_copy, 'Where conditions unchanged');
-        }
-    );
+    is($case->{where}, $where_copy, 'Where conditions unchanged');
 }
 
 for my $case (@nest_tests) {
-    run_test_case(
-        $case,
-        sub {
-            local $DBIx::QuickORM::SQLBuilder::Internal::Engine::Test::parenthesis_significant = 1;
+    local $DBIx::QuickORM::SQLBuilder::Internal::Engine::Test::parenthesis_significant = 1;
 
-            my $sql = DBIx::QuickORM::SQLBuilder::Internal::Engine->new($case->{args} || {});
-            lives_ok(sub {
-                my ($stmt, @bind) = $sql->where($case->{where});
-                is_same_sql_bind(
-                    $stmt,
-                    \@bind,
-                    $case->{stmt},
-                    $case->{bind},
-                ) || (diag_where($case->{where}), diag dumper([EXP => $sql->_expand_expr($case->{where})]));
-            });
-        }
-    );
+    my $sql = DBIx::QuickORM::SQLBuilder::Internal::Engine->new($case->{args} || {});
+    lives_ok(sub {
+        my ($stmt, @bind) = $sql->where($case->{where});
+        is_same_sql_bind(
+            $stmt,
+            \@bind,
+            $case->{stmt},
+            $case->{bind},
+        ) || (diag_where($case->{where}), diag dumper([EXP => $sql->_expand_expr($case->{where})]));
+    });
 }
 
 for my $case (@numbered_mods) {
-    run_test_case(
-        $case,
-        sub {
-            # not using Test::Warn here - variable amount of warnings
-            my @w;
-            local $SIG{__WARN__} = sub { push @w, @_ };
+    # not using Test::Warn here - variable amount of warnings
+    my @w;
+    local $SIG{__WARN__} = sub { push @w, @_ };
 
-            my $sql = DBIx::QuickORM::SQLBuilder::Internal::Engine->new($case->{args} || {});
-            lives_ok {
-                my ($old_s, @old_b) = $sql->where($case->{backcompat});
-                my ($new_s, @new_b) = $sql->where($case->{correct});
-                is_same_sql_bind(
-                    $old_s, \@old_b,
-                    $new_s, \@new_b,
-                    'Backcompat and the correct(tm) syntax result in identical statements',
-                    )
-                    || diag_where({
-                    backcompat => $case->{backcompat},
-                    correct    => $case->{correct},
-                    });
-            };
+    my $sql = DBIx::QuickORM::SQLBuilder::Internal::Engine->new($case->{args} || {});
+    lives_ok {
+        my ($old_s, @old_b) = $sql->where($case->{backcompat});
+        my ($new_s, @new_b) = $sql->where($case->{correct});
+        is_same_sql_bind(
+            $old_s, \@old_b,
+            $new_s, \@new_b,
+            'Backcompat and the correct(tm) syntax result in identical statements',
+            )
+            || diag_where({
+            backcompat => $case->{backcompat},
+            correct    => $case->{correct},
+            });
+    };
 
-            ok((grep { $_ =~ qr/\QNumbered [and|or|nest]_N modifiers are deprecated/ } @w), 'Warnings were emitted about a mod_N construct');
-        }
-    );
+    ok((grep { $_ =~ qr/\QNumbered [and|or|nest]_N modifiers are deprecated/ } @w), 'Warnings were emitted about a mod_N construct');
 }
 
 done_testing;

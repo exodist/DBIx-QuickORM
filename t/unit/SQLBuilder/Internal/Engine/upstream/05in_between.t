@@ -11,12 +11,6 @@ use DBIx::QuickORM::SQLBuilder::Internal::Engine::Test import => [qw(is_same_sql
 
 use DBIx::QuickORM::SQLBuilder::Internal::Engine;
 
-sub run_test_case {
-    my ($case, $code) = @_;
-    return $code->() unless $case->{todo};
-    return todo $case->{todo} => $code;
-}
-
 my @in_between_tests = (
     {
         where => {x => {-between => [1, 2]}},
@@ -386,38 +380,33 @@ my @in_between_tests = (
 );
 
 for my $case (@in_between_tests) {
-    run_test_case(
-        $case,
-        sub {
-            local $DBIx::QuickORM::SQLBuilder::Internal::Engine::Test::parenthesis_significant = $case->{parenthesis_significant};
-            my $label = $case->{test} || 'in-between test';
+    local $DBIx::QuickORM::SQLBuilder::Internal::Engine::Test::parenthesis_significant = $case->{parenthesis_significant};
+    my $label = $case->{test} || 'in-between test';
 
-            my $sql = DBIx::QuickORM::SQLBuilder::Internal::Engine->new($case->{args} || {});
+    my $sql = DBIx::QuickORM::SQLBuilder::Internal::Engine->new($case->{args} || {});
 
-            if (my $e = $case->{throws}) {
-                my $stmt;
-                throws_ok { ($stmt) = $sql->where($case->{where}) } $e, "$label throws correctly"
-                    or diag dumper({where => $case->{where}, result => $stmt});
+    if (my $e = $case->{throws}) {
+        my $stmt;
+        throws_ok { ($stmt) = $sql->where($case->{where}) } $e, "$label throws correctly"
+            or diag dumper({where => $case->{where}, result => $stmt});
+    }
+    else {
+        my ($stmt, @bind);
+        lives_ok {
+            warnings_are {
+                ($stmt, @bind) = $sql->where($case->{where});
             }
-            else {
-                my ($stmt, @bind);
-                lives_ok {
-                    warnings_are {
-                        ($stmt, @bind) = $sql->where($case->{where});
-                    }
-                    [], "$label gives no warnings";
+            [], "$label gives no warnings";
 
-                    is_same_sql_bind(
-                        $stmt,
-                        \@bind,
-                        $case->{stmt},
-                        $case->{bind},
-                        "$label generates correct SQL and bind",
-                    ) || diag dumper({where => $case->{where}, exp => $sql->_expand_expr($case->{where})});
-                } || diag dumper({where => $case->{where}, exp => $sql->_expand_expr($case->{where})});
-            }
-        }
-    );
+            is_same_sql_bind(
+                $stmt,
+                \@bind,
+                $case->{stmt},
+                $case->{bind},
+                "$label generates correct SQL and bind",
+            ) || diag dumper({where => $case->{where}, exp => $sql->_expand_expr($case->{where})});
+        } || diag dumper({where => $case->{where}, exp => $sql->_expand_expr($case->{where})});
+    }
 }
 
 done_testing;
