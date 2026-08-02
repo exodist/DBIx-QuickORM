@@ -2351,10 +2351,19 @@ matching.
 - **DateTime** — inflates to a lazy mask around `DateTime`
   (`Util::Mask`): the object is not built until a real method call;
   stringification always returns the original database string without
-  building; deflating a never-built mask returns the stored string with
-  no parse; real objects format through the dialect's
-  `datetime_formatter`. Classifies unblessed scalars as raw. Autotype
-  matches the datetime-family SQL types — by SQL type, never column name.
+  building; deflating a never-built mask returns the stored string with no
+  parse. Concrete declarations dispatch case-insensitively from their start:
+  `date` uses formatter date operations, `time` uses formatter time operations,
+  explicitly typed `timetz` prefers offset-aware formatter operations and
+  falls back to ordinary time operations, and `year` is direct; other, absent,
+  or unrecognized declarations use the dialect's full datetime operations.
+  Missing date/time operations fall back to strict ISO parsing/formatting,
+  preserving fractions through nanosecond precision and trimming trailing
+  zeroes. Time values are clock times only; negative and beyond-24-hour MySQL
+  `TIME` durations croak and require an untyped field or custom duration Type.
+  Classifies unblessed scalars as raw. Autotype matches the datetime-family SQL
+  types by SQL type, never column name; offset-preserving `timetz` dispatch is
+  supported when explicitly typed but is not automatically registered.
 - **Raw** — §14.4.
 
 `Util::Mask` is the general lazy delegating wrapper (fixed display
@@ -2871,3 +2880,13 @@ breaks against the earlier documented contract.
 There are no replacement DDL hooks. A concrete SQL declaration obtained from
 a declared or introspected Column is inbound storage metadata; it is distinct
 from asking a Type or schema declaration to propose DDL.
+
+## Addendum 2026-08-02: preserve explicitly typed `timetz` offsets
+
+The initial subtype contract grouped explicitly typed PostgreSQL `timetz` with
+ordinary clock-time conversion. `DateTime::Format::Pg` then parsed and emitted
+only the clock portion, silently discarding the stored UTC offset after the
+value was used. The owner ruled that explicit `timetz` must instead prefer the
+formatter's offset-aware `parse_timetz` and `format_timetz` operations. A
+formatter without those operations retains the ordinary time fallback, and
+automatic `timetz` registration remains outside this work.

@@ -248,9 +248,21 @@ makes it convenient as a Perl C<default> for a UUID column.
 =head2 DATETIME
 
 L<DBIx::QuickORM::Type::DateTime> handles date/time columns. Its affinity is
-C<string>, and the parse/format come from the dialect.
+C<string>, and parse/format come from the dialect. The concrete SQL declaration
+selects date, clock-time, offset-aware C<timetz>, year, or full-datetime
+handling. Explicit C<timetz> uses the formatter's specialized operations when
+available and otherwise falls back to ordinary clock-time handling. Missing
+date/time formatter operations fall back to strict ISO forms; an absent or
+unrecognized declaration retains full-datetime behavior.
 Unblessed scalar assignments classify as raw; blessed DateTime and lazy mask
 objects are inflated.
+
+C<TIME> values are clock times from C<00:00:00> through C<23:59:59>. The ISO
+fallback preserves fractional seconds up to nanosecond precision; a formatter
+or database may impose a narrower precision. MySQL's negative and beyond-24-hour
+C<TIME> duration forms are not clock times and croak when the lazy DateTime is
+first built by actual use; leave duration fields untyped or use a custom
+duration type.
 
 It is B<lazy>: the inflated value is a L<DBIx::QuickORM::Util::Mask> wrapping a
 L<DateTime>, and the DateTime is not built until you actually use it (call a

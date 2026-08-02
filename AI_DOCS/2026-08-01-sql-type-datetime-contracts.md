@@ -36,6 +36,14 @@ Reconcile the SQL-type and DateTime contract work from the earlier Experiment
   writes and predicates unless an explicit Column affinity wins. Existing
   textual UUIDs in permissive binary storage remain readable through inflation,
   but intentionally receive no compatibility lookup or migration path.
+- Dispatch the lazy DateTime Type by the concrete SQL declaration. Date, clock
+  time, and year use their own conversions; other or unknown declarations keep
+  full-datetime behavior. Formatter-family methods win, with strict ISO
+  fallbacks for missing date/time methods. Clock-time fallback retains up to
+  nanosecond precision and rejects MySQL duration forms, which require an
+  untyped column or custom duration Type. Explicit `timetz` prefers the
+  formatter's offset-aware operations and falls back to ordinary time dispatch,
+  but automatic `timetz` registration remains outside this task.
 
 The implementation commits apply these decisions to storage metadata,
 DateTime subtype dispatch, declared-default volatility, and producer clause
