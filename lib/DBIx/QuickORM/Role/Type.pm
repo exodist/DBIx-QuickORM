@@ -58,12 +58,6 @@ same, false when they differ.
 
 Return the storage affinity (C<string>, C<numeric>, C<binary>, C<boolean>).
 
-=item $sql_type = $type->qorm_sql_type($dialect)
-
-Return the SQL column type to use for the given dialect. Reserved: the
-shipped types implement it, but nothing in QuickORM calls it today. QuickORM
-does not generate schema DDL, so this exists for code that does.
-
 =back
 
 =cut

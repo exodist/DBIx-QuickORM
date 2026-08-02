@@ -82,7 +82,7 @@ does not require the database to exist when the schema is defined.
                     type 'DateTime';         # Short for DBIx::QuickORM::Type::DateTime
                     not_null;
 
-                    # Exact SQL to use if DBIx::QuickORM generates the table SQL
+                    # Database-side default expression recorded as column metadata
                     default \'NOW()';
 
                     # Perl code to generate a default value when rows are created by DBIx::QuickORM

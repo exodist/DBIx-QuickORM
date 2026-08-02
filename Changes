@@ -1,5 +1,8 @@
 {{$NEXT}}
 
+    Type System:
+    - Remove the unused qorm_sql_type and sql() schema hooks; QuickORM does not generate schema DDL.
+
     CAS:
     - Compare-and-set results now reject invalid affected-row counts consistently without numeric-conversion warnings.
 

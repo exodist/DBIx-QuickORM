@@ -23,7 +23,6 @@ BEGIN {
     sub qorm_deflate  { }
     sub qorm_compare  { }
     sub qorm_affinity { }
-    sub qorm_sql_type { }
 
     package DBIx::QuickORM::Row::ClassA;
     $INC{'DBIx/QuickORM/Row/ClassA.pm'} = __FILE__;
@@ -99,6 +98,7 @@ BEGIN {
         builder
         import
     });
+    not_imported_ok('sql');
 
     {
 
@@ -114,6 +114,7 @@ BEGIN {
 
     my $bld = __PACKAGE__->builder;
     isa_ok($bld, ['DBIx::QuickORM'], "Got an instance");
+    ok(!$bld->can('sql'), "The unused sql schema hook is removed");
     ref_is(builder(), $bld, "Can be called as a method or a function");
 
     ref_is(
@@ -623,11 +624,6 @@ BEGIN {
                 affinity 'string';
                 omit;
                 nullable;
-                sql prefix => 'prefix 1';
-                sql prefix => 'prefix 2';
-                sql "c varchar";
-                sql postfix => "default 'x'";
-                sql postfix => "postfix 2";
 
                 link get_bar => [bar => ['xyz']];
             };
@@ -730,12 +726,7 @@ BEGIN {
                             name     => 'c',
                             nullable => 1,
                             omit     => 1,
-                            sql      => {
-                                infix   => 'c varchar',
-                                postfix => ['default \'x\'', 'postfix 2'],
-                                prefix  => ['prefix 1',      'prefix 2'],
-                            },
-                            type => \'VARCHAR',
+                            type     => \'VARCHAR',
                         },
                         x => {
                             affinity => 'numeric',
@@ -1141,89 +1132,6 @@ BEGIN {
             },
         },
         "Got expected columns",
-    );
-
-    schema sql_test => sub {
-        sql prefix  => "schema sql prefix 1";
-        sql postfix => "schema sql postfix 1";
-        sql prefix  => "schema sql prefix 2";
-        sql postfix => "schema sql postfix 2";
-
-        like(
-            dies { sql infix => 'NO!' },
-            qr/'infix' sql is not supported in SCHEMA, use prefix or postfix/,
-            "No infix for schema"
-        );
-
-        table sql_test => sub {
-            sql prefix  => "table sql prefix 1";
-            sql postfix => "table sql postfix 1";
-            sql infix   => "table sql infix";
-            sql prefix  => "table sql prefix 2";
-            sql postfix => "table sql postfix 2";
-
-            like(
-                dies { sql infix => 'NO!' },
-                qr/'infix' sql has already been set for/,
-                "Can only have 1 infix"
-            );
-
-            column blank_infix => sub {
-                sql infix => "";
-            };
-
-            column sql_test => sub {
-                sql prefix  => "column sql prefix 1";
-                sql postfix => "column sql postfix 1";
-                sql infix   => "column sql infix";
-                sql prefix  => "column sql prefix 2";
-                sql postfix => "column sql postfix 2";
-
-                like(
-                    dies { sql infix => 'NO!' },
-                    qr/'infix' sql has already been set for/,
-                    "Can only have 1 infix"
-                );
-            };
-        };
-    };
-
-    like(
-        schema('sql_test'),
-        {
-            name => 'sql_test',
-            sql  => {
-                postfix => ['schema sql postfix 1', 'schema sql postfix 2'],
-                prefix  => ['schema sql prefix 1',  'schema sql prefix 2'],
-            },
-            tables => {
-                sql_test => {
-                    columns => {
-                        sql_test => {
-                            name => 'sql_test',
-                            sql  => {
-                                infix   => 'column sql infix',
-                                postfix => ['column sql postfix 1', 'column sql postfix 2'],
-                                prefix  => ['column sql prefix 1',  'column sql prefix 2'],
-                            }
-                        },
-                        blank_infix => {
-                            name => 'blank_infix',
-                            sql  => {
-                                infix => '',    # Make sure it never gets wiped out
-                            },
-                        },
-                    },
-                    name => 'sql_test',
-                    sql  => {
-                        infix   => 'table sql infix',
-                        postfix => ['table sql postfix 1', 'table sql postfix 2'],
-                        prefix  => ['table sql prefix 1',  'table sql prefix 2'],
-                    },
-                },
-            },
-        },
-        "Can set SQL",
     );
 
     is(affinity('string'), 'string', "In non-void context it returns the value");

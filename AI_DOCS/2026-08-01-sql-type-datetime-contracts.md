@@ -1,0 +1,20 @@
+# SQL-Type and DateTime Contracts
+
+## Task
+
+Reconcile the SQL-type and DateTime contract work from the earlier Experiment
+12 with the current Projection, Source, Row, and SQL-producer foundations.
+
+## Decisions
+
+- Remove the unused `qorm_sql_type` Type hook and `sql()` schema DSL keyword.
+  Both proposed SQL declarations or fragments for schema DDL, but QuickORM does
+  not generate DDL and had no call site for either. Concrete declarations
+  carried by Columns are inbound storage metadata, not a replacement generator
+  hook.
+- Preserve the current architecture as authoritative rather than copying the
+  older experiment's Handle-only and SQLAbstract-only paths.
+
+The implementation commits apply these decisions to storage metadata,
+DateTime subtype dispatch, declared-default volatility, and producer clause
+rejection.

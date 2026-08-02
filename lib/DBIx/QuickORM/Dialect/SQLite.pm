@@ -89,8 +89,7 @@ default.
 =item $stype = $dialect->supports_type($type)
 
 Returns SQLite's native storage type name for a supported logical type, or
-nothing. SQLite has no native JSON type; JSON-ish types fall back to C<TEXT>
-via C<supports_type('text')>.
+nothing.
 
 =item $dialect->async_prepare_args
 
@@ -118,8 +117,7 @@ sub default_dbi_attributes { return {sqlite_extended_result_codes => 1} }
 
 sub datetime_formatter { 'DateTime::Format::SQLite' }
 
-# SQLite's real storage types. There is no native JSON type; types like JSON
-# fall back to TEXT via supports_type('text').
+# SQLite's real storage types.
 my %TYPES = (
     text    => 'TEXT',
     integer => 'INTEGER',

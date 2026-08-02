@@ -31,10 +31,8 @@ For row assignment, C<qorm_value_type> classifies a UUID string as inflated
 and a packed UUID as raw for binary affinity. Other values remain ambiguous.
 
 C<qorm_affinity> picks C<string> for native C<uuid> types (and by default),
-C<binary> for binary/blob storage. C<qorm_sql_type> uses a native C<uuid>
-type when available, otherwise C<VARCHAR(36)>. When registered for autofill
-this type claims the C<uuid> SQL type and any column whose name contains
-"uuid".
+C<binary> for binary/blob storage. When registered for autofill this type
+claims the C<uuid> SQL type and any column whose name contains "uuid".
 
 C<new> returns a fresh v7 UUID string; it is handy as a Perl default for a
 UUID column.
@@ -116,19 +114,6 @@ sub qorm_affinity {
     }
 
     return 'string';
-}
-
-sub qorm_sql_type {
-    my $self = shift;
-    my ($dialect) = @_;
-
-    if (my $stype = $dialect->supports_type('uuid')) {
-        return $stype;
-    }
-
-    # Document how to set up binary(16)
-    # Basically use the post_column hook in Autofill
-    return 'VARCHAR(36)';
 }
 
 # looks_like_bin / looks_like_uuid take their argument via pop so they work

@@ -362,9 +362,9 @@ metadata reaches a `DB` through the frame copy a nested `db` performs.
   `index`, `link` (column-scope form infers the local side).
 - **column scope:** `omit`, `volatile`, `identity`, `nullable`, `not_null`
   (dual-mode: in non-void context these return meta tokens for the inline
-  `column NAME => (...)` form), `affinity`, `type`, `sql` (prefix/infix/
-  postfix raw SQL fragments), `default` (scalar-ref = SQL default, coderef =
-  Perl default), `db_name`, `primary_key`, `unique`, `link`.
+  `column NAME => (...)` form), `affinity`, `type`, `default` (scalar-ref =
+  SQL default, coderef = Perl default), `db_name`, `primary_key`, `unique`,
+  `link`.
 
 A `view` block builds in the same context as a `table` block.
 
@@ -2212,11 +2212,10 @@ tests for the class by name.
 `qorm_inflate` (raw → Perl), `qorm_deflate` (Perl → database form),
 `qorm_compare($a, $b)` (**equality**: true when the values are the same —
 never a three-way comparator; a comparator-style return would invert
-desync detection), `qorm_affinity(%params)`, `qorm_sql_type($dialect)`
-(reserved: shipped types implement it, the ORM does not currently call
-it), `qorm_value_type` (classify a caller value as `raw`/`inflated`/undef
-= cannot tell; consulted only for defined, unblessed, non-literal values;
-defaults to undef), `qorm_valid_as_column_type` (defaults true),
+desync detection), `qorm_affinity(%params)`, `qorm_value_type` (classify a
+caller value as `raw`/`inflated`/undef = cannot tell; consulted only for
+defined, unblessed, non-literal values; defaults to undef),
+`qorm_valid_as_column_type` (defaults true),
 `qorm_register_type($types, $affinities)` (autotype participation; the
 default croaks). The role documents but deliberately does not `requires`
 this contract, because a legitimate per-value type implements only part of
@@ -2288,12 +2287,11 @@ then raw-SQL-type derivation, then the type object's answer.
 
 - **JSON** — canonical (stable-key-order) encoding; classifies non-literal
   references as inflated and scalars as ambiguous; compares by canonical
-  re-encoding; prefers `jsonb`/`json` then `longtext`/`text`; registers
-  the json SQL types and json-named string columns.
+  re-encoding; registers the json SQL types and json-named string columns.
 - **UUID** — canonical lowercase hyphenated inflation; deflates to string
   or packed 16 bytes by affinity (string forms inflated, packed raw);
-  `new` mints v7; native `uuid` or `VARCHAR(36)`; registers the uuid type
-  plus name matches on both affinities.
+  `new` mints v7; registers the uuid type plus name matches on both
+  affinities.
 - **DateTime** — inflates to a lazy mask around `DateTime`
   (`Util::Mask`): the object is not built until a real method call;
   stringification always returns the original database string without
@@ -2801,3 +2799,16 @@ Not accidental omissions; do not add without an owner decision:
 - replay after commit, unknown outcome, or post-commit callback failure;
 - transparent cache coherence for caller-managed raw DBI writes;
 - GROUP BY / HAVING vocabulary on the structured Handle surface.
+
+## Addendum 2026-08-02: remove the unused DDL hooks
+
+The Type contract previously reserved a public method for choosing a
+prospective SQL column declaration, and the schema DSL exported `sql()` for
+recording prefix/infix/postfix DDL fragments. QuickORM has no schema-DDL
+generator and never consumed either hook, so the owner removed them rather
+than preserving unused extension surfaces. These are intentional compatibility
+breaks against the earlier documented contract.
+
+There are no replacement DDL hooks. A concrete SQL declaration obtained from
+a declared or introspected Column is inbound storage metadata; it is distinct
+from asking a Type or schema declaration to propose DDL.

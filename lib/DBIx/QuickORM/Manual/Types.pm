@@ -55,10 +55,7 @@ Convert an inflated Perl value back into the form to store in the database.
 The C<qorm_value_type> method classifies an unblessed value supplied to a row
 setter as C<raw>, C<inflated>, or undef when it cannot tell. C<qorm_compare>
 compares two values for equality and C<qorm_affinity> declares the storage
-affinity. C<qorm_sql_type> names a SQL column type but is reserved: the
-shipped types implement it and QuickORM itself never calls it, because it
-generates no schema DDL. See L<DBIx::QuickORM::Role::Type> for the full
-contract.
+affinity. See L<DBIx::QuickORM::Role::Type> for the full contract.
 
 =head1 RAW, INFLATED, AND PENDING ROW VALUES
 
@@ -223,10 +220,11 @@ DBIx::QuickORM ships three type classes.
 L<DBIx::QuickORM::Type::JSON> stores Perl data structures as JSON. Inflation
 decodes the stored JSON into a Perl reference; deflation encodes a reference
 back to JSON. Comparison uses a canonical encoding so structurally identical
-values compare equal. Its affinity is C<string>, and its SQL type prefers a
-native C<jsonb>/C<json> column, falling back to C<longtext>/C<text>.
-References classify as inflated; scalar JSON is ambiguous because both raw
-JSON text and an inflated JSON scalar are scalars.
+values compare equal. Its affinity is C<string>. Autofill recognizes native
+C<jsonb>/C<json> declarations; any string-affinity column may also be
+auto-typed when its name contains C<json>. References classify as inflated;
+scalar JSON is ambiguous because both raw JSON text and an inflated JSON
+scalar are scalars.
 
 =head2 UUID
 
@@ -368,12 +366,6 @@ an array reference:
         $b = $class->qorm_inflate($b);
         # Equality contract: return true when the two values are the same.
         return join(',', @{$a // []}) eq join(',', @{$b // []});
-    }
-
-    sub qorm_sql_type {
-        my $self = shift;
-        my ($dialect) = @_;
-        return $dialect->supports_type('text') // 'TEXT';
     }
 
     1;

@@ -87,7 +87,6 @@ my @EXPORT = qw{
        volatile
        affinity
        type
-       sql
        default
       columns
       primary_key
@@ -1449,29 +1448,6 @@ sub columns {
     return;
 }
 
-sub sql {
-    my $self = shift;
-
-    croak "Not enough arguments" unless @_;
-    croak "Too many arguments" if @_ > 2;
-
-    my $sql   = pop;
-    my $affix = lc(pop // 'infix');
-
-    croak "'$affix' is not a valid sql position, use 'prefix', 'infix', or 'postfix'" unless $affix =~ m/^(pre|post|in)fix$/;
-
-    my $top = $self->_in_builder(qw{schema table column});
-
-    if ($affix eq 'infix') {
-        croak "'infix' sql is not supported in SCHEMA, use prefix or postfix" if $top->{building} eq 'SCHEMA';
-        croak "'infix' sql has already been set for '$top->{created}'"        if $top->{meta}->{sql}->{$affix};
-        $top->{meta}->{sql}->{$affix} = $sql;
-    }
-    else {
-        push @{$top->{meta}->{sql}->{$affix}} => $sql;
-    }
-}
-
 sub affinity {
     my $self = shift;
     croak "Not enough arguments" unless @_;
@@ -2268,7 +2244,8 @@ C<port>, C<socket>, C<user>, C<pass>, and C<db_name>.
 =item C<dialect 'SQLite'>
 
 Specify what dialect of SQL should be used. This is important for reading
-schema from an existing database, or writing new schema SQL.
+schema metadata from an existing database and producing database-specific
+runtime query and write SQL.
 
 C<DBIx::QuickORM::Dialect::> will be prefixed to the start of any string
 provided unless it starts with a plus C<+>, in which case the plus is removed
@@ -2552,7 +2529,7 @@ it adds it to the ORM class.
     };
 
 Used at the top level, or nested under C<orm>. Can contain C<table>, C<view>,
-C<tables>, C<row_class>, C<sql>, and C<link>.
+C<tables>, C<row_class>, and C<link>.
 
 =item C<< table $NAME => sub { ... } >>
 
@@ -2585,8 +2562,7 @@ This means it is not possible to load top-level packages as table classes,
 which is a feature, not a bug.
 
 Can be nested under C<schema>. Can contain C<column>, C<columns>,
-C<primary_key>, C<unique>, C<index>, C<db_name>, C<row_class>, C<sql>, and
-C<link>.
+C<primary_key>, C<unique>, C<index>, C<db_name>, C<row_class>, and C<link>.
 
 =item C<< view $NAME => sub { ... } >>
 
@@ -2708,8 +2684,8 @@ Another simple way to do everything above:
     column foo => ('not_null', 'identity', \'BIGINT');
 
 Can be nested under C<table>. Can contain C<omit>, C<nullable>, C<not_null>,
-C<identity>, C<affinity>, C<type>, C<sql>, C<default>, C<primary_key>,
-C<unique>, C<link>, and C<db_name>.
+C<identity>, C<affinity>, C<type>, C<default>, C<primary_key>, C<unique>,
+C<link>, and C<db_name>.
 
 =item C<omit>
 
@@ -2808,10 +2784,10 @@ Can be nested under C<column>.
 
 =item C<identity(0)>
 
-Used to designate a column as an identity column. This is mainly used for
-generating schema SQL. In a sufficient version of PostgreSQL this will generate
-an identity column. It will fallback to a column with a sequence, or in
-MySQL/SQLite it will use auto-incrementing columns.
+Declares that the database supplies the column through an identity,
+sequence-backed, or auto-increment mechanism. This records column metadata for
+QuickORM; it does not create or alter the database schema. Dialect introspection
+sets the same metadata for identity columns discovered in the database.
 
 In a column builder it will set (default) or unset the C<identity> attribute of
 the column.
@@ -2881,26 +2857,6 @@ In scalar context this will return the type.
 
 Can be nested under C<column>.
 
-=item C<< sql($sql) >>
-
-=item C<< sql(infix => $sql) >>
-
-=item C<< sql(prefix => $sql) >>
-
-=item C<< sql(postfix => $sql) >>
-
-This is used when generating SQL to define the database.
-
-This allows you to provide custom SQL to define a table/column, or add SQL
-before (prefix) and after (postfix).
-
-Infix will prevent the typical SQL from being generated, the infix will be used
-instead.
-
-If no *fix is specified then C<infix> is assumed.
-
-Can be nested under C<schema>, C<table>, or C<column>.
-
 =item C<default(\$sql)>
 
 =item C<default(sub { ... })>
@@ -2909,8 +2865,8 @@ Can be nested under C<schema>, C<table>, or C<column>.
 
 =item C<%key_val = default(sub { ... })>
 
-When given a scalar reference it is treated as SQL to be used when generating
-SQL to define the column.
+When given a scalar reference it declares the database-side default for the
+column.
 
 When given a coderef it will be used as a default value generator for the
 column whenever DBIx::QuickORM C<INSERT>s a new row.
@@ -3348,7 +3304,7 @@ a subref and call them:
 
     autofill sub {
         autotype $TYPE;                         # Automatically use DBIx::QuickORM::Type::TYPE classes when applicable
-        autoskip table => qw/table1 table2/;    # Do not generate schema for the specified tables
+        autoskip table => qw/table1 table2/;    # Skip these tables during schema autofill
         autorow 'My::Row::Namespace';           # Automatically generate My::Row::Namespace::TABLE classes, also loading any that exist as .pm files
         autoname TYPE => sub { ... };           # Custom names for tables, accessors, links, etc.
         autohook HOOK => sub { ... };           # Run behavior at specific hook points

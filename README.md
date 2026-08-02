@@ -1,3 +1,68 @@
+# PRIVATE METHODS FOR QUICK CONNECTION SETUP
+
+- ($types, $affinities) = $class->\_quick\_types(\\@classes)
+
+    Load and register the requested quick-interface column types.
+
+- $db = $class->\_quick\_db(...)
+
+    Build the database definition from the validated quick-interface connection
+    parameters.
+
+- %classes = $class->\_quick\_classes(...)
+
+    Load the configured application base classes.
+
+- $class\_name = $class->\_load\_object\_class($prototype, $prefix, $label, $method)
+
+    Resolve a short or exact object class, accepting an already declared inline
+    class without requiring a matching file. `$method` defaults to `new`.
+
+- ($dedup, $cache, $debug) = $class->\_quick\_runtime\_flags(...)
+
+    Resolve and validate the `quick()` runtime booleans while preserving explicit
+    false values.
+
+- %plugins = $class->\_quick\_runtime\_plugins(\\%params)
+
+    Extract and validate the four per-kind runtime plugin specifications.
+
+- %hooks = $class->\_quick\_hooks(\\%params)
+
+    Extract and normalize ordered lifecycle and query hook lists.
+
+- $class->\_validate\_quick\_args(\\%remaining, $credentials, $connect, $types)
+
+    Validate the mutually exclusive connection source, type list, and any
+    unconsumed quick-interface arguments.
+
+# PRIVATE METHODS FOR DSL OBJECT CONSTRUCTION
+
+- @parts = $builder->\_build\_parse\_args(\\@args)
+
+    Separates a builder call's name, callback, metadata, and extra arguments.
+
+- $builder->\_store\_build\_frame($into, $type, $name, $frame)
+
+    Stores a completed frame in its destination after duplicate validation.
+
+- $builder->\_finalize\_build\_frame\_metadata($frame, $has\_derived\_sql\_type, $derived\_sql\_type)
+
+    Applies deferred builder metadata after callbacks and plugins complete.
+
+- $builder->\_record\_frame\_scalar\_type($frame)
+
+    Records the frame's current scalar-ref Type as deferred SQL metadata.
+
+- $builder->\_complete\_build\_frame($frame, $builder, $meta)
+
+    Runs a builder callback and its plugins, keeping builder-only metadata private,
+    then finalizes the frame metadata.
+
+- $result = $builder->\_build($type, %params)
+
+    Shared constructor and fetch implementation for named DSL objects.
+
 # NAME
 
 DBIx::QuickORM - Composable ORM builder.
@@ -138,8 +203,12 @@ than silently misrouting into the builder.
             schema 'myschema1';
         };
 
-    Used at the top level. Can contain `db`, `schema`, `handle_class`,
-    `autofill`, plus `alt`, `plugin`, `plugins`, `meta`, and `build_class`.
+    Used at the top level. Can contain `db`, `schema`, `connection_class`,
+    `handle_class`, `iterator_class`, `default_sql_builder`, `qorm_debug`,
+    `autoload_links`, `row_plugins`, `handle_plugins`, `connection_plugins`,
+    `iterator_plugins`, `on_connect`, `on_disconnect`, `on_query`,
+    `only_tables`, `no_tables`, `autofill`, plus `alt`, `plugin`,
+    `plugins`, `meta`, and `build_class`.
 
 - `alt $VARIANT => sub { ... }`
 
@@ -182,9 +251,10 @@ than silently misrouting into the builder.
         my $pg_orm    = orm('my_orm:pgsql');
         my $mysql_orm = orm('my_orm:mysql');
 
-    This works in `orm()`, `db()`, `schema()`, `table()`, and `row()` builders. It does
-    cascade, so if you ask for the `mysql` variant of an ORM, it will also give you
-    the `mysql` variants of the database, schema, tables and rows.
+    This works in the `orm()`, `db()`, `schema()`, `table()`, and `column()`
+    builders. It does cascade, so if you ask for the `mysql` variant of an ORM, it
+    will also give you the `mysql` variants of the database, schema, tables and
+    columns.
 
     Can be nested under any builder. Can contain whatever the builder it is nested
     under can contain.
@@ -229,7 +299,8 @@ than silently misrouting into the builder.
 - `dialect 'SQLite'`
 
     Specify what dialect of SQL should be used. This is important for reading
-    schema from an existing database, or writing new schema SQL.
+    schema metadata from an existing database and producing database-specific
+    runtime query and write SQL.
 
     `DBIx::QuickORM::Dialect::` will be prefixed to the start of any string
     provided unless it starts with a plus `+`, in which case the plus is removed
@@ -379,6 +450,9 @@ than silently misrouting into the builder.
     This is mainly useful if you credentials are in an encrypted YAML or JSON file
     and you have a method to decrypt and read it returning it as a hash.
 
+    Each key the hash provides must have a defined value, but the value itself may
+    be falsey: a user named `'0'` and an empty password are both accepted.
+
         db mydb => sub {
             creds sub { ... };
         };
@@ -392,7 +466,9 @@ than silently misrouting into the builder.
     returns a [DBI](https://metacpan.org/pod/DBI) connection.
 
     **IMPORTANT:** This function must always return a new [DBI](https://metacpan.org/pod/DBI) connection it
-    **MUST NOT** cache it!
+    **MUST NOT** cache it! The handle it returns must also have `RaiseError`
+    enabled; [DBI](https://metacpan.org/pod/DBI) leaves it off unless you ask for it, and a non-raising handle
+    is rejected.
 
         sub mydb => sub {
             connect sub { ... };
@@ -416,6 +492,10 @@ than silently misrouting into the builder.
 
     Used to define a server with multiple databases. This is a way to avoid
     re-specifying credentials for each database you connect to.
+
+    A server definition is a container: its settings flow into the `db`
+    definitions nested inside it, and there is no server object to hand back. So
+    it is defined in void context only -- asking for one as a value croaks.
 
     You can use `db('server_name.db_name')` to fetch the database.
 
@@ -489,7 +569,7 @@ than silently misrouting into the builder.
         };
 
     Used at the top level, or nested under `orm`. Can contain `table`, `view`,
-    `tables`, `row_class`, `sql`, and `link`.
+    `tables`, `row_class`, and `link`.
 
 - `table $NAME => sub { ... }`
 - `table $CLASS`
@@ -520,8 +600,7 @@ than silently misrouting into the builder.
     which is a feature, not a bug.
 
     Can be nested under `schema`. Can contain `column`, `columns`,
-    `primary_key`, `unique`, `index`, `db_name`, `row_class`, `sql`, and
-    `link`.
+    `primary_key`, `unique`, `index`, `db_name`, `row_class`, and `link`.
 
 - `view $NAME => sub { ... }`
 - `view $CLASS`
@@ -639,8 +718,8 @@ than silently misrouting into the builder.
         column foo => ('not_null', 'identity', \'BIGINT');
 
     Can be nested under `table`. Can contain `omit`, `nullable`, `not_null`,
-    `identity`, `affinity`, `type`, `sql`, `default`, `primary_key`,
-    `unique`, `link`, and `db_name`.
+    `identity`, `affinity`, `type`, `default`, `primary_key`, `unique`,
+    `link`, and `db_name`.
 
 - `omit`
 
@@ -683,8 +762,9 @@ than silently misrouting into the builder.
 
     QuickORM auto-marks the columns it can detect as volatile during introspection
     (generated, identity or sequence-backed, server-default, and on-update columns,
-    plus columns a trigger is seen to set). Use this marker for anything
-    auto-detection cannot see.
+    plus columns a trigger is seen to set). A declared real server default also
+    marks a column volatile when no Perl default was declared. Use this marker for
+    anything auto-detection cannot see.
 
     In a non-void context it returns the string `volatile` for use in a column
     specification without a builder.
@@ -724,10 +804,10 @@ than silently misrouting into the builder.
 - `identity(1)`
 - `identity(0)`
 
-    Used to designate a column as an identity column. This is mainly used for
-    generating schema SQL. In a sufficient version of PostgreSQL this will generate
-    an identity column. It will fallback to a column with a sequence, or in
-    MySQL/SQLite it will use auto-incrementing columns.
+    Declares that the database supplies the column through an identity,
+    sequence-backed, or auto-increment mechanism. This records column metadata for
+    QuickORM; it does not create or alter the database schema. Dialect introspection
+    sets the same metadata for identity columns discovered in the database.
 
     In a column builder it will set (default) or unset the `identity` attribute of
     the column.
@@ -766,10 +846,7 @@ than silently misrouting into the builder.
 
 - `type(\$sql)`
 - `type("+My::Custom::Type") # The + is stripped off`
-- `type("+My::Custom::Type", @CONSTRUCTION_ARGS)`
 - `type("MyType") # Short for "DBIx::QuickORM::Type::MyType"`
-- `type("MyType", @CONSTRUCTION_ARGS)`
-- `type(My::Type->new(...))`
 
     Used to specify the type for the column. You can provide custom SQL in the form
     of a scalar referernce. You can also provide the class of a type, if you prefix
@@ -777,10 +854,14 @@ than silently misrouting into the builder.
     modifications. If you provide a string without a `+` it will attempt to load
     `DBIx::QuickORM::Type::YOUR_STRING` and use that.
 
+    A type is named, never constructed here: the class itself is the type, so
+    `type()` takes exactly one argument and rejects both extra arguments and an
+    already-blessed instance.
+
     In a column builder this will directly apply the type to the column being
     built.
 
-    In scalar context this will return the constructed type object.
+    In scalar context this will return the type.
 
         column foo => sub {
             type 'MyType';
@@ -790,30 +871,13 @@ than silently misrouting into the builder.
 
     Can be nested under `column`.
 
-- `sql($sql)`
-- `sql(infix => $sql)`
-- `sql(prefix => $sql)`
-- `sql(postfix => $sql)`
-
-    This is used when generating SQL to define the database.
-
-    This allows you to provide custom SQL to define a table/column, or add SQL
-    before (prefix) and after (postfix).
-
-    Infix will prevent the typical SQL from being generated, the infix will be used
-    instead.
-
-    If no \*fix is specified then `infix` is assumed.
-
-    Can be nested under `schema`, `table`, or `column`.
-
 - `default(\$sql)`
 - `default(sub { ... })`
 - `%key_val = default(\$sql)`
 - `%key_val = default(sub { ... })`
 
-    When given a scalar reference it is treated as SQL to be used when generating
-    SQL to define the column.
+    When given a scalar reference it declares the database-side default for the
+    column.
 
     When given a coderef it will be used as a default value generator for the
     column whenever DBIx::QuickORM `INSERT`s a new row.
@@ -822,7 +886,7 @@ than silently misrouting into the builder.
     throw an exception if no column is being built.
 
         column foo => sub {
-            default \"NOW()"; # Used when generating SQL for the table
+            default \"NOW()"; # Declares the database-side default
             default sub { 123 }; # Used when inserting a new row
         };
 
@@ -1055,6 +1119,142 @@ than silently misrouting into the builder.
 
     Can be nested under `orm`.
 
+- `connection_class '+My::Connection::Class'`
+- `connection_class 'MyConnectionClass'`
+
+    Set the application base class for Connections. Short names resolve below
+    `DBIx::QuickORM::Connection`; a leading `+` selects an exact class. Runtime
+    Connection Mixins are composed onto this base before construction.
+
+    Can be nested under `orm`.
+
+- `iterator_class '+My::Iterator::Class'`
+- `iterator_class 'MyIteratorClass'`
+
+    Set the application base class for Iterators. Short names resolve below
+    `DBIx::QuickORM::Iterator`; a leading `+` selects an exact class. Runtime
+    Iterator Mixins are composed onto this base before construction.
+
+    Can be nested under `orm`.
+
+- `default_sql_builder 'LiteralSQL'`
+- `default_sql_builder '+My::SQLBuilder'`
+
+    Set the ORM's default SQL builder class or instance. Short class names are
+    resolved under `DBIx::QuickORM::SQLBuilder`. A leading `+` selects an
+    external fully qualified class. The connection constructs class-configured
+    builders with its dialect and caches them for reuse. An instance configured at
+    ORM scope is a prototype: each connection receives its own unbound copy and
+    then binds that copy to the connection's dialect. Instances supplied directly
+    to a Connection or Handle are adopted exactly and may belong to only one
+    connection.
+
+    Can be nested under `orm`.
+
+- `qorm_debug 0`
+- `qorm_debug 1`
+
+    Enable or disable additional invariant and SQL-producer contract checks for
+    connections built by this ORM. Strict checking is observational: valid work
+    uses the same producer and database path. When omitted, it defaults on only
+    for an active, non-automated author test. The `qorm_` prefix avoids colliding
+    with commonly imported test and diagnostic functions named `debug`.
+
+    Can be nested under `orm`.
+
+- `autoload_links 0`
+- `autoload_links 1`
+
+    Control bounded relationship autoload for restricted schemas. It defaults on
+    for a restricted connection and off otherwise. When enabled, a failed direct
+    relationship traversal may load its one catalog-known target and retry once;
+    it never probes an arbitrary unknown name or recursively loads a relationship
+    closure.
+
+    The same option is accepted by `quick()` and
+    ["connect" in DBIx::QuickORM::ORM](https://metacpan.org/pod/DBIx%3A%3AQuickORM%3A%3AORM#connect).
+
+    Can be nested under `orm`.
+
+- `row_plugins(@plugin_classes)`
+- `handle_plugins(@plugin_classes)`
+- `connection_plugins(@plugin_classes)`
+- `iterator_plugins(@plugin_classes)`
+
+    Configure independent ordered runtime-Mixin defaults for public Rows, Handles,
+    Connections, and Iterators. Each accepts plugin-prefix strings and an optional
+    leading composition hash:
+
+        handle_plugins(
+            {delete => \&My::Policy::delete},
+            'Audit',
+            '+My::Application::Policy',
+        );
+
+    Short names resolve under `DBIx::QuickORM::Plugin`. A leading `+` selects an
+    exact external prefix. Repeated declarations append in order and merge their
+    composition hashes.
+
+    These functions are separate from `plugin` and `plugins`. Those existing
+    builders construct build-time plugin objects which modify schema and DSL
+    frames. Runtime declarations do not construct plugin objects or run `munge`,
+    and selecting a build-time plugin does not activate runtime Mixins.
+
+    The same configuration is accepted by `quick()` and direct
+    [DBIx::QuickORM::ORM](https://metacpan.org/pod/DBIx%3A%3AQuickORM%3A%3AORM) construction as arrayrefs named `row_plugins`,
+    `handle_plugins`, `connection_plugins`, and `iterator_plugins`.
+
+    Can be nested under `orm`.
+
+- `on_connect($sql_or_coderef)`
+- `on_disconnect($sql_or_coderef)`
+- `on_query(sub { my ($event) = @_; ... })`
+
+    Append an entry to an ordered native lifecycle hook list. Each function also
+    accepts an arrayref of entries. Connect and disconnect SQL strings run through
+    `$dbh->do`; their coderefs receive `($dbh, $context)`. Query hooks
+    receive a hashref with `statement`, `binds`, `duration`, `source`,
+    `connection`, `pid`, and `error`. The bind list contains values sent to the
+    driver and may contain passwords, tokens, or other sensitive application data.
+
+    Connect hooks run after dialect setup on a primary or replacement handle.
+    Private aside and fork-child handles run no per-handle dialect setup; their
+    context carries a hook-scoped dialect clone bound to the supplied handle.
+    Disconnect hook failures warn and do not prevent later hooks or disconnection.
+    Query hook failures likewise warn without replacing a database result or
+    exception. Query events cover QuickORM-generated data statements, not schema
+    introspection, transaction control, liveness checks, or raw
+    `dbh`/`dbh_call` work. Cancellation, reconnect invalidation, and destruction
+    in a non-owner process obtain no query result and produce no event.
+
+    Build-time plugins may append these entries while munging DB or ORM metadata.
+    Runtime `P()` activation changes an object's interface and does not replay
+    connect hooks or mutate lifecycle lists.
+
+    These functions can be nested under `db`, `server`, or `orm`. Repeated
+    declarations append. The same names are accepted by `quick()` and direct DB
+    or ORM constructors; `on_query` accepts coderefs only.
+
+- `only_tables(@names_or_patterns)`
+- `no_tables()`
+
+    Restrict initial database introspection to exact relation names and `qr//`
+    patterns. Patterns match both declared ORM names and physical database names,
+    may match nothing, and silently omit relations excluded by `autoskip`. An
+    exact unknown or autoskipped name croaks. Views and temporary views are
+    selected with the same semantics as tables.
+
+    `only_tables` requires at least one argument. Use `no_tables` for an empty
+    initial scope. A sole `undef` or `*` means unrestricted introspection;
+    mixing either value with other selectors is invalid.
+
+    The equivalent `only_tables` option is accepted by `quick()` and
+    ["connect" in DBIx::QuickORM::ORM](https://metacpan.org/pod/DBIx%3A%3AQuickORM%3A%3AORM#connect). Direct configuration uses an empty arrayref
+    for an empty scope. Restrictions require `autofill`; a declared-only schema
+    has no database introspection sweep to restrict.
+
+    Can be nested under `orm`.
+
 - `autofill()`
 - `autofill($CLASS)`
 - `autofill(sub { ... })`
@@ -1082,7 +1282,7 @@ than silently misrouting into the builder.
 
         autofill sub {
             autotype $TYPE;                         # Automatically use DBIx::QuickORM::Type::TYPE classes when applicable
-            autoskip table => qw/table1 table2/;    # Do not generate schema for the specified tables
+            autoskip table => qw/table1 table2/;    # Skip these tables during schema autofill
             autorow 'My::Row::Namespace';           # Automatically generate My::Row::Namespace::TABLE classes, also loading any that exist as .pm files
             autoname TYPE => sub { ... };           # Custom names for tables, accessors, links, etc.
             autohook HOOK => sub { ... };           # Run behavior at specific hook points
@@ -1103,10 +1303,21 @@ than silently misrouting into the builder.
 
     Can be nested under `autofill`.
 
-- `autoskip table =` qw/table1 table2 .../>
-- `autoskip column =` qw/col1 col2 .../>
+- `autoskip table => $table`
+- `autoskip table => @tables`
+- `autoskip column => ($table, $column)`
 
-    Skip defining schema entries for the specified tables or columns.
+    Skip defining schema entries for the named tables, or for one column of one
+    table.
+
+    The `table` form takes any number of table names. The `column` form takes
+    exactly two arguments and they are **not** a list of column names: the first
+    is the table, the second is the one column in it to skip. Skipping several
+    columns takes one call each.
+
+        autoskip table  => qw/audit_log sessions/;
+        autoskip column => (users => 'password_hash');
+        autoskip column => (users => 'reset_token');
 
     Can be nested under `autofill`.
 

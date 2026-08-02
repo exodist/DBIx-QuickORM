@@ -40,8 +40,6 @@ inflated by the row layer.
 
 sub qorm_affinity { 'string' }
 
-sub qorm_sql_type { 'DATETIME' }
-
 sub qorm_value_type {
     my $class  = shift;
     my $params = parse_conflate_args(class => $class, @_);
