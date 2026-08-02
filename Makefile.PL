@@ -55,6 +55,7 @@ my %WriteMakefileArgs = (
     "Scope::Guard" => "0.20",
     "Storable" => 0,
     "Sub::Util" => "1.40",
+    "Text::Balanced" => 0,
     "Time::HiRes" => 0,
     "UUID" => "0.36",
     "constant" => 0,
@@ -63,15 +64,20 @@ my %WriteMakefileArgs = (
   },
   "TEST_REQUIRES" => {
     "Hash::Merge" => "0.12",
+    "Moo" => 0,
     "Parallel::Runner" => "0.013",
-    "Test2::Tools::QuickDB" => "0.000051",
+    "Sub::Quote" => 0,
+    "Test2::Tools::QuickDB" => "0.000058",
     "Test2::Util" => "0.000060",
     "Test2::V0" => "0.000060",
+    "Test::Deep" => 0,
+    "Test::Exception" => 0,
+    "Test::Warn" => 0,
     "ok" => 0
   },
   "VERSION" => "0.000029",
   "test" => {
-    "TESTS" => "t/*.t t/AI/*.t t/AI/handle/*.t t/handle/*.t"
+    "TESTS" => "t/*.t t/acceptance/*.t t/acceptance/DSL/*.t t/acceptance/Handle/*.t t/acceptance/Join/*.t t/acceptance/Manual/*.t t/acceptance/Volatile/*.t t/integration/*.t t/regression/*.t t/regression/handle/*.t t/unit/*.t t/unit/CAS/*.t t/unit/Connection/*.t t/unit/Dialect/*.t t/unit/Dialect/MySQL/*.t t/unit/Exception/*.t t/unit/Join/*.t t/unit/Plugin/*.t t/unit/Role/*.t t/unit/Role/SQLBuilder/*.t t/unit/Row/*.t t/unit/SQLBuilder/*.t t/unit/SQLBuilder/Internal/*.t t/unit/SQLBuilder/Internal/Engine/*.t t/unit/SQLBuilder/Internal/Engine/upstream/*.t t/unit/SQLBuilder/SQLAbstract/*.t t/unit/STH/*.t t/unit/Schema/*.t t/unit/Schema/Table/*.t t/unit/Type/*.t t/unit/Util/*.t"
   }
 );
 
@@ -90,6 +96,7 @@ my %FallbackPrereqs = (
   "Importer" => "0.025",
   "List::Util" => "1.56",
   "Module::Pluggable" => "5.1",
+  "Moo" => 0,
   "Object::HashBase" => "0.016",
   "POSIX" => 0,
   "Parallel::Runner" => "0.013",
@@ -99,10 +106,15 @@ my %FallbackPrereqs = (
   "Scalar::Util" => "1.56",
   "Scope::Guard" => "0.20",
   "Storable" => 0,
+  "Sub::Quote" => 0,
   "Sub::Util" => "1.40",
-  "Test2::Tools::QuickDB" => "0.000051",
+  "Test2::Tools::QuickDB" => "0.000058",
   "Test2::Util" => "0.000060",
   "Test2::V0" => "0.000060",
+  "Test::Deep" => 0,
+  "Test::Exception" => 0,
+  "Test::Warn" => 0,
+  "Text::Balanced" => 0,
   "Time::HiRes" => 0,
   "UUID" => "0.36",
   "constant" => 0,

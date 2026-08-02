@@ -1,0 +1,140 @@
+#!/usr/bin/env perl
+use strict;
+use warnings;
+
+use Test2::V0;
+use File::Basename qw/dirname/;
+use File::Path qw/make_path/;
+use File::Temp qw/tempdir/;
+
+my $audit = dirname($0) . '/audit-test-layout';
+
+sub write_file {
+    my ($root, $path, $content) = @_;
+    my $dir = dirname("$root/$path");
+    make_path($dir);
+    open(my $fh, '>', "$root/$path") or die "Cannot write '$root/$path': $!";
+    print {$fh} $content;
+    close($fh) or die "Cannot close '$root/$path': $!";
+}
+
+sub run_audit {
+    my ($root, $mode, @extra) = @_;
+    open(my $fh, '-|', $^X, $audit, '--root', $root, '--mode', $mode, @extra)
+        or die "Cannot run '$audit': $!";
+    local $/;
+    my $output = <$fh>;
+    close($fh);
+    return ($? >> 8, $output);
+}
+
+sub clean_tree {
+    my $root = tempdir(CLEANUP => 1);
+    write_file($root, 'lib/DBIx/QuickORM.pm',                               "package DBIx::QuickORM;\n1;\n");
+    write_file($root, 'lib/DBIx/QuickORM/Thing.pm',                         "package DBIx::QuickORM::Thing;\n1;\n");
+    write_file($root, 'lib/DBIx/QuickORM/Manual.pm',                        "package DBIx::QuickORM::Manual;\n1;\n");
+    write_file($root, 'lib/DBIx/QuickORM/Manual/Workflow.pm',               "package DBIx::QuickORM::Manual::Workflow;\n1;\n");
+    write_file($root, 't/00-report.t',                                      "# Test origin: human\n1;\n");
+    write_file($root, 't/01-test-support.t',                                "# Test origin: AI\n1;\n");
+    write_file($root, 't/unit/QuickORM.t',                                  "# Test origin: human\n1;\n");
+    write_file($root, 't/unit/Thing_behavior.t',                            "# Test origin: AI\n1;\n");
+    write_file($root, 't/unit/Thing_behavior.fixtures/x.sql',               "select 1;\n");
+    write_file($root, 't/unit/SQLBuilder/Internal/Engine/upstream/00new.t', "# Test origin: human\n1;\n");
+    write_file($root, 't/acceptance/Manual.t',                              "# Test origin: AI\n1;\n");
+    write_file($root, 't/acceptance/Manual/Workflow.t',                     "# Test origin: AI\n1;\n");
+    write_file($root, 't/fixtures/shared/sqlite.sql',                       "select 1;\n");
+    return $root;
+}
+
+subtest 'clean progressive modes' => sub {
+    my $root = clean_tree();
+    for my $mode (qw/structure unit manual combined strict/) {
+        my ($status, $output) = run_audit($root, $mode);
+        is($status, 0, "$mode mode succeeds") or diag $output;
+        like($output, qr/OK: \Q$mode\E test layout audit passed/, "$mode reports success");
+        unlike($output, qr/WARNING:/, "$mode has no warning for the approved upstream suite");
+    }
+};
+
+subtest 'report inventories migration debt without failing' => sub {
+    my $root = tempdir(CLEANUP => 1);
+    write_file($root, 'lib/DBIx/QuickORM.pm', "package DBIx::QuickORM;\n1;\n");
+    write_file($root, 't/legacy.t',           "use Test2::V0;\n");
+    write_file($root, 't/legacy/sqlite.sql',  "select 1;\n");
+
+    my ($status, $output) = run_audit($root, 'report');
+    is($status, 0, 'report mode succeeds despite debt');
+    like($output, qr/DEBT: t\/legacy\.t is outside an allowed test category/, 'location debt is reported');
+    like($output, qr/origin header/,                                          'origin debt is reported');
+    like($output, qr/without the \.fixtures suffix/,                          'legacy fixture debt is reported');
+};
+
+subtest 'structural violations are fatal' => sub {
+    my $root = clean_tree();
+    write_file($root, 't/AI/Old.t',     "# Test origin: AI\n1;\n");
+    write_file($root, 't/lib/Bad.t',    "# Test origin: AI\n1;\n");
+    write_file($root, 't/unit/Case.t',  "# Test origin: human\n1;\n");
+    write_file($root, 't/unit/case.t',  "# Test origin: human\n1;\n");
+    write_file($root, 't/unit/NoInc.t', "# Test origin: AI\nuse DBIx::QuickORM::Test;\n");
+    write_file($root, 't/unit/bad.sql', "select 1;\n");
+
+    my ($status, $output) = run_audit($root, 'structure');
+    is($status, 1, 'structure mode fails');
+    like($output, qr/remains under removed t\/AI/,                               'old AI tree is rejected');
+    like($output, qr/test inside a support directory/,                           'support-directory test is rejected');
+    like($output, qr/case-insensitive test-path collision/,                      'case-fold collision is rejected');
+    like($output, qr/without adding t\/lib/,                                     'missing helper include is rejected');
+    like($output, qr/both contains \.t files and serves as a fixture directory/, 'fixture/test collision is rejected');
+};
+
+subtest 'tracked mirror deferral is explicit and strict mode ignores it' => sub {
+    my $root = clean_tree();
+    unlink "$root/t/unit/Thing_behavior.t"              or die "Cannot remove unit test: $!";
+    unlink "$root/t/unit/Thing_behavior.fixtures/x.sql" or die "Cannot remove fixture: $!";
+    rmdir "$root/t/unit/Thing_behavior.fixtures"        or die "Cannot remove fixture directory: $!";
+    write_file($root, 'TEST_REORG_DEFERRALS.md', "lib/DBIx/QuickORM/Thing.pm\n");
+
+    my ($status, $output) = run_audit(
+        $root,
+        'unit',
+        '--deferrals',
+        "$root/TEST_REORG_DEFERRALS.md",
+    );
+    is($status, 0, 'tracked deferral permits an incomplete progressive gate');
+    like($output, qr/^DEFERRED: lib\/DBIx\/QuickORM\/Thing\.pm/m, 'accepted deferral is displayed');
+
+    ($status, $output) = run_audit(
+        $root,
+        'strict',
+        '--deferrals',
+        "$root/TEST_REORG_DEFERRALS.md",
+    );
+    is($status, 1, 'strict mode accepts no unresolved deferral');
+    like($output, qr/^ERROR: lib\/DBIx\/QuickORM\/Thing\.pm/m, 'strict error names the missing mirror');
+};
+
+subtest 'mixed markers and TODO dispositions are mechanical checks' => sub {
+    my $root = clean_tree();
+    write_file($root, 't/integration/Mixed.t', "# Test origin: mixed\n1;\n");
+    write_file(
+        $root,
+        't/unit/Thing_behavior.t',
+        "# Test origin: AI\nuse Test2::V0;\nmy \$reason = 'known';\ntodo \$reason => sub { fail('known') };\ndone_testing;\n",
+    );
+
+    my ($status, $output) = run_audit($root, 'strict');
+    is($status, 1, 'missing markers fail strict mode');
+    like($output, qr/mixed but has no AI section marker/,               'mixed section marker is checked');
+    like($output, qr/without enough dated phase-5 disposition markers/, 'TODO disposition is checked');
+
+    write_file($root, 't/integration/Mixed.t', "# Test origin: mixed\n# Test origin: AI\n1;\n");
+    write_file(
+        $root,
+        't/unit/Thing_behavior.t',
+        "# Test origin: AI\nuse Test2::V0;\n# Phase-5 disposition (2026-07-31): explicitly retained\nmy \$reason = 'known';\ntodo \$reason => sub { fail('known') };\nmy \$legacy = 1; # TODO in the upstream implementation, not Test2 TODO usage\ndone_testing;\n",
+    );
+    ($status, $output) = run_audit($root, 'strict');
+    is($status, 0, 'valid section and disposition markers pass') or diag $output;
+};
+
+done_testing;

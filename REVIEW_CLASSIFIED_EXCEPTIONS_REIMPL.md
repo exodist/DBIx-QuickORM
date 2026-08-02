@@ -97,24 +97,24 @@ guard covers the structured-record path after the generic-frame guard.
 
 ## Focused tests
 
-- `t/AI/exceptions_value.t` — constructors, predicates, exact values, and
+- `t/unit/Exception_values.t` — constructors, predicates, exact values, and
   aggregates.
-- `t/AI/exceptions_classify.t` — generic and flavor classification plus
+- `t/unit/Util/DBError_classification.t` — generic and flavor classification plus
   immediate metadata capture.
-- `t/AI/exceptions_runtime.t` — sync prepare/execute/fetch and `dbh_call`.
-- `t/AI/exceptions_deferred.t` — async, aside, fork records, malformed frames,
+- `t/integration/ExceptionRuntimeBoundaries.t` — sync prepare/execute/fetch and `dbh_call`.
+- `t/integration/ExceptionDeferredQueries.t` — async, aside, fork records, malformed frames,
   and generic child failures.
-- `t/AI/exceptions_transactions.t` — begin/savepoint/commit/rollback,
+- `t/integration/ExceptionTransactions.t` — begin/savepoint/commit/rollback,
   pre-facade cleanup, callbacks, identity, and aggregate primary selection.
-- `t/AI/exceptions_retry.t` — defaults, overrides, provenance, recovery,
+- `t/regression/exceptions_retry.t` — defaults, overrides, provenance, recovery,
   exhaustion, enrichment, and alias visibility.
 
 Suggested commands:
 
 ```sh
-prove -Ilib -v t/AI/exceptions_*.t
-prove -Ilib -j16 -r t/
-QORM_PARANOID=1 prove -Ilib -j16 -r t/
+prove --timer -Ilib -v t/unit/Exception_values.t t/unit/Util/DBError_classification.t t/integration/ExceptionRuntimeBoundaries.t t/integration/ExceptionDeferredQueries.t t/integration/ExceptionTransactions.t t/regression/exceptions_retry.t
+prove --timer -Ilib -j16 -r t/
+QORM_PARANOID=1 prove --timer -Ilib -j16 -r t/
 ```
 
 ## Verification status

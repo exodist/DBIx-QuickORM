@@ -23,6 +23,7 @@ requires "Scalar::Util" => "1.56";
 requires "Scope::Guard" => "0.20";
 requires "Storable" => "0";
 requires "Sub::Util" => "1.40";
+requires "Text::Balanced" => "0";
 requires "Time::HiRes" => "0";
 requires "UUID" => "0.36";
 requires "constant" => "0";
@@ -41,10 +42,15 @@ suggests "DateTime::Format::SQLite" => "0";
 
 on 'test' => sub {
   requires "Hash::Merge" => "0.12";
+  requires "Moo" => "0";
   requires "Parallel::Runner" => "0.013";
-  requires "Test2::Tools::QuickDB" => "0.000051";
+  requires "Sub::Quote" => "0";
+  requires "Test2::Tools::QuickDB" => "0.000058";
   requires "Test2::Util" => "0.000060";
   requires "Test2::V0" => "0.000060";
+  requires "Test::Deep" => "0";
+  requires "Test::Exception" => "0";
+  requires "Test::Warn" => "0";
   requires "ok" => "0";
 };
 
