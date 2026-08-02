@@ -31,6 +31,11 @@ Reconcile the SQL-type and DateTime contract work from the earlier Experiment
   deflation. Distinct Row-source materialization checks affinity and known SQL
   declarations by default. `check_row_source_storage(0)` bypasses only that
   storage block; field mapping and semantic Type identity remain mandatory.
+- Infer UUID storage from that concrete declaration: native/text declarations
+  remain canonical strings, while binary/blob declarations use packed 16-byte
+  writes and predicates unless an explicit Column affinity wins. Existing
+  textual UUIDs in permissive binary storage remain readable through inflation,
+  but intentionally receive no compatibility lookup or migration path.
 
 The implementation commits apply these decisions to storage metadata,
 DateTime subtype dispatch, declared-default volatility, and producer clause

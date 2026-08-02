@@ -230,10 +230,17 @@ scalar are scalars.
 
 L<DBIx::QuickORM::Type::UUID> handles UUID columns. Values inflate to the
 canonical hyphenated string. Deflation honors the affinity: C<string> produces
-the hyphenated form, C<binary> produces the packed 16-byte form. Its SQL type
-uses a native C<uuid> type when available, otherwise C<VARCHAR(36)>.
-UUID strings classify as inflated. Packed UUIDs classify as raw for binary
-storage.
+the hyphenated form, C<binary> produces the packed 16-byte form. Concrete
+C<BINARY>, C<VARBINARY>, C<BYTE>, C<BYTEA>, C<BLOB>, and the compact or
+space-separated C<TINY BLOB>, C<MEDIUM BLOB>, and C<LONG BLOB> families select
+binary storage unless the column declares an explicit affinity; native C<uuid>
+and textual declarations select string storage. UUID strings classify as
+inflated. Packed UUIDs classify as raw for binary storage.
+
+A textual UUID already stored in a permissive binary/blob column can still be
+read and inflated. New lookup predicates for that column use packed binds, so
+they do not match the legacy textual representation; migrate such values to
+packed storage before relying on UUID predicates.
 
 C<< DBIx::QuickORM::Type::UUID->new >> returns a fresh v7 UUID string, which
 makes it convenient as a Perl C<default> for a UUID column.
