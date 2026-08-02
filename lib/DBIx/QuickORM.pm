@@ -2736,8 +2736,9 @@ the real stored value the next time the column is read:
 
 QuickORM auto-marks the columns it can detect as volatile during introspection
 (generated, identity or sequence-backed, server-default, and on-update columns,
-plus columns a trigger is seen to set). Use this marker for anything
-auto-detection cannot see.
+plus columns a trigger is seen to set). A declared real server default also
+marks a column volatile when no Perl default was declared. Use this marker for
+anything auto-detection cannot see.
 
 In a non-void context it returns the string C<volatile> for use in a column
 specification without a builder.
@@ -2875,7 +2876,7 @@ In void context it will apply the default to the column being defined, or will
 throw an exception if no column is being built.
 
     column foo => sub {
-        default \"NOW()"; # Used when generating SQL for the table
+        default \"NOW()"; # Declares the database-side default
         default sub { 123 }; # Used when inserting a new row
     };
 

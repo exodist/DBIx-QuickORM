@@ -9,7 +9,7 @@ use Cpanel::JSON::XS();
 
 our $VERSION = '0.000029';
 
-use DBIx::QuickORM::Util qw/load_class screen_dbi_result stringify_safely warn_safely/;
+use DBIx::QuickORM::Util qw/is_real_sql_default load_class screen_dbi_result stringify_safely warn_safely/;
 use DBIx::QuickORM::Util::DBError qw/db_error_category/;
 
 use DBIx::QuickORM::Schema;
@@ -758,19 +758,7 @@ sub column_is_volatile_by_metadata {
 sub _has_real_default {
     my $self = shift;
     my ($raw) = @_;
-
-    return 0 unless defined $raw;
-    (my $v = $raw) =~ s/^\s+//;
-    $v =~ s/\s+$//;
-    return 0 if $v eq '';
-
-    # A bare NULL default -- the implicit default of a nullable column, or an
-    # explicit DEFAULT NULL -- is not a meaningful default. Most engines report
-    # it as SQL NULL (undef); MySQL/MariaDB report the literal string 'NULL'. A
-    # real string-literal default of "NULL" is quoted ('NULL'), so it is not
-    # matched here.
-    return 0 if uc($v) eq 'NULL';
-    return 1;
+    return is_real_sql_default($raw);
 }
 
 sub affinity_from_db_type {

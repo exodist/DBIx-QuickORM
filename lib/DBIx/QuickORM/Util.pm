@@ -39,6 +39,7 @@ our @EXPORT_OK = qw{
     unmask
     masked
     literal_write_value
+    is_real_sql_default
     named_sub
     validate_method_name
     validate_declared_name
@@ -70,6 +71,17 @@ Nothing is exported by default; request the functions you need by name.
 =cut
 
 sub column_key { return join ', ' => sort @_ }
+
+sub is_real_sql_default {
+    my ($raw) = @_;
+
+    return 0 unless defined $raw;
+    (my $value = $raw) =~ s/^\s+//;
+    $value =~ s/\s+$//;
+    return 0 if $value eq '';
+    return 0 if uc($value) eq 'NULL';
+    return 1;
+}
 
 sub valid_raw_primary_key {
     my ($key) = @_;
@@ -423,6 +435,12 @@ key regardless of input order.
 
 Return true for a nonempty raw primary-key tuple containing only defined plain
 scalars.
+
+=item $bool = is_real_sql_default($value)
+
+Return true when the value describes a meaningful SQL server default. Undef,
+blank strings, and a bare case-insensitive C<NULL> are not real defaults;
+quoted C<NULL>, numeric literals, functions, and other SQL expressions are.
 
 =item $code = named_sub($name, $code)
 

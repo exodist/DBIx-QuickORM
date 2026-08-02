@@ -906,7 +906,10 @@ value during a write. `column_is_volatile_by_metadata` flags a generated
 column, an identity/sequence-backed column, a column carrying a real
 server-side `DEFAULT` (a bare `NULL` default is not one), and a column with
 an `ON UPDATE` clause. The explicit `volatile` marker stays available for
-whatever declarative metadata cannot show.
+whatever declarative metadata cannot show. A declared Column carrying a real
+`sql_default` and no `perl_default` is likewise volatile by default. Explicit
+`volatile => 0`, including one stored by `clear_volatile`, remains authoritative
+through cloning and as the winning side of a Column merge.
 
 Trigger effects are not statically resolvable in general.
 `_apply_trigger_volatility` best-effort parses each insert/update trigger

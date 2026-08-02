@@ -13,6 +13,7 @@ use DBIx::QuickORM::Util qw{
     find_modules
     merge_hash_of_objs
     clone_hash_of_objs
+    is_real_sql_default
     parse_conflate_args
     valid_raw_primary_key
 };
@@ -30,9 +31,23 @@ use DBIx::QuickORM::Util qw{
 subtest exports => sub {
     can_ok(
         __PACKAGE__,
-        [qw/column_key literal_write_value load_class find_modules merge_hash_of_objs clone_hash_of_objs parse_conflate_args valid_raw_primary_key/],
+        [qw/column_key literal_write_value load_class find_modules merge_hash_of_objs clone_hash_of_objs is_real_sql_default parse_conflate_args valid_raw_primary_key/],
         "requested functions imported",
     );
+};
+
+subtest is_real_sql_default => sub {
+    ok(!is_real_sql_default(undef),    'undef is not a real SQL default');
+    ok(!is_real_sql_default(''),       'an empty string is not a real SQL default');
+    ok(!is_real_sql_default(" \t\n "), 'whitespace is not a real SQL default');
+    ok(!is_real_sql_default('NULL'),   'bare NULL is not a real SQL default');
+    ok(!is_real_sql_default(' null '), 'bare NULL is case-insensitive and trimmed');
+
+    ok(is_real_sql_default(q{'NULL'}),              'quoted NULL is a real SQL default');
+    ok(is_real_sql_default('0'),                    'a numeric literal is a real SQL default');
+    ok(is_real_sql_default('CURRENT_TIMESTAMP'),    'a SQL keyword is a real SQL default');
+    ok(is_real_sql_default('uuid_generate_v4()'),   'a SQL function is a real SQL default');
+    ok(is_real_sql_default(q{json_object('x', 1)}), 'another SQL expression is a real SQL default');
 };
 
 subtest column_key => sub {

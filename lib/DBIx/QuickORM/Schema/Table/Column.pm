@@ -10,7 +10,7 @@ use DBIx::QuickORM::Affinity qw{
     validate_affinity
     affinity_from_type
 };
-use DBIx::QuickORM::Util qw/load_class validate_declared_name/;
+use DBIx::QuickORM::Util qw/is_real_sql_default load_class validate_declared_name/;
 use DBIx::QuickORM::Util::Type qw/assert_column_type/;
 use Scalar::Util qw/blessed/;
 use Role::Tiny ();
@@ -145,6 +145,9 @@ sub init {
     croak "'$self->{+AFFINITY}' is not a valid affinity${debug}"
         if $self->{+AFFINITY} && !validate_affinity($self->{+AFFINITY});
 
+    $self->{+VOLATILE} //= 1
+        if !exists($self->{+PERL_DEFAULT}) && is_real_sql_default($self->{+SQL_DEFAULT});
+
     return unless defined $self->{+TYPE};
     return if ref($self->{+TYPE}) eq 'SCALAR';
 
@@ -221,7 +224,7 @@ introspection derived.
 =cut
 
 sub mark_volatile  { $_[0]->{+VOLATILE} = 1 }
-sub clear_volatile { delete $_[0]->{+VOLATILE}; return }
+sub clear_volatile { $_[0]->{+VOLATILE} = 0; return }
 
 =pod
 
