@@ -282,8 +282,9 @@ sub _qorm_append_pagination {
 
 Translate the ORM parameter hash into the positional argument list the
 corresponding C<SQL::Abstract> method expects. Insert, update, and delete
-reject unsupported C<limit> / C<offset> / C<order_by> / C<distinct> clauses;
-C<where> rejects C<limit>, C<offset>, and C<distinct>.
+reject unsupported C<limit> / C<offset> / C<order_by> / C<group_by> /
+C<having> / C<distinct> clauses; C<select> rejects C<group_by> and C<having>;
+C<where> rejects C<limit>, C<offset>, C<group_by>, C<having>, and C<distinct>.
 
 =item $builder->_reject_unsupported_clauses($verb, \%params, @clauses)
 
@@ -297,6 +298,8 @@ my %UNSUPPORTED_CLAUSE = (
     limit    => ["a 'limit' clause",     1],
     offset   => ["an 'offset' clause",   1],
     order_by => ["an 'order_by' clause", 0],
+    group_by => ["a 'group_by' clause",  1],
+    having   => ["a 'having' clause",    1],
     distinct => ["'distinct' set",       0],
 );
 
@@ -316,7 +319,7 @@ sub _insert_args {
     my $self = shift;
     my ($params, $source) = @_;
 
-    $self->_reject_unsupported_clauses(insert => $params, qw/limit offset order_by distinct/);
+    $self->_reject_unsupported_clauses(insert => $params, qw/limit offset order_by group_by having distinct/);
 
     my $values    = $params->{insert} // croak "'insert' is required";
     my $returning = $params->{returning};
@@ -330,7 +333,7 @@ sub _delete_args {
     my $self = shift;
     my ($params) = @_;
 
-    $self->_reject_unsupported_clauses(delete => $params, qw/limit offset order_by distinct/);
+    $self->_reject_unsupported_clauses(delete => $params, qw/limit offset order_by group_by having distinct/);
 
     my $where     = $params->{where};
     my $returning = $params->{returning};
@@ -342,7 +345,7 @@ sub _update_args {
     my $self = shift;
     my ($params, $source) = @_;
 
-    $self->_reject_unsupported_clauses(update => $params, qw/limit offset order_by distinct/);
+    $self->_reject_unsupported_clauses(update => $params, qw/limit offset order_by group_by having distinct/);
 
     my $values    = $params->{update} or croak "'update' is required";
     my $returning = $params->{returning};
@@ -356,6 +359,10 @@ sub _select_args {
     my $self = shift;
     my ($params) = @_;
 
+    # Aggregate support may replace this SELECT-only guard; non-SELECT
+    # operations must continue rejecting grouping clauses.
+    $self->_reject_unsupported_clauses(select => $params, qw/group_by having/);
+
     my $fields = $params->{fields};
     croak "'fields' is required" unless defined($fields) && length($fields);
     my $where = $params->{where};
@@ -368,7 +375,7 @@ sub _where_args {
     my $self = shift;
     my ($params) = @_;
 
-    $self->_reject_unsupported_clauses(where => $params, qw/limit offset distinct/);
+    $self->_reject_unsupported_clauses(where => $params, qw/limit offset group_by having distinct/);
 
     my $where = $params->{where};
     my $order = $params->{order_by};

@@ -124,7 +124,8 @@ sub new {
 =item $sql = $builder->qorm_select(%params)
 
 Build a SELECT. Fields, conditions, and ordering are trusted fragments.
-Pagination and distinct selection are rendered mechanically.
+Pagination and distinct selection are rendered mechanically. Grouping clauses
+are not part of this producer contract and are rejected.
 
 =cut
 
@@ -132,6 +133,11 @@ sub qorm_select {
     my $self   = shift;
     my %params = @_;
     my $source = delete $params{source} or croak 'No source provided';
+
+    # Aggregate support may replace this SELECT-only guard; non-SELECT
+    # operations must continue rejecting grouping clauses.
+    croak "select() with a 'group_by' clause is not supported" if defined $params{group_by};
+    croak "select() with a 'having' clause is not supported"   if defined $params{having};
 
     my ($fields, $field_bind) = $self->_select_fields($source, $params{fields});
     croak "'fields' is required" unless length $fields;
@@ -250,8 +256,8 @@ sub qorm_delete {
 =item $sql = $builder->qorm_where(%params)
 
 Render a condition and optional ordering as a standalone SQL suffix. Clauses
-a bare condition cannot express -- C<limit>, C<offset>, and C<distinct> -- are
-rejected rather than dropped.
+a bare condition cannot express -- C<limit>, C<offset>, C<group_by>, C<having>,
+and C<distinct> -- are rejected rather than dropped.
 
 =item $condition = $builder->qorm_and($left, $right)
 
@@ -266,9 +272,11 @@ sub qorm_where {
     my $self   = shift;
     my %params = @_;
     my $source = delete $params{source} or croak 'No source provided';
-    croak "where() with a 'limit' clause is not supported"   if defined $params{limit};
-    croak "where() with an 'offset' clause is not supported" if defined $params{offset};
-    croak "where() with distinct set is not supported"       if $params{distinct};
+    croak "where() with a 'limit' clause is not supported"    if defined $params{limit};
+    croak "where() with an 'offset' clause is not supported"  if defined $params{offset};
+    croak "where() with a 'group_by' clause is not supported" if defined $params{group_by};
+    croak "where() with a 'having' clause is not supported"   if defined $params{having};
+    croak "where() with distinct set is not supported"        if $params{distinct};
     my ($where, $where_bind) = $self->_optional_fragment($params{where}, scalar => $source);
     ($where, $where_bind) = $self->_apply_criteria($source, $params{criteria}, $where, $where_bind);
     my ($order, $order_bind) = $self->_optional_fragment_list($params{order_by}, order_by => $source);
@@ -654,7 +662,7 @@ falsey name such as C<'0'> is a field); anything else croaks.
 
 =item $builder->_reject_write_refinements($operation, \%params)
 
-Reject query-only clauses on a write operation.
+Reject query-only and grouping clauses on a write operation.
 
 =item $fragment = $builder->_compose($operator, $left, $right)
 
@@ -695,6 +703,8 @@ sub _reject_write_refinements {
     croak "$operation() with a 'limit' clause is not supported"     if defined $params->{limit};
     croak "$operation() with an 'offset' clause is not supported"   if defined $params->{offset};
     croak "$operation() with an 'order_by' clause is not supported" if defined $params->{order_by};
+    croak "$operation() with a 'group_by' clause is not supported"  if defined $params->{group_by};
+    croak "$operation() with a 'having' clause is not supported"    if defined $params->{having};
     croak "$operation() with distinct set is not supported"         if $params->{distinct};
     return;
 }

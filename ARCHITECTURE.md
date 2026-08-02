@@ -1360,6 +1360,14 @@ unimplemented operation fails with a clear "does not support" message. The
 role declares no `requires` and supplies no constructor; capability is
 carried by focused sub-roles.
 
+`group_by` and `having` are rejected at every maintained public producer
+operation that implements them rather than being silently discarded. The five
+core operations retain their producer-local diagnostic families. The reusable
+COUNT and UPSERT roles use one shared "is not currently supported" family in
+Internal, SQLAbstractPlus, and LiteralSQL; narrow SQLAbstract rejects those two
+operations before inspecting clauses. Direct calls to the imported Internal
+engine remain outside this public producer contract.
+
 The execution envelope is the single return shape:
 
 ```
@@ -1456,6 +1464,13 @@ isolates them).
 | **`SQLAbstractPlus`** | The external SQL::Abstract engine plus the same QuickORM extension and projection roles. The migration choice for existing SQL::Abstract users. |
 | **`SQLAbstract`** (narrow) | Native SQL::Abstract condition/ordering for single-table CRUD only. Asserts a plain table source; rejects limit/offset/distinct, literal writes, structural sources, count, upsert, and projection rendering — deliberately, so future native SQL::Abstract capabilities can be adopted without changing SQLAbstractPlus semantics. Siblings with SQLAbstractPlus over a private adapter. |
 | **`LiteralSQL`** | Trusted-fragment producer. Caller SQL is never parsed, rewritten, or identifier-translated; placeholder types are never inferred; no injection protection exists for trusted text. Structural writes translate and quote identifiers mechanically; conditions remain trusted text. Composition preserves structured bind provenance so raw values are never reclassified. Supports the structural/derived/count/upsert/literal-expression extensions but deliberately not projections (opaque result shapes) and returns no CAS guard analysis. |
+
+All four maintained producers reject grouping clauses for their public core
+operations. Internal, SQLAbstractPlus, and LiteralSQL also reject them at
+COUNT/UPSERT entry; narrow SQLAbstract has no such extension entry points.
+These SELECT guards are deliberate placeholders: future aggregate work may
+replace the three SELECT guards only when it implements the producer,
+Projection, and result-shape contracts. Non-SELECT guards remain.
 
 Reusable feature roles implement structural Join/LiteralSource rendering,
 same-producer derived Handles, generated SELECT projections, semantic
@@ -1578,7 +1593,10 @@ synchronous operations use a non-optional internal managed transaction
 
 The structured query surface is `where`, `order_by`, `limit`, `offset`,
 `distinct`; there is deliberately no GROUP BY or HAVING vocabulary —
-aggregate shapes beyond `count` use literal SQL producers/expressions.
+aggregate shapes beyond `count` use literal SQL producers/expressions. Direct
+producer calls carrying grouping clauses croak. Future aggregate support may
+replace the SELECT-only producer guards, but does not add grouping to ordinary
+Handles by implication and does not remove the non-SELECT guards.
 
 ### 11.2 Reads
 

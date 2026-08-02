@@ -14,6 +14,12 @@ Reconcile the SQL-type and DateTime contract work from the earlier Experiment
   hook.
 - Preserve the current architecture as authoritative rather than copying the
   older experiment's Handle-only and SQLAbstract-only paths.
+- Reject `group_by` and `having` at every maintained public producer operation
+  that implements the operation. Core operations retain their established
+  producer-local diagnostics; shared COUNT/UPSERT roles use one common message.
+  Narrow SQLAbstract continues rejecting COUNT/UPSERT as unsupported
+  operations. The SELECT guards are deliberate handoff points for the future
+  aggregate contract; non-SELECT guards remain.
 
 The implementation commits apply these decisions to storage metadata,
 DateTime subtype dispatch, declared-default volatility, and producer clause
