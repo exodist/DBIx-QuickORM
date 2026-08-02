@@ -91,9 +91,9 @@ my $dsn  = "dbi:SQLite:dbname=$file";
     $dbh->disconnect;
 }
 
-my $con        = DBIx::QuickORM->quick(credentials => {dsn => $dsn}, dedup => 1, cache => 1);
-my $row_source = $con->source('items');
-my $query      = Local::SyntheticSource->from($row_source);
+my $con          = DBIx::QuickORM->quick(credentials => {dsn => $dsn}, dedup => 1, cache => 1);
+my $row_source   = $con->source('items');
+my $query        = Local::SyntheticSource->from($row_source);
 my $storage_hint = qr/check_row_source_storage\(0\).*known to be safe for the Row source's Type/;
 
 sub cloned_columns {
@@ -170,7 +170,7 @@ subtest cross_source_storage_contract => sub {
         columns => cloned_columns($row_source, {}),
     );
     my $affinity_lookup_error = dies { my @unused = $con->handle($lookup_query)->_row_materialization };
-    like($affinity_lookup_error, $storage_hint, 'a croaking Row-source affinity lookup identifies the escape hatch');
+    like($affinity_lookup_error, $storage_hint,                                   'a croaking Row-source affinity lookup identifies the escape hatch');
     like($affinity_lookup_error, qr/No affinity specified, and no type provided/, 'the converted affinity diagnostic retains the underlying exception');
     ok(
         lives { my @unused = $con->handle($lookup_query)->check_row_source_storage(0)->_row_materialization },
@@ -181,7 +181,7 @@ subtest cross_source_storage_contract => sub {
     bless $croaking_sql_row, 'Local::CroakSQLSource';
     my $sql_lookup_query = Local::SyntheticSource->from($croaking_sql_row);
     my $sql_lookup_error = dies { my @unused = $con->handle($sql_lookup_query)->_row_materialization };
-    like($sql_lookup_error, $storage_hint, 'a croaking Row-source SQL-type lookup identifies the escape hatch');
+    like($sql_lookup_error, $storage_hint,            'a croaking Row-source SQL-type lookup identifies the escape hatch');
     like($sql_lookup_error, qr/SQL type unavailable/, 'the converted SQL-type diagnostic retains the underlying exception');
     ok(
         lives { my @unused = $con->handle($sql_lookup_query)->check_row_source_storage(0)->_row_materialization },
@@ -245,7 +245,7 @@ subtest storage_override_keeps_structural_and_type_checks => sub {
         my @unused = $con->handle($missing_sql_type)->_row_materialization;
     };
     like($missing_sql_type_error, qr/does not provide SQL-type metadata/, 'strict mode requires the query SQL-type aspect');
-    like($missing_sql_type_error, $storage_hint, 'missing SQL-type metadata advertises the storage override');
+    like($missing_sql_type_error, $storage_hint,                          'missing SQL-type metadata advertises the storage override');
     ok(
         lives { my @unused = $con->handle($missing_sql_type)->check_row_source_storage(0)->_row_materialization },
         'the storage override bypasses a missing query SQL-type aspect',

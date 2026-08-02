@@ -217,7 +217,7 @@ subtest round_trip_through_sqlite => sub {
         user_uuid   => $fresh,
         binary_uuid => $fresh,
     });
-    is($new->field('user_uuid'), $fresh, "UUID round-tripped on insert");
+    is($new->field('user_uuid'),   $fresh, "UUID round-tripped on insert");
     is($new->field('binary_uuid'), $fresh, "binary UUID round-tripped on insert");
 
     my $legacy = $con->handle('accounts')->one({label => 'legacy'});

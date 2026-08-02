@@ -5,6 +5,7 @@ use warnings;
 use Test2::V0;
 
 BEGIN {
+
     package DBD::DuckDB;
     sub import { }
     $INC{'DBD/DuckDB.pm'} = __FILE__;
@@ -13,7 +14,7 @@ BEGIN {
 require DBIx::QuickORM::Dialect::DuckDB;
 require DBIx::QuickORM::Schema::Autofill;
 
-my $dialect = bless {} => 'DBIx::QuickORM::Dialect::DuckDB';
+my $dialect  = bless {} => 'DBIx::QuickORM::Dialect::DuckDB';
 my $autofill = DBIx::QuickORM::Schema::Autofill->new(
     types => {}, affinities => {}, hooks => {}, skip => {},
 );

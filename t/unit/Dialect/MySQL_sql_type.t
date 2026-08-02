@@ -14,7 +14,7 @@ BEGIN {
 require DBIx::QuickORM::Dialect::MySQL;
 require DBIx::QuickORM::Schema::Autofill;
 
-my $dialect = bless {dbi_driver => 'DBD::mysql'} => 'DBIx::QuickORM::Dialect::MySQL';
+my $dialect  = bless {dbi_driver => 'DBD::mysql'} => 'DBIx::QuickORM::Dialect::MySQL';
 my $autofill = DBIx::QuickORM::Schema::Autofill->new(
     types => {}, affinities => {}, hooks => {}, skip => {},
 );

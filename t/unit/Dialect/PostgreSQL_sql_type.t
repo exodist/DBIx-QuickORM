@@ -14,7 +14,7 @@ BEGIN {
 require DBIx::QuickORM::Dialect::PostgreSQL;
 require DBIx::QuickORM::Schema::Autofill;
 
-my $dialect = bless {} => 'DBIx::QuickORM::Dialect::PostgreSQL';
+my $dialect  = bless {} => 'DBIx::QuickORM::Dialect::PostgreSQL';
 my $autofill = DBIx::QuickORM::Schema::Autofill->new(
     types => {}, affinities => {}, hooks => {}, skip => {},
 );
