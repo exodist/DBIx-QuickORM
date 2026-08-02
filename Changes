@@ -2,6 +2,8 @@
 
     Type System:
     - Remove the unused qorm_sql_type and sql() schema hooks; QuickORM does not generate schema DDL.
+    - Mask values now reject array dereference instead of exposing their private lazy-wrapper slots.
+    - Lazy masks no longer inflate while Carp probes exception context.
 
     CAS:
     - Compare-and-set results now reject invalid affected-row counts consistently without numeric-conversion warnings.

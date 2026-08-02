@@ -16,7 +16,7 @@ use constant CLASS        => 3;
 
 use overload(
     fallback => 1,
-    '""'     => sub { $_[0]->[STR] },             # never inflates - always the display string
+    '""'     => sub { no overloading; $_[0]->[STR] },    # never inflates - always the display string
     '0+'     => sub { 0 + $_[0]->qorm_unmask },
     '<=>'    => sub {
         my ($self, $other, $swap) = @_;
@@ -24,8 +24,12 @@ use overload(
         my $value = $self->qorm_unmask;
         return $swap ? $other <=> $value : $value <=> $other;
     },
-    'bool' => sub { 1 },                          # a mask is always a defined wrapper
-    '%{}'  => sub { $_[0]->qorm_unmask },         # hash deref delegates to the wrapped object
+    'bool' => sub { 1 },                                 # a mask is always a defined wrapper
+    '%{}'  => sub { $_[0]->qorm_unmask },                # hash deref delegates to the wrapped object
+    '@{}'  => sub {
+        shift;
+        croak "Cannot dereference a masked value as an array; call qorm_unmask to get the wrapped object first";
+    },
 );
 
 =pod
@@ -50,6 +54,10 @@ generator, so printing a value is always cheap.
 
 The real object lives inside the generator closure, never in a visible slot,
 so it stays hidden from dumps even after it has been built.
+
+Hash dereference delegates to the wrapped object. Array dereference croaks
+instead of exposing the Mask's private array slots; call C<qorm_unmask> first
+when the wrapped object itself is an array reference.
 
 An optional C<class> names the exact class the generator will return. When it
 is given and that class is loaded, C<isa> is answered from the class alone -
@@ -127,15 +135,18 @@ The declared class of the wrapped object, or undef when none was declared.
 
 Report the mask's own class and methods first, then the wrapped object's.
 C<can> returns a delegating coderef for a method only the wrapped object has.
+The internal C<CARP_TRACE> probe is never delegated because Carp performs that
+probe while constructing an exception; inflating there would expose or build
+the value merely because another operation failed.
 
 =back
 
 =cut
 
-sub qorm_unmask        { $_[0]->[GEN]->() }
-sub qorm_mask_string   { $_[0]->[STR] }
-sub qorm_mask_inflated { ${$_[0]->[INFLATED_REF]} ? 1 : 0 }
-sub qorm_mask_class    { $_[0]->[CLASS] }
+sub qorm_unmask        { no overloading; $_[0]->[GEN]->() }
+sub qorm_mask_string   { no overloading; $_[0]->[STR] }
+sub qorm_mask_inflated { no overloading; ${$_[0]->[INFLATED_REF]} ? 1 : 0 }
+sub qorm_mask_class    { no overloading; $_[0]->[CLASS] }
 
 sub isa {
     my $self = shift;
@@ -148,7 +159,12 @@ sub isa {
     # for every question about a class whose package does not exist yet,
     # including its own name, so an unloaded declared class cannot answer and
     # the build path takes over.
-    if (my $class = $self->[CLASS]) {
+    my $class;
+    {
+        no overloading;
+        $class = $self->[CLASS];
+    }
+    if ($class) {
         return $class->isa(@_) ? 1 : 0 if $class->isa($class);
     }
 
@@ -162,8 +178,10 @@ sub can {
     if (my $sub = $self->UNIVERSAL::can(@_)) { return $sub }
     return undef unless blessed($self);
 
-    my $obj = $self->qorm_unmask // return undef;
     my ($meth) = @_;
+    return undef if defined($meth) && $meth eq 'CARP_TRACE';
+
+    my $obj = $self->qorm_unmask // return undef;
     return undef unless $obj->can($meth);
 
     return set_subname($meth => sub { my $s = shift; $s->qorm_unmask->$meth(@_) });

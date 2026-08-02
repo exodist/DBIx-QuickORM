@@ -231,6 +231,32 @@ subtest overloads => sub {
     is(\%copy, {a => 1, b => 2}, "%{} delegates to the wrapped hash object");
 };
 
+subtest array_deref_guard => sub {
+    my $built = 0;
+    my $m     = mask(
+        string    => "guarded",
+        class     => 'Masked::Test::Obj',
+        generator => sub { $built++; Masked::Test::Obj->new },
+    );
+
+    like(
+        dies { my @slots = @$m },
+        qr/Cannot dereference a masked value as an array.*qorm_unmask/,
+        "array dereference croaks without exposing Mask slots",
+    );
+    is($built, 0, "failed array dereference does not inflate");
+
+    is("$m",                 "guarded",           "stringification still reads its private slot");
+    is($m->qorm_mask_string, "guarded",           "qorm_mask_string still reads its private slot");
+    is($m->qorm_mask_class,  'Masked::Test::Obj', "qorm_mask_class still reads the class slot");
+    ok(!$m->qorm_mask_inflated,      "qorm_mask_inflated still reads its private slot");
+    ok($m->isa('Masked::Test::Obj'), "class-aware isa still works without inflation");
+    is($built, 0, "internal slot access remains lazy after the failed dereference");
+
+    is($m->{a},   1,       "hash dereference still delegates to the wrapped object");
+    is($m->greet, "hello", "method delegation still works after the failed dereference");
+};
+
 # ---- Data::Dumper stays compact (wrapped object hidden) ----
 subtest dumper_compact => sub {
     my $m = mask(

@@ -20,6 +20,9 @@ Reconcile the SQL-type and DateTime contract work from the earlier Experiment
   Narrow SQLAbstract continues rejecting COUNT/UPSERT as unsupported
   operations. The SELECT guards are deliberate handoff points for the future
   aggregate contract; non-SELECT guards remain.
+- Preserve the current four-slot, class-aware lazy Mask while rejecting public
+  array dereference. Internal slot reads locally bypass overloading, hash
+  dereference still delegates, and a failed array dereference does not inflate.
 
 The implementation commits apply these decisions to storage metadata,
 DateTime subtype dispatch, declared-default volatility, and producer clause

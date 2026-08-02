@@ -2325,7 +2325,9 @@ and traces). An optional declared `class` names exactly what the generator
 returns, and `isa` is then answered from it — true or false — without
 building. Without one, or while that class is still unloaded (Perl answers
 `isa` false for a package that does not exist yet), `isa` builds and asks the
-object.
+object. Hash dereference delegates to the wrapped object. Array dereference
+croaks and directs callers to `qorm_unmask`, preventing the wrapper's private
+array slots from becoming public data.
 
 ## 15. The runtime extension system
 
