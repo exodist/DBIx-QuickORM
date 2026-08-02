@@ -44,6 +44,9 @@ Reconcile the SQL-type and DateTime contract work from the earlier Experiment
   untyped column or custom duration Type. Explicit `timetz` prefers the
   formatter's offset-aware operations and falls back to ordinary time dispatch,
   but automatic `timetz` registration remains outside this task.
+- Add `is_data_only` and `is_distinct` as read-only Handle state predicates.
+  The existing same-named-without-`is_` methods remain immutable builders;
+  their no-argument behavior is unchanged.
 
 The implementation commits apply these decisions to storage metadata,
 DateTime subtype dispatch, declared-default volatility, and producer clause

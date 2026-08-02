@@ -1558,6 +1558,11 @@ Handle, and every one croaks in void context:
   `fields`, `omit`, `limit`, `offset`, `where`, `target`, `order_by`,
   `subquery_alias`, `check_row_source_storage` (true by default).
 
+The read-only state predicates `is_data_only` and `is_distinct` report the
+corresponding query flags without cloning. They do not replace the `data_only`
+and `distinct` immutators, whose no-argument forms continue enabling their flag
+and returning a Handle.
+
 Construction parses positional arguments by role: Source / SQLBuilder /
 Connection / Row objects; hashref = where; arrayref = order_by; integer
 string = limit; any other string = table name resolved through the

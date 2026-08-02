@@ -2473,14 +2473,24 @@ connection).
 True if the handle uses 'forked' operations, (queries run in a child process on
 a second connection).
 
+=item $bool = $h->is_data_only
+
+True if the handle returns plain data hashrefs instead of Row objects.
+
+=item $bool = $h->is_distinct
+
+True if the handle requests C<SELECT DISTINCT>.
+
 =back
 
 =cut
 
-sub is_sync   { !($_[0]->{+FORKED} || $_[0]->{+ASYNC} || $_[0]->{+ASIDE}) }
-sub is_async  { $_[0]->{+ASYNC} }
-sub is_aside  { $_[0]->{+ASIDE} }
-sub is_forked { $_[0]->{+FORKED} }
+sub is_sync      { !($_[0]->{+FORKED} || $_[0]->{+ASYNC} || $_[0]->{+ASIDE}) }
+sub is_async     { $_[0]->{+ASYNC} }
+sub is_aside     { $_[0]->{+ASIDE} }
+sub is_forked    { $_[0]->{+FORKED} }
+sub is_data_only { $_[0]->{+DATA_ONLY} ? 1 : 0 }
+sub is_distinct  { $_[0]->{+DISTINCT}  ? 1 : 0 }
 
 #######################
 # }}} State Accessors #

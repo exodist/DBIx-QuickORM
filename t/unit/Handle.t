@@ -82,7 +82,9 @@ my $source     = DBIx::QuickORM::Schema::Table->new(
 my $base = DBIx::QuickORM::Handle->new(connection => $connection, source => $source);
 
 is($base->fields, [qw/id name/], 'handle initializes its default field projection from the source');
-ok($base->is_sync, 'new handle defaults to synchronous execution');
+ok($base->is_sync,       'new handle defaults to synchronous execution');
+ok(!$base->is_data_only, 'new handle does not use data-only results');
+ok(!$base->is_distinct,  'new handle does not request distinct results');
 is($base->where, undef, 'new handle has no optional criteria');
 ok($base->check_row_source_storage, 'cross-source Row storage checking defaults on');
 
@@ -108,6 +110,19 @@ is($base->where, undef, 'base handle remains unchanged after derivation');
 
 my $data = $filtered->data_only;
 ref_is($data->data_only, $data, 'data-only flag is represented by its idempotent accessor');
+ok($data->is_data_only,                'data-only successor reports its state');
+ok(!$data->is_distinct,                'data-only successor does not report unrelated distinct state');
+ok(!$filtered->is_data_only,           'data_only does not mutate its source handle');
+ok(!$base->is_data_only,               'data_only does not mutate the base handle');
+ok(!$data->data_only(0)->is_data_only, 'a data-only successor can report the flag disabled again');
+
+my $distinct = $filtered->distinct;
+ref_is($distinct->distinct, $distinct, 'distinct flag is represented by its idempotent builder');
+ok($distinct->is_distinct,               'distinct successor reports its state');
+ok(!$distinct->is_data_only,             'distinct successor does not report unrelated data-only state');
+ok(!$filtered->is_distinct,              'distinct does not mutate its source handle');
+ok(!$base->is_distinct,                  'distinct does not mutate the base handle');
+ok(!$distinct->distinct(0)->is_distinct, 'a distinct successor can report the flag disabled again');
 is($data->fields('name')->fields, [qw/id name/], 'field append is idempotent for an existing projection field');
 
 subtest bind_conflation_context => sub {
