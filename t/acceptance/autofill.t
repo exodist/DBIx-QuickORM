@@ -1,4 +1,4 @@
-# Test origin: human
+# Test origin: mixed
 use Test2::V0 -target => 'DBIx::QuickORM', '!meta', '!pass';
 use DBIx::QuickORM;
 
@@ -415,10 +415,12 @@ do_for_all_dbs {
     my $con = orm('myorm')->connect;
     note "Using dialect '" . $con->dialect->dialect_name . "'";
 
-    my $schema = $con->schema;
+    my $schema   = $con->schema;
+    my $expected = merge(\%BASE_SCHEMA, $OVERRIDES{curdialect()});
+    _add_expected_sql_types($expected, curdialect());
     is(
         $schema,
-        merge(\%BASE_SCHEMA, $OVERRIDES{curdialect()}),
+        $expected,
         "Generated a schema"
     );
 
@@ -443,3 +445,65 @@ do_for_all_dbs {
 };
 
 done_testing;
+
+# Test origin: AI
+sub _add_expected_sql_types {
+    my ($schema, $dialect) = @_;
+    my $types = _expected_sql_types($dialect);
+
+    for my $table (keys %$types) {
+        for my $column (keys %{$types->{$table}}) {
+            $schema->{tables}->{$table}->{columns}->{$column}->{sql_type} = $types->{$table}->{$column};
+        }
+    }
+
+    return;
+}
+
+sub _expected_sql_types {
+    my ($dialect) = @_;
+
+    my %families = (
+        SQLite             => ['INTEGER', 'VARCHAR(128)', 'CHAR(128)', 'UUID',       'TIMESTAMP(6)',             'TEXT'],
+        DuckDB             => ['INTEGER', 'VARCHAR',      'VARCHAR',   'UUID',       'TIMESTAMP WITH TIME ZONE', 'ENUM(\'red\', \'green\', \'blue\')'],
+        PostgreSQL         => ['int4',    'varchar',      'bpchar',    'uuid',       'timestamptz',              'color'],
+        MySQL              => ['int(11)', 'varchar(128)', 'char(128)', 'binary(16)', 'timestamp(6)',             'enum(\'red\',\'green\',\'blue\')'],
+        'MySQL::MariaDB'   => ['int(11)', 'varchar(128)', 'char(128)', 'uuid',       'timestamp(6)',             'enum(\'red\',\'green\',\'blue\')'],
+        'MySQL::Community' => ['int',     'varchar(128)', 'char(128)', 'binary(16)', 'timestamp(6)',             'enum(\'red\',\'green\',\'blue\')'],
+        'MySQL::Percona'   => ['int',     'varchar(128)', 'char(128)', 'binary(16)', 'timestamp(6)',             'enum(\'red\',\'green\',\'blue\')'],
+    );
+
+    my ($integer, $varchar, $char, $uuid, $timestamp, $color) = @{$families{$dialect} // die "No SQL-type expectation for '$dialect'"};
+
+    return {
+        aliases => {
+            alias_id => $integer,
+            light_id => $integer,
+            name     => $varchar,
+        },
+        complex_keys => {
+            name_a => $char,
+            name_b => $char,
+            name_c => $char,
+        },
+        complex_ref => {
+            name_a => $char,
+            name_b => $char,
+            extras => $char,
+        },
+        light_by_name => {
+            name       => $varchar,
+            alias_id   => $integer,
+            light_id   => $integer,
+            light_uuid => $uuid,
+            stamp      => $timestamp,
+            color      => $color,
+        },
+        lights => {
+            light_id   => $integer,
+            light_uuid => $uuid,
+            stamp      => $timestamp,
+            color      => $color,
+        },
+    };
+}

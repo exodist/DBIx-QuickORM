@@ -30,6 +30,7 @@ use Object::HashBase qw{
     <created
     <compiled
     +db_name
+    <sql_type
 };
 
 =pod
@@ -45,7 +46,8 @@ DBIx::QuickORM::Schema::Table::Column - Metadata for a single table column.
 Holds the schema metadata for one column: its name, ordinal position,
 nullability, identity flag, defaults, type, and storage affinity. The
 affinity is resolved lazily from an explicit value, a scalar-ref type name,
-or a type object, and cached.
+or a type object, and cached. Concrete C<sql_type> metadata preserves the
+database declaration independently of the semantic Type handler.
 
 User-provided columns and introspected columns can be combined with C<merge>,
 where the other column's values win.
@@ -111,6 +113,15 @@ Storage affinity; resolved from C<type> on demand if not given.
 
 The column type: a scalar ref naming a SQL type, or a type object.
 
+=item sql_type
+
+The concrete database declaration, such as C<BINARY(16)> or C<timestamp(6)>.
+A scalar-ref C<type> supplies this automatically unless the constructor was
+given a C<sql_type> key. Supplying that key with undef records an honestly
+unknown declaration and suppresses derivation. The declarative schema DSL
+drops C<meta(sql_type =E<gt> undef)> as absent before constructing the Column,
+so its scalar-ref type still supplies the declaration.
+
 =item created
 
 Human-readable note of where the column was defined.
@@ -147,6 +158,9 @@ sub init {
 
     $self->{+VOLATILE} //= 1
         if !exists($self->{+PERL_DEFAULT}) && is_real_sql_default($self->{+SQL_DEFAULT});
+
+    $self->{+SQL_TYPE} = ${$self->{+TYPE}}
+        if ref($self->{+TYPE}) eq 'SCALAR' && !exists($self->{+SQL_TYPE});
 
     return unless defined $self->{+TYPE};
     return if ref($self->{+TYPE}) eq 'SCALAR';
@@ -207,7 +221,11 @@ sub affinity {
 
     croak "'$type' is not a valid type${debug}" unless $type->DOES('DBIx::QuickORM::Role::Type');
 
-    return $type->qorm_affinity(column => $self, dialect => $dialect);
+    return $type->qorm_affinity(
+        column   => $self,
+        dialect  => $dialect,
+        sql_type => $self->{+SQL_TYPE},
+    );
 }
 
 =pod

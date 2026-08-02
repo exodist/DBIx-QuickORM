@@ -278,6 +278,8 @@ sub _field_source {
 
 =item $affinity = $join->field_affinity($proto, $dialect)
 
+=item $sql_type_or_undef = $join->field_sql_type($proto)
+
 =item $bool = $join->has_field($proto)
 
 Delegate field type, affinity, and existence checks to the component table
@@ -297,6 +299,13 @@ sub field_affinity {
     my ($proto, $dialect) = @_;
     my ($from, $t, $field) = $self->_field_source($proto);
     return $t->field_affinity($field, $dialect);
+}
+
+sub field_sql_type {
+    my $self = shift;
+    my ($proto) = @_;
+    my ($from, $table, $field) = $self->_field_source($proto);
+    return $table->field_sql_type($field);
 }
 
 sub has_field {
@@ -381,6 +390,7 @@ sub _projection {
             },
             type     => $table->field_type($orm),
             affinity => $table->field_affinity($orm, $dialect),
+            sql_type => $table->field_sql_type($orm),
             computed => 0,
         };
     }

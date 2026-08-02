@@ -667,7 +667,10 @@ sub meta {
 
     return $top->{meta} unless @_;
 
-    %{$top->{meta}} = (%{$top->{meta}}, @_);
+    my %new = @_;
+    $self->_record_frame_scalar_type($top);
+    %{$top->{meta}} = (%{$top->{meta}}, %new);
+    $self->_record_frame_scalar_type($top);
 
     return $top->{meta};
 }
@@ -1374,8 +1377,8 @@ sub column {
             my %params = @_;
 
             my $extra = $params{extra};
+            my $frame = $params{frame};
             my $meta  = $params{meta};
-
             while (@$extra) {
                 my $arg = shift @$extra;
                 local $@;
@@ -1385,7 +1388,8 @@ sub column {
                 }
                 elsif (my $ref = ref($arg)) {
                     if ($ref eq 'SCALAR') {
-                        $meta->{type} = $arg;
+                        $meta->{type}               = $arg;
+                        $frame->{_derived_sql_type} = $$arg;
                     }
                     else {
                         croak "Not sure what to do with column argument '$arg'";
@@ -1493,7 +1497,9 @@ sub type {
     return $use_type if defined wantarray;
 
     my $top = $self->_in_builder(qw{column});
+    $self->_record_frame_scalar_type($top);
     $top->{meta}->{type} = $use_type;
+    $self->_record_frame_scalar_type($top);
 }
 
 sub omit     { defined(wantarray) ? (($_[1] // 1) ? 'omit'     : ())         : ($_[0]->_in_builder('column')->{meta}->{omit}     = $_[1] // 1) }
@@ -1843,6 +1849,19 @@ Separates a builder call's name, callback, metadata, and extra arguments.
 
 Stores a completed frame in its destination after duplicate validation.
 
+=item $builder->_finalize_build_frame_metadata($frame, $has_derived_sql_type, $derived_sql_type)
+
+Applies deferred builder metadata after callbacks and plugins complete.
+
+=item $builder->_record_frame_scalar_type($frame)
+
+Records the frame's current scalar-ref Type as deferred SQL metadata.
+
+=item $builder->_complete_build_frame($frame, $builder, $meta)
+
+Runs a builder callback and its plugins, keeping builder-only metadata private,
+then finalizes the frame metadata.
+
 =item $result = $builder->_build($type, %params)
 
 Shared constructor and fetch implementation for named DSL objects.
@@ -1905,6 +1924,53 @@ sub _store_build_frame {
     return;
 }
 
+sub _finalize_build_frame_metadata {
+    my $self = shift;
+    my ($frame, $has_derived_sql_type, $derived_sql_type) = @_;
+
+    return unless $frame->{building} eq 'COLUMN';
+    return if exists $frame->{meta}->{sql_type};
+
+    my $type = $frame->{meta}->{type};
+    $frame->{meta}->{sql_type} = ref($type) eq 'SCALAR' ? $$type : $derived_sql_type
+        if ref($type) eq 'SCALAR' || $has_derived_sql_type;
+    return;
+}
+
+sub _record_frame_scalar_type {
+    my $self = shift;
+    my ($frame) = @_;
+
+    return unless $frame->{building} eq 'COLUMN';
+    my $type = $frame->{meta}->{type};
+    $frame->{_derived_sql_type} = $$type if ref($type) eq 'SCALAR';
+    return;
+}
+
+sub _complete_build_frame {
+    my $self = shift;
+    my ($frame, $builder, $meta) = @_;
+
+    $builder->(meta => $meta, frame => $frame) if $builder;
+    $self->_record_frame_scalar_type($frame);
+    my $has_derived_sql_type = exists $frame->{_derived_sql_type};
+    my $derived_sql_type     = delete $frame->{_derived_sql_type};
+    for my $plugin (@{$self->plugins}) {
+        $plugin->munge($frame);
+        if (exists $frame->{_derived_sql_type}) {
+            $has_derived_sql_type = 1;
+            $derived_sql_type     = delete $frame->{_derived_sql_type};
+        }
+        my $type = $frame->{meta}->{type};
+        if (ref($type) eq 'SCALAR') {
+            $has_derived_sql_type = 1;
+            $derived_sql_type     = $$type;
+        }
+    }
+    $self->_finalize_build_frame_metadata($frame, $has_derived_sql_type, $derived_sql_type);
+    return;
+}
+
 sub _build {
     my $self = shift;
     my ($type, %params) = @_;
@@ -1957,14 +2023,12 @@ sub _build {
     push @{$self->{+STACK}} => $frame;
 
     my $ok = eval {
-        $builder->(meta => $meta, frame => $frame) if $builder;
-        $_->munge($frame) for @{$self->plugins};
+        $self->_complete_build_frame($frame, $builder, $meta);
         1;
     };
     my $err = $@;
-
+    delete $frame->{_derived_sql_type};
     pop @{$self->{+STACK}};
-
     die $err unless $ok;
 
     $self->_store_build_frame($into, $type, $name, $frame);

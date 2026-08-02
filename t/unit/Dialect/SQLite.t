@@ -11,6 +11,7 @@ BEGIN {
 }
 
 use DBIx::QuickORM::Dialect::SQLite;
+use DBIx::QuickORM::Schema::Autofill;
 
 {
 
@@ -83,6 +84,29 @@ subtest live_catalog_and_transactions => sub {
     $dialect->rollback_txn;
     ok(!$dialect->in_txn, 'rollback clears the managed transaction');
     is($dbh->selectrow_array('SELECT COUNT(*) FROM items'), 0, 'rollback reaches the SQLite engine');
+};
+
+subtest concrete_sql_type_introspection => sub {
+    my $autofill = DBIx::QuickORM::Schema::Autofill->new(
+        types => {}, affinities => {}, hooks => {}, skip => {},
+    );
+    my $columns = $dialect->build_columns_from_db(
+        'items',
+        autofill     => $autofill,
+        identity_col => undef,
+        column_rows  => [
+            {
+                cid        => 0,
+                name       => 'amount',
+                type       => 'DECIMAL(10,2)',
+                notnull    => 0,
+                dflt_value => undef,
+                hidden     => 0,
+            },
+        ],
+    );
+    is($columns->{amount}->sql_type, 'DECIMAL(10,2)', 'SQLite preserves the unstripped declaration');
+    is(${$columns->{amount}->type},  'DECIMAL',       'SQLite keeps normalized Type lookup metadata separately');
 };
 
 $dbh->disconnect;

@@ -57,6 +57,9 @@ same, false when they differ.
 =item $affinity = $type->qorm_affinity(...)
 
 Return the storage affinity (C<string>, C<numeric>, C<binary>, C<boolean>).
+Column and Autofill callers include the concrete C<sql_type> declaration when
+known, so a Type may distinguish storage representations which share a
+semantic Type.
 
 =back
 

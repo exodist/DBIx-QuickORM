@@ -319,7 +319,9 @@ C<autotype>.
 The inflate/deflate methods receive their arguments via
 C<parse_conflate_args> (exported by L<DBIx::QuickORM::Util>), which normalizes
 the various calling conventions into a hashref. The keys you typically read are
-C<value>, C<affinity>, and C<class>.
+C<value>, C<affinity>, C<sql_type>, and C<class>. C<sql_type> is the concrete
+database declaration when the source knows it; it is independent of the
+semantic Type class and storage affinity.
 
 This example stores a comma-joined list of tags as a string and inflates it to
 an array reference:

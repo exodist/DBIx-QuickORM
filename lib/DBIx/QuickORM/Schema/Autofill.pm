@@ -212,7 +212,9 @@ sub process_column {
 
     assert_column_type($new_type, "Autofill type for '$$type'");
     $col->{type}     = $new_type;
-    $col->{affinity} = $new_type->qorm_affinity(sql_type => $$type);
+    $col->{affinity} = $new_type->qorm_affinity(
+        sql_type => defined($col->{sql_type}) ? $col->{sql_type} : $$type,
+    );
 }
 
 =pod

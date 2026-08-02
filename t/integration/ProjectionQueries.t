@@ -56,7 +56,7 @@ orm projection_orm => sub {
                 db_name 'display_name';
                 affinity 'string';
             };
-            column details => sub {
+            column details => {sql_type => 'TEXT'}, sub {
                 db_name 'payload';
                 affinity 'string';
                 type 'JSON';
@@ -66,7 +66,7 @@ orm projection_orm => sub {
         table blobs => sub {
             primary_key 'id';
             column id      => sub { affinity 'numeric' };
-            column blobby  => sub { affinity 'binary' };
+            column blobby  => {sql_type => 'BLOB'}, sub { affinity 'binary' };
             column payload => sub {
                 affinity 'string';
                 type 'JSON';
@@ -168,6 +168,7 @@ subtest derived_metadata_and_opaque_shapes => sub {
     my $typed = $con->handle('people')->fields([qw/id details/])->subquery_alias('typed');
     ok($typed->field_type('details')->DOES('DBIx::QuickORM::Role::Type'), 'derived output retains its type');
     is($typed->field_affinity('details', $con->dialect), 'string', 'derived output retains its affinity');
+    is($typed->field_sql_type('details'),                'TEXT',   'derived output retains its declared SQL type');
 
     my @rows = $con->handle($typed)->order_by('id')->all;
     is($rows[0]->field('details'), {language => 'Perl'}, 'derived typed output still inflates');
@@ -210,6 +211,8 @@ subtest non_enumerable_derived_shapes_delegate_metadata => sub {
     ok($payload_type && $payload_type->DOES('DBIx::QuickORM::Role::Type'), 'and the inner column type');
     is($opaque->field_type('nope'),                    undef,    'an unknown name has no type');
     is($opaque->field_affinity('nope', $con->dialect), 'string', 'and falls back to the default affinity');
+    is($opaque->field_sql_type('blobby'),              'BLOB',   'an opaque derived shape delegates known SQL-type metadata');
+    is($opaque->field_sql_type('nope'),                undef,    'an opaque derived shape has no SQL type for an unknown field');
 
     my @rows = $con->handle($opaque)->where({blobby => $bytes})->all;
     is(scalar(@rows),              1,                    'a binary condition through a non-enumerable derived source matches its row');

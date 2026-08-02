@@ -522,8 +522,6 @@ sub field_type {
 
 The affinity for a field, optionally for a specific dialect.
 
-=back
-
 =cut
 
 sub field_affinity {
@@ -531,6 +529,24 @@ sub field_affinity {
     my ($field, $dialect) = @_;
     my $col = $self->_column($field) or croak "No column '$field' in table '$self->{+NAME}' ($self->{+DB_NAME})";
     return $col->affinity($dialect);
+}
+
+=pod
+
+=item $sql_type_or_undef = $table->field_sql_type($field)
+
+The concrete SQL declaration recorded for a field, or undef when the database
+or declaration did not provide one.
+
+=back
+
+=cut
+
+sub field_sql_type {
+    my $self    = shift;
+    my ($field) = @_;
+    my $col     = $self->_column($field) or croak "No column '$field' in table '$self->{+NAME}' ($self->{+DB_NAME})";
+    return $col->sql_type;
 }
 
 # }}} Role::Source interface
@@ -569,6 +585,7 @@ sub _projection {
         my $name     = $self->field_orm_name($field);
         my $type     = $self->field_type($name);
         my $affinity = $self->_column($name)->_projection_affinity($dialect);
+        my $sql_type = $self->field_sql_type($name);
         push @records => {
             name         => $name,
             source       => $self,
@@ -577,7 +594,8 @@ sub _projection {
                 source => $self,
                 field  => $name,
             },
-            type => $type,
+            type     => $type,
+            sql_type => $sql_type,
             (defined($affinity) ? (affinity => $affinity) : ()),
             computed => 0,
         };

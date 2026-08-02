@@ -472,6 +472,7 @@ sub build_columns_from_db {
         $col->{db_name}  = $res->{column_name};
         $col->{order}    = $res->{ordinal_position};
         $col->{type}     = \"$res->{udt_name}";
+        $col->{sql_type} = $res->{udt_name};
         $col->{nullable} = $self->_col_field_to_bool($res->{is_nullable});
 
         $col->{identity} //= 1 if grep { $self->_col_field_to_bool($res->{$_}) } grep { m/identity/ } keys %$res;

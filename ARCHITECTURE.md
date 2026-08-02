@@ -890,7 +890,14 @@ name (§7.8).
 
 `Schema::Table::Column` carries `name`/`db_name` (mutually defaulting),
 `order` (required), `omit`, `nullable`, `identity`, `generated`,
-`volatile`, `affinity`, `type`, `sql_default`, `perl_default`. A column
+`volatile`, `affinity`, `type`, `sql_type`, `sql_default`, `perl_default`.
+`sql_type` is the concrete database declaration (for example `BINARY(16)` or
+`timestamp(6)`), independent of the semantic Type handler. A scalar-ref Type
+supplies it unless the direct Column constructor received a `sql_type` key;
+supplying that key with undef records honestly unknown metadata and suppresses
+derivation. The schema DSL drops `meta(sql_type => undef)` as absent before
+Column construction, so a scalar-ref Type still supplies the declaration on
+that path. A column
 type is a scalar-ref raw SQL type name or a type class/object satisfying
 `Role::Type` and declaring itself valid as a column type (§14.3). Affinity
 derives lazily from the type and dialect, is cached, and croaks when
@@ -898,6 +905,12 @@ underivable. `generated` columns (stored/virtual `GENERATED ALWAYS AS`)
 participate in fetches and RETURNING but are never writable: the Handle
 silently drops them from write data (§11.3) and the Row `field` setter and
 `update` croak.
+
+Introspection preserves the fullest stable declaration each catalog exposes:
+SQLite and DuckDB keep the unstripped declared type, the MySQL family prefers
+`COLUMN_TYPE` and falls back to `DATA_TYPE`, and PostgreSQL records `udt_name`
+(which does not include timestamp precision). Normalized Type and affinity
+lookup metadata remains separate.
 
 ### 7.3 Volatile columns
 
@@ -1192,7 +1205,9 @@ override to false so writes croak clearly before statement construction —
 views deliberately do not override, because engines do support writing to
 them, §7.2);
 `row_source` (the exact source object materialized Rows carry; defaults to
-self — §8.5); `retired_reason` / `_assert_source_active` (retirement seam,
+self — §8.5); `field_sql_type` (concrete declaration metadata, default undef
+so opaque sources remain honestly unknown); `retired_reason` /
+`_assert_source_active` (retirement seam,
 §7.2); and `_projection($fields, $dialect)` (describe the selection
 without rendering SQL; the default preserves expressions in order and
 marks the shape opaque).
@@ -1241,17 +1256,18 @@ A Handle consumes `Role::Source`, so passing one where a source is expected
 embeds it as a derived table (`(<inner query>) AS <alias>`). Its ORM name
 is its `subquery_alias` (default `subquery`); it is never writable and has
 no primary key. With a complete inner Projection it exposes exact ordered
-output names, types, and affinities; field probes reject absent outputs
-and `omit()` is legal. A literal or computed output makes the shape
-incomplete: the source keeps the conservative `['*']` list, accepts any
-field probe, rejects `omit()`, and answers type and affinity by asking the
-inner source about the name — a name the inner source knows keeps that
-column's metadata, and one it does not know comes back untyped, with the
-default `string` affinity. A computed output is therefore untyped unless
-its label reuses an inner column's name, in which case it inherits that
-column's type and affinity; label computed outputs with names no inner
-column carries. The inner Handle must use the exact same
-connection-owned producer instance as the consuming builder;
+output names, types, affinities, and concrete SQL types; field probes reject
+absent outputs and `omit()` is legal. A literal or computed output makes the
+shape incomplete: the source keeps the conservative `['*']` list, accepts any
+field probe, rejects `omit()`, and answers type, affinity, and concrete SQL
+declaration by asking the inner source about the name — a name the inner source
+knows keeps that column's metadata, and one it does not know comes back
+untyped, with the default `string` affinity and unknown SQL type. A computed
+output is therefore untyped unless its label reuses an inner column's name, in
+which case it inherits that column's type, affinity, and concrete SQL
+declaration; label computed outputs with names no inner column carries. The
+inner Handle must use the exact same connection-owned producer instance as the
+consuming builder;
 cross-producer and cross-connection embedding croak (§10.4). Unlike
 `$con->source`, `handle()` does not accept a scalar reference — build the
 `LiteralSource` first.
@@ -1277,7 +1293,7 @@ never identity.
 `DBIx::QuickORM::Projection` is an immutable internal value object — one
 class, not a public hierarchy, and not a producer-neutral SQL AST. It owns
 ordered records with per-aspect knowledge (`name`, `source`,
-`source_field`, `expression`, `type`, `affinity`, `computed`), exact
+`source_field`, `expression`, `type`, `affinity`, `sql_type`, `computed`), exact
 known-name lookup, and complete/incomplete shape state. Duplicate output
 names croak; a record without a `name` is opaque and makes the shape
 non-enumerable; a projection claiming completeness with an unnamed output
@@ -1324,12 +1340,20 @@ Rules, uniform for every source including the ordinary same-object case:
 
 - A **complete** projection whose outputs are all unambiguous Row-source
   ORM names, with type metadata that agrees (same string or same type
-  object by identity) and affinity metadata that agrees exactly, may
+  object by identity), affinity metadata that agrees exactly, and concrete
+  SQL types that agree exactly when both sides know them, may
   materialize canonical Rows — including for a distinct Row source.
   Same-spelled source names never establish compatibility. When query
   source and Row source are the same exact object, the cross-source
-  field/type/affinity compatibility check is intrinsically satisfied; the
+  field/type/storage compatibility check is intrinsically satisfied; the
   projection-completeness and primary-key rules below still apply.
+- Cross-source affinity and SQL-type checks default on and run once during
+  materialization preflight, not per Row. The
+  `check_row_source_storage` immucessor may disable the complete storage block,
+  including missing metadata lookups, when the caller knows the query
+  representation is safe for the Row source's Type. This whole-Handle escape
+  does not bypass field mapping or Type identity, normalize values, rewrite SQL
+  predicates, or suppress bind-time affinity lookup.
 - An **unbound** Row-returning SELECT whose complete projection omits any
   effective-Row-source primary-key field is rejected **before execution**
   (unless `data_only`).
@@ -1532,7 +1556,7 @@ Handle, and every one croaks in void context:
 - **Immucessors** (current value with no args, clone with args):
   `sql_builder`, `connection`, `source`, `row`, `rows_as`, `iterators_as`,
   `fields`, `omit`, `limit`, `offset`, `where`, `target`, `order_by`,
-  `subquery_alias`.
+  `subquery_alias`, `check_row_source_storage` (true by default).
 
 Construction parses positional arguments by role: Source / SQLBuilder /
 Connection / Row objects; hashref = where; arrayref = order_by; integer
@@ -2244,8 +2268,10 @@ it; the enforced parts are the two predicates.
 
 Inflate/deflate/classify accept a flexible argument list normalized
 (`parse_conflate_args`) to `value`, `class`, `affinity`, `field`,
-`source`, `dialect` — both `$Type->qorm_inflate($raw)` and instance calls
-work; affinity derives from source/field/dialect when absent; a missing
+`sql_type`, `source`, `dialect` — both `$Type->qorm_inflate($raw)` and instance calls
+work; affinity and SQL type derive independently from source metadata when
+absent (SQL type needs no dialect and remains unknown when a partial source
+does not offer that probe); a missing
 `value` croaks. The Row layer supplies the full context for every
 conflation.
 
@@ -2302,7 +2328,10 @@ SQL-type-name map (lowercased; size suffix and `tiny`/`medium`/`big`/
 `long`/`var` prefixes stripped on retry) → the driver's type catalog →
 dialect-native hooks (e.g. PostgreSQL enums) → warn-once `string`
 fallback; results are cached. For a declared column: explicit affinity,
-then raw-SQL-type derivation, then the type object's answer.
+then raw-SQL-type derivation, then the type object's answer. Type-object and
+Autofill affinity resolution receive the concrete SQL declaration as
+`sql_type`, while normalized scalar-ref Type names continue to drive type-map
+matching.
 
 ### 14.6 Bundled types
 
@@ -2742,7 +2771,8 @@ inline-declared class and probes a named constructor method),
 `column_key` (`join ', ' => sort @cols` — the canonical column-set
 fingerprint), `valid_raw_primary_key` (§14.4), `literal_write_value`
 (the single SQL-literal shape test, §1.3), `normalize_bool` (plain 0/1
-without invoking overloads), `mask` / `unmask` / `masked` (§14.6),
+without invoking overloads), `is_real_sql_default` (§7.3),
+`mask` / `unmask` / `masked` (§14.6),
 `named_sub` / `validate_method_name` / `validate_declared_name`
 (the shared Table/Column `name`/`db_name` rule, §2.2),
 `warn_safely` / `stringify_safely` (§5.6, §18.5),

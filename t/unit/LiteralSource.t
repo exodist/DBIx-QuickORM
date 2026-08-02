@@ -82,6 +82,7 @@ subtest role_source_interface => sub {
     is($ls->fields_list_all, ['*'], "fields_list_all is ['*']");
 
     is($ls->field_affinity('anything'), 'string', "field_affinity is always 'string'");
+    is($ls->field_sql_type('anything'), undef,    'literal sources honestly provide no concrete SQL type');
 
     # The remaining metadata accessors carry nothing for a literal source.
     is($ls->primary_key,     undef, "no primary key");

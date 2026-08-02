@@ -75,6 +75,7 @@ use Object::HashBase qw{
 
     +rows_as
     +iterators_as
+    +check_row_source_storage
 };
 
 =pod
@@ -208,6 +209,11 @@ When true, inserts refresh the full row from the database afterward.
 
 When true, fetches return plain hashrefs instead of blessed row objects.
 
+=item check_row_source_storage
+
+True by default. When a query source materializes Rows owned by another
+source, require compatible affinity and concrete SQL-type metadata.
+
 =item target
 
 The pending insert/update/upsert data or target for the next operation.
@@ -340,6 +346,8 @@ sub init {
     delete $self->{+ROW_SOURCE_CACHE};
     delete $self->{+ROW_IDENTITY_CACHE};
     delete $self->{+ROW_CLASS_CACHE};
+
+    $self->{+CHECK_ROW_SOURCE_STORAGE} //= 1;
 
     croak "async, aside, and forked are exclusive options, only one may be selected" if 1 < grep { $_ } @{$self}{ASYNC(), ASIDE(), FORKED()};
 
@@ -1158,6 +1166,7 @@ my %PUBLIC_HANDLE_ATTRIBUTE = map { $_ => 1 } qw{
     forked
     auto_refresh
     data_only
+    check_row_source_storage
     target
     rows_as
     iterators_as
@@ -1717,6 +1726,22 @@ Can be used to get the selected connection-owned SQL Builder, or create a
 clone with a new builder class or instance. Short class names are resolved
 under C<DBIx::QuickORM::SQLBuilder>; prefix an external class with C<+>.
 
+=item $bool = $h->check_row_source_storage()
+
+=item $new_h = $h->check_row_source_storage($bool)
+
+Read the cross-source Row storage check, or return an immutable successor with
+it set. The check defaults on. Setting it false skips affinity and concrete
+SQL-type presence and compatibility checks when a query source materializes a
+different source's Row. Field mapping and QuickORM Type identity remain
+mandatory.
+
+This is a whole-Handle, materialization-only escape hatch. It does not convert
+values, rewrite SQL comparisons, or suppress bind-time storage lookups. Disable
+it only when the query representation is known to be safe for the Row source's
+Type; cast or transform in SQL, or use a Type which accepts both
+representations, when conversion is necessary.
+
 =item $connection = $h->connection()
 
 =item $new_h = $h->connection($connection)
@@ -1854,6 +1879,13 @@ treated as one (nonexistent) quoted column.
 =back
 
 =cut
+
+sub check_row_source_storage {
+    my $self = shift;
+    croak "Must not be called in void context"        unless defined wantarray;
+    return $self->{+CHECK_ROW_SOURCE_STORAGE} ? 1 : 0 unless @_;
+    return $self->clone(CHECK_ROW_SOURCE_STORAGE() => $_[0] ? 1 : 0);
+}
 
 sub sql_builder {
     my $self = shift;
@@ -2023,8 +2055,9 @@ Any handle can be used as the B<source> of another query: pass it to
 C<< $con->handle(...) >> and the consuming SQL builder renders it as a derived
 table, C<< ( <inner query> ) AS <alias> >>. Its binds are threaded into the
 outer statement ahead of the outer WHERE with their DBI metadata intact, and
-its real (non-computed) columns keep their types, so values fetched through the
-outer query inflate the same way they would from the inner source.
+its real (non-computed) columns keep their semantic types, affinities, and
+concrete SQL declarations, so values fetched through the outer query inflate
+the same way they would from the inner source.
 
     my $recent = $con->handle('events')->where({ts => {'>' => $cutoff}});
 
@@ -2039,15 +2072,16 @@ as the consuming builder. Cross-producer and cross-connection delegation are
 not supported.
 Computed or literal output columns (e.g. C<COUNT(*)>) carry no metadata, so they
 come back untyped. When every inner output is an ordinary known field, the
-derived table exposes its exact ordered output names, preserves their type and
-affinity, and rejects outer references to unselected names. An opaque
-expression makes the complete shape non-enumerable; such a source accepts any
-outer field name and answers its type and affinity by asking the inner source
-about that name, so a name the inner source knows keeps that column's metadata
-while one it does not know comes back untyped. A computed output whose label
-reuses an inner column's name therefore inherits that column's type and
-affinity, which will not describe the expression: label computed outputs with
-names no inner column carries.
+derived table exposes its exact ordered output names, preserves their type,
+affinity, and concrete SQL declaration, and rejects outer references to
+unselected names. An opaque expression makes the complete shape
+non-enumerable; such a source accepts any outer field name and answers its
+type, affinity, and concrete SQL declaration by asking the inner source about
+that name, so a name the inner source knows keeps that column's metadata while
+one it does not know comes back untyped. A computed output whose label reuses
+an inner column's name therefore inherits that column's metadata, which will
+not describe the expression: label computed outputs with names no inner column
+carries.
 
 A subquery source is read-only: C<insert>, C<upsert>, C<update>, C<delete>, and
 C<cas> through a handle whose source is another handle all croak. C<omit> is
@@ -2155,6 +2189,20 @@ sub field_affinity {
     return defined($affinity) ? $affinity : 'string';
 }
 
+sub field_sql_type {
+    my $self       = shift;
+    my ($field)    = @_;
+    my $projection = $self->_select_projection;
+
+    unless ($projection->is_complete) {
+        my $source = $self->{+SOURCE};
+        return undef unless $source->has_field($field);
+        return $source->field_sql_type($field);
+    }
+
+    return $projection->sql_type($field);
+}
+
 # }}} Role::Source interface
 
 ##########################
@@ -2177,6 +2225,12 @@ Resolve and validate the effective Row source. A distinct Row source requires
 a compatible Projection. Complete projections carry identity only when they
 include every primary-key field or the Handle is bound to an established Row;
 opaque projections force detached materialization.
+
+=item $h->_assert_row_source_compatibility($projection, $query_source, $row_source)
+
+Validate field mapping, semantic Type identity, and (unless disabled) storage
+metadata for a complete Projection whose Row source differs from its query
+source.
 
 =item $h->_assert_select_row_materialization
 
@@ -2241,7 +2295,19 @@ sub _row_materialization {
         return ($row_source, $identity_complete);
     }
 
-    my $dialect = $self->{+CONNECTION}->dialect;
+    $self->_assert_row_source_compatibility($projection, $query_source, $row_source);
+
+    $self->{+ROW_SOURCE_CACHE}   = $row_source;
+    $self->{+ROW_IDENTITY_CACHE} = $identity_complete;
+    return ($row_source, $identity_complete);
+}
+
+sub _assert_row_source_compatibility {
+    my $self = shift;
+    my ($projection, $query_source, $row_source) = @_;
+
+    my $dialect      = $self->{+CONNECTION}->dialect;
+    my $storage_hint = "; call check_row_source_storage(0) only when the query representation is known to be safe for the Row source's Type";
     for my $name (@{$projection->names}) {
         croak "Query source '" . $query_source->source_orm_name . "' projects '$name', which is not a field on Row source '" . $row_source->source_orm_name . "'"
             unless $row_source->has_field($name)
@@ -2254,18 +2320,46 @@ sub _row_materialization {
         croak "Query source '" . $query_source->source_orm_name . "' projects incompatible type metadata for Row field '$name'"
             unless $self->_row_types_compatible($record->{type}, $row_type);
 
-        croak "Query source '" . $query_source->source_orm_name . "' does not provide affinity metadata for projected Row field '$name'"
+        next unless $self->{+CHECK_ROW_SOURCE_STORAGE};
+
+        croak "Query source '" . $query_source->source_orm_name . "' does not provide affinity metadata for projected Row field '$name'$storage_hint"
             unless exists $record->{affinity};
-        my $row_affinity = $row_source->field_affinity($name, $dialect);
-        croak "Query source '" . $query_source->source_orm_name . "' projects incompatible affinity metadata for Row field '$name'"
+        my ($row_affinity, $affinity_ok, $affinity_err);
+        {
+            local $@;
+            $affinity_ok = eval {
+                $row_affinity = $row_source->field_affinity($name, $dialect);
+                1;
+            };
+            $affinity_err = $@;
+        }
+        croak "Row source '" . $row_source->source_orm_name . "' does not provide usable affinity metadata for Row field '$name'$storage_hint\nUnderlying metadata error: " . stringify_safely($affinity_err)
+            unless $affinity_ok;
+        croak "Query source '" . $query_source->source_orm_name . "' projects incompatible affinity metadata for Row field '$name'$storage_hint"
             unless defined($record->{affinity})
             && defined($row_affinity)
             && $record->{affinity} eq $row_affinity;
-    }
 
-    $self->{+ROW_SOURCE_CACHE}   = $row_source;
-    $self->{+ROW_IDENTITY_CACHE} = $identity_complete;
-    return ($row_source, $identity_complete);
+        croak "Query source '" . $query_source->source_orm_name . "' does not provide SQL-type metadata for projected Row field '$name'$storage_hint"
+            unless exists $record->{sql_type};
+        my $query_sql_type = $record->{sql_type};
+        my ($row_sql_type, $sql_type_ok, $sql_type_err);
+        {
+            local $@;
+            $sql_type_ok = eval {
+                $row_sql_type = $row_source->field_sql_type($name);
+                1;
+            };
+            $sql_type_err = $@;
+        }
+        croak "Row source '" . $row_source->source_orm_name . "' does not provide usable SQL-type metadata for Row field '$name'$storage_hint\nUnderlying metadata error: " . stringify_safely($sql_type_err)
+            unless $sql_type_ok;
+        croak "Query source '" . $query_source->source_orm_name . "' projects incompatible SQL-type metadata for Row field '$name'$storage_hint"
+            if defined($query_sql_type)
+            && defined($row_sql_type)
+            && $query_sql_type ne $row_sql_type;
+    }
+    return;
 }
 
 sub _assert_select_row_materialization {
@@ -2743,14 +2837,23 @@ sub _do_binds {
                 field    => $field,
                 dialect  => $dialect,
                 source   => $bind_source,
+                sql_type => $bind_source->field_sql_type($field),
                 value    => $val,
             );
 
-            if (blessed($val) && $val->DOES('DBIx::QuickORM::Role::Type')) {
-                $val = $val->qorm_deflate(%conflate_args);
-            }
-            elsif (my $field_type = $bind_source->field_type($field)) {
-                $val = $field_type->qorm_deflate(%conflate_args);
+            {
+                local $DBIx::QuickORM::Util::CONFLATE_SQL_TYPE_RESOLUTION = {
+                    source   => $bind_source,
+                    field    => $field,
+                    resolved => 1,
+                    sql_type => $conflate_args{sql_type},
+                };
+                if (blessed($val) && $val->DOES('DBIx::QuickORM::Role::Type')) {
+                    $val = $val->qorm_deflate(%conflate_args);
+                }
+                elsif (my $field_type = $bind_source->field_type($field)) {
+                    $val = $field_type->qorm_deflate(%conflate_args);
+                }
             }
 
             if (!@args && $quote_bin && $affinity eq 'binary') {

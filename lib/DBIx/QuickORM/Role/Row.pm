@@ -6,6 +6,8 @@ our $VERSION = '0.000029';
 
 use Carp qw/croak/;
 use List::Util qw/zip/;
+use Scalar::Util qw/refaddr/;
+use DBIx::QuickORM::Util ();
 
 use Role::Tiny;
 with 'DBIx::QuickORM::Role::RawValueFactory';
@@ -162,7 +164,25 @@ sub conflate_args {
     my $self = shift;
     my ($field, $val) = @_;
 
-    return (field => $field, value => $val, source => $self->source, dialect => $self->dialect, affinity => $self->field_affinity($field));
+    my $source   = $self->source;
+    my $sql_type = $source->can('field_sql_type') ? $source->field_sql_type($field) : undef;
+    if (my $capture = $DBIx::QuickORM::Util::CONFLATE_SQL_TYPE_CAPTURE) {
+        %$capture = (
+            source   => $source,
+            field    => $field,
+            resolved => 1,
+            sql_type => $sql_type,
+        );
+    }
+
+    return (
+        field    => $field,
+        value    => $val,
+        source   => $source,
+        dialect  => $self->dialect,
+        affinity => $self->field_affinity($field),
+        sql_type => $sql_type,
+    );
 }
 
 #####################
@@ -442,6 +462,11 @@ sub siblings {    # This includes the original
 
 =over 4
 
+=item $result = $row->_invoke_type_method($type, $method, $field, $value)
+
+Invoke a Type method with the field's conflation context while keeping
+internal SQL-type resolution state out of the callback arguments.
+
 =item $row->_require_detached_field($field)
 
 Croaks when a detached snapshot does not contain a field needed to resolve a
@@ -450,6 +475,54 @@ relationship.
 =back
 
 =cut
+
+sub _invoke_type_method {
+    my $self = shift;
+    my ($type, $method, $field, $value) = @_;
+
+    my (%args, $captured);
+    {
+        local $DBIx::QuickORM::Util::CONFLATE_SQL_TYPE_CAPTURE = {};
+        %args     = $self->conflate_args($field, $value);
+        $captured = {%{$DBIx::QuickORM::Util::CONFLATE_SQL_TYPE_CAPTURE}}
+            if $DBIx::QuickORM::Util::CONFLATE_SQL_TYPE_CAPTURE->{resolved};
+    }
+
+    my $captured_matches = 0;
+    if ($captured && defined($args{source}) && defined($args{field}) && defined($captured->{source}) && defined($captured->{field})) {
+        my $same_source;
+        if (ref($args{source})) {
+            $same_source = ref($captured->{source}) && refaddr($args{source}) == refaddr($captured->{source});
+        }
+        elsif (!ref($captured->{source})) {
+            $same_source = $args{source} eq $captured->{source};
+        }
+        $captured_matches = 1 if $same_source && $args{field} eq $captured->{field};
+    }
+
+    my $resolution;
+    if (defined($args{sql_type})) {
+        $resolution = {
+            source   => $args{source},
+            field    => $args{field},
+            resolved => 1,
+            sql_type => $args{sql_type},
+        };
+    }
+    elsif ($captured_matches) {
+        $resolution = $captured;
+    }
+    else {
+        $resolution = {
+            source   => $args{source},
+            field    => $args{field},
+            resolved => 0,
+        };
+    }
+
+    local $DBIx::QuickORM::Util::CONFLATE_SQL_TYPE_RESOLUTION = $resolution;
+    return $type->$method(%args);
+}
 
 sub _require_detached_field {
     my $self = shift;
