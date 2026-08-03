@@ -467,9 +467,9 @@ sub table_catalog_from_db {
     my $self = shift;
 
     my $sth = $self->{+DBH}->prepare(
-        'SELECT table_name, table_type FROM information_schema.tables WHERE table_schema = ?',
+        'SELECT table_name, table_type FROM information_schema.tables WHERE table_schema = DATABASE()',
     );
-    $sth->execute($self->{+DB_NAME});
+    $sth->execute();
 
     my @catalog;
     while (my ($name, $type) = $sth->fetchrow_array) {
@@ -743,10 +743,10 @@ sub _all_triggers {
     my $sql = <<'    SQL';
         SELECT event_object_table AS tbl, event_manipulation AS event, action_statement AS body
           FROM information_schema.triggers
-         WHERE trigger_schema = ?
+         WHERE trigger_schema = DATABASE()
     SQL
 
-    my $rows = $self->_query_trigger_catalog($sql, $self->{+DB_NAME});
+    my $rows = $self->_query_trigger_catalog($sql);
     for my $r (@$rows) {
         next unless defined $r->{tbl};
         push @{$map{$r->{tbl}}} => {event => $r->{event}, body => $r->{body}};
@@ -762,10 +762,10 @@ sub _fetch_all_columns {
     my $sth = $dbh->prepare(<<"    EOT");
         SELECT *
           FROM information_schema.columns
-         WHERE table_schema = ?
+         WHERE table_schema = DATABASE()
       ORDER BY table_name, ordinal_position
     EOT
-    $sth->execute($self->{+DB_NAME});
+    $sth->execute();
 
     my %by_table;
     while (my $res = $sth->fetchrow_hashref) {
@@ -785,9 +785,9 @@ sub _query_columns {
         SELECT *
           FROM information_schema.columns
          WHERE table_name    = ?
-           AND table_schema  = ?
+           AND table_schema  = DATABASE()
     EOT
-    $sth->execute($table, $self->{+DB_NAME});
+    $sth->execute($table);
 
     return $sth->fetchall_arrayref({});
 }
@@ -803,10 +803,10 @@ sub _fetch_all_indexes {
                non_unique,
                index_type
           FROM INFORMATION_SCHEMA.STATISTICS
-         WHERE table_schema = ?
+         WHERE table_schema = DATABASE()
       ORDER BY table_name, index_name, seq_in_index
     EOT
-    $sth->execute($self->{+DB_NAME});
+    $sth->execute();
 
     my %by_table;
     while (my ($tname, $name, $col, $nu, $type) = $sth->fetchrow_array) {
@@ -828,10 +828,10 @@ sub _query_indexes {
                index_type
           FROM INFORMATION_SCHEMA.STATISTICS
          WHERE table_name = ?
-           AND table_schema = ?
+           AND table_schema = DATABASE()
       ORDER BY index_name, seq_in_index
     EOT
-    $sth->execute($table, $self->{+DB_NAME});
+    $sth->execute($table);
 
     return $sth->fetchall_arrayref;
 }
@@ -853,10 +853,10 @@ sub _fetch_all_keys {
            AND tco.constraint_name   = kcu.constraint_name
            AND tco.table_name        = kcu.table_name
          WHERE tco.table_schema NOT IN ('sys','information_schema', 'mysql', 'performance_schema')
-           AND tco.table_schema = ?
+           AND tco.table_schema = DATABASE()
       ORDER BY tco.table_name, tco.constraint_name, kcu.ordinal_position
     EOT
-    $sth->execute($self->{+DB_NAME});
+    $sth->execute();
 
     my %by_table;
     while (my $row = $sth->fetchrow_hashref) {
@@ -884,10 +884,10 @@ sub _query_keys {
            AND tco.table_name        = kcu.table_name
          WHERE tco.table_schema NOT IN ('sys','information_schema', 'mysql', 'performance_schema')
            AND tco.table_name        = ?
-           AND tco.table_schema      = ?
+           AND tco.table_schema      = DATABASE()
       ORDER BY tco.table_schema, tco.table_name, tco.constraint_name, kcu.ordinal_position
     EOT
-    $sth->execute($table, $self->{+DB_NAME});
+    $sth->execute($table);
 
     return $sth->fetchall_arrayref({});
 }

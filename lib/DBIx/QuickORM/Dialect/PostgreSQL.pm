@@ -283,11 +283,11 @@ sub table_catalog_from_db {
     my $sth = $dbh->prepare(<<"    EOT");
         SELECT table_name, table_type, table_schema
           FROM information_schema.tables
-         WHERE table_catalog = ?
+         WHERE table_catalog = current_database()
            AND table_schema IN ($in)
     EOT
 
-    $sth->execute($self->{+DB_NAME}, @$schemas);
+    $sth->execute(@$schemas);
 
     my %rank;
     @rank{@$schemas} = (1 .. @$schemas);
@@ -691,10 +691,10 @@ sub _fetch_all_columns {
     my $sth = $dbh->prepare(<<"    EOT");
         SELECT *
           FROM information_schema.columns
-         WHERE table_catalog = ?
+         WHERE table_catalog = current_database()
            AND table_schema IN ($in)
     EOT
-    $sth->execute($self->{+DB_NAME}, @$schemas);
+    $sth->execute(@$schemas);
 
     my %by_schema;
     while (my $res = $sth->fetchrow_hashref) {
@@ -712,11 +712,11 @@ sub _query_columns {
     my $sth = $dbh->prepare(<<"    EOT");
         SELECT *
           FROM information_schema.columns
-         WHERE table_catalog = ?
+         WHERE table_catalog = current_database()
            AND table_name    = ?
            AND table_schema  = ?
     EOT
-    $sth->execute($self->{+DB_NAME}, $table, $tschema);
+    $sth->execute($table, $tschema);
 
     return $sth->fetchall_arrayref({});
 }

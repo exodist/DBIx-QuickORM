@@ -1,5 +1,8 @@
 {{$NEXT}}
 
+    Schema Introspection:
+    - PostgreSQL and MySQL-family catalog introspection now derives database scope from each live handle, keeping direct dialect introspection aligned with its actual connection.
+
     CAS:
     - Compare-and-set results now reject invalid affected-row counts consistently without numeric-conversion warnings.
 
