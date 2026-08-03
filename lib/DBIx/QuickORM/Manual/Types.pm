@@ -55,10 +55,7 @@ Convert an inflated Perl value back into the form to store in the database.
 The C<qorm_value_type> method classifies an unblessed value supplied to a row
 setter as C<raw>, C<inflated>, or undef when it cannot tell. C<qorm_compare>
 compares two values for equality and C<qorm_affinity> declares the storage
-affinity. C<qorm_sql_type> names a SQL column type but is reserved: the
-shipped types implement it and QuickORM itself never calls it, because it
-generates no schema DDL. See L<DBIx::QuickORM::Role::Type> for the full
-contract.
+affinity. See L<DBIx::QuickORM::Role::Type> for the full contract.
 
 =head1 RAW, INFLATED, AND PENDING ROW VALUES
 
@@ -223,19 +220,27 @@ DBIx::QuickORM ships three type classes.
 L<DBIx::QuickORM::Type::JSON> stores Perl data structures as JSON. Inflation
 decodes the stored JSON into a Perl reference; deflation encodes a reference
 back to JSON. Comparison uses a canonical encoding so structurally identical
-values compare equal. Its affinity is C<string>, and its SQL type prefers a
-native C<jsonb>/C<json> column, falling back to C<longtext>/C<text>.
-References classify as inflated; scalar JSON is ambiguous because both raw
-JSON text and an inflated JSON scalar are scalars.
+values compare equal. Its affinity is C<string>. Autofill recognizes native
+C<jsonb>/C<json> declarations; any string-affinity column may also be
+auto-typed when its name contains C<json>. References classify as inflated;
+scalar JSON is ambiguous because both raw JSON text and an inflated JSON
+scalar are scalars.
 
 =head2 UUID
 
 L<DBIx::QuickORM::Type::UUID> handles UUID columns. Values inflate to the
 canonical hyphenated string. Deflation honors the affinity: C<string> produces
-the hyphenated form, C<binary> produces the packed 16-byte form. Its SQL type
-uses a native C<uuid> type when available, otherwise C<VARCHAR(36)>.
-UUID strings classify as inflated. Packed UUIDs classify as raw for binary
-storage.
+the hyphenated form, C<binary> produces the packed 16-byte form. Concrete
+C<BINARY>, C<VARBINARY>, C<BYTE>, C<BYTEA>, C<BLOB>, and the compact or
+space-separated C<TINY BLOB>, C<MEDIUM BLOB>, and C<LONG BLOB> families select
+binary storage unless the column declares an explicit affinity; native C<uuid>
+and textual declarations select string storage. UUID strings classify as
+inflated. Packed UUIDs classify as raw for binary storage.
+
+A textual UUID already stored in a permissive binary/blob column can still be
+read and inflated. New lookup predicates for that column use packed binds, so
+they do not match the legacy textual representation; migrate such values to
+packed storage before relying on UUID predicates.
 
 C<< DBIx::QuickORM::Type::UUID->new >> returns a fresh v7 UUID string, which
 makes it convenient as a Perl C<default> for a UUID column.
@@ -243,9 +248,21 @@ makes it convenient as a Perl C<default> for a UUID column.
 =head2 DATETIME
 
 L<DBIx::QuickORM::Type::DateTime> handles date/time columns. Its affinity is
-C<string>, and the parse/format come from the dialect.
+C<string>, and parse/format come from the dialect. The concrete SQL declaration
+selects date, clock-time, offset-aware C<timetz>, year, or full-datetime
+handling. Explicit C<timetz> uses the formatter's specialized operations when
+available and otherwise falls back to ordinary clock-time handling. Missing
+date/time formatter operations fall back to strict ISO forms; an absent or
+unrecognized declaration retains full-datetime behavior.
 Unblessed scalar assignments classify as raw; blessed DateTime and lazy mask
 objects are inflated.
+
+C<TIME> values are clock times from C<00:00:00> through C<23:59:59>. The ISO
+fallback preserves fractional seconds up to nanosecond precision; a formatter
+or database may impose a narrower precision. MySQL's negative and beyond-24-hour
+C<TIME> duration forms are not clock times and croak when the lazy DateTime is
+first built by actual use; leave duration fields untyped or use a custom
+duration type.
 
 It is B<lazy>: the inflated value is a L<DBIx::QuickORM::Util::Mask> wrapping a
 L<DateTime>, and the DateTime is not built until you actually use it (call a
@@ -321,7 +338,9 @@ C<autotype>.
 The inflate/deflate methods receive their arguments via
 C<parse_conflate_args> (exported by L<DBIx::QuickORM::Util>), which normalizes
 the various calling conventions into a hashref. The keys you typically read are
-C<value>, C<affinity>, and C<class>.
+C<value>, C<affinity>, C<sql_type>, and C<class>. C<sql_type> is the concrete
+database declaration when the source knows it; it is independent of the
+semantic Type class and storage affinity.
 
 This example stores a comma-joined list of tags as a string and inflates it to
 an array reference:
@@ -368,12 +387,6 @@ an array reference:
         $b = $class->qorm_inflate($b);
         # Equality contract: return true when the two values are the same.
         return join(',', @{$a // []}) eq join(',', @{$b // []});
-    }
-
-    sub qorm_sql_type {
-        my $self = shift;
-        my ($dialect) = @_;
-        return $dialect->supports_type('text') // 'TEXT';
     }
 
     1;

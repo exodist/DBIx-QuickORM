@@ -102,6 +102,83 @@ subtest standalone_where_rejects_pagination => sub {
     }
 };
 
+subtest grouping_clauses_are_never_silently_dropped => sub {
+    my @builders = (
+        [Internal        => DBIx::QuickORM::SQLBuilder::Internal->new],
+        [LiteralSQL      => DBIx::QuickORM::SQLBuilder::LiteralSQL->new],
+        [SQLAbstract     => $native],
+        [SQLAbstractPlus => $plus],
+    );
+
+    my %operation_params = (
+        select => {fields => ['id']},
+        where  => {where  => {id => 1}},
+        insert => {insert => {id => 1}},
+        update => {update => {id => 2}},
+        delete => {},
+    );
+
+    for my $case (@builders) {
+        my ($name, $builder) = @$case;
+        for my $operation (qw/select where insert update delete/) {
+            my $method = "qorm_$operation";
+            for my $clause (qw/group_by having/) {
+                my @clause_cases = (
+                    [structured => $clause eq 'group_by' ? ['id'] : {id => {'>' => 0}}],
+                    [falsey     => '0'],
+                );
+                for my $clause_case (@clause_cases) {
+                    my ($kind, $value) = @$clause_case;
+                    my $error = dies {
+                        $builder->$method(
+                            source => $source,
+                            %{$operation_params{$operation}},
+                            $clause => $value,
+                        );
+                    };
+
+                    if ($name eq 'SQLAbstract' && ($operation eq 'select' || $operation eq 'where')) {
+                        like($error, qr/does not support \Q$clause\E/, "$name $operation rejects $kind $clause in its native guard");
+                    }
+                    elsif ($name eq 'LiteralSQL') {
+                        like($error, qr/\Q${operation}()\E with a '\Q$clause\E' clause is not supported/, "$name $operation rejects $kind $clause");
+                    }
+                    else {
+                        like($error, qr/\Q${operation}()\E with a '\Q$clause\E' clause is not currently supported/, "$name $operation rejects $kind $clause");
+                    }
+                }
+            }
+        }
+    }
+
+    for my $case (
+        [Internal        => DBIx::QuickORM::SQLBuilder::Internal->new],
+        [LiteralSQL      => DBIx::QuickORM::SQLBuilder::LiteralSQL->new],
+        [SQLAbstractPlus => $plus],
+        )
+    {
+        my ($name, $builder) = @$case;
+        for my $operation (qw/count upsert/) {
+            my $method = "qorm_$operation";
+            my %params = $operation eq 'upsert' ? (insert => {id => 1}) : ();
+            for my $clause (qw/group_by having/) {
+                my @clause_cases = (
+                    [structured => $clause eq 'group_by' ? ['id'] : {id => {'>' => 0}}],
+                    [falsey     => '0'],
+                );
+                for my $clause_case (@clause_cases) {
+                    my ($kind, $value) = @$clause_case;
+                    like(
+                        dies { $builder->$method(source => $source, %params, $clause => $value) },
+                        qr/\Q${operation}()\E with a '\Q$clause\E' clause is not currently supported/,
+                        "$name $operation rejects $kind $clause at shared-role entry",
+                    );
+                }
+            }
+        }
+    }
+};
+
 subtest sibling_classes => sub {
     ok(!$native->isa('DBIx::QuickORM::SQLBuilder::SQLAbstractPlus'),     'native builder is not a Plus subclass');
     ok(!$plus->isa('DBIx::QuickORM::SQLBuilder::SQLAbstract'),           'Plus builder is not a native-builder subclass');
@@ -157,7 +234,20 @@ subtest native_ceiling => sub {
     my $ordinary = $native->qorm_select(source => $source, fields => ['id'], where => {id => 1}, order_by => 'id');
     like($ordinary->{statement},                                                         qr/SELECT .* FROM .*items.* WHERE/s, 'native builder handles single-table SQL::Abstract queries');
     like(dies { $native->qorm_select(source => $source, fields => ['id'], limit => 1) }, qr/does not support limit/,          'native builder rejects QuickORM pagination');
+    like(dies { $native->qorm_count(source => $source) },                                qr/does not support count/,          'native builder rejects QuickORM count');
     like(dies { $native->qorm_upsert(source => $source, insert => {id => 1}) },          qr/does not support upsert/,         'native builder rejects QuickORM upsert');
+    for my $clause (qw/group_by having/) {
+        like(
+            dies { $native->qorm_count(source => $source, $clause => 'id') },
+            qr/does not support count/,
+            "native builder rejects count before inspecting $clause",
+        );
+        like(
+            dies { $native->qorm_upsert(source => $source, insert => {id => 1}, $clause => 'id') },
+            qr/does not support upsert/,
+            "native builder rejects upsert before inspecting $clause",
+        );
+    }
 
     my $where = $native->qorm_where(source => $source, where => {id => 1});
     like($where->{statement}, qr/WHERE.*id.*=/, 'native qorm_where accepts a blessed source');

@@ -4,6 +4,11 @@ use warnings;
 
 our $VERSION = '0.000029';
 
+# Dynamically scoped while ORM call sites capture and reuse concrete SQL-type
+# lookups. This keeps bookkeeping out of the public Type callback arguments.
+our $CONFLATE_SQL_TYPE_CAPTURE;
+our $CONFLATE_SQL_TYPE_RESOLUTION;
+
 use Data::Dumper;
 use Scalar::Util qw/blessed refaddr/;
 use Sub::Util qw/set_subname subname/;
@@ -39,6 +44,7 @@ our @EXPORT_OK = qw{
     unmask
     masked
     literal_write_value
+    is_real_sql_default
     named_sub
     validate_method_name
     validate_declared_name
@@ -70,6 +76,17 @@ Nothing is exported by default; request the functions you need by name.
 =cut
 
 sub column_key { return join ', ' => sort @_ }
+
+sub is_real_sql_default {
+    my ($raw) = @_;
+
+    return 0 unless defined $raw;
+    (my $value = $raw) =~ s/^\s+//;
+    $value =~ s/\s+$//;
+    return 0 if $value eq '';
+    return 0 if uc($value) eq 'NULL';
+    return 1;
+}
 
 sub valid_raw_primary_key {
     my ($key) = @_;
@@ -379,15 +396,76 @@ sub parse_conflate_args {
     confess "'value' argument must be present unless called on an instance of a type class" unless exists $params{value};
 
     $params{class} //= blessed($params{value}) // caller;
-
-    return \%params if $params{affinity};
-
-    my $source  = $params{source}  // return \%params;
-    my $dialect = $params{dialect} // return \%params;
-    my $field   = $params{field}   // return \%params;
-    $params{affinity} = $source->field_affinity($field, $dialect);
-
+    _complete_conflate_metadata(\%params);
     return \%params;
+}
+
+=pod
+
+=head1 PRIVATE FUNCTIONS
+
+=over 4
+
+=item _complete_conflate_metadata(\%params)
+
+Fill undefined affinity and concrete SQL-type metadata from the supplied
+source and field, reusing dynamically scoped SQL-type resolution when present.
+
+=back
+
+=cut
+
+sub _complete_conflate_metadata {
+    my ($params) = @_;
+
+    my $source = $params->{source};
+    my $field  = $params->{field};
+    return unless defined($source) && defined($field);
+
+    my $sql_type_resolved = 0;
+    my $matching_resolution;
+    if (my $resolution = $CONFLATE_SQL_TYPE_RESOLUTION) {
+        my $resolved_source = $resolution->{source};
+        my $resolved_field  = $resolution->{field};
+        my $same_source;
+        if (ref($source)) {
+            $same_source = ref($resolved_source) && refaddr($source) == refaddr($resolved_source);
+        }
+        elsif (defined($resolved_source) && !ref($resolved_source)) {
+            $same_source = $source eq $resolved_source;
+        }
+
+        $matching_resolution = $resolution
+            if $same_source
+            && defined($resolved_field)
+            && $field eq $resolved_field;
+
+        if ($matching_resolution && $resolution->{resolved}) {
+            $params->{sql_type} = $resolution->{sql_type} unless defined($params->{sql_type});
+            $sql_type_resolved = 1;
+        }
+    }
+
+    if (!defined($params->{affinity}) && defined($params->{dialect})) {
+        $params->{affinity} = $source->field_affinity($field, $params->{dialect});
+    }
+    if (!defined($params->{sql_type}) && !$sql_type_resolved && (!ref($source) || blessed($source)) && $source->can('field_sql_type')) {
+        $params->{sql_type} = $source->field_sql_type($field);
+        if (my $capture = $CONFLATE_SQL_TYPE_CAPTURE) {
+            %$capture = (
+                source   => $source,
+                field    => $field,
+                resolved => 1,
+                sql_type => $params->{sql_type},
+            );
+        }
+        if ($matching_resolution) {
+            $matching_resolution->{resolved} = 1;
+            $matching_resolution->{sql_type} = $params->{sql_type};
+        }
+    }
+
+    return;
 }
 
 1;
@@ -423,6 +501,12 @@ key regardless of input order.
 
 Return true for a nonempty raw primary-key tuple containing only defined plain
 scalars.
+
+=item $bool = is_real_sql_default($value)
+
+Return true when the value describes a meaningful SQL server default. Undef,
+blank strings, and a bare case-insensitive C<NULL> are not real defaults;
+quoted C<NULL>, numeric literals, functions, and other SQL expressions are.
 
 =item $code = named_sub($name, $code)
 
@@ -507,12 +591,15 @@ normalized boolean value. C<$name> is used in the caller-facing diagnostic.
 =item $params = parse_conflate_args($proto, @args)
 
 Normalizes the flexible argument forms accepted by the type-conflation
-interface into a single hash ref. Resolves C<class>, C<value>, and
-C<affinity> from the supplied prototype and key/value arguments. Croaks
+interface into a single hash ref. Resolves C<class>, C<value>, C<affinity>, and
+concrete C<sql_type> from the supplied prototype and key/value arguments. Croaks
 unless a C<value> can be determined. A bare string prototype is taken as a
 class when it names a loaded module or when the package itself reports the
 type interface, so a type class declared inline is recognized as readily as
-one loaded from a file.
+one loaded from a file. Affinity and SQL type derive independently from source
+metadata when their values are undefined; SQL type remains unknown when a
+partial source does not supply C<field_sql_type>. Explicitly supplied defined
+values win.
 
 =item $mask = mask(string => $str, generator => sub { ... }, class => $class, mask_class => $class)
 

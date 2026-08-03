@@ -27,8 +27,8 @@ envelopes.
 Its initial contract is single-table C<SELECT>, C<INSERT>, C<UPDATE>,
 C<DELETE>, and condition rendering. Native SQL::Abstract conditions and
 ordering are accepted. QuickORM extensions such as pagination, distinct
-selection, structural sources, count, dialect-assisted upsert, and literal
-write values are intentionally absent. Choose
+selection, grouping, structural sources, count, dialect-assisted upsert, and
+literal write values are intentionally absent. Choose
 L<DBIx::QuickORM::SQLBuilder::SQLAbstractPlus> for those stable extensions.
 
 =head1 SYNOPSIS
@@ -115,8 +115,8 @@ Require an ordinary table or view source.
 
 =item $builder->_assert_no_extension_clauses($operation, \%params)
 
-Reject pagination and distinct clauses which are not in this builder's adopted
-native contract.
+Reject pagination, distinct, and grouping clauses which are not in this
+builder's adopted native contract.
 
 =item $data = $builder->_format_insert_and_update_data(\%data)
 
@@ -133,6 +133,8 @@ sub _qorm_native_operation {
     my %params    = @_;
 
     $self->_assert_native_source($params{source});
+    # Aggregate support may replace the SELECT grouping guard; WHERE and write
+    # operations must continue rejecting grouping clauses.
     $self->_assert_no_extension_clauses($operation => \%params)
         if $operation eq 'select' || $operation eq 'where';
     my $method = "DBIx::QuickORM::Role::SQLBuilder::SQLAbstractIntegration::qorm_$operation";
@@ -158,6 +160,10 @@ sub _assert_no_extension_clauses {
         if defined $params->{offset};
     croak ref($self) . " does not support distinct"
         if $params->{distinct};
+    croak ref($self) . " does not support group_by"
+        if defined $params->{group_by};
+    croak ref($self) . " does not support having"
+        if defined $params->{having};
     return;
 }
 

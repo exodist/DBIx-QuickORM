@@ -31,7 +31,8 @@ my $keyed = Local::SourceRoleProbe->new(['id']);
 ok($keyed->cachable,    'source with a primary key is cacheable');
 ok($keyed->is_writable, 'ordinary source is writable by default');
 ref_is($keyed->row_source, $keyed, 'ordinary source materializes rows from itself');
-is($keyed->retired_reason, undef, 'ordinary source is active by default');
+is($keyed->retired_reason,       undef, 'ordinary source is active by default');
+is($keyed->field_sql_type('id'), undef, 'the source role provides honest-unknown SQL-type metadata');
 
 my $opaque = $keyed->_projection([qw/id expression/], undef);
 ok(!$opaque->is_complete,                         'default source projection records an opaque result shape');

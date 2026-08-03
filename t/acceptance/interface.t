@@ -1,4 +1,4 @@
-# Test origin: human
+# Test origin: mixed
 use Test2::V0 -target => 'DBIx::QuickORM';
 
 BEGIN {
@@ -23,7 +23,6 @@ BEGIN {
     sub qorm_deflate  { }
     sub qorm_compare  { }
     sub qorm_affinity { }
-    sub qorm_sql_type { }
 
     package DBIx::QuickORM::Row::ClassA;
     $INC{'DBIx/QuickORM/Row/ClassA.pm'} = __FILE__;
@@ -99,6 +98,7 @@ BEGIN {
         builder
         import
     });
+    not_imported_ok('sql');
 
     {
 
@@ -114,6 +114,7 @@ BEGIN {
 
     my $bld = __PACKAGE__->builder;
     isa_ok($bld, ['DBIx::QuickORM'], "Got an instance");
+    ok(!$bld->can('sql'), "The unused sql schema hook is removed");
     ref_is(builder(), $bld, "Can be called as a method or a function");
 
     ref_is(
@@ -623,11 +624,6 @@ BEGIN {
                 affinity 'string';
                 omit;
                 nullable;
-                sql prefix => 'prefix 1';
-                sql prefix => 'prefix 2';
-                sql "c varchar";
-                sql postfix => "default 'x'";
-                sql postfix => "postfix 2";
 
                 link get_bar => [bar => ['xyz']];
             };
@@ -730,12 +726,7 @@ BEGIN {
                             name     => 'c',
                             nullable => 1,
                             omit     => 1,
-                            sql      => {
-                                infix   => 'c varchar',
-                                postfix => ['default \'x\'', 'postfix 2'],
-                                prefix  => ['prefix 1',      'prefix 2'],
-                            },
-                            type => \'VARCHAR',
+                            type     => \'VARCHAR',
                         },
                         x => {
                             affinity => 'numeric',
@@ -1080,6 +1071,7 @@ BEGIN {
                 nullable => 1,
                 affinity => 'numeric',
                 type     => \'VARCHAR(20)',
+                sql_type => 'VARCHAR(20)',
             },
             c => {
                 name     => 'c',
@@ -1126,104 +1118,24 @@ BEGIN {
                 omit     => 0,
                 nullable => 1,
                 type     => \'VARCHAR(20)',
+                sql_type => 'VARCHAR(20)',
             },
             i => {
                 name     => 'i',
                 omit     => 0,
                 nullable => 1,
                 type     => \'VARCHAR(20)',
+                sql_type => 'VARCHAR(20)',
             },
             j => {
                 name     => 'j',
                 omit     => 0,
                 nullable => 1,
                 type     => \'VARCHAR(20)',
+                sql_type => 'VARCHAR(20)',
             },
         },
         "Got expected columns",
-    );
-
-    schema sql_test => sub {
-        sql prefix  => "schema sql prefix 1";
-        sql postfix => "schema sql postfix 1";
-        sql prefix  => "schema sql prefix 2";
-        sql postfix => "schema sql postfix 2";
-
-        like(
-            dies { sql infix => 'NO!' },
-            qr/'infix' sql is not supported in SCHEMA, use prefix or postfix/,
-            "No infix for schema"
-        );
-
-        table sql_test => sub {
-            sql prefix  => "table sql prefix 1";
-            sql postfix => "table sql postfix 1";
-            sql infix   => "table sql infix";
-            sql prefix  => "table sql prefix 2";
-            sql postfix => "table sql postfix 2";
-
-            like(
-                dies { sql infix => 'NO!' },
-                qr/'infix' sql has already been set for/,
-                "Can only have 1 infix"
-            );
-
-            column blank_infix => sub {
-                sql infix => "";
-            };
-
-            column sql_test => sub {
-                sql prefix  => "column sql prefix 1";
-                sql postfix => "column sql postfix 1";
-                sql infix   => "column sql infix";
-                sql prefix  => "column sql prefix 2";
-                sql postfix => "column sql postfix 2";
-
-                like(
-                    dies { sql infix => 'NO!' },
-                    qr/'infix' sql has already been set for/,
-                    "Can only have 1 infix"
-                );
-            };
-        };
-    };
-
-    like(
-        schema('sql_test'),
-        {
-            name => 'sql_test',
-            sql  => {
-                postfix => ['schema sql postfix 1', 'schema sql postfix 2'],
-                prefix  => ['schema sql prefix 1',  'schema sql prefix 2'],
-            },
-            tables => {
-                sql_test => {
-                    columns => {
-                        sql_test => {
-                            name => 'sql_test',
-                            sql  => {
-                                infix   => 'column sql infix',
-                                postfix => ['column sql postfix 1', 'column sql postfix 2'],
-                                prefix  => ['column sql prefix 1',  'column sql prefix 2'],
-                            }
-                        },
-                        blank_infix => {
-                            name => 'blank_infix',
-                            sql  => {
-                                infix => '',    # Make sure it never gets wiped out
-                            },
-                        },
-                    },
-                    name => 'sql_test',
-                    sql  => {
-                        infix   => 'table sql infix',
-                        postfix => ['table sql postfix 1', 'table sql postfix 2'],
-                        prefix  => ['table sql prefix 1',  'table sql prefix 2'],
-                    },
-                },
-            },
-        },
-        "Can set SQL",
     );
 
     is(affinity('string'), 'string', "In non-void context it returns the value");
@@ -1327,7 +1239,7 @@ BEGIN {
     like(
         schema('typetest')->{tables}->{typetest}->{columns},
         {
-            ref  => {type => \'varchar'},
+            ref  => {type => \'varchar', sql_type => 'varchar'},
             type => {type => 'DBIx::QuickORM::Type::MyType'},
         },
         "Got correct types"
@@ -1584,6 +1496,151 @@ BEGIN {
     no warnings 'once';
     local *DBIx::QuickORM::ORM::connection = sub { 'connected!' };
     is(qorm('orm_test_b:postgresql'), 'connected!', "qorm(name) gets the connection");
+}
+
+# Test origin: AI
+{
+
+    package DBIx::QuickORM::Plugin::SQLTypeFrameProbe;
+    use parent -norequire, 'DBIx::QuickORM::Plugin';
+    our @PRIVATE_FLAGS;
+
+    sub munge {
+        my $self = shift;
+        my ($frame) = @_;
+        return unless $frame->{building} eq 'COLUMN';
+
+        push @PRIVATE_FLAGS => exists($frame->{_derived_sql_type}) ? 1 : 0;
+        my $name = $frame->{meta}->{name} // '';
+        $frame->{meta}->{type} = \'PLUGIN'     if $name eq 'plugin_type';
+        $frame->{meta}->{type} = \'BINARY(16)' if $name eq 'plugin_then_class';
+        if ($name eq 'plugin_explicit_sql_type') {
+            $frame->{meta}->{type}     = \'TEXT';
+            $frame->{meta}->{sql_type} = 'INT';
+        }
+        return;
+    }
+
+    package DBIx::QuickORM::Plugin::SQLTypeClassProbe;
+    use parent -norequire, 'DBIx::QuickORM::Plugin';
+    our @PRIVATE_FLAGS;
+
+    sub munge {
+        my $self = shift;
+        my ($frame) = @_;
+        return unless $frame->{building} eq 'COLUMN';
+
+        push @PRIVATE_FLAGS => exists($frame->{_derived_sql_type}) ? 1 : 0;
+        my $name = $frame->{meta}->{name} // '';
+        $frame->{meta}->{type} = 'DBIx::QuickORM::Type::MyType'
+            if $name eq 'plugin_then_class';
+        return;
+    }
+}
+
+{
+
+    package Test::ORM;
+
+    my $failed_frame;
+    like(
+        dies {
+            schema sql_type_failed_builder => sub {
+                table sql_type_failed_builder => sub {
+                    column failed => sub {
+                        my %params = @_;
+                        $failed_frame = $params{frame};
+                        type \'INT';
+                        die "intentional builder failure";
+                    };
+                };
+            };
+        },
+        qr/intentional builder failure/,
+        'builder exception propagates',
+    );
+    ok(!exists($failed_frame->{_derived_sql_type}), 'private SQL-type state is removed from a failed frame');
+
+    schema sql_type_precedence => sub {
+        table sql_type_precedence => sub {
+            plugin bless({}, 'DBIx::QuickORM::Plugin::SQLTypeFrameProbe');
+            plugin bless({}, 'DBIx::QuickORM::Plugin::SQLTypeClassProbe');
+            column last                     => sub { type \'first'; type \'second' };
+            column retained                 => sub { type \'date';  type 'DBIx::QuickORM::Type::MyType' };
+            column explicit                 => {sql_type => 'CUSTOM'}, sub { type \'derived' };
+            column mixed                    => (\'INT', sub { type \'TEXT' });
+            column meta_type                => (\'INT', sub { meta(type => \'TEXT') });
+            column meta_type_ref            => (\'INT', sub { meta()->{type} = \'TEXT' });
+            column plugin_type              => \'INT';
+            column plugin_explicit_sql_type => \'INT';
+            column meta_then_class          => sub {
+                meta(type => \'INT');
+                type 'DBIx::QuickORM::Type::MyType';
+            };
+            column meta_ref_then_class => sub {
+                meta()->{type} = \'INT';
+                type 'DBIx::QuickORM::Type::MyType';
+            };
+            column plugin_then_class => \'TEXT';
+            column meta_method       => sub {
+                meta(sql_type => 'CUSTOM');
+                type \'TEXT';
+            };
+            column meta_ref => sub {
+                meta()->{sql_type} = 'CUSTOM';
+                type \'TEXT';
+            };
+            column meta_same_as_derived => sub {
+                type \'INT';
+                meta()->{sql_type} = 'INT';
+                type \'TEXT';
+            };
+            column meta_after_derived => sub {
+                type \'FIRST';
+                meta(sql_type => 'CUSTOM');
+                type \'SECOND';
+            };
+            column explicit_undef => sub {
+                type \'INT';
+                meta(sql_type => undef);
+            };
+        };
+    };
+
+    my $expected_columns = {
+        last                     => {type => \'second',                      sql_type => 'second'},
+        retained                 => {type => 'DBIx::QuickORM::Type::MyType', sql_type => 'date'},
+        explicit                 => {type => \'derived',                     sql_type => 'CUSTOM'},
+        mixed                    => {type => \'TEXT',                        sql_type => 'TEXT'},
+        meta_type                => {type => \'TEXT',                        sql_type => 'TEXT'},
+        meta_type_ref            => {type => \'TEXT',                        sql_type => 'TEXT'},
+        plugin_type              => {type => \'PLUGIN',                      sql_type => 'PLUGIN'},
+        plugin_explicit_sql_type => {type => \'TEXT',                        sql_type => 'INT'},
+        meta_then_class          => {type => 'DBIx::QuickORM::Type::MyType', sql_type => 'INT'},
+        meta_ref_then_class      => {type => 'DBIx::QuickORM::Type::MyType', sql_type => 'INT'},
+        plugin_then_class        => {type => 'DBIx::QuickORM::Type::MyType', sql_type => 'BINARY(16)'},
+        meta_method              => {type => \'TEXT',                        sql_type => 'CUSTOM'},
+        meta_ref                 => {type => \'TEXT',                        sql_type => 'CUSTOM'},
+        meta_same_as_derived     => {type => \'TEXT',                        sql_type => 'INT'},
+        meta_after_derived       => {type => \'SECOND',                      sql_type => 'CUSTOM'},
+        explicit_undef           => {type => \'INT',                         sql_type => 'INT'},
+    };
+    like(
+        schema('sql_type_precedence')->{tables}->{sql_type_precedence}->{columns},
+        $expected_columns,
+        'scalar-ref inference defers to every form of explicit SQL-type metadata',
+    );
+    my $column_count = keys %$expected_columns;
+    is(
+        \@DBIx::QuickORM::Plugin::SQLTypeFrameProbe::PRIVATE_FLAGS,
+        [(0) x $column_count],
+        'private SQL-type precedence state is removed before plugins see Column frames',
+    );
+    is(
+        \@DBIx::QuickORM::Plugin::SQLTypeClassProbe::PRIVATE_FLAGS,
+        [(0) x $column_count],
+        'SQL-type precedence state is removed again between plugins',
+    );
 }
 
 done_testing;

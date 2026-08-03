@@ -4,7 +4,7 @@ use Test2::V0 '!meta', '!pass';
 # Coverage for DBIx::QuickORM::Type::UUID: inflate/deflate, string vs binary
 # affinity, looks_like_uuid / looks_like_bin, ->new returning a v7 UUID,
 # autotype registration (including substring name matching), and a real
-# round-trip through a SQLite "uuid" column.
+# round-trip through textual and binary SQLite "uuid" columns.
 
 BEGIN {
     skip_all "UUID is required for these tests"
@@ -57,11 +57,18 @@ subtest looks_like => sub {
 };
 
 subtest affinity => sub {
-    is($C->qorm_affinity(sql_type => 'uuid'),   'string', "native uuid sql_type -> string affinity");
-    is($C->qorm_affinity(sql_type => 'UUID'),   'string', "uuid sql_type match is case-insensitive");
-    is($C->qorm_affinity(sql_type => 'BLOB'),   'binary', "blob sql_type -> binary affinity");
-    is($C->qorm_affinity(sql_type => 'binary'), 'binary', "binary sql_type -> binary affinity");
-    is($C->qorm_affinity(sql_type => 'bytea'),  'binary', "bytea sql_type -> binary affinity");
+    is($C->qorm_affinity(sql_type => 'uuid'),          'string', "native uuid sql_type -> string affinity");
+    is($C->qorm_affinity(sql_type => ' UUID '),        'string', "uuid sql_type match ignores case and surrounding whitespace");
+    is($C->qorm_affinity(sql_type => 'BLOB'),          'binary', "blob sql_type -> binary affinity");
+    is($C->qorm_affinity(sql_type => 'BINARY(16)'),    'binary', "sized binary sql_type -> binary affinity");
+    is($C->qorm_affinity(sql_type => 'VARBINARY(16)'), 'binary', "sized varbinary sql_type -> binary affinity");
+    is($C->qorm_affinity(sql_type => 'BYTE'),          'binary', "byte sql_type -> binary affinity");
+    is($C->qorm_affinity(sql_type => 'bytea'),         'binary', "bytea sql_type -> binary affinity");
+    is($C->qorm_affinity(sql_type => 'TINYBLOB'),      'binary', "tinyblob sql_type -> binary affinity");
+    is($C->qorm_affinity(sql_type => 'MEDIUMBLOB'),    'binary', "mediumblob sql_type -> binary affinity");
+    is($C->qorm_affinity(sql_type => 'LONGBLOB'),      'binary', "longblob sql_type -> binary affinity");
+    is($C->qorm_affinity(sql_type => 'LONG BLOB'),     'binary', "space-separated long blob sql_type -> binary affinity");
+    is($C->qorm_affinity(sql_type => 'not_binary'),    'string', "a declaration merely containing binary stays string");
     is($C->qorm_affinity, 'string', "default affinity is string");
 
     my $mock_dialect = mock {} => (
@@ -186,21 +193,39 @@ subtest round_trip_through_sqlite => sub {
 
     {
         my $dbh = DBI->connect($dsn, '', '', {RaiseError => 1, PrintError => 0});
-        # "user_uuid" exercises substring name matching; SQLite gives it TEXT
-        # affinity, so deflation uses the string form.
-        $dbh->do('CREATE TABLE accounts (account_id INTEGER PRIMARY KEY, label TEXT, user_uuid TEXT)');
+        # Both columns exercise substring name matching. The concrete SQL
+        # declarations decide whether UUID binds are textual or packed.
+        $dbh->do('CREATE TABLE accounts (account_id INTEGER PRIMARY KEY, label TEXT, user_uuid TEXT, binary_uuid BLOB)');
         $dbh->do('INSERT INTO accounts (label, user_uuid) VALUES (?, ?)', undef, 'seed', $SAMPLE);
+        $dbh->do(
+            'INSERT INTO accounts (label, binary_uuid) VALUES (?, ?)',
+            undef,
+            'legacy',
+            $SAMPLE,
+        );
         $dbh->disconnect;
     }
 
     my $con = DBIx::QuickORM->quick(credentials => {dsn => $dsn}, auto_types => ['UUID']);
 
-    my ($seed) = $con->handle('accounts')->all;
+    my $seed = $con->handle('accounts')->one({label => 'seed'});
     is($seed->field('user_uuid'), $SAMPLE, "substring-named *uuid* column auto-typed and inflated");
 
     my $fresh = $C->new;
-    my $new   = $con->handle('accounts')->insert({label => 'fresh', user_uuid => $fresh});
-    is($new->field('user_uuid'), $fresh, "UUID round-tripped on insert");
+    my $new   = $con->handle('accounts')->insert({
+        label       => 'fresh',
+        user_uuid   => $fresh,
+        binary_uuid => $fresh,
+    });
+    is($new->field('user_uuid'),   $fresh, "UUID round-tripped on insert");
+    is($new->field('binary_uuid'), $fresh, "binary UUID round-tripped on insert");
+
+    my $legacy = $con->handle('accounts')->one({label => 'legacy'});
+    is($legacy->field('binary_uuid'), $SAMPLE, "legacy textual UUID in a BLOB still inflates");
+    ok(
+        !$con->handle('accounts')->one({binary_uuid => $SAMPLE}),
+        "packed lookup does not match a legacy textual UUID in binary storage",
+    );
 
     # Read back from a fresh connection.
     my $con2 = DBIx::QuickORM->quick(credentials => {dsn => $dsn}, auto_types => ['UUID']);
@@ -208,9 +233,18 @@ subtest round_trip_through_sqlite => sub {
     is($fetched->field('user_uuid'), $fresh, "stored UUID read back from a new connection");
 
     my $dbh = DBI->connect($dsn, '', '', {RaiseError => 1, PrintError => 0});
-    my ($raw) = $dbh->selectrow_array('SELECT user_uuid FROM accounts WHERE label = ?', undef, 'fresh');
+    my ($raw, $raw_binary) = $dbh->selectrow_array(
+        'SELECT user_uuid, binary_uuid FROM accounts WHERE label = ?',
+        undef,
+        'fresh',
+    );
     $dbh->disconnect;
     is($raw, $fresh, "raw stored value is the hyphenated UUID string for a TEXT column");
+    {
+        use bytes;
+        is(length($raw_binary), 16, "raw stored value is packed to 16 bytes for a BLOB column");
+    }
+    is($C->looks_like_bin($raw_binary), $fresh, "packed BLOB storage contains the inserted UUID");
 };
 
 done_testing;

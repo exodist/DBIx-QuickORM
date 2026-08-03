@@ -487,6 +487,7 @@ sub build_columns_from_db {
         $col->{generated} = 1  if $generated->{lc $res->{name}};
         $col->{volatile} //= 1 if $self->column_is_volatile_by_metadata($col, default => $res->{dflt_value}, relation_class => $params{relation_class});
 
+        $col->{sql_type} = $res->{type};
         my $type = $res->{type};
         $type =~ s/\(.*$//;
         $col->{type} = \$type;

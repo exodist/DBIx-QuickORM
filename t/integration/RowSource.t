@@ -34,6 +34,50 @@ package Local::SyntheticSource {
     sub is_writable { 0 }
 }
 
+package Local::ProjectionSource {
+    use parent -norequire, 'Local::SyntheticSource';
+
+    sub _projection {
+        my $self       = shift;
+        my $projection = $self->SUPER::_projection(@_);
+        my $mutator    = $self->{_local_projection_mutator} or return $projection;
+        my $records    = $projection->records;
+        $mutator->($records);
+        return DBIx::QuickORM::Projection->new(
+            records  => $records,
+            complete => $projection->is_complete,
+        );
+    }
+}
+
+package Local::CroakSQLSource {
+    use parent 'DBIx::QuickORM::Schema::Table';
+    use Carp qw/croak/;
+    sub field_sql_type { croak 'SQL type unavailable' }
+}
+
+package Local::UnstringifiableError {
+    use overload q{""} => sub { die "replacement stringification error" }, fallback => 1;
+}
+
+package Local::UnstringifiableAffinitySource {
+    use parent 'DBIx::QuickORM::Schema::Table';
+
+    sub field_affinity {
+        my $self = shift;
+        die bless {}, 'Local::UnstringifiableError';
+    }
+}
+
+package Local::UnstringifiableSQLSource {
+    use parent 'DBIx::QuickORM::Schema::Table';
+
+    sub field_sql_type {
+        my $self = shift;
+        die bless {}, 'Local::UnstringifiableError';
+    }
+}
+
 package main;
 
 my $dir  = tempdir(CLEANUP => 1);
@@ -47,12 +91,176 @@ my $dsn  = "dbi:SQLite:dbname=$file";
     $dbh->disconnect;
 }
 
-my $con        = DBIx::QuickORM->quick(credentials => {dsn => $dsn}, dedup => 1, cache => 1);
-my $row_source = $con->source('items');
-my $query      = Local::SyntheticSource->from($row_source);
+my $con          = DBIx::QuickORM->quick(credentials => {dsn => $dsn}, dedup => 1, cache => 1);
+my $row_source   = $con->source('items');
+my $query        = Local::SyntheticSource->from($row_source);
+my $storage_hint = qr/check_row_source_storage\(0\).*known to be safe for the Row source's Type/;
+
+sub cloned_columns {
+    my ($source, $changes) = @_;
+    return {
+        map {
+            my $name = $_;
+            $name => $source->column($name)->clone(%{$changes->{$name} // {}})
+        } $source->column_names
+    };
+}
 
 subtest default_source_contract => sub {
     ref_is($row_source->row_source, $row_source, 'ordinary sources materialize themselves by default');
+};
+
+subtest cross_source_storage_contract => sub {
+    my $affinity_query = Local::SyntheticSource->from(
+        $row_source,
+        columns => cloned_columns($row_source, {name => {affinity => 'binary'}}),
+    );
+    like(
+        dies { my @unused = $con->handle($affinity_query)->_row_materialization },
+        $storage_hint,
+        'strict materialization rejects an affinity mismatch and identifies the escape hatch',
+    );
+    ok(
+        lives { my @unused = $con->handle($affinity_query)->check_row_source_storage(0)->_row_materialization },
+        'the escape hatch bypasses a known affinity mismatch',
+    );
+
+    my $sql_type_query = Local::SyntheticSource->from(
+        $row_source,
+        columns => cloned_columns($row_source, {name => {sql_type => 'BLOB'}}),
+    );
+    like(
+        dies { my @unused = $con->handle($sql_type_query)->_row_materialization },
+        $storage_hint,
+        'strict materialization rejects a concrete SQL-type mismatch and identifies the escape hatch',
+    );
+    ok(
+        lives { my @unused = $con->handle($sql_type_query)->check_row_source_storage(0)->_row_materialization },
+        'the escape hatch bypasses a known SQL-type mismatch',
+    );
+
+    my $unknown_sql_type = Local::SyntheticSource->from(
+        $row_source,
+        columns => cloned_columns($row_source, {name => {sql_type => undef}}),
+    );
+    ok(
+        lives { my @unused = $con->handle($unknown_sql_type)->_row_materialization },
+        'one honestly unknown SQL type is tolerated in strict mode',
+    );
+
+    my $missing_affinity = Local::SyntheticSource->from(
+        $row_source,
+        columns => cloned_columns($row_source, {name => {affinity => undef, type => undef}}),
+    );
+    like(
+        dies { my @unused = $con->handle($missing_affinity)->_row_materialization },
+        $storage_hint,
+        'strict materialization rejects an absent query affinity aspect with the escape-hatch diagnostic',
+    );
+    ok(
+        lives { my @unused = $con->handle($missing_affinity)->check_row_source_storage(0)->_row_materialization },
+        'the escape hatch bypasses absent query storage metadata',
+    );
+
+    my $metadata_less_row = $row_source->clone(
+        columns => cloned_columns($row_source, {name => {affinity => undef, type => undef}}),
+    );
+    my $lookup_query = Local::SyntheticSource->from(
+        $metadata_less_row,
+        columns => cloned_columns($row_source, {}),
+    );
+    my $affinity_lookup_error = dies { my @unused = $con->handle($lookup_query)->_row_materialization };
+    like($affinity_lookup_error, $storage_hint,                                   'a croaking Row-source affinity lookup identifies the escape hatch');
+    like($affinity_lookup_error, qr/No affinity specified, and no type provided/, 'the converted affinity diagnostic retains the underlying exception');
+    ok(
+        lives { my @unused = $con->handle($lookup_query)->check_row_source_storage(0)->_row_materialization },
+        'the escape hatch skips the croaking Row-source storage lookup itself',
+    );
+
+    my $croaking_sql_row = $row_source->clone;
+    bless $croaking_sql_row, 'Local::CroakSQLSource';
+    my $sql_lookup_query = Local::SyntheticSource->from($croaking_sql_row);
+    my $sql_lookup_error = dies { my @unused = $con->handle($sql_lookup_query)->_row_materialization };
+    like($sql_lookup_error, $storage_hint,            'a croaking Row-source SQL-type lookup identifies the escape hatch');
+    like($sql_lookup_error, qr/SQL type unavailable/, 'the converted SQL-type diagnostic retains the underlying exception');
+    ok(
+        lives { my @unused = $con->handle($sql_lookup_query)->check_row_source_storage(0)->_row_materialization },
+        'the escape hatch skips the croaking Row-source SQL-type lookup itself',
+    );
+
+    my $unstringifiable_affinity_row = $row_source->clone;
+    bless $unstringifiable_affinity_row, 'Local::UnstringifiableAffinitySource';
+    my $unstringifiable_affinity_query = Local::SyntheticSource->from($unstringifiable_affinity_row);
+    my $unstringifiable_affinity_error = dies {
+        my @unused = $con->handle($unstringifiable_affinity_query)->_row_materialization;
+    };
+    like($unstringifiable_affinity_error, qr/does not provide usable affinity metadata/,                             'an unstringifiable affinity exception retains the public diagnostic');
+    like($unstringifiable_affinity_error, qr/Exception could not be stringified: replacement stringification error/, 'an unstringifiable affinity exception is described safely');
+
+    my $unstringifiable_sql_row = $row_source->clone;
+    bless $unstringifiable_sql_row, 'Local::UnstringifiableSQLSource';
+    my $unstringifiable_sql_query = Local::SyntheticSource->from($unstringifiable_sql_row);
+    my $unstringifiable_sql_error = dies {
+        my @unused = $con->handle($unstringifiable_sql_query)->_row_materialization;
+    };
+    like($unstringifiable_sql_error, qr/does not provide usable SQL-type metadata/,                             'an unstringifiable SQL-type exception retains the public diagnostic');
+    like($unstringifiable_sql_error, qr/Exception could not be stringified: replacement stringification error/, 'an unstringifiable SQL-type exception is described safely');
+};
+
+subtest storage_override_keeps_structural_and_type_checks => sub {
+    my $without_note = cloned_columns($row_source, {});
+    delete $without_note->{note};
+    my $field_row   = $row_source->clone(columns => $without_note);
+    my $field_query = Local::SyntheticSource->from(
+        $field_row,
+        columns => cloned_columns($row_source, {}),
+    );
+    my $field_error = dies {
+        my @unused = $con->handle($field_query)->check_row_source_storage(0)->_row_materialization;
+    };
+    like($field_error, qr/is not a field on Row source/, 'the override does not bypass field mapping');
+    unlike($field_error, qr/check_row_source_storage/, 'field-mapping errors do not advertise the storage override');
+
+    my $missing_type = Local::ProjectionSource->from(
+        $row_source,
+        _local_projection_mutator => sub {
+            my ($records) = @_;
+            delete $_->{type} for grep { ($_->{name} // '') eq 'name' } @$records;
+        },
+    );
+    my $missing_type_error = dies {
+        my @unused = $con->handle($missing_type)->check_row_source_storage(0)->_row_materialization;
+    };
+    like($missing_type_error, qr/does not provide type metadata/, 'the override does not bypass Type-metadata presence');
+    unlike($missing_type_error, qr/check_row_source_storage/, 'missing Type metadata does not advertise the storage override');
+
+    my $missing_sql_type = Local::ProjectionSource->from(
+        $row_source,
+        _local_projection_mutator => sub {
+            my ($records) = @_;
+            delete $_->{sql_type} for grep { ($_->{name} // '') eq 'name' } @$records;
+        },
+    );
+    my $missing_sql_type_error = dies {
+        my @unused = $con->handle($missing_sql_type)->_row_materialization;
+    };
+    like($missing_sql_type_error, qr/does not provide SQL-type metadata/, 'strict mode requires the query SQL-type aspect');
+    like($missing_sql_type_error, $storage_hint,                          'missing SQL-type metadata advertises the storage override');
+    ok(
+        lives { my @unused = $con->handle($missing_sql_type)->check_row_source_storage(0)->_row_materialization },
+        'the storage override bypasses a missing query SQL-type aspect',
+    );
+
+    require DBIx::QuickORM::Type::JSON;
+    my $type_query = Local::SyntheticSource->from(
+        $row_source,
+        columns => cloned_columns($row_source, {name => {type => 'DBIx::QuickORM::Type::JSON'}}),
+    );
+    my $type_error = dies {
+        my @unused = $con->handle($type_query)->check_row_source_storage(0)->_row_materialization;
+    };
+    like($type_error, qr/incompatible type metadata/, 'the override does not bypass Type identity');
+    unlike($type_error, qr/check_row_source_storage/, 'Type-identity errors do not advertise the storage override');
 };
 
 subtest complete_projection_uses_row_source_identity => sub {

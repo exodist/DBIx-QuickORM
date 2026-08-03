@@ -37,6 +37,7 @@ my $owners = DBIx::QuickORM::Schema::Table->new(
             db_name  => 'display_name',
             order    => 3,
             affinity => 'string',
+            sql_type => 'VARCHAR(80)',
         ),
     },
     primary_key => ['id'],
@@ -50,8 +51,10 @@ subtest value_contract => sub {
     ok($projection->is_complete,              'ordinary table fields are enumerable');
     ok($projection->has_output('id'),         'exact lookup finds a known output');
     ok(!$projection->has_output('legacy_id'), 'exact lookup rejects an unselected output');
-    is($projection->affinity('nickname'), 'string', 'affinity lookup retains source metadata');
-    ok($projection->aspect_is_known('type'), 'an explicitly absent type is still known');
+    is($projection->affinity('nickname'), 'string',      'affinity lookup retains source metadata');
+    is($projection->sql_type('nickname'), 'VARCHAR(80)', 'SQL-type lookup retains concrete source metadata');
+    ok($projection->aspect_is_known('type'),     'an explicitly absent type is still known');
+    ok($projection->aspect_is_known('sql_type'), 'present undef is honest known SQL-type metadata');
     like(
         dies { $projection->aspect_is_known('imaginary') },
         qr/Unknown projection aspect 'imaginary'/,
@@ -71,7 +74,20 @@ subtest value_contract => sub {
     my $opaque = $owners->_projection(['id', \'COUNT(*)'], undef);
     ok(!$opaque->is_complete, 'an opaque selection makes the output list incomplete');
     is($opaque->width, undef, 'an opaque selection has unknown width');
-    ok(!$opaque->aspect_is_known('name'), 'unknown record aspects are reported');
+    ok(!$opaque->aspect_is_known('name'),     'unknown record aspects are reported');
+    ok(!$opaque->aspect_is_known('sql_type'), 'an opaque record may omit SQL-type metadata');
+
+    my $incomplete_metadata = DBIx::QuickORM::Projection->new(
+        records => [
+            {
+                name     => 'computed_id',
+                type     => undef,
+                affinity => 'numeric',
+            },
+        ],
+    );
+    ok($incomplete_metadata->is_complete,                  'known names can be enumerable despite missing metadata aspects');
+    ok(!$incomplete_metadata->aspect_is_known('sql_type'), 'a complete projection can explicitly omit the SQL-type aspect');
 
     like(
         dies {

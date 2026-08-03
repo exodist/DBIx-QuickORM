@@ -30,8 +30,7 @@ For row assignment, C<qorm_value_type> classifies references as inflated and
 leaves scalars ambiguous because a scalar may be either JSON text or an
 inflated JSON scalar.
 
-The affinity is C<string>. C<qorm_sql_type> prefers a native C<jsonb>/
-C<json> column type and falls back to C<longtext>/C<text>.
+The affinity is C<string>.
 
 When registered for autofill (C<qorm_register_type>) this type claims the
 C<json>/C<jsonb> SQL types and any string column whose name contains
@@ -99,19 +98,6 @@ sub qorm_compare {
 
     # Equality contract: true when the two values are the same.
     return $a eq $b;
-}
-
-sub qorm_sql_type {
-    my $self = shift;
-    my ($dialect) = @_;
-
-    if (my $stype = $dialect->supports_type('jsonb') // $dialect->supports_type('json')) {
-        return $stype;
-    }
-
-    my $fallback = $dialect->supports_type('longtext') // $dialect->supports_type('text');
-    return $fallback if $fallback;
-    die "Could not find usable type for json, no json type, no longtext, and no text";
 }
 
 sub qorm_register_type {

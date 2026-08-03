@@ -87,7 +87,6 @@ my @EXPORT = qw{
        volatile
        affinity
        type
-       sql
        default
       columns
       primary_key
@@ -668,7 +667,10 @@ sub meta {
 
     return $top->{meta} unless @_;
 
-    %{$top->{meta}} = (%{$top->{meta}}, @_);
+    my %new = @_;
+    $self->_record_frame_scalar_type($top);
+    %{$top->{meta}} = (%{$top->{meta}}, %new);
+    $self->_record_frame_scalar_type($top);
 
     return $top->{meta};
 }
@@ -1375,8 +1377,8 @@ sub column {
             my %params = @_;
 
             my $extra = $params{extra};
+            my $frame = $params{frame};
             my $meta  = $params{meta};
-
             while (@$extra) {
                 my $arg = shift @$extra;
                 local $@;
@@ -1386,7 +1388,8 @@ sub column {
                 }
                 elsif (my $ref = ref($arg)) {
                     if ($ref eq 'SCALAR') {
-                        $meta->{type} = $arg;
+                        $meta->{type}               = $arg;
+                        $frame->{_derived_sql_type} = $$arg;
                     }
                     else {
                         croak "Not sure what to do with column argument '$arg'";
@@ -1449,29 +1452,6 @@ sub columns {
     return;
 }
 
-sub sql {
-    my $self = shift;
-
-    croak "Not enough arguments" unless @_;
-    croak "Too many arguments" if @_ > 2;
-
-    my $sql   = pop;
-    my $affix = lc(pop // 'infix');
-
-    croak "'$affix' is not a valid sql position, use 'prefix', 'infix', or 'postfix'" unless $affix =~ m/^(pre|post|in)fix$/;
-
-    my $top = $self->_in_builder(qw{schema table column});
-
-    if ($affix eq 'infix') {
-        croak "'infix' sql is not supported in SCHEMA, use prefix or postfix" if $top->{building} eq 'SCHEMA';
-        croak "'infix' sql has already been set for '$top->{created}'"        if $top->{meta}->{sql}->{$affix};
-        $top->{meta}->{sql}->{$affix} = $sql;
-    }
-    else {
-        push @{$top->{meta}->{sql}->{$affix}} => $sql;
-    }
-}
-
 sub affinity {
     my $self = shift;
     croak "Not enough arguments" unless @_;
@@ -1517,7 +1497,9 @@ sub type {
     return $use_type if defined wantarray;
 
     my $top = $self->_in_builder(qw{column});
+    $self->_record_frame_scalar_type($top);
     $top->{meta}->{type} = $use_type;
+    $self->_record_frame_scalar_type($top);
 }
 
 sub omit     { defined(wantarray) ? (($_[1] // 1) ? 'omit'     : ())         : ($_[0]->_in_builder('column')->{meta}->{omit}     = $_[1] // 1) }
@@ -1867,6 +1849,19 @@ Separates a builder call's name, callback, metadata, and extra arguments.
 
 Stores a completed frame in its destination after duplicate validation.
 
+=item $builder->_finalize_build_frame_metadata($frame, $has_derived_sql_type, $derived_sql_type)
+
+Applies deferred builder metadata after callbacks and plugins complete.
+
+=item $builder->_record_frame_scalar_type($frame)
+
+Records the frame's current scalar-ref Type as deferred SQL metadata.
+
+=item $builder->_complete_build_frame($frame, $builder, $meta)
+
+Runs a builder callback and its plugins, keeping builder-only metadata private,
+then finalizes the frame metadata.
+
 =item $result = $builder->_build($type, %params)
 
 Shared constructor and fetch implementation for named DSL objects.
@@ -1929,6 +1924,53 @@ sub _store_build_frame {
     return;
 }
 
+sub _finalize_build_frame_metadata {
+    my $self = shift;
+    my ($frame, $has_derived_sql_type, $derived_sql_type) = @_;
+
+    return unless $frame->{building} eq 'COLUMN';
+    return if exists $frame->{meta}->{sql_type};
+
+    my $type = $frame->{meta}->{type};
+    $frame->{meta}->{sql_type} = ref($type) eq 'SCALAR' ? $$type : $derived_sql_type
+        if ref($type) eq 'SCALAR' || $has_derived_sql_type;
+    return;
+}
+
+sub _record_frame_scalar_type {
+    my $self = shift;
+    my ($frame) = @_;
+
+    return unless $frame->{building} eq 'COLUMN';
+    my $type = $frame->{meta}->{type};
+    $frame->{_derived_sql_type} = $$type if ref($type) eq 'SCALAR';
+    return;
+}
+
+sub _complete_build_frame {
+    my $self = shift;
+    my ($frame, $builder, $meta) = @_;
+
+    $builder->(meta => $meta, frame => $frame) if $builder;
+    $self->_record_frame_scalar_type($frame);
+    my $has_derived_sql_type = exists $frame->{_derived_sql_type};
+    my $derived_sql_type     = delete $frame->{_derived_sql_type};
+    for my $plugin (@{$self->plugins}) {
+        $plugin->munge($frame);
+        if (exists $frame->{_derived_sql_type}) {
+            $has_derived_sql_type = 1;
+            $derived_sql_type     = delete $frame->{_derived_sql_type};
+        }
+        my $type = $frame->{meta}->{type};
+        if (ref($type) eq 'SCALAR') {
+            $has_derived_sql_type = 1;
+            $derived_sql_type     = $$type;
+        }
+    }
+    $self->_finalize_build_frame_metadata($frame, $has_derived_sql_type, $derived_sql_type);
+    return;
+}
+
 sub _build {
     my $self = shift;
     my ($type, %params) = @_;
@@ -1981,14 +2023,12 @@ sub _build {
     push @{$self->{+STACK}} => $frame;
 
     my $ok = eval {
-        $builder->(meta => $meta, frame => $frame) if $builder;
-        $_->munge($frame) for @{$self->plugins};
+        $self->_complete_build_frame($frame, $builder, $meta);
         1;
     };
     my $err = $@;
-
+    delete $frame->{_derived_sql_type};
     pop @{$self->{+STACK}};
-
     die $err unless $ok;
 
     $self->_store_build_frame($into, $type, $name, $frame);
@@ -2268,7 +2308,8 @@ C<port>, C<socket>, C<user>, C<pass>, and C<db_name>.
 =item C<dialect 'SQLite'>
 
 Specify what dialect of SQL should be used. This is important for reading
-schema from an existing database, or writing new schema SQL.
+schema metadata from an existing database and producing database-specific
+runtime query and write SQL.
 
 C<DBIx::QuickORM::Dialect::> will be prefixed to the start of any string
 provided unless it starts with a plus C<+>, in which case the plus is removed
@@ -2552,7 +2593,7 @@ it adds it to the ORM class.
     };
 
 Used at the top level, or nested under C<orm>. Can contain C<table>, C<view>,
-C<tables>, C<row_class>, C<sql>, and C<link>.
+C<tables>, C<row_class>, and C<link>.
 
 =item C<< table $NAME => sub { ... } >>
 
@@ -2585,8 +2626,7 @@ This means it is not possible to load top-level packages as table classes,
 which is a feature, not a bug.
 
 Can be nested under C<schema>. Can contain C<column>, C<columns>,
-C<primary_key>, C<unique>, C<index>, C<db_name>, C<row_class>, C<sql>, and
-C<link>.
+C<primary_key>, C<unique>, C<index>, C<db_name>, C<row_class>, and C<link>.
 
 =item C<< view $NAME => sub { ... } >>
 
@@ -2708,8 +2748,8 @@ Another simple way to do everything above:
     column foo => ('not_null', 'identity', \'BIGINT');
 
 Can be nested under C<table>. Can contain C<omit>, C<nullable>, C<not_null>,
-C<identity>, C<affinity>, C<type>, C<sql>, C<default>, C<primary_key>,
-C<unique>, C<link>, and C<db_name>.
+C<identity>, C<affinity>, C<type>, C<default>, C<primary_key>, C<unique>,
+C<link>, and C<db_name>.
 
 =item C<omit>
 
@@ -2760,8 +2800,9 @@ the real stored value the next time the column is read:
 
 QuickORM auto-marks the columns it can detect as volatile during introspection
 (generated, identity or sequence-backed, server-default, and on-update columns,
-plus columns a trigger is seen to set). Use this marker for anything
-auto-detection cannot see.
+plus columns a trigger is seen to set). A declared real server default also
+marks a column volatile when no Perl default was declared. Use this marker for
+anything auto-detection cannot see.
 
 In a non-void context it returns the string C<volatile> for use in a column
 specification without a builder.
@@ -2808,10 +2849,10 @@ Can be nested under C<column>.
 
 =item C<identity(0)>
 
-Used to designate a column as an identity column. This is mainly used for
-generating schema SQL. In a sufficient version of PostgreSQL this will generate
-an identity column. It will fallback to a column with a sequence, or in
-MySQL/SQLite it will use auto-incrementing columns.
+Declares that the database supplies the column through an identity,
+sequence-backed, or auto-increment mechanism. This records column metadata for
+QuickORM; it does not create or alter the database schema. Dialect introspection
+sets the same metadata for identity columns discovered in the database.
 
 In a column builder it will set (default) or unset the C<identity> attribute of
 the column.
@@ -2881,26 +2922,6 @@ In scalar context this will return the type.
 
 Can be nested under C<column>.
 
-=item C<< sql($sql) >>
-
-=item C<< sql(infix => $sql) >>
-
-=item C<< sql(prefix => $sql) >>
-
-=item C<< sql(postfix => $sql) >>
-
-This is used when generating SQL to define the database.
-
-This allows you to provide custom SQL to define a table/column, or add SQL
-before (prefix) and after (postfix).
-
-Infix will prevent the typical SQL from being generated, the infix will be used
-instead.
-
-If no *fix is specified then C<infix> is assumed.
-
-Can be nested under C<schema>, C<table>, or C<column>.
-
 =item C<default(\$sql)>
 
 =item C<default(sub { ... })>
@@ -2909,8 +2930,8 @@ Can be nested under C<schema>, C<table>, or C<column>.
 
 =item C<%key_val = default(sub { ... })>
 
-When given a scalar reference it is treated as SQL to be used when generating
-SQL to define the column.
+When given a scalar reference it declares the database-side default for the
+column.
 
 When given a coderef it will be used as a default value generator for the
 column whenever DBIx::QuickORM C<INSERT>s a new row.
@@ -2919,7 +2940,7 @@ In void context it will apply the default to the column being defined, or will
 throw an exception if no column is being built.
 
     column foo => sub {
-        default \"NOW()"; # Used when generating SQL for the table
+        default \"NOW()"; # Declares the database-side default
         default sub { 123 }; # Used when inserting a new row
     };
 
@@ -3348,7 +3369,7 @@ a subref and call them:
 
     autofill sub {
         autotype $TYPE;                         # Automatically use DBIx::QuickORM::Type::TYPE classes when applicable
-        autoskip table => qw/table1 table2/;    # Do not generate schema for the specified tables
+        autoskip table => qw/table1 table2/;    # Skip these tables during schema autofill
         autorow 'My::Row::Namespace';           # Automatically generate My::Row::Namespace::TABLE classes, also loading any that exist as .pm files
         autoname TYPE => sub { ... };           # Custom names for tables, accessors, links, etc.
         autohook HOOK => sub { ... };           # Run behavior at specific hook points

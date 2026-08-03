@@ -28,7 +28,6 @@ BEGIN {
     }
 
     sub qorm_affinity { 'numeric' }
-    sub qorm_sql_type { 'INTEGER' }
 
     sub qorm_compare {
         my ($class, $left, $right) = @_;

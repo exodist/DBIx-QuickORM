@@ -14,7 +14,7 @@ use Object::HashBase qw{
     +unknown
 };
 
-my @ASPECTS = qw/name source source_field expression type affinity computed/;
+my @ASPECTS = qw/name source source_field expression type affinity sql_type computed/;
 my %ASPECT  = map { $_ => 1 } @ASPECTS;
 
 =pod
@@ -45,6 +45,7 @@ This class is an internal value object, not a public extension point.
                 expression => {source => $table, field => 'id'},
                 type       => $table->field_type('id'),
                 affinity   => $table->field_affinity('id'),
+                sql_type   => $table->field_sql_type('id'),
             },
         ],
     );
@@ -158,7 +159,10 @@ of whether the full list of output names is enumerable.
 
 =item $affinity_or_undef = $projection->affinity($name)
 
-Return known type or affinity metadata for the exact output name.
+=item $sql_type_or_undef = $projection->sql_type($name)
+
+Return known Type, affinity, or concrete SQL-type metadata for the exact output
+name.
 
 =back
 
@@ -225,6 +229,13 @@ sub affinity {
     my ($name) = @_;
     my $record = $self->output($name) or return undef;
     return $record->{affinity};
+}
+
+sub sql_type {
+    my $self   = shift;
+    my ($name) = @_;
+    my $record = $self->output($name) or return undef;
+    return $record->{sql_type};
 }
 
 1;

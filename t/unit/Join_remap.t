@@ -17,7 +17,7 @@ my $foo = DBIx::QuickORM::Schema::Table->new(
     name    => 'foo',
     columns => {
         foo_pid  => $C->new(name => 'foo_pid',  db_name => 'foo_id', order => 1, affinity => 'numeric'),
-        foo_name => $C->new(name => 'foo_name', db_name => 'name',   order => 2, affinity => 'string'),
+        foo_name => $C->new(name => 'foo_name', db_name => 'name',   order => 2, affinity => 'string', sql_type => 'VARCHAR(100)'),
     },
     primary_key => ['foo_pid'],
 );
@@ -72,6 +72,11 @@ subtest field_orm_name => sub {
 
 subtest source_has_aliases => sub {
     ok($join->source_has_aliases, "join over aliased component tables reports aliases");
+};
+
+subtest field_sql_type => sub {
+    is($join->field_sql_type('a.foo_name'),                               'VARCHAR(100)', 'join delegates SQL-type metadata to the owning component');
+    is($join->_projection(['a.foo_name'], undef)->sql_type('a.foo_name'), 'VARCHAR(100)', 'join projection retains SQL-type metadata');
 };
 
 subtest has_field => sub {

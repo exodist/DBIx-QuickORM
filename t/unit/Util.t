@@ -13,6 +13,7 @@ use DBIx::QuickORM::Util qw{
     find_modules
     merge_hash_of_objs
     clone_hash_of_objs
+    is_real_sql_default
     parse_conflate_args
     valid_raw_primary_key
 };
@@ -27,12 +28,35 @@ use DBIx::QuickORM::Util qw{
     sub clone { my ($self, %p)         = @_; t::Obj->new(%$self, cloned => 1, clone_params => {%p}) }
 }
 
+{
+
+    package Local::ConflateSource;
+
+    sub new            { bless {calls => []}, shift }
+    sub field_affinity { my $self = shift; push @{$self->{calls}} => 'affinity'; return 'binary' }
+    sub field_sql_type { my $self = shift; push @{$self->{calls}} => 'sql_type'; return 'BINARY(16)' }
+}
+
 subtest exports => sub {
     can_ok(
         __PACKAGE__,
-        [qw/column_key literal_write_value load_class find_modules merge_hash_of_objs clone_hash_of_objs parse_conflate_args valid_raw_primary_key/],
+        [qw/column_key literal_write_value load_class find_modules merge_hash_of_objs clone_hash_of_objs is_real_sql_default parse_conflate_args valid_raw_primary_key/],
         "requested functions imported",
     );
+};
+
+subtest is_real_sql_default => sub {
+    ok(!is_real_sql_default(undef),    'undef is not a real SQL default');
+    ok(!is_real_sql_default(''),       'an empty string is not a real SQL default');
+    ok(!is_real_sql_default(" \t\n "), 'whitespace is not a real SQL default');
+    ok(!is_real_sql_default('NULL'),   'bare NULL is not a real SQL default');
+    ok(!is_real_sql_default(' null '), 'bare NULL is case-insensitive and trimmed');
+
+    ok(is_real_sql_default(q{'NULL'}),              'quoted NULL is a real SQL default');
+    ok(is_real_sql_default('0'),                    'a numeric literal is a real SQL default');
+    ok(is_real_sql_default('CURRENT_TIMESTAMP'),    'a SQL keyword is a real SQL default');
+    ok(is_real_sql_default('uuid_generate_v4()'),   'a SQL function is a real SQL default');
+    ok(is_real_sql_default(q{json_object('x', 1)}), 'another SQL expression is a real SQL default');
 };
 
 subtest column_key => sub {
@@ -246,10 +270,45 @@ subtest parse_conflate_args => sub {
         is($p->{class}, 'DBIx::QuickORM::Util', "class derived from blessed value");
     };
 
-    subtest affinity_short_circuits => sub {
-        # When affinity is already present, source/dialect/field are ignored.
-        my $p = parse_conflate_args(value => 1, affinity => 'numeric', source => 'X', dialect => 'Y', field => 'z');
-        is($p->{affinity}, 'numeric', "explicit affinity preserved without touching source");
+    subtest storage_metadata_derives_independently => sub {
+        my $source = Local::ConflateSource->new;
+        my $p      = parse_conflate_args(value => 1, affinity => 'numeric', source => $source, dialect => 'Y', field => 'z');
+        is($p->{affinity},   'numeric',    'an explicit defined affinity wins');
+        is($p->{sql_type},   'BINARY(16)', 'missing SQL type still derives independently');
+        is($source->{calls}, ['sql_type'], 'affinity lookup was not needed');
+
+        for my $case ([0 => 'zero'], ['' => 'empty-string']) {
+            my ($explicit, $label) = @$case;
+            $source = Local::ConflateSource->new;
+            $p      = parse_conflate_args(value => 1, affinity => $explicit, source => $source, dialect => 'Y', field => 'z');
+            is($p->{affinity},   $explicit,    "an explicit $label affinity wins");
+            is($p->{sql_type},   'BINARY(16)', "missing SQL type derives with an explicit $label affinity");
+            is($source->{calls}, ['sql_type'], "an explicit $label affinity does not trigger affinity lookup");
+        }
+
+        $source = Local::ConflateSource->new;
+        $p      = parse_conflate_args(value => 1, affinity => undef, sql_type => 'CUSTOM', source => $source, dialect => 'Y', field => 'z');
+        is($p->{affinity},   'binary',     'an explicit undef affinity is missing and derives');
+        is($p->{sql_type},   'CUSTOM',     'an explicit defined SQL type wins');
+        is($source->{calls}, ['affinity'], 'SQL-type lookup was not needed');
+
+        $source = Local::ConflateSource->new;
+        $p      = parse_conflate_args(value => 1, affinity => 'string', sql_type => undef, source => $source, dialect => 'Y', field => 'z');
+        is($p->{sql_type},   'BINARY(16)', 'an explicit undef SQL type is missing and derives');
+        is($source->{calls}, ['sql_type'], 'undefined SQL type triggers source lookup');
+
+        $source = Local::ConflateSource->new;
+        $p      = parse_conflate_args(value => 1, affinity => 'string', sql_type => 'TEXT', source => $source, dialect => 'Y', field => 'z');
+        is($p->{affinity},   'string', 'explicit affinity remains untouched');
+        is($p->{sql_type},   'TEXT',   'explicit SQL type remains untouched');
+        is($source->{calls}, [],       'fully explicit storage metadata does not probe the source');
+
+        $p = parse_conflate_args(value => 1, affinity => 'string', source => 'Local::PartialSource', field => 'z');
+        is($p->{affinity}, 'string', 'a partial source retains an explicit affinity');
+        ok(!exists($p->{sql_type}), 'a source without field_sql_type leaves the concrete SQL type unknown');
+
+        $p = parse_conflate_args(value => 1, affinity => 'string', source => {a => 1}, field => 'z');
+        ok(!exists($p->{sql_type}), 'an unblessed reference source cannot answer a concrete SQL type');
     };
 
     subtest missing_value_croaks => sub {

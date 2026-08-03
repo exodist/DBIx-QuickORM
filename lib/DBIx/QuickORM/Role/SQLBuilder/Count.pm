@@ -49,7 +49,8 @@ trusted-expression hooks through the base producer contract.
 
 Build a count query. C<count_identity>, when present, contains a source,
 optional qualifier, and field list. This implementation supports one identity
-field and croaks for missing or compound identities.
+field and croaks for missing or compound identities. C<group_by> and C<having>
+are not supported by this semantic count operation.
 
 =back
 
@@ -58,6 +59,9 @@ field and croaks for missing or compound identities.
 sub qorm_count {
     my $self   = shift;
     my %params = @_;
+
+    croak "count() with a 'group_by' clause is not currently supported" if defined $params{group_by};
+    croak "count() with a 'having' clause is not currently supported"   if defined $params{having};
 
     my $identity   = delete $params{count_identity};
     my $expression = 'COUNT(*)';

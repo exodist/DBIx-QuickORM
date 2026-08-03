@@ -1,5 +1,21 @@
 {{$NEXT}}
 
+    Type System:
+    - Remove the unused qorm_sql_type and sql() schema hooks; QuickORM does not generate schema DDL.
+    - Preserve concrete SQL declarations through schema, projection, Row, and bind metadata, with strict cross-source storage checks and a Handle escape hatch; affinity and SQL type derive independently, and explicitly defined values win even when falsey.
+    - UUID columns declared with binary/blob storage now use packed 16-byte writes and lookup binds; legacy textual values still inflate but do not match packed predicates.
+    - DateTime types now dispatch DATE, TIME, TIMETZ, and YEAR declarations through subtype-appropriate conversion, preserving TIMETZ offsets when the formatter supports both specialized operations, instead of treating every value as a full datetime.
+
+    Schema:
+    - Declared columns with server-side defaults are now volatile by default unless a Perl default or explicit volatility override applies.
+
+    Query Handles:
+    - Add is_data_only() and is_distinct() Handle predicates for reading query state without cloning.
+
+    Utilities:
+    - Mask values now reject array dereference instead of exposing their private lazy-wrapper slots.
+    - Lazy masks no longer inflate while Carp probes exception context.
+
     CAS:
     - Compare-and-set results now reject invalid affected-row counts consistently without numeric-conversion warnings.
 
@@ -35,6 +51,7 @@
     - Add default_sql_builder configuration; ORM-level instances are isolated per-connection prototypes while direct instances have exact single-connection ownership.
 
     SQL Producer Behavior Changes:
+    - Public producer operations now reject group_by and having instead of silently dropping them; future aggregate support may enable them for SELECT only.
     - Internal is now the default SQL builder; SQLAbstract, SQLAbstractPlus, and LiteralSQL remain explicitly selectable.
     - SQLBuilder roles no longer supply constructors; concrete producers use Object::HashBase or another constructor-bearing base.
     - Remove qorm_where_for_row; builders must render mandatory criteria or reject the operation.

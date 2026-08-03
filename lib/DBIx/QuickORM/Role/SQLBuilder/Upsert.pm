@@ -55,7 +55,7 @@ adapter.
 
 Build an upsert keyed by the source primary key. When the insert contains only
 key fields, the dialect supplies a no-op assignment so RETURNING can still
-produce a row.
+produce a row. C<group_by> and C<having> are rejected at operation entry.
 
 =back
 
@@ -64,6 +64,9 @@ produce a row.
 sub qorm_upsert {
     my $self   = shift;
     my %params = @_;
+
+    croak "upsert() with a 'group_by' clause is not currently supported" if defined $params{group_by};
+    croak "upsert() with a 'having' clause is not currently supported"   if defined $params{having};
 
     my $data      = delete $params{insert} // delete $params{update};
     my $returning = delete $params{returning};

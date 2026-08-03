@@ -123,6 +123,12 @@ Return the exact source object materialized Rows carry. The default is the
 query source itself. Structural read-only sources may override this only when
 their Projection proves that their output is compatible with another source.
 
+=item $sql_type_or_undef = $source->field_sql_type($field)
+
+Concrete SQL declaration metadata for a field. Unlike the required Type and
+affinity probes, the role provides an honest-unknown default returning
+C<undef>, so opaque sources do not have to invent a declaration.
+
 =item $reason = $source->retired_reason
 
 Returns C<undef> for ordinary sources. Connection-local table metadata
@@ -143,6 +149,8 @@ sub is_writable { 1 }
 sub row_source { $_[0] }
 
 sub retired_reason { undef }
+
+sub field_sql_type { undef }
 
 =pod
 

@@ -1,9 +1,8 @@
 # Test origin: AI
 use Test2::V0;
 
-# DuckDB's supports_type must report native names for text and varchar so the
-# documented supports_type('text') // 'TEXT' fallback that type modules rely on
-# resolves to a real native type rather than undef.
+# DuckDB's supports_type contract reports native names for supported logical
+# types rather than returning undef for types the dialect provides.
 
 BEGIN {
     skip_all "DBD::DuckDB is required for these tests"

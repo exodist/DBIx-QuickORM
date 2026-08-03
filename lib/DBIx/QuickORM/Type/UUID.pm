@@ -30,11 +30,16 @@ produces the packed 16-byte form.
 For row assignment, C<qorm_value_type> classifies a UUID string as inflated
 and a packed UUID as raw for binary affinity. Other values remain ambiguous.
 
-C<qorm_affinity> picks C<string> for native C<uuid> types (and by default),
-C<binary> for binary/blob storage. C<qorm_sql_type> uses a native C<uuid>
-type when available, otherwise C<VARCHAR(36)>. When registered for autofill
-this type claims the C<uuid> SQL type and any column whose name contains
-"uuid".
+C<qorm_affinity> picks C<string> for native C<uuid> and textual declarations
+(and by default), and C<binary> for C<BINARY>, C<VARBINARY>, C<BYTE>,
+C<BYTEA>, C<BLOB>, and compact or space-separated C<TINY BLOB>, C<MEDIUM BLOB>,
+and C<LONG BLOB> storage. Binary storage uses packed 16-byte values for both
+writes and lookup binds. Existing hyphenated values in a permissive binary/blob
+column still inflate, but a packed lookup bind does not match that legacy
+textual storage.
+
+When registered for autofill this type claims the C<uuid> SQL type and any
+column whose name contains "uuid".
 
 C<new> returns a fresh v7 UUID string; it is handy as a Perl default for a
 UUID column.
@@ -106,9 +111,10 @@ sub qorm_affinity {
     my $class  = shift;
     my %params = @_;
 
-    if (my $sql_type = $params{sql_type}) {
-        return 'string' if lc($sql_type) eq 'uuid';
-        return 'binary' if $sql_type =~ m/(bin(ary)?|bytea?|blob)/i;
+    if (defined(my $sql_type = $params{sql_type})) {
+        $sql_type =~ s/^\s+|\s+$//g;
+        return 'string' if $sql_type =~ m/^uuid\b/i;
+        return 'binary' if $sql_type =~ m/^(?:binary|varbinary|bytea?|(?:(?:tiny|medium|long)\s*)?blob)\b/i;
     }
 
     if (my $dialect = $params{dialect}) {
@@ -116,19 +122,6 @@ sub qorm_affinity {
     }
 
     return 'string';
-}
-
-sub qorm_sql_type {
-    my $self = shift;
-    my ($dialect) = @_;
-
-    if (my $stype = $dialect->supports_type('uuid')) {
-        return $stype;
-    }
-
-    # Document how to set up binary(16)
-    # Basically use the post_column hook in Autofill
-    return 'VARCHAR(36)';
 }
 
 # looks_like_bin / looks_like_uuid take their argument via pop so they work

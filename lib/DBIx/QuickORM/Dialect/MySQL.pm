@@ -592,6 +592,7 @@ sub build_columns_from_db {
         $col->{db_name}  = $res->{COLUMN_NAME};
         $col->{order}    = $res->{ORDINAL_POSITION};
         $col->{type}     = \"$res->{DATA_TYPE}";
+        $col->{sql_type} = $res->{COLUMN_TYPE} // $res->{DATA_TYPE};
         $col->{nullable} = $self->_col_field_to_bool($res->{IS_NULLABLE});
 
         # EXTRA can carry more than one token (e.g. "auto_increment DEFAULT_GENERATED"),

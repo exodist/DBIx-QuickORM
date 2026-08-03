@@ -919,7 +919,7 @@ sub _value_kind {
     return 'raw' unless defined $value;
     return 'inflated' if blessed $value;
 
-    my $value_kind = $type->qorm_value_type($self->conflate_args($field, $value));
+    my $value_kind = $self->_invoke_type_method($type, 'qorm_value_type', $field, $value);
     croak "Cannot tell whether value for typed field '$field' is raw or inflated; use ->raw_field('$field' => \$value) or ->inflated_field('$field' => \$value) to specify its representation"
         unless defined($value_kind) && ($value_kind eq 'raw' || $value_kind eq 'inflated');
 
@@ -943,11 +943,11 @@ sub _deflate_value {
     my $self = shift;
     my ($field, $value) = @_;
 
-    return $value->qorm_deflate($self->conflate_args($field, $value))
+    return $self->_invoke_type_method($value, 'qorm_deflate', $field, $value)
         if blessed($value) && $value->can('qorm_deflate');
 
     my $type = $self->source->field_type($field) or return $value;
-    return $type->qorm_deflate($self->conflate_args($field, $value));
+    return $self->_invoke_type_method($type, 'qorm_deflate', $field, $value);
 }
 
 sub _pending_inflated_field {
@@ -964,7 +964,7 @@ sub _pending_inflated_field {
 
     my $value = $raw->{$field};
     my $type  = $self->source->field_type($field) or return $value;
-    $value = $type->qorm_inflate($self->conflate_args($field, $value));
+    $value = $self->_invoke_type_method($type, 'qorm_inflate', $field, $value);
 
     $inflated           = $data->{+PENDING_INFLATED} //= {};
     $inflated->{$field} = $value;
@@ -988,7 +988,7 @@ sub _stored_inflated_field {
     my $inflated = $data->{+INFLATED} //= {};
     return $inflated->{$field} if exists $inflated->{$field};
 
-    my $value = $type->qorm_inflate($self->conflate_args($field, $val));
+    my $value = $self->_invoke_type_method($type, 'qorm_inflate', $field, $val);
     $inflated->{$field} = $value;
     return $value;
 }
