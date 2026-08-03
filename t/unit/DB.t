@@ -28,6 +28,32 @@ is($db->dsn,              'dbi:Probe:dbname=catalog', 'database definition deleg
 is($db->dsn,              'dbi:Probe:dbname=catalog', 'constructed DSN is cached');
 is($dialect->{dsn_calls}, 1,                          'cached DSN is constructed once');
 ok($db->cas_count_reliable, 'database definition delegates count reliability with connect attributes');
+is($db->asserted_db_name, 'catalog', 'a direct database definition asserts its resolved real name');
+
+my $aliased = DBIx::QuickORM::DB->new(
+    name    => 'friendly',
+    db_name => 'physical',
+    dialect => $dialect,
+    connect => sub { bless {}, 'Local::DBHandle' },
+);
+is($aliased->name,             'friendly',                  'the database definition keeps its configuration alias');
+is($aliased->db_name,          'physical',                  'the database definition keeps its asserted real name');
+is($aliased->asserted_db_name, 'physical',                  'the real name is the connection assertion');
+is($aliased->dsn,              'dbi:Probe:dbname=physical', 'DSN construction uses the real name, not the alias');
+
+for my $invalid (undef, '', [], {}) {
+    like(
+        dies {
+            DBIx::QuickORM::DB->new(
+                db_name => $invalid,
+                dialect => $dialect,
+                connect => sub { bless {}, 'Local::DBHandle' },
+            );
+        },
+        qr/The 'db_name' attribute must be a defined, nonempty, non-reference string/,
+        'a direct database definition rejects an invalid real name',
+    );
+}
 
 my $hooks = $db->on_connect;
 push @$hooks => 'changed';

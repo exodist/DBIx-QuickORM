@@ -6,7 +6,7 @@ our $VERSION = '0.000029';
 
 use Carp qw/croak/;
 use Scalar::Util qw/blessed/;
-use DBIx::QuickORM::Util qw/column_key load_class/;
+use DBIx::QuickORM::Util qw/column_key load_class stringify_safely/;
 use DBIx::QuickORM::Affinity qw/affinity_from_type/;
 
 use DBI();
@@ -634,12 +634,57 @@ sub build_columns_from_db {
 
 =over 4
 
+=item $selected = $dialect->_assert_database_selection($real_name)
+
+Read C<DATABASE()> and croak when it differs from an asserted real database
+name. If no database is selected, safely quote and select the assertion with
+C<USE>, then verify the result. A handle with neither a selection nor an
+assertion is rejected. Comparison is exact, so C<db_name> must use the spelling
+returned by C<DATABASE()>; MySQL may normalize database-name case.
+
 =item $vendor_or_undef = $dialect->_vendor_from_string($val)
 
 Maps a server version/comment string to a vendor name, or undef when the
 string (possibly undefined) names no known vendor.
 
 =cut
+
+my $DATABASE_NAME_CASE_HINT = 'MySQL may normalize database-name case; set db_name to the spelling returned by DATABASE().';
+
+sub _assert_database_selection {
+    my $self        = shift;
+    my ($real_name) = @_;
+    my $dbh         = $self->dbh;
+
+    my ($selected) = $dbh->selectrow_array('SELECT DATABASE()');
+    if (defined($selected) && length($selected)) {
+        croak "MySQL selected database '$selected' does not match asserted db_name '$real_name'. $DATABASE_NAME_CASE_HINT"
+            if defined($real_name) && $selected ne $real_name;
+        return $selected;
+    }
+
+    croak "MySQL has no selected database and no asserted db_name was provided"
+        unless defined $real_name;
+
+    my ($error) = $self->_screen_dbi_call(
+        $dbh,
+        sub {
+            my $quoted = $dbh->quote_identifier($real_name);
+            return $dbh->do("USE $quoted");
+        },
+        'the driver returned no result',
+    );
+    croak "Could not select asserted MySQL database '$real_name': " . stringify_safely($error)
+        if defined $error;
+
+    ($selected) = $dbh->selectrow_array('SELECT DATABASE()');
+    croak "MySQL did not select asserted db_name '$real_name'"
+        if !defined($selected) || !length($selected);
+    croak "MySQL selected database '$selected' after USE, not asserted db_name '$real_name'. $DATABASE_NAME_CASE_HINT"
+        unless $selected eq $real_name;
+
+    return $selected;
+}
 
 sub _vendor_from_string {
     my $self = shift;

@@ -51,9 +51,66 @@ subtest connect_callback_probe => sub {
     );
 
     isa_ok($con->dialect, ['DBIx::QuickORM::Dialect::SQLite'], "dialect detected by probing the connect handle");
+    is($con->orm->db->db_name,          $file, 'the callback probe detects the real name from the handle');
+    is($con->orm->db->asserted_db_name, $file, 'a detected callback name becomes a physical database assertion');
     my ($row) = $con->handle('users')->all;
     ok($row, "fetched a row through a connect-callback quick connection");
     is($row->field('name'), 'bob', "column value via connect-callback path");
+};
+
+subtest database_name_contract => sub {
+    my $scalar = DBIx::QuickORM->quick(
+        credentials => {dsn => $dsn},
+        db_name     => $file,
+    );
+    is($scalar->orm->db->db_name,          $file, 'a scalar db_name is the asserted real name');
+    is($scalar->orm->db->name,             $file, 'a scalar db_name is also the default configuration identity');
+    is($scalar->orm->db->asserted_db_name, $file, 'a scalar db_name produces a physical assertion');
+
+    my $names  = [$file, 'friendly'];
+    my $paired = DBIx::QuickORM->quick(
+        credentials => {dsn => $dsn},
+        db_name     => $names,
+    );
+    $names->[0] = 'changed_real';
+    $names->[1] = 'changed_alias';
+    is($paired->orm->db->db_name,          $file,      'the pair stores its real name independently of caller storage');
+    is($paired->orm->db->name,             'friendly', 'the pair stores its alias independently of caller storage');
+    is($paired->orm->db->asserted_db_name, $file,      'the pair asserts only its real name');
+    is($paired->handle('users')->count,    2,          'the alias does not change the physical connection target');
+
+    my @invalid = (
+        undef,
+        '',
+        [],
+        [$file],
+        [$file,  'friendly', 'extra'],
+        [undef,  'friendly'],
+        ['',     'friendly'],
+        [$file,  undef],
+        [$file,  ''],
+        [\$file, 'friendly'],
+        [$file,  {}],
+        {},
+    );
+    for my $invalid (@invalid) {
+        like(
+            dies {
+                DBIx::QuickORM->quick(
+                    credentials => {dsn => $dsn},
+                    db_name     => $invalid,
+                );
+            },
+            qr/quick\(\) 'db_name'/,
+            'invalid db_name shape is rejected before connection construction',
+        );
+    }
+
+    my $zero = DBIx::QuickORM->quick(
+        credentials => {dsn => $dsn},
+        db_name     => '0',
+    );
+    is($zero->orm->db->asserted_db_name, '0', "the nonempty falsey string '0' is a valid asserted name");
 };
 
 subtest explicit_dialect => sub {

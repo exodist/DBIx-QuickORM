@@ -535,6 +535,8 @@ Returns a completely new and independent C<$dbh> connected to the database.
 The caller owns and must disconnect it. It is not registered with this
 Connection and receives no connect, disconnect, or query hooks. ORM-managed
 aside and fork queries use separate private paths which retain those hooks.
+Before return, a hook-free dialect clone verifies or selects the asserted real
+database exactly as it does for Connection-owned handles.
 
 =item @names = $con->volatile_free_tables
 
@@ -545,7 +547,31 @@ written values can be trusted without a re-read. Delegates to the schema.
 
 sub db                 { $_[0]->{+ORM}->db }
 sub cas_count_reliable { $_[0]->db->cas_count_reliable }
-sub aside_dbh          { $_[0]->db->new_dbh }
+
+sub aside_dbh {
+    my $self = shift;
+    my $dbh  = $self->db->new_dbh;
+
+    my ($ok, $error);
+    {
+        local $@;
+        $ok = eval {
+            my $dialect =
+                  $self->{+DIALECT}
+                ? $self->{+DIALECT}->clone_for_dbh($dbh)
+                : $self->db->dialect->new(dbh => $dbh, db_name => $self->db->db_name);
+            $self->_assert_database_selection($dialect);
+            1;
+        };
+        $error = $@;
+    }
+    unless ($ok) {
+        $self->_cleanup_failed_dbh($dbh, 'aside');
+        die $error;
+    }
+
+    return $dbh;
+}
 
 # The sorted names of tables that have no volatile columns (see the volatile
 # column marker) -- the tables whose written values can be trusted as-is.
@@ -2074,6 +2100,11 @@ the primary handle and connect hooks are ready.
 Create a DBI handle, establish or reuse the dialect as appropriate, and run
 ordered connect hooks. A hook failure closes the unusable handle and rethrows.
 
+=item $selected_or_undef = $con->_assert_database_selection($dialect)
+
+Apply the DB definition's real-name assertion to a primary or private dialect
+before application connect hooks and schema introspection can use its handle.
+
 =item $con->_release_primary_epoch
 
 Release the primary handle and advance the Row epoch even when one operation
@@ -2288,6 +2319,7 @@ sub _establish_primary_dbh {
             # Dialect construction performs all required internal setup before
             # application connect hooks see this handle.
             $self->{+DIALECT} = $self->_build_dialect;
+            $self->_assert_database_selection($self->{+DIALECT});
             run_connect_hooks($self->{+ON_CONNECT}, $dbh, $self->_hook_context($purpose));
             1;
         };
@@ -2316,6 +2348,7 @@ sub _establish_private_dbh {
         local $@;
         $ok = eval {
             my $dialect = $dialect_source->clone_for_dbh($dbh);
+            $self->_assert_database_selection($dialect);
             run_connect_hooks($self->{+ON_CONNECT}, $dbh, $self->_hook_context($purpose, $dialect));
             1;
         };
@@ -2327,6 +2360,13 @@ sub _establish_private_dbh {
     }
     $self->{+PRIVATE_DIALECT_SOURCES}->{refaddr($dbh)} = $dialect_source;
     return $dbh;
+}
+
+sub _assert_database_selection {
+    my $self = shift;
+    my ($dialect) = @_;
+
+    return $dialect->_assert_database_selection($self->{+ORM}->db->asserted_db_name);
 }
 
 sub _cleanup_failed_dbh {

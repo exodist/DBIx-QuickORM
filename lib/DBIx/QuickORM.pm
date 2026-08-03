@@ -227,8 +227,9 @@ sub quick {
     my $handle_class     = delete $params{handle_class};
     my $connection_class = delete $params{connection_class};
     my $iterator_class   = delete $params{iterator_class};
-    my %runtime_plugins  = $class->_quick_runtime_plugins(\%params);
-    my %hooks            = $class->_quick_hooks(\%params);
+    my ($db_name_set, $db_name_spec) = (exists($params{db_name}), delete($params{db_name}));
+    my %runtime_plugins = $class->_quick_runtime_plugins(\%params);
+    my %hooks           = $class->_quick_hooks(\%params);
     my ($only_tables_set, $only_tables)       = (exists($params{only_tables}), delete($params{only_tables}));
     my ($autoload_links_set, $autoload_links) = (exists($params{autoload_links}), delete($params{autoload_links}));
     my ($debug_set, $debug)                   = (exists($params{debug}), delete($params{debug}));
@@ -245,9 +246,20 @@ sub quick {
     croak "'no_volatile' must be a true scalar (every table) or an arrayref of table names"
         if defined($no_volatile) && ref($no_volatile) && ref($no_volatile) ne 'ARRAY';
 
-    my ($dialect_class, $db_name) = $class->_quick_detect($dialect, $creds, $connect);
+    my ($real_db_name,  $db_alias)         = $class->_quick_database_names($db_name_set, $db_name_spec);
+    my ($dialect_class, $detected_db_name) = $class->_quick_detect($dialect, $creds, $connect);
+    my $db_name_asserted = 1;
+    unless ($db_name_set) {
+        if (defined($detected_db_name) && length($detected_db_name)) {
+            $real_db_name = $db_alias = $detected_db_name;
+        }
+        else {
+            $real_db_name     = $db_alias = 'quickorm';
+            $db_name_asserted = 0;
+        }
+    }
 
-    my $db = $class->_quick_db($dialect_class, $db_name, $creds, $connect);
+    my $db = $class->_quick_db($dialect_class, $real_db_name, $db_alias, $db_name_asserted, $creds, $connect);
 
     my ($type_map, $affinities) = $class->_quick_types($types);
 
@@ -293,6 +305,12 @@ Load and register the requested quick-interface column types.
 
 Build the database definition from the validated quick-interface connection
 parameters.
+
+=item ($real_name, $alias) = $class->_quick_database_names($set, $spec)
+
+Validate and copy an explicit Quick database-name scalar or exact
+C<[REAL, ALIAS]> pair. Returns no names when C<db_name> was omitted so driver
+detection can supply them.
 
 =item %classes = $class->_quick_classes(...)
 
@@ -342,10 +360,15 @@ sub _quick_types {
 
 sub _quick_db {
     my $class = shift;
-    my ($dialect, $db_name, $creds, $connect) = @_;
+    my ($dialect, $db_name, $db_alias, $db_name_asserted, $creds, $connect) = @_;
 
     require DBIx::QuickORM::DB;
-    my %params = (dialect => $dialect, db_name => $db_name);
+    my %params = (
+        dialect           => $dialect,
+        db_name           => $db_name,
+        name              => $db_alias,
+        _db_name_asserted => $db_name_asserted,
+    );
     if ($creds) {
         if (my @bad = grep { $_ !~ /^(?:dsn|user|pass|attrs|dbd)$/ } keys %$creds) {
             croak "Unknown credentials key(s): " . join(', ' => sort @bad) . " (valid: dsn, user, pass, attrs, dbd)";
@@ -360,6 +383,33 @@ sub _quick_db {
         $params{connect} = $connect;
     }
     return DBIx::QuickORM::DB->new(%params);
+}
+
+sub _quick_database_names {
+    my $class = shift;
+    my ($set, $spec) = @_;
+
+    return unless $set;
+
+    if (!ref($spec)) {
+        croak "quick() 'db_name' must be a defined, nonempty string or an exact [REAL, ALIAS] pair"
+            if !defined($spec) || !length($spec);
+        return ($spec, $spec);
+    }
+
+    croak "quick() 'db_name' must be a defined, nonempty string or an exact [REAL, ALIAS] pair"
+        unless ref($spec) eq 'ARRAY' && @$spec == 2;
+
+    my ($real, $alias) = @$spec;
+    croak "quick() 'db_name' [REAL, ALIAS] entries must be defined, nonempty, non-reference strings"
+        if !defined($real)
+        || ref($real)
+        || !length($real)
+        || !defined($alias)
+        || ref($alias)
+        || !length($alias);
+
+    return ($real, $alias);
 }
 
 sub _quick_classes {
@@ -544,9 +594,7 @@ sub _quick_detect {
         $dialect = load_class($dialect_name, 'DBIx::QuickORM::Dialect') // croak "Could not load dialect '$dialect_name': $@";
     }
 
-    my $db_name = $class->_quick_dbname($name_source) // 'quickorm';
-
-    return ($dialect, $db_name);
+    return ($dialect, $class->_quick_dbname($name_source));
 }
 
 sub _quick_dbname {
@@ -2105,6 +2153,28 @@ The rest of this document is the reference for those DSL functions: what each
 one does and how they nest. It is intentionally function-focused rather than
 an end-to-end guide - for that, start with the manual.
 
+=head1 QUICK CLASS METHOD
+
+=over 4
+
+=item C<< my $connection = DBIx::QuickORM->quick(%params) >>
+
+Build an anonymous autofilled ORM and return its live Connection. Supply
+exactly one of C<credentials> or a C<connect> callback. C<db_name> may be the
+asserted real database name or an exact C<[REAL, ALIAS]> pair; the alias is
+configuration and diagnostic identity only. PostgreSQL and MySQL-family
+Connections verify that every primary, reconnect, managed aside/fork, and
+public C<aside_dbh> handle selects C<REAL> before hooks or introspection.
+
+When C<db_name> is omitted, Quick uses a usable name detected from the DSN or
+probe handle as the assertion. Its C<quickorm> fallback is synthetic and never
+causes MySQL to issue C<USE quickorm>; an unselected MySQL handle therefore
+needs an explicit real name. MySQL comparison is exact: use the spelling
+returned by C<DATABASE()> because the server may normalize database-name case.
+The assertion has no opt-out, including for proxied or pooled sessions.
+
+=back
+
 =head1 ORM BUILDER EXPORTS
 
 You get all these when using DBIx::QuickORM.
@@ -2672,6 +2742,11 @@ orm from its actual name on the server:
     db theapp => sub {    # Name in the orm
         db_name 'myapp'    # Actual name on the server;
     };
+
+At database scope C<db_name> is an assertion, not a label: a selected
+PostgreSQL or MySQL-family database must match it. MySQL may select it when a
+new handle has no database selected. Use the C<db> builder's name as the ORM
+alias.
 
 It works the same way for an individual column, letting the ORM use one name
 for a column while the database uses another:

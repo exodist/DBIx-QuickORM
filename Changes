@@ -3,6 +3,9 @@
     Schema Introspection:
     - PostgreSQL and MySQL-family catalog introspection now derives database scope from each live handle, keeping direct dialect introspection aligned with its actual connection.
 
+    Connection Lifecycle:
+    - PostgreSQL and MySQL connections now enforce db_name as the selected real database across primary, reconnect, aside, and fork handles; quick() accepts REAL or [REAL, ALIAS].
+
     CAS:
     - Compare-and-set results now reject invalid affected-row counts consistently without numeric-conversion warnings.
 

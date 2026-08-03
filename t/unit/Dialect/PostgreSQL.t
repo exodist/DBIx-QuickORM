@@ -19,6 +19,23 @@ require DBIx::QuickORM::Dialect::PostgreSQL;
 
 {
 
+    package Local::PostgreSQLSelectionHandle;
+
+    sub new {
+        my ($class, $selected) = @_;
+        return bless {selected => $selected, probes => 0}, $class;
+    }
+
+    sub selectrow_array {
+        my ($self, $sql) = @_;
+        die "unexpected selection probe '$sql'\n" unless $sql eq 'SELECT current_database()';
+        $self->{probes}++;
+        return $self->{selected};
+    }
+}
+
+{
+
     package Local::PostgreSQLHandle;
 
     sub new { bless {calls => []}, shift }
@@ -80,6 +97,36 @@ subtest specialization_and_async => sub {
     is($dialect->async_ready,               'query ready',                     'readiness delegates to the database handle');
     is($dialect->async_result(sth => $sth), 'query result',                    'result collection delegates to the statement');
     is($dialect->async_cancel,              'query canceled',                  'cancellation delegates to the database handle');
+};
+
+subtest selected_database_assertion => sub {
+    my $matching_dbh = Local::PostgreSQLSelectionHandle->new('quickdb');
+    my $matching     = DBIx::QuickORM::Dialect::PostgreSQL->new(
+        dbh     => $matching_dbh,
+        db_name => 'quickdb',
+    );
+    is($matching->_assert_database_selection('quickdb'), 'quickdb', 'the matching selected database is accepted');
+    is($matching_dbh->{probes},                          1,         'the live selection is probed exactly once');
+
+    my $mismatch = DBIx::QuickORM::Dialect::PostgreSQL->new(
+        dbh     => Local::PostgreSQLSelectionHandle->new('otherdb'),
+        db_name => 'quickdb',
+    );
+    like(
+        dies { $mismatch->_assert_database_selection('quickdb') },
+        qr/selected database 'otherdb'.*asserted db_name 'quickdb'/,
+        'a different selected PostgreSQL database is rejected',
+    );
+
+    my $undetermined = DBIx::QuickORM::Dialect::PostgreSQL->new(
+        dbh     => Local::PostgreSQLSelectionHandle->new(undef),
+        db_name => 'quickdb',
+    );
+    like(
+        dies { $undetermined->_assert_database_selection('quickdb') },
+        qr/did not report a selected database/,
+        'an undetermined PostgreSQL selection is rejected clearly',
+    );
 };
 
 subtest native_types_and_json => sub {
