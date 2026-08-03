@@ -77,6 +77,18 @@ auto inflate/deflate matching columns. See L<DBIx::QuickORM::Manual::Types>.
 
 Force a specific dialect instead of detecting it from the DSN/driver.
 
+=item db_name => $real_name
+
+=item db_name => [$real_name, $alias]
+
+Assert the real database every PostgreSQL or MySQL-family handle must select.
+The optional alias is configuration and diagnostic identity only; it is not
+used in a DSN, C<USE>, catalog predicate, or generated statement. If omitted,
+a usable database name detected from the DSN or callback probe becomes the
+assertion. An unselected MySQL connection needs an explicit real name. MySQL
+comparison is exact, so use the spelling returned by C<DATABASE()>; the server
+may normalize database-name case. The assertion has no proxy/pooler opt-out.
+
 =item default_sql_builder => $builder
 
 Select the connection's default SQL producer by short class name, full class

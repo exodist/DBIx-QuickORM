@@ -9,7 +9,7 @@ use Cpanel::JSON::XS();
 
 our $VERSION = '0.000029';
 
-use DBIx::QuickORM::Util qw/is_real_sql_default load_class screen_dbi_result stringify_safely warn_safely/;
+use DBIx::QuickORM::Util qw/is_real_sql_default load_class screen_dbi_result stringify_safely validate_declared_name warn_safely/;
 use DBIx::QuickORM::Util::DBError qw/db_error_category/;
 
 use DBIx::QuickORM::Schema;
@@ -69,7 +69,7 @@ The live C<DBI> database handle.
 
 =item db_name
 
-Name of the database this dialect is connected to.
+Asserted real name of the database this dialect is expected to use.
 
 =back
 
@@ -429,15 +429,16 @@ sub in_txn {
 
 =item $dialect->init
 
-Validates that C<dbh> and C<db_name> were provided.
+Validates that C<dbh> is present and C<db_name> is a defined, nonempty,
+non-reference string.
 
 =cut
 
 sub init {
     my $self = shift;
 
-    croak "A 'dbh' is required"     unless $self->{+DBH};
-    croak "A 'db_name' is required" unless $self->{+DB_NAME};
+    croak "A 'dbh' is required" unless $self->{+DBH};
+    validate_declared_name($self->{+DB_NAME}, 'db_name');
 }
 
 =pod
@@ -821,6 +822,12 @@ Invoke exactly one method on a supplied DBI handle while preserving caller
 context. A plain failure is promoted using immediately captured driver
 metadata; a reference failure is rethrown unchanged.
 
+=item $selected_or_undef = $dialect->_assert_database_selection($real_name)
+
+Verify that the live handle selects the asserted real database before hooks or
+introspection. The base implementation is a no-op for engines without a
+specialized selection contract.
+
 =item $dialect->_record_failed_call_rollback($connection, $dbh, $operation)
 
 Records rollback provenance when a dialect can prove that a failed ordinary
@@ -857,6 +864,8 @@ Encode normalized string/index steps as a SQL/JSON path string.
 =cut
 
 my $JSON_PATH_ENCODER = Cpanel::JSON::XS->new->allow_nonref(1);
+
+sub _assert_database_selection { return }
 
 sub _json_path_step {
     my $self = shift;

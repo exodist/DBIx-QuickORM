@@ -342,7 +342,8 @@ metadata reaches a `DB` through the frame copy a nested `db` performs.
   `DBIx::QuickORM::Dialect::`), `connect` (coderef), `attributes`, `creds`
   (coderef returning a credentials hash; keys are required by defined-ness,
   so a `'0'` user and an empty password are valid), `dsn`, `host`/`hostname`, `port`,
-  `socket`, `user`/`username`, `pass`/`password`, `db_name`. `db` supports
+  `socket`, `user`/`username`, `pass`/`password`, `db_name` (the asserted real
+  database name; the `db` frame's own name is its alias). `db` supports
   dotted `server.db` lookup and `db 'name:variant'` (selecting a variant
   while binding a db to an orm croaks). A `server` is a settings container
   for the `db` definitions nested inside it, not a compilable object, so it
@@ -391,10 +392,19 @@ from the driver prefix, or detected by probing the connect callback once
 and disconnecting — detection probes run no hooks); `auto_types`;
 `default_sql_builder`; `handle_class`, `connection_class`,
 `iterator_class`; the four `*_plugins` lists; the three hook lists;
-`only_tables`; `autoload_links`; `debug`; `no_volatile` (all tables or a
+`only_tables`; `autoload_links`; `debug`; `db_name` (a real-name scalar or an
+exact `[REAL, ALIAS]` pair of defined non-reference nonempty strings, copied
+out of caller storage); `no_volatile` (all tables or a
 list); `dedup`/`cache` (cache without dedup croaks; `cache` defaults to
 `dedup`); and `autorow` (false, `1` for a generated namespace, or a
 class-name prefix). Unknown parameters croak.
+
+The Quick scalar and the pair's first element are the asserted real database;
+the pair's second element is configuration/diagnostic identity only. When the
+parameter is omitted, a usable name parsed from the DSN or probe handle becomes
+the assertion. The existing `quickorm` fallback remains only a synthetic
+identity when no usable name is detectable; it is never permission to select a
+physical database.
 
 Quick autorow synthesizes per-table row classes (camel-casing physical
 names); a genuinely broken existing base or per-table class rethrows its
@@ -437,7 +447,9 @@ defaults; `debug`; and the lazily created, cached primary `connection`.
 `DBIx::QuickORM::DB` is connection configuration, not a live handle. It
 requires a dialect (a Dialect *class*), holds DSN or host/port/socket plus
 user/pass credentials or a `connect`/`creds` callback, DBI attributes, and
-the three ordered hook lists. `host` and `socket` are mutually exclusive.
+the three ordered hook lists. Its `name` is the configuration alias and its
+defined non-reference nonempty `db_name` is the asserted real target,
+defaulting from `name`. `host` and `socket` are mutually exclusive.
 
 Default DBI attributes enable `RaiseError`, `AutoCommit`, and
 `AutoInactiveDestroy`, while `PrintError` defaults off. They merge under
@@ -453,8 +465,14 @@ callback must set it itself. Only after that check does `new_dbh` copy every
 configured defined attribute onto callback-produced handles, so the remaining
 error/commit semantics hold on both paths — a callback does not bypass the
 attribute contract. `new_dbh` returns a raw handle; no lifecycle hooks have
-run on it, and the `DB` retains nothing. DB-level hooks run before ORM-level
-hooks.
+run on it, no live-database assertion has been applied, and the `DB` retains
+nothing. Assertion belongs to the Connection because only it owns the dialect
+and knows whether Quick supplied a synthetic name. DB-level hooks run before
+ORM-level hooks.
+
+The `_db_name_asserted` DB slot is reserved internal Quick provenance. It is
+not a supported constructor parameter or an assertion opt-out; callers express
+the physical target only through `db_name`.
 
 ## 5. Connection lifecycle
 
@@ -465,9 +483,10 @@ hooks.
 1. Resolve the plugin factory and `debug` policy; build the effective
    ordered hook lists (§5.6).
 2. Establish the primary handle: `new_dbh`, then construct the dialect
-   (which performs all required session setup), then run the ordered
-   `on_connect` hooks with a context of dialect/db/purpose/pid. On failure
-   the handle is best-effort disconnected and the error rethrown.
+   (which performs all required session setup), assert/establish its live
+   database selection (Section 6.2), then run the ordered `on_connect` hooks with a
+   context of dialect/db/purpose/pid. On failure the handle is best-effort
+   disconnected and the error rethrown.
 3. Initialize connected state: fresh aside/fork registries; the default
    Handle and Iterator classes (connection parameter, else ORM default,
    else native class — each passed through `factory->configured_class`, the
@@ -536,6 +555,9 @@ handle always ends its Row epoch, even when a disconnect hook or driver
 teardown fails. Any in-progress native async query is abandoned (it ran on
 the dead handle).
 
+Replacement-handle establishment includes the same selected-database
+assertion as initial construction, before reconnect hooks or schema cleanup.
+
 If any step of the transition fails — including a failure whose exception
 object overloads boolean false — the Connection is **quarantined**: it
 retains the primary error, releases any replacement handle (warn-safe on
@@ -563,7 +585,10 @@ on rebind.
   caller owns it and must disconnect it.** It is not registered with the
   Connection and receives no connect, disconnect, or query hooks. This is
   deliberately different from ORM-managed aside execution (§16.3), which is
-  owned and retains lifecycle hooks and parent-side observation.
+  owned and retains lifecycle hooks and parent-side observation. It does use a
+  hook-free dialect clone to apply the same selected-database assertion before
+  return; failure closes the unusable handle. Calling `DB->new_dbh` directly
+  remains the lower-level raw escape and applies no assertion.
 
 ### 5.6 Ordered lifecycle and query hooks
 
@@ -578,7 +603,8 @@ Runtime `P()` composition never alters hook lists.
 
 - `on_connect` — runs for every Connection-owned database handle (primary,
   reconnect-replacement, aside-private, fork-child) after its DBI
-  attributes are applied. A primary or replacement handle also has its
+  attributes and selected-database assertion are applied. A primary or
+  replacement handle also has its
   dialect built, and therefore its dialect session setup performed, before
   hooks see it. A private aside or fork-child handle runs no per-handle
   dialect setup; its hook context instead carries a hook-scoped shallow
@@ -670,6 +696,7 @@ dead handle. The `DB` holds the dialect **class**; the Connection holds the
 | Transactions | `start_txn`, `commit_txn`, `rollback_txn`, `reconcile_ended_txn`, `create_savepoint`, `commit_savepoint`, `rollback_savepoint`, `in_txn`. |
 | Async | `async_prepare_args`, `async_ready`, `async_result`, `async_cancel`. |
 | Errors | `error_category`, `db_exception`, `throw_db_exception`, and the single-call boundary `_dbi_call` (§18.3). |
+| Live database | `_assert_database_selection`, specialized by PostgreSQL and the MySQL family. |
 | Introspection | `build_schema_from_db` (full build), `table_catalog_from_db` (relation names plus build facts: at least `{db_name, type, is_temp}`, where `type` is the normalized `'table'`/`'view'` vocabulary), `build_table_subset_from_db` (replays the normal table-construction path over a caller-selected catalog subset — restricted loading never builds a second parallel schema), table/column/key/index builders, `triggers_for_table`, `column_is_volatile_by_metadata`, affinity resolution, `clear_schema_cache` (drops only memoized introspection facts). |
 
 Every dialect's relation catalog speaks one **normalized relation-type
@@ -722,6 +749,35 @@ its `init` probes the server (`@@version_comment`, `version()`,
 `SHOW VARIABLES`) and **reblesses** itself into the matching
 `MySQL::MariaDB`/`Percona`/`Community` subclass, re-running `init` for
 validation; an unresolvable vendor warns and runs as base `MySQL`.
+
+Before any application connect hook or schema introspection, PostgreSQL reads
+`current_database()` and croaks if it differs from the asserted real
+`db_name`. It cannot switch databases in-place. The MySQL family reads
+`DATABASE()`: a different selection croaks; a NULL selection requires an
+asserted real name, executes an identifier-quoted `USE`, and re-reads
+`DATABASE()` to verify the result. The rule is applied to initial primary,
+reconnect replacement, managed aside/fork, and public `aside_dbh` handles.
+Private handles validate through their dialect clone without rerunning dialect
+session setup. A synthetic Quick name is passed as no assertion, so it can
+never become `USE quickorm`.
+
+MySQL-family comparison is exact. The configured `db_name` must use the
+spelling returned by `DATABASE()` because the server may normalize
+database-name case. Selection assertion is unconditional and has no supported
+opt-out, including for proxy or pooler sessions; those sessions must expose the
+configured real database.
+
+After validation, PostgreSQL `information_schema` catalog predicates use
+`current_database()` and MySQL-family predicates use `DATABASE()`; configured
+names are not bound into those predicates. Generated DML does not database-
+qualify table names, so it always targets the live selection. The assertion
+and live-scoped predicates therefore keep introspection and DML aligned on the
+same physical database instead of allowing metadata from one database to
+describe writes sent to another.
+
+Live-scoped predicates are also defense in depth for callers constructing a
+Dialect directly without a Connection: introspection still follows the
+Dialect's actual handle rather than trusting separate configured identity.
 
 ### 6.3 Flavor notes
 

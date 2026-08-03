@@ -6,6 +6,7 @@ our $VERSION = '0.000029';
 
 use Carp qw/croak/;
 use Scalar::Util qw/blessed/;
+use DBIx::QuickORM::Util qw/validate_declared_name/;
 use DBIx::QuickORM::Util::Hooks qw/normalize_hook_list/;
 
 use Object::HashBase qw{
@@ -26,6 +27,7 @@ use Object::HashBase qw{
     +on_connect
     +on_disconnect
     +on_query
+    +_db_name_asserted
 };
 
 =pod
@@ -42,12 +44,14 @@ Holds the parameters needed to reach one database: dialect, connection
 coordinates (DSN or host/port/socket plus user/pass), DBI attributes, and an
 optional C<connect> callback. It builds DBI handles on demand, either by
 invoking the callback or by calling C<< DBI->connect >> with the resolved
-DSN.
+DSN. Its C<name> is configuration identity; C<db_name> is the asserted real
+database target.
 
 =head1 SYNOPSIS
 
     my $db = DBIx::QuickORM::DB->new(
         dialect => $dialect,
+        db_name => 'myapp',
         host    => 'localhost',
         user    => 'someuser',
         pass    => 'secret',
@@ -78,7 +82,9 @@ at construction.
 
 =item db_name
 
-The database (schema) name. Falls back to C<name> when not set.
+The asserted real database name. Falls back to the database definition's
+C<name> when not set. A Connection verifies this assertion on engines which
+can report their selected database.
 
 =item dsn
 
@@ -125,6 +131,13 @@ each database handle it owns.
 Ordered query-observer coderefs inherited by Connections using this database.
 These configured hooks are separate from runtime C<P()> Mixin composition.
 
+=item _db_name_asserted
+
+Reserved internal Quick provenance flag distinguishing a detected/asserted
+physical database name from the synthetic C<quickorm> fallback. It is not a
+supported constructor parameter; callers configure the assertion through
+C<db_name>.
+
 =back
 
 =head1 PUBLIC METHODS
@@ -133,7 +146,16 @@ These configured hooks are separate from runtime C<P()> Mixin composition.
 
 =item $name = $db->db_name
 
-The database name, defaulting to C<name> when C<db_name> is unset.
+The asserted real database name, defaulting to C<name> when C<db_name> is
+unset.
+
+=item $name_or_undef = $db->asserted_db_name
+
+The real database name the Connection must verify, or C<undef> only for a
+Quick definition whose connection source did not expose a usable physical
+name and whose caller supplied no C<db_name>. This distinction prevents the
+Quick interface's synthetic diagnostic name from selecting a physical
+database.
 
 =item $list = $db->on_connect
 
@@ -147,6 +169,8 @@ cannot change what later Connections inherit.
 =cut
 
 sub db_name { $_[0]->{+DB_NAME} // $_[0]->{+NAME} }
+
+sub asserted_db_name { $_[0]->{+_DB_NAME_ASSERTED} ? $_[0]->db_name : undef }
 
 sub on_connect    { [@{$_[0]->{+ON_CONNECT}    // []}] }
 sub on_disconnect { [@{$_[0]->{+ON_DISCONNECT} // []}] }
@@ -165,6 +189,11 @@ sub init {
     my $self = shift;
 
     croak "'dialect' is a required attribute" unless $self->{+DIALECT};
+
+    my $db_name = $self->db_name;
+    validate_declared_name($db_name, 'db_name');
+    $self->{+_DB_NAME_ASSERTED} //= 1;
+    $self->{+_DB_NAME_ASSERTED} = $self->{+_DB_NAME_ASSERTED} ? 1 : 0;
 
     delete $self->{+NAME} unless defined $self->{+NAME};
 
@@ -230,7 +259,9 @@ Connection has built its dialect and so performed the dialect's session setup,
 while private aside and fork-child handles run no per-handle dialect setup but
 their hook context carries a hook-scoped dialect clone bound to that handle.
 Dialect-detection probes and C<< $con->aside_dbh >> handles run no hooks at
-all.
+all. Real-database selection and verification are likewise Connection
+responsibilities: C<new_dbh> remains raw because it does not own a Connection
+lifecycle or know whether a Quick name is synthetic.
 
 =back
 

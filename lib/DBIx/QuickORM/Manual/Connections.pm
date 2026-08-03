@@ -133,10 +133,12 @@ C<on_disconnect>, and C<on_query> entries:
 Database entries run before ORM entries. Connect and disconnect lists accept
 SQL strings or coderefs; query lists accept coderefs only. Connect coderefs
 receive C<($dbh, $context)>, after dialect setup on a primary or replacement
-handle. Private aside and fork-child handles run no per-handle dialect setup;
-their context instead carries a hook-scoped dialect clone bound to the supplied
-C<$dbh>. Disconnect hooks run before a live handle is closed; failures warn and
-do not prevent later hooks or the disconnect.
+handle and after its asserted real database has been verified. Private aside
+and fork-child handles run no per-handle dialect setup; their context instead
+carries a hook-scoped dialect clone bound to the supplied C<$dbh>, whose
+database selection is verified before the hook. Disconnect hooks run before a
+live handle is closed; failures warn and do not prevent later hooks or the
+disconnect.
 
 During C<reconnect>, the Connection is deliberately unavailable until its
 replacement DBH, connection-local schema cleanup, and SQL-builder rebinding
@@ -169,7 +171,9 @@ matters.
 
 C<aside_dbh> is also outside this boundary. It returns an unmanaged raw handle
 which receives no connect, disconnect, or query hooks and which the caller
-must disconnect. ORM-managed aside and fork query paths retain their private
+must disconnect. Before return it still receives the same asserted
+real-database verification or MySQL selection as every handle obtained through
+the Connection. ORM-managed aside and fork query paths retain their private
 owned-handle lifecycle and parent-side observation.
 
 The configured lists are fixed when the Connection is built. An application
@@ -325,6 +329,19 @@ Each new handle - whether for the first connection, a reconnect, or a forked
 child - is produced the same way: via your callback if you provided one,
 otherwise via C<< DBI->connect >> with the resolved DSN and credentials. See
 L<DBIx::QuickORM::DB> for the full set of configuration attributes.
+
+The DB object's C<db_name> is the asserted real target. PostgreSQL and the
+MySQL family verify the selected database before application connect hooks or
+introspection. A mismatch croaks; an unselected MySQL handle safely selects
+and re-verifies the assertion. The low-level C<< $db->new_dbh >> remains raw
+and performs neither hooks nor selection checks. Handles obtained through a
+Connection, including C<aside_dbh>, apply the assertion.
+
+This Connection assertion is unconditional and has no opt-out, including for
+sessions reached through proxies or poolers. Such a session must report the
+configured real database. For MySQL-family sessions, comparison is exact and
+C<db_name> must use the spelling returned by C<DATABASE()> because the server
+may normalize database-name case.
 
 =head1 SEE ALSO
 

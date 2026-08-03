@@ -6,7 +6,7 @@ our $VERSION = '0.000029';
 
 use Carp qw/croak/;
 use Scalar::Util qw/blessed/;
-use DBIx::QuickORM::Util qw/column_key load_class/;
+use DBIx::QuickORM::Util qw/column_key load_class stringify_safely/;
 use DBIx::QuickORM::Affinity qw/affinity_from_type/;
 
 use DBI();
@@ -467,9 +467,9 @@ sub table_catalog_from_db {
     my $self = shift;
 
     my $sth = $self->{+DBH}->prepare(
-        'SELECT table_name, table_type FROM information_schema.tables WHERE table_schema = ?',
+        'SELECT table_name, table_type FROM information_schema.tables WHERE table_schema = DATABASE()',
     );
-    $sth->execute($self->{+DB_NAME});
+    $sth->execute();
 
     my @catalog;
     while (my ($name, $type) = $sth->fetchrow_array) {
@@ -635,12 +635,57 @@ sub build_columns_from_db {
 
 =over 4
 
+=item $selected = $dialect->_assert_database_selection($real_name)
+
+Read C<DATABASE()> and croak when it differs from an asserted real database
+name. If no database is selected, safely quote and select the assertion with
+C<USE>, then verify the result. A handle with neither a selection nor an
+assertion is rejected. Comparison is exact, so C<db_name> must use the spelling
+returned by C<DATABASE()>; MySQL may normalize database-name case.
+
 =item $vendor_or_undef = $dialect->_vendor_from_string($val)
 
 Maps a server version/comment string to a vendor name, or undef when the
 string (possibly undefined) names no known vendor.
 
 =cut
+
+my $DATABASE_NAME_CASE_HINT = 'MySQL may normalize database-name case; set db_name to the spelling returned by DATABASE().';
+
+sub _assert_database_selection {
+    my $self        = shift;
+    my ($real_name) = @_;
+    my $dbh         = $self->dbh;
+
+    my ($selected) = $dbh->selectrow_array('SELECT DATABASE()');
+    if (defined($selected) && length($selected)) {
+        croak "MySQL selected database '$selected' does not match asserted db_name '$real_name'. $DATABASE_NAME_CASE_HINT"
+            if defined($real_name) && $selected ne $real_name;
+        return $selected;
+    }
+
+    croak "MySQL has no selected database and no asserted db_name was provided"
+        unless defined $real_name;
+
+    my ($error) = $self->_screen_dbi_call(
+        $dbh,
+        sub {
+            my $quoted = $dbh->quote_identifier($real_name);
+            return $dbh->do("USE $quoted");
+        },
+        'the driver returned no result',
+    );
+    croak "Could not select asserted MySQL database '$real_name': " . stringify_safely($error)
+        if defined $error;
+
+    ($selected) = $dbh->selectrow_array('SELECT DATABASE()');
+    croak "MySQL did not select asserted db_name '$real_name'"
+        if !defined($selected) || !length($selected);
+    croak "MySQL selected database '$selected' after USE, not asserted db_name '$real_name'. $DATABASE_NAME_CASE_HINT"
+        unless $selected eq $real_name;
+
+    return $selected;
+}
 
 sub _vendor_from_string {
     my $self = shift;
@@ -744,10 +789,10 @@ sub _all_triggers {
     my $sql = <<'    SQL';
         SELECT event_object_table AS tbl, event_manipulation AS event, action_statement AS body
           FROM information_schema.triggers
-         WHERE trigger_schema = ?
+         WHERE trigger_schema = DATABASE()
     SQL
 
-    my $rows = $self->_query_trigger_catalog($sql, $self->{+DB_NAME});
+    my $rows = $self->_query_trigger_catalog($sql);
     for my $r (@$rows) {
         next unless defined $r->{tbl};
         push @{$map{$r->{tbl}}} => {event => $r->{event}, body => $r->{body}};
@@ -763,10 +808,10 @@ sub _fetch_all_columns {
     my $sth = $dbh->prepare(<<"    EOT");
         SELECT *
           FROM information_schema.columns
-         WHERE table_schema = ?
+         WHERE table_schema = DATABASE()
       ORDER BY table_name, ordinal_position
     EOT
-    $sth->execute($self->{+DB_NAME});
+    $sth->execute();
 
     my %by_table;
     while (my $res = $sth->fetchrow_hashref) {
@@ -786,9 +831,9 @@ sub _query_columns {
         SELECT *
           FROM information_schema.columns
          WHERE table_name    = ?
-           AND table_schema  = ?
+           AND table_schema  = DATABASE()
     EOT
-    $sth->execute($table, $self->{+DB_NAME});
+    $sth->execute($table);
 
     return $sth->fetchall_arrayref({});
 }
@@ -804,10 +849,10 @@ sub _fetch_all_indexes {
                non_unique,
                index_type
           FROM INFORMATION_SCHEMA.STATISTICS
-         WHERE table_schema = ?
+         WHERE table_schema = DATABASE()
       ORDER BY table_name, index_name, seq_in_index
     EOT
-    $sth->execute($self->{+DB_NAME});
+    $sth->execute();
 
     my %by_table;
     while (my ($tname, $name, $col, $nu, $type) = $sth->fetchrow_array) {
@@ -829,10 +874,10 @@ sub _query_indexes {
                index_type
           FROM INFORMATION_SCHEMA.STATISTICS
          WHERE table_name = ?
-           AND table_schema = ?
+           AND table_schema = DATABASE()
       ORDER BY index_name, seq_in_index
     EOT
-    $sth->execute($table, $self->{+DB_NAME});
+    $sth->execute($table);
 
     return $sth->fetchall_arrayref;
 }
@@ -854,10 +899,10 @@ sub _fetch_all_keys {
            AND tco.constraint_name   = kcu.constraint_name
            AND tco.table_name        = kcu.table_name
          WHERE tco.table_schema NOT IN ('sys','information_schema', 'mysql', 'performance_schema')
-           AND tco.table_schema = ?
+           AND tco.table_schema = DATABASE()
       ORDER BY tco.table_name, tco.constraint_name, kcu.ordinal_position
     EOT
-    $sth->execute($self->{+DB_NAME});
+    $sth->execute();
 
     my %by_table;
     while (my $row = $sth->fetchrow_hashref) {
@@ -885,10 +930,10 @@ sub _query_keys {
            AND tco.table_name        = kcu.table_name
          WHERE tco.table_schema NOT IN ('sys','information_schema', 'mysql', 'performance_schema')
            AND tco.table_name        = ?
-           AND tco.table_schema      = ?
+           AND tco.table_schema      = DATABASE()
       ORDER BY tco.table_schema, tco.table_name, tco.constraint_name, kcu.ordinal_position
     EOT
-    $sth->execute($table, $self->{+DB_NAME});
+    $sth->execute($table);
 
     return $sth->fetchall_arrayref({});
 }

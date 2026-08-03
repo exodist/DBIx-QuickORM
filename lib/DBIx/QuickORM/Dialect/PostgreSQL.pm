@@ -283,11 +283,11 @@ sub table_catalog_from_db {
     my $sth = $dbh->prepare(<<"    EOT");
         SELECT table_name, table_type, table_schema
           FROM information_schema.tables
-         WHERE table_catalog = ?
+         WHERE table_catalog = current_database()
            AND table_schema IN ($in)
     EOT
 
-    $sth->execute($self->{+DB_NAME}, @$schemas);
+    $sth->execute(@$schemas);
 
     my %rank;
     @rank{@$schemas} = (1 .. @$schemas);
@@ -692,10 +692,10 @@ sub _fetch_all_columns {
     my $sth = $dbh->prepare(<<"    EOT");
         SELECT *
           FROM information_schema.columns
-         WHERE table_catalog = ?
+         WHERE table_catalog = current_database()
            AND table_schema IN ($in)
     EOT
-    $sth->execute($self->{+DB_NAME}, @$schemas);
+    $sth->execute(@$schemas);
 
     my %by_schema;
     while (my $res = $sth->fetchrow_hashref) {
@@ -713,11 +713,11 @@ sub _query_columns {
     my $sth = $dbh->prepare(<<"    EOT");
         SELECT *
           FROM information_schema.columns
-         WHERE table_catalog = ?
+         WHERE table_catalog = current_database()
            AND table_name    = ?
            AND table_schema  = ?
     EOT
-    $sth->execute($self->{+DB_NAME}, $table, $tschema);
+    $sth->execute($table, $tschema);
 
     return $sth->fetchall_arrayref({});
 }
@@ -859,6 +859,11 @@ sub _query_indexes {
 
 =over 4
 
+=item $selected = $dialect->_assert_database_selection($real_name)
+
+Read C<current_database()> and croak when it does not match an asserted real
+database name. PostgreSQL cannot change databases within one connection.
+
 =item $schemas = $dialect->_search_path_schemas
 
 Arrayref of schema names visible to the connection, in C<search_path>
@@ -866,6 +871,19 @@ priority order (the session's temp schema first when one exists), excluding
 the system catalogs.
 
 =cut
+
+sub _assert_database_selection {
+    my $self = shift;
+    my ($real_name) = @_;
+
+    my ($selected) = $self->dbh->selectrow_array('SELECT current_database()');
+    croak 'PostgreSQL did not report a selected database'
+        if !defined($selected) || !length($selected);
+    croak "PostgreSQL selected database '$selected' does not match asserted db_name '$real_name'"
+        if defined($real_name) && $selected ne $real_name;
+
+    return $selected;
+}
 
 sub _search_path_schemas {
     my $self = shift;

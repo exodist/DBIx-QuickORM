@@ -34,9 +34,10 @@ for row data.
 
 =item database name (C<db_name>)
 
-The name the B<database> uses. It is what appears in the generated SQL and in
-the actual database. If you never set it, it defaults to the ORM name, so the
-two are identical and there is nothing to think about.
+The physical name the B<database> uses. For a database definition it is the
+asserted server database; for tables and columns it is the identifier emitted
+in generated SQL. If you never set it, it defaults to the ORM name, so the two
+are identical and there is nothing to think about.
 
 =back
 
@@ -61,7 +62,23 @@ different servers or engines.
     };
 
 C<< db('theapp') >> resolves the ORM database; the connection is made against
-C<myapp>.
+C<myapp>. If an explicit DSN or C<connect> callback already selects a
+PostgreSQL or MySQL-family database, that selection must match C<myapp> or
+construction croaks before hooks and introspection. A MySQL-family handle with
+no selected database safely selects and verifies C<myapp>. Catalog
+introspection then scopes through the live selection, matching the unqualified
+tables targeted by generated DML.
+
+MySQL comparison is exact. Spell the real C<db_name> exactly as
+C<DATABASE()> reports it because the server may normalize database-name case.
+The assertion is unconditional; a proxy or pooler must expose the configured
+real database rather than rely on an ORM-side opt-out.
+
+The Quick interface spells the same distinction as either
+C<< db_name => 'myapp' >> or C<< db_name => ['myapp', 'theapp'] >>. The first
+element is always the asserted real database; the optional second element is
+the alias and never becomes a DSN database, C<USE> target, catalog predicate,
+or generated SQL fragment.
 
 =head2 TABLES
 
