@@ -237,6 +237,51 @@ after schema changes and use distinct names for temporary relations. See
 L<DBIx::QuickORM::Manual::Connections> for lifecycle, transaction, and
 reconnect rules.
 
+=head1 TABLE METADATA, ROW CLASSES, AND ROWS
+
+A L<DBIx::QuickORM::Schema::Table> object describes a relation: its database
+name, columns, keys, links, and Row-class configuration. It is metadata and is
+also a query source; it is not a Row instance or a Row class. A Row instance is
+one fetched, inserted, or proposed record whose values and transaction state
+are managed by L<DBIx::QuickORM::Row>.
+
+A Row class controls the methods available on those instances. An inline
+C<table> declaration can select one with C<row_class>. A schema-level
+C<row_class> supplies the default for tables that do not select one. The
+C<autorow> facility chooses or creates a separate class per introspected table
+and installs generated field and relationship accessors into it.
+
+A standalone table declaration is the one form where the declaration package
+is also the selected Row base class. Its C<row_class> setting therefore chooses
+that package's base class rather than replacing the declaration package in the
+Row-class hierarchy. The package gains C<qorm_table> for retrieving a clone of
+its Table metadata. Without configured Row plugins or an exact C<rows_as>
+selection, objects returned for the table may be blessed into that package
+itself.
+
+The effective Row base class for Rows returned by a Handle is selected in this
+order:
+
+=over 4
+
+=item 1. The Handle's explicit C<rows_as> selection
+
+=item 2. The Table's C<row_class>
+
+=item 3. The Schema's C<row_class>
+
+=item 4. L<DBIx::QuickORM::Row>
+
+=back
+
+Configured Row plugins compose a generated subclass over that selected base.
+An exact C<rows_as> selection wins outright: configured Row plugins do not
+compose over it. A Handle already bound to a Row retains that Row facade's
+class.
+
+Use C<rows_as>, not C<row_class>, when one query should return a different
+class.
+
 =head1 DEFINE TABLES IN THEIR OWN PACKAGES/FILES
 
 If you have many tables, or want each to have a custom row class (custom
@@ -250,7 +295,10 @@ C<row_class()> to set an alternative base.
 Any methods added in the file will be callable on the rows returned when
 querying this table.
 
-First create F<My/ORM/Table/Foo.pm>:
+First create F<My/ORM/Table/Foo.pm>. The C<TableDSL> form is preferred because
+it finishes the declaration, and removes the temporary DSL functions, during
+compilation of its C<use> statement. Methods declared afterward cannot be
+mistaken for an imported DSL function:
 
     package My::ORM::Table::Foo;
     use DBIx::QuickORM type => 'table';
@@ -258,7 +306,7 @@ First create F<My/ORM/Table/Foo.pm>:
     # Calling this will define the table. It will also:
     #  * Remove all functions imported from DBIx::QuickORM
     #  * Set the base class to DBIx::QuickORM::Row, or to whatever class you specify with 'row_class'.
-    table foo => sub {
+    use DBIx::QuickORM::TableDSL foo => sub {
         column a => sub { ... };
         column b => sub { ... };
         column c => sub { ... };
@@ -273,6 +321,26 @@ First create F<My/ORM/Table/Foo.pm>:
         my $self = shift;
         ...
     }
+
+The C<TableDSL> declaration runs at compile time, so a custom C<row_class>
+must already be loadable. A declared C<row_class> is loaded with C<require>
+under either form, so a row base needs its own file or an existing C<%INC>
+entry. A circular row-base arrangement can use the older runtime form instead:
+
+    package My::ORM::Table::Foo;
+    use DBIx::QuickORM type => 'table';
+
+    table foo => sub {
+        column a => sub { ... };
+    };
+
+The runtime form is fully supported, but its DSL imports remain in the package
+until C<table(...)> executes. An ordinary Perl redefine warning reports a
+method already present when an import overwrites it. Cleanup removes an
+imported function only when it is still the exact function QuickORM installed;
+it leaves a later replacement and every non-code package symbol alone. It does
+not restore a function that the original import overwrote. C<rename>, C<skip>,
+and C<only> remain available when a table package needs to avoid a name.
 
 Then in your ORM package:
 

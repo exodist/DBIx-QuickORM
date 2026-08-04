@@ -9,7 +9,7 @@ use Carp qw/croak confess/;
 $Carp::Internal{(__PACKAGE__)}++;
 
 use Sub::Util qw/set_subname/;
-use Scalar::Util qw/blessed/;
+use Scalar::Util qw/blessed refaddr/;
 use Role::Tiny ();
 
 use DBIx::QuickORM::Schema::Autofill();
@@ -148,7 +148,7 @@ sub import {
         next if $seen{$name}++;
         no strict 'refs';
         *{"${caller}\::${name}"} = $export{$sym};
-        $INSTALLED_NAMES{$caller}{$name} = 1;
+        $INSTALLED_NAMES{$caller}{$name} = $export{$sym};
     }
 }
 
@@ -177,12 +177,11 @@ sub unimport_from {
 
     my $stash = do { no strict 'refs'; \%{"$caller\::"} };
 
-    # Remove exactly the names that were installed for this caller, which may
-    # differ from the default export names when a 'rename' was used at import.
-    my @items = $INSTALLED_NAMES{$caller} ? keys %{$INSTALLED_NAMES{$caller}} : (@EXPORT, 'builder');
+    my $installed = delete $INSTALLED_NAMES{$caller} or return;
 
-    for my $item (@items) {
+    for my $item (keys %$installed) {
         next unless exists $stash->{$item} && defined(*{$stash->{$item}}{CODE});
+        next unless refaddr(*{$stash->{$item}}{CODE}) == refaddr($installed->{$item});
 
         my $glob = delete $stash->{$item};
 
@@ -2756,10 +2755,15 @@ In a table class:
     package My::ORM::Table::Foo;
     use DBIx::QuickORM type => 'table';
 
-    table foo => sub {
+    use DBIx::QuickORM::TableDSL foo => sub {
         # Sets the base class (@ISA) for this table class to 'My::Row::Class'
         row_class '+My::Row::Class';
     };
+
+The C<TableDSL> form is preferred because it completes the declaration and
+removes the DSL during compilation, before later row methods are declared. Its
+custom row class must already be loadable. The ordinary C<table(...)> form is
+still available when circular loading requires runtime finalization.
 
 Can be nested under C<table> or C<schema>.
 

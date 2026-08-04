@@ -240,7 +240,7 @@ Class inventory by layer:
 
 | Layer | Classes |
 |---|---|
-| DSL / build | `DBIx::QuickORM` (exporter + builder engine), `DBIx::QuickORM::Plugin` (build-time plugin base) |
+| DSL / build | `DBIx::QuickORM` (exporter + builder engine), `DBIx::QuickORM::TableDSL` (compile-time standalone-table helper), `DBIx::QuickORM::Plugin` (build-time plugin base) |
 | Definitions | `DBIx::QuickORM::ORM`, `DBIx::QuickORM::DB` |
 | Connection | `DBIx::QuickORM::Connection`, `::Connection::Transaction`, `::Connection::Rows` (row materializer), `::Util::Hooks` |
 | Schema | `DBIx::QuickORM::Schema`, `::Schema::Table`, `::Schema::View`, `::Schema::Table::Column`, `::Schema::Autofill`, `::Link`, `::Util::TableSelector` |
@@ -269,8 +269,10 @@ list is fixed; there is no `@EXPORT_OK`. Import options: `type`
 (`orm`, the default, or `table`), `rename => \%map`, `skip => \%names`,
 `only => \@names`. Two names install outside the filterable list: `builder`
 (always) and `import` (only for `type => 'orm'`). `no DBIx::QuickORM`
-removes exactly the installed names (including renames) and restores
-shadowed globs.
+removes an installed CODE slot only while it is still the exact wrapper owned
+by that import (including renames), preserving every non-CODE slot in the
+glob. A pre-import CODE slot overwritten with the usual Perl redefine warning
+is not captured or restored; a later replacement is not removed.
 
 A `type => 'orm'` package becomes importable: downstream `use My::ORM`
 installs a `qorm` entry point (renameable). Called with no arguments it
@@ -280,6 +282,16 @@ connection. A `type => 'table'` package defines one table in its own row
 class: the frame compiles, the DSL is uninstalled, the package gains a
 `qorm_table` method returning a deep clone of the declaration, and the
 package becomes its own `row_class` (inheriting the configured row base).
+
+`DBIx::QuickORM::TableDSL` is the preferred spelling for that standalone
+table declaration. After `use DBIx::QuickORM type => 'table'`,
+`use DBIx::QuickORM::TableDSL NAME => sub { ... };` invokes the same table
+builder during compilation. Finalization therefore removes the temporary DSL
+before subsequent row methods compile, preventing an imported DSL name from
+remaining as a row method. A custom row base must already be loadable at that
+BEGIN-time boundary; the ordinary runtime `table(...)` form remains available
+for circular class-loading arrangements. Both forms load a row class with
+`require`, so a row base declared in the same file needs its own `%INC` entry.
 
 Build state is a stack of frames. Each frame records its context tag
 (`ORM`, `DB`, `SERVER`, `SCHEMA`, `TABLE`, `COLUMN`, `AUTOFILL`), the class
@@ -2951,3 +2963,10 @@ value was used. The owner ruled that explicit `timetz` must instead prefer the
 formatter's offset-aware `parse_timetz` and `format_timetz` operations. A
 formatter without those operations retains the ordinary time fallback, and
 automatic `timetz` registration remains outside this work.
+
+## Addendum 2026-08-09: limit standalone DSL cleanup ownership
+
+Dynamic DSL cleanup removes only the exact wrapper it installed. It does not
+restore a shadowed glob after user code replaces that wrapper; restoration
+could overwrite a deliberate later definition, while exact removal contains
+the temporary export without claiming ownership of subsequent package state.

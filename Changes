@@ -3,6 +3,9 @@
     Documentation:
     - Add the distribution's AI/LLM contribution policy.
 
+    Schema DSL:
+    - Add TableDSL for compile-time standalone table declarations, with cleanup limited to the exact imported functions still installed.
+
     Type System:
     - Remove the unused qorm_sql_type and sql() schema hooks; QuickORM does not generate schema DDL.
     - Preserve concrete SQL declarations through schema, projection, Row, and bind metadata, with strict cross-source storage checks and a Handle escape hatch; affinity and SQL type derive independently, and explicitly defined values win even when falsey.
