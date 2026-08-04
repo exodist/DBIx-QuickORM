@@ -413,94 +413,77 @@ connection separately and attaching it later, renaming the exported C<qorm()>
 accessor, supporting nearly-identical MySQL and PostgreSQL databases from one
 codebase, and other focused tasks, see L<DBIx::QuickORM::Manual::Recipes>.
 
-=head1 VOLATILE COLUMNS
+=head1 DATABASE WRITE EFFECTS
 
-A B<volatile> column is one whose stored value the database may set or change
-during a write, so the value you sent cannot be trusted as the in-memory truth.
-Typical sources are generated/computed columns, identity / auto-increment /
-sequence-backed columns, server-side C<DEFAULT>s, C<ON UPDATE> clauses, and
-triggers.
+QuickORM records two separate operational facts instead of asking one flag to
+describe every kind of database-owned value.
 
-Mark a column volatile with the C<volatile> marker:
+=head2 C<fills_on_insert> ON A COLUMN
 
-    column updated_at => sub {
+C<fills_on_insert> means that omitting the Column from the final insert payload
+may let the database fill it. Identity, generated, and real server-default
+columns are detected automatically. You can provide an explicit true or false
+override:
+
+    column created_at => sub {
         affinity 'string';
-        volatile;
+        fills_on_insert;
     };
 
-QuickORM B<auto-detects> volatile columns during introspection: generated
-columns, identity / sequence-backed columns, columns carrying a server-side
-default, and (on MySQL/MariaDB) C<ON UPDATE> columns. Only the existence of a
-default matters, not its value. Trigger effects cannot be determined in general
-(a trigger runs arbitrary code); QuickORM makes a best-effort attempt to flag
-the columns a simple trigger is seen to set, and otherwise warns once per table
-that a trigger was found whose column effects it could not resolve. Use the
-C<volatile> marker for anything auto-detection cannot see.
+Omission is decided after relationship values, Perl defaults, and generated
+field filtering. An explicit C<undef> is supplied SQL NULL. An omitted fillable
+non-primary-key value is published only when trusted C<RETURNING> or a follow-up
+read observes it; otherwise it remains absent and is fetched lazily when read.
+QuickORM does not add every fillable field to C<RETURNING> or force an immediate
+read. Use C<insert_and_refresh> or C<upsert_and_refresh> when you want the whole
+stored row immediately.
 
-=head2 WHAT VOLATILE DOES ON A WRITE
+=head2 C<mutates_on_write> ON A TABLE
 
-QuickORM does not keep a stale in-memory value for a volatile column: rather than
-the value you sent, it lazily fetches the real stored value from the database the
-next time the column is read. It does B<not> fetch it eagerly on the write (use
-C<auto_refresh> / C<insert_and_refresh> to read the whole row back at once).
+C<mutates_on_write> means that submitted or previously stored non-primary-key
+values cannot prove the final stored row after a write. Generated columns,
+database-side C<ON UPDATE> behavior, and any detected insert/update trigger set
+it automatically for the whole Table. Trigger bodies are arbitrary code, so
+QuickORM deliberately does not guess which individual Columns they assign.
 
-=over 4
-
-=item A value you B<explicitly send> on an insert
-
-is kept as-is -- a server default does not override a value you provided, so
-there is nothing to distrust.
-
-=item A column the database fills or changes
-
--- a generated or defaulted column you did not send, a column both B<volatile and
-omitted>, or any volatile column on an B<update> (where an C<ON UPDATE> or trigger
-may have changed it) -- is not kept from what you sent; it lazily fetches the real
-value the next time you read it.
-
-=back
-
-This is consistent on every database. A subtlety it papers over: C<RETURNING>
-reflects generated/default and C<BEFORE>-trigger values but not C<AFTER>-trigger
-effects (the row is captured before C<AFTER> triggers run), so an
-C<auto_refresh>/literal read on a table with triggers cannot trust C<RETURNING>.
-QuickORM detects a table's triggers during introspection and, for a table that
-has any, reads the row back with a follow-up fetch instead -- just as it does on
-databases without C<RETURNING> -- so a trigger-changed value reads back correctly
-whether you are on SQLite, PostgreSQL, MySQL, or MariaDB.
-
-=head2 ASSERTING A TABLE IS VOLATILE-FREE
-
-If you know a table has no volatile columns -- in particular that its triggers
-do not make any column volatile -- you can say so, which also silences the
-per-table trigger warning. In the DSL:
+Declare the fact directly when introspection cannot see it:
 
     table events => sub {
-        no_volatile;
+        mutates_on_write;
         ...
     };
 
-Or from the C<quick> interface, for one or more tables (or C<< => 1 >> for every
-table):
+An explicit false value is the assertion that known database behavior, such as
+an audit-only trigger, does not alter the written row:
 
-    my $con = DBIx::QuickORM->quick(
-        credentials => { dsn => $dsn },
-        no_volatile => [ 'events', 'audit_log' ],
-    );
+    table audit_source => sub {
+        mutates_on_write(0);
+        ...
+    };
 
-A volatile-free assertion skips both the best-effort trigger flagging and the
-warning for that table; it does not clear the generated/identity auto-detection,
-which is based on declared facts rather than trigger guesses.
+When true, only a trusted database observation may repopulate non-primary-key
+stored state. Without trusted C<RETURNING> or a follow-up read, QuickORM clears
+those fields from every affected cached Row and later access fetches them
+lazily. When false, submitted plain values remain trusted. A literal SQL
+expression is still unknown because the submitted expression is not its result.
 
-To see which tables are safe (every column non-volatile) at a glance:
+C<omit> is independent selection metadata. It decides which fields an ordinary
+C<SELECT> requests; it does not change insert filling or write trust.
 
-    my @safe = $con->volatile_free_tables;   # sorted table names
+C<RETURNING> is computed before C<AFTER> triggers run on supported engines.
+QuickORM therefore does not trust it whenever C<mutates_on_write> is true,
+including an explicit declaration used when introspection cannot see the
+database behavior. An explicit false assertion permits trust in ordinary
+database behavior. A write performed by an C<INSTEAD OF> trigger remains
+untrustworthy even under that assertion because its result describes a
+pseudo-row rather than the stored base row.
 
-C<< $schema->volatile_free_tables >> and C<< $table->has_volatile_columns >> are
-also available.
-
-Note the term overlaps PostgreSQL I<function> volatility
-(C<VOLATILE>/C<STABLE>/C<IMMUTABLE>); that is about functions, not columns.
+C<mutates_on_write> governs non-primary-key trust. It does not make arbitrary
+primary-key rewrites recoverable. A trigger or other server-side mechanism must
+not change a primary key after a write unless the exact write path returns the
+final key through a trusted observation. QuickORM deliberately does not add an
+identity-confirmation query to every affected write; violating this restriction
+may leave a Row associated with the old key until refresh invalidates it.
 
 =head1 SEE ALSO
 

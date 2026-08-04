@@ -33,7 +33,6 @@ sub fixture {
 
     my $connection = DBIx::QuickORM->quick(
         credentials => {dsn => $dsn},
-        no_volatile => ['items'],
         %params,
     );
     return ($connection, $connection->handle('items'));
@@ -51,7 +50,6 @@ sub conflict_fixture {
 
     my $connection = DBIx::QuickORM->quick(
         credentials => {dsn => $dsn},
-        no_volatile => ['items'],
         %params,
     );
     return ($connection, $connection->handle('items'));
@@ -342,8 +340,7 @@ subtest a_conflict_rollback_leaves_the_whole_session_intact => sub {
 subtest an_in_memory_database_keeps_its_committed_rows => sub {
     my $connects   = 0;
     my $connection = DBIx::QuickORM->quick(
-        connect     => sub { $connects++; return memory_dbh() },
-        no_volatile => ['items'],
+        connect => sub { $connects++; return memory_dbh() },
     );
     my $items = $connection->handle('items');
     $items->insert({id => 99, name => 'durable-before-txn'});

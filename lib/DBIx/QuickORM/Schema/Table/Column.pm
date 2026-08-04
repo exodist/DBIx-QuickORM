@@ -24,7 +24,7 @@ use Object::HashBase qw{
     <nullable
     <identity
     <generated
-    <volatile
+    <fills_on_insert
     +affinity
     <type
     <created
@@ -105,6 +105,12 @@ C<GENERATED> column). Generated columns are readable on fetch but are excluded
 from C<INSERT> and C<UPDATE> column lists, and setting one via the row layer
 croaks.
 
+=item fills_on_insert
+
+True when omitting this column from an insert may let the database fill it.
+Identity, generated, and real server-default columns set this automatically;
+an explicit true or false value overrides the derived metadata.
+
 =item affinity
 
 Storage affinity; resolved from C<type> on demand if not given.
@@ -156,8 +162,10 @@ sub init {
     croak "'$self->{+AFFINITY}' is not a valid affinity${debug}"
         if $self->{+AFFINITY} && !validate_affinity($self->{+AFFINITY});
 
-    $self->{+VOLATILE} //= 1
-        if !exists($self->{+PERL_DEFAULT}) && is_real_sql_default($self->{+SQL_DEFAULT});
+    $self->{+FILLS_ON_INSERT} //= 1
+        if $self->{+IDENTITY}
+        || $self->{+GENERATED}
+        || is_real_sql_default($self->{+SQL_DEFAULT});
 
     $self->{+SQL_TYPE} = ${$self->{+TYPE}}
         if ref($self->{+TYPE}) eq 'SCALAR' && !exists($self->{+SQL_TYPE});
@@ -227,22 +235,6 @@ sub affinity {
         sql_type => $self->{+SQL_TYPE},
     );
 }
-
-=pod
-
-=item $col->mark_volatile
-
-=item $col->clear_volatile
-
-Set or clear the column's volatile flag. Schema introspection marks a column it
-sees a trigger modify; a C<column> or C<table> autofill hook, which receives the
-constructed objects, can clear a mark when it knows better than what
-introspection derived.
-
-=cut
-
-sub mark_volatile  { $_[0]->{+VOLATILE} = 1 }
-sub clear_volatile { $_[0]->{+VOLATILE} = 0; return }
 
 =pod
 

@@ -16,7 +16,11 @@
     - DateTime types now dispatch DATE, TIME, TIMETZ, and YEAR declarations through subtype-appropriate conversion, preserving TIMETZ offsets when the formatter supports both specialized operations, instead of treating every value as a full datetime.
 
     Schema:
-    - Declared columns with server-side defaults are now volatile by default unless a Perl default or explicit volatility override applies.
+    - Replace volatile/no_volatile with Column fills_on_insert and Table mutates_on_write, derived from defaults, identities, generated columns, on-update metadata, and triggers unless declared.
+    - Treat RETURNING as untrustworthy whenever a Table mutates on write, including explicit declarations, known PostgreSQL INSTEAD OF triggers, and SQLite triggers with unusual syntax or name casing.
+    - Trigger-aware refreshes apply trusted observations atomically, and reject a database-computed primary key unless the write path observes the real identity.
+    - A server-side primary-key rewrite performed after the write itself is documented as unsupported.
+    - A trigger reported without a classifiable event now marks its table as mutating, so an unparseable trigger header distrusts written values instead of keeping them.
 
     Query Handles:
     - Add is_data_only() and is_distinct() Handle predicates for reading query state without cloning.
@@ -84,7 +88,7 @@
     - Views stay writable sources and the database decides: dialects now report supports_writable_views ('native' for PostgreSQL and the MySQL family, 'trigger' for SQLite, false for DuckDB), a non-updatable view fails with the engine's own error, and a write through a view on DuckDB croaks before SQL naming the flavor.
     - A write the database performs through an INSTEAD OF trigger on a view no longer believes the statement's own report: compare-and-set answers 'unknown' rather than a loss for a write that may have landed, and RETURNING is never trusted for identity or values.
     - An insert through such a view requires the caller to supply plain values for the declared primary key (literal SQL is no more usable than a missing value, since the database never reports what it computed), croaking before SQL instead of returning a Row without identity, and completes as write-plus-refresh in one internal transaction so a refresh failure cannot leave a committed write behind.
-    - An explicit volatile marker on a view column now survives schema construction, so the documented escape for an unparseable trigger works and the column is re-read after a write instead of holding the sent value; introspection decides a view column's volatility when it reads the metadata rather than clearing flags afterward, and a default reported through a view (which the MySQL family invents for NOT NULL columns) still does not mark one while an ON UPDATE clause reported through a view does, so a timestamp the database refreshes is re-read instead of staying stale.
+    - Explicit Table write-mutation assertions survive view construction: a view-reported default does not imply insert filling, but a view-reported ON UPDATE clause makes the whole source mutating.
     - Literal SQL sources are non-writable: insert, upsert, update, delete, and compare-and-set through one now croak before SQL instead of rewriting or emptying the named relation.
     - Unbound Row-returning queries with a known field list must select every primary-key field; use data_only for intentionally partial results.
     - The bare-name form of fields() is idempotent: appending a name the effective list already carries keeps the first occurrence instead of selecting it twice, under either column spelling.
@@ -154,7 +158,7 @@
     - A DuckDB temporary view is recognized as temporary too: DuckDB spells one plain 'VIEW' and records its temporariness elsewhere, so such a view used to survive a reconnect that destroyed it and leave behind a name load_all() could never satisfy.
     - A MySQL-family or PostgreSQL server whose trigger catalog cannot be read now says so once per connection, in one diagnostic naming what is lost, instead of discarding the failure or letting the driver print it on every schema build. The report happens whether the driver raised the failure or only recorded it in its own error state, and trigger detection still degrades to reporting no triggers.
     - A transaction-local schema cleanup failure is recorded and rethrown as the exact value caught, so an exception that is boolean-false can no longer turn a failed cleanup into a silent success and one whose string overload dies cannot replace it; the confirmed database outcome is unchanged.
-    - Reconnect retirement, link-definition collection, pending-link targets, join component addressing, and volatile-free table listings identify declarations by their authoritative Schema keys, so a declaration whose key differs from its Table object's name survives reconnect, resolves and autoloads links, and stays addressable in joins.
+    - Reconnect retirement, link-definition collection, pending-link targets, and join component addressing identify declarations by their authoritative Schema keys, so a declaration whose key differs from its Table object's name survives reconnect, resolves and autoloads links, and stays addressable in joins.
     - Falsey Schema keys such as '0' now work as link endpoints, link lookups, join component addresses, cross-join tables, and join aliases; presence checks on keys and aliases are defined-ness tests.
     - follow(), obtain(), insert_related(), and generated relationship accessors now reach tables whose Schema key is digit-only, and siblings() accepts a link alias of '0'.
     - A Schema key equal to a different declaration's physical relation name is rejected at Schema construction, so spelling-map lookups cannot become order-dependent.
@@ -197,8 +201,8 @@
     - Bulk updates and winning compare-and-set operations now preserve unrelated pending row fields.
     - Transaction row observations now respect the base boundary, preserve proposal-only state, preflight state copies before commit, and maintain deterministic identity invalidations.
     - insert_related() now requires a stored parent and rejects pending linking-field changes, preventing children from being wired to nonexistent or unsaved keys.
-    - Conflicting upserts now discard unreturned volatile fields from retained cached rows instead of serving values from before the conflict update.
-    - Updates and winning compare-and-set operations now clear distrusted volatile fields from cached row state so the next access fetches the database value.
+    - Conflicting upserts discard unobserved database-filled or mutating fields from retained cached rows instead of serving values from before the conflict update.
+    - Updates and winning compare-and-set operations clear distrusted state for mutating Tables so the next access fetches the database value.
     - discard() inside a transaction now remains discarded after commit instead of resurrecting pending values from an outer row-state frame.
     - Typed writes now keep database-format values in cached STORED state; forked updates relay the exact values bound by the child.
     - auto_retry/auto_retry_txn validate the retry count: 0 means no retries, negative or non-integer counts croak.

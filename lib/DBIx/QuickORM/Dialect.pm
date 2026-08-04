@@ -154,11 +154,13 @@ conservative base implementation returns false.
 
 True if a write's C<RETURNING> clause can be trusted to reflect the final stored
 row for C<$source>. On every engine C<RETURNING> is computed before AFTER
-triggers run, so this returns false for a source with triggers (unless it is
-asserted volatile-free): such a write reads its row back with a follow-up fetch
-instead, so the in-memory result is consistent with engines that lack
-C<RETURNING>. A trigger-handled write (see above) is never trusted at all, since
-its clause describes a pseudo-row rather than anything stored.
+triggers run, so this returns false whenever C<mutates_on_write> is true,
+including an explicit declaration used when trigger introspection is
+unavailable. Such a write may obtain a trusted follow-up read through an
+existing refresh path; otherwise its unobserved fields remain absent for lazy
+readback, consistently with engines that lack C<RETURNING>. A trigger-handled
+write (see above) is never trusted at all, since its clause describes a
+pseudo-row rather than anything stored.
 
 =item $stype = $dialect->supports_type($type)
 
@@ -237,18 +239,17 @@ sub returning_reflects_write {
     # Whether a write's RETURNING clause can be trusted to reflect the final
     # stored row for this source. On every engine that supports RETURNING, the
     # clause is computed before AFTER triggers run, so a column an AFTER trigger
-    # changes is not reflected. When the source has triggers we therefore do not
-    # use RETURNING to populate the in-memory row -- the write reads it back with
-    # a follow-up fetch instead, exactly as on engines without RETURNING, so the
-    # result is consistent across flavors. A table asserted volatile-free
-    # (no_volatile) declares its triggers change nothing, so RETURNING stays
-    # trustworthy for it. A write an INSTEAD OF trigger performs is different in
-    # kind: the clause describes the pseudo-row the statement was given, not any
-    # stored row, so no volatility assertion can make it trustworthy.
+    # changes is not reflected. A true mutates_on_write declaration is the
+    # all-or-nothing assertion that submitted values are untrustworthy, including
+    # when trigger introspection is unavailable, so RETURNING cannot populate
+    # the in-memory row. An explicit false assertion says ordinary database
+    # behavior changes no written value and keeps RETURNING trustworthy. A write
+    # an INSTEAD OF trigger performs is different in kind: the clause describes
+    # the pseudo-row the statement was given, not any stored row, so no mutation
+    # assertion can make it trustworthy.
     return 1 unless $source;
     return 0 if $self->source_write_is_trigger_handled($source);
-    return 1 if $source->can('no_volatile')  && $source->no_volatile;
-    return 0 if $source->can('has_triggers') && $source->has_triggers;
+    return 0 if $source->can('mutates_on_write') && $source->mutates_on_write;
     return 1;
 }
 
@@ -609,10 +610,7 @@ sub _finalize_tables_from_db {
     my $self = shift;
     my ($tables, %params) = @_;
 
-    # Best-effort: flag columns a trigger is seen to modify as volatile, and warn
-    # once per table when a table has an insert/update trigger whose effects we
-    # cannot resolve (unless the table is asserted volatile-free).
-    $self->_apply_trigger_volatility($tables, \%params);
+    $self->_apply_trigger_write_effects($tables);
 
     $params{autofill}->hook(tables => {tables => $tables});
     return $tables;
@@ -621,8 +619,11 @@ sub _finalize_tables_from_db {
 sub triggers_for_table {
     my $self = shift;
     # Subclasses that support triggers override this to return a list of
-    # { event => 'INSERT'|'UPDATE'|'DELETE', body => $trigger_sql } hashrefs for
-    # the named table. The base class reports none.
+    # { event => $events, body => $trigger_sql } hashrefs for the physical table
+    # identity. The event names every event the trigger fires on, so a
+    # subclass must classify every event its catalog can report; an empty event
+    # means the trigger could not be classified and is treated as a write
+    # trigger. The base class reports none.
     return ();
 }
 
@@ -667,17 +668,15 @@ type, warns once (asking for a ticket so the type can be added) and defaults to
 C<string>. Always returns a defined affinity. Accepts more than one candidate
 name (e.g. a driver's concrete and standard names) and tries each in turn.
 
-=item $bool = $dialect->column_is_volatile_by_metadata(\%col, default => $raw, on_update => $bool, relation_class => $class)
+=item $effects = $dialect->column_write_effects_by_metadata(\%col, default => $raw, server_on_update => $bool, relation_class => $class)
 
-Returns true when a column should be auto-marked volatile from its declarative
-metadata: it is generated, identity/sequence-backed, carries a server-side
-default, or has an on-update clause. Only the existence of a default matters, not
-its value; a bare C<NULL> default (including MySQL's literal C<'NULL'> string) is
-not treated as a default. A view's column reports the underlying column's default
-(sometimes an invented one), so a C<relation_class> that is a view stops a
-default -- and only a default -- from marking it; an on-update clause,
-generated/identity metadata, triggers, and explicit markers all still do. Trigger
-effects are handled separately.
+Return the two direct operational effects derived from one column's database
+metadata. The result is a hashref containing true C<fills_on_insert> and/or
+C<mutates_on_write> entries. Generated columns set both; identity or a real
+server default sets only C<fills_on_insert>; database-side C<ON UPDATE> sets
+only C<mutates_on_write>. A bare C<NULL> default is not real. A default reported
+through a view is ignored because engines may copy or invent the underlying
+table's default there. Trigger effects are applied at Table scope separately.
 
 =cut
 
@@ -730,30 +729,35 @@ sub build_columns_from_db    { my $self = shift; confess "Not Implemented" }
 sub build_indexes_from_db    { my $self = shift; confess "Not Implemented" }
 sub clear_schema_cache       { return }
 
-sub column_is_volatile_by_metadata {
+sub column_write_effects_by_metadata {
     my $self = shift;
     my ($col, %sig) = @_;
 
-    # A column whose stored value the database sets or changes on write is
-    # volatile: a generated/computed column, an identity/sequence-backed column,
-    # a column carrying a server-side default (the database fills it when the
-    # caller omits it), or one with an on-update clause. We only need to know a
-    # default EXISTS, not what it is. Trigger effects are handled separately
-    # (they are not statically resolvable in general).
-    return 1 if $col->{generated};
-    return 1 if $col->{identity};
-    return 1 if $sig{on_update};
+    my %effects;
+    if ($col->{generated}) {
+        $effects{fills_on_insert}  = 1;
+        $effects{mutates_on_write} = 1;
+    }
+    $effects{fills_on_insert}  = 1 if $col->{identity};
+    $effects{mutates_on_write} = 1 if $sig{server_on_update};
 
-    # A default read through a view is the one signal that is not the view's own
-    # fact: engines report the underlying column's default there, and
-    # MySQL/MariaDB invent one (0) for a NOT NULL column that has none, so it
-    # proves nothing about the write. Every other signal a view does report is
-    # the engine's own report about the view and marks the column.
     my $class = $sig{relation_class};
-    return 0 if $class && $class->isa('DBIx::QuickORM::Schema::View');
+    $effects{fills_on_insert} = 1
+        if !($class && $class->isa('DBIx::QuickORM::Schema::View'))
+        && $self->_has_real_default($sig{default});
 
-    return 1 if $self->_has_real_default($sig{default});
-    return 0;
+    return \%effects;
+}
+
+sub _apply_column_write_effects {
+    my $self = shift;
+    my ($table, $col, %sig) = @_;
+
+    my $effects = $self->column_write_effects_by_metadata($col, %sig);
+    $col->{fills_on_insert}    //= 1 if $effects->{fills_on_insert};
+    $table->{mutates_on_write} //= 1 if $effects->{mutates_on_write};
+
+    return $effects;
 }
 
 sub _has_real_default {
@@ -1055,12 +1059,6 @@ warning and defaulting to C<string>.
 Warn (once per type) that a database type could not be mapped to an affinity,
 asking for a ticket so it can be added.
 
-=item $set = $dialect->_no_volatile_set($no_volatile)
-
-Normalize a C<no_volatile> value (a true scalar meaning "every table", an
-arrayref of names, or a hashref) into a hashref set. A C<'*'> key means every
-table is asserted volatile-free.
-
 =item $class = $dialect->_relation_class_for_type($type)
 
 Map a normalized catalog relation type (C<'table'> or C<'view'>) to the Schema
@@ -1073,22 +1071,18 @@ nonempty string, so a relation with an empty name can never be introspected: a
 freshly enumerated catalog containing one croaks, pointing at C<only_tables>,
 while a caller-supplied (already selected) catalog simply drops it.
 
-=item $dialect->_apply_trigger_volatility(\%tables, \%params)
+=item $effects = $dialect->_apply_column_write_effects(\%table, \%column, %signals)
 
-For each introspected table with an insert/update trigger, best-effort flag the
-columns the trigger is seen to modify as volatile, and warn once per table
-whose trigger effects cannot be resolved unless it is asserted volatile-free
-(via C<< $params{no_volatile} >> or the table's own C<no_volatile>).
+Apply the shared metadata classifier to an in-progress table/column pair while
+preserving explicit true or false hook values.
 
-=item @cols = $dialect->_columns_set_by_trigger($trigger_sql, \%columns)
+=item $dialect->_apply_trigger_write_effects(\%tables)
 
-Best-effort parse of a trigger body: returns the names of the table's columns it
-is seen to assign (C<NEW.col => ...> or C<UPDATE ... SET col => ...>).
-
-=item $dialect->_warn_trigger_volatility($table)
-
-Warn that a table has an insert/update trigger whose column effects could not be
-resolved.
+Mark each introspected Table carrying an insert/update trigger with factual
+C<has_triggers> metadata and derived C<mutates_on_write>, preserving an
+explicit false assertion. A trigger a dialect reports without an event is
+counted as a write trigger, because an unclassified trigger is unknown rather
+than known to be delete-only.
 
 =item $rows = $dialect->_query_trigger_catalog($sql, @binds)
 
@@ -1159,97 +1153,29 @@ sub _warn_unknown_type {
     carp "DBIx::QuickORM does not recognize the database type '$name' for the '" . $self->dialect_name . "' dialect, and could not derive its affinity from " . "the database's own type catalog; defaulting to 'string' affinity. If " . "this type should map to a specific affinity, please file a ticket at " . "https://github.com/exodist/DBIx-QuickORM/issues so it can be added.";
 }
 
-sub _no_volatile_set {
+sub _apply_trigger_write_effects {
     my $self = shift;
-    my ($nv) = @_;
-
-    return {} unless $nv;
-    return {'*' => 1}             if !ref($nv) && $nv;      # a true scalar means "every table"
-    return {map { $_ => 1 } @$nv} if ref($nv) eq 'ARRAY';
-    return {%$nv}                 if ref($nv) eq 'HASH';
-    return {};
-}
-
-sub _apply_trigger_volatility {
-    my $self = shift;
-    my ($tables, $params) = @_;
-
-    my $no_vol = $self->_no_volatile_set($params->{no_volatile});
-    my $all    = $no_vol->{'*'} ? 1 : 0;
+    my ($tables) = @_;
 
     for my $tname (sort keys %$tables) {
         my $table = $tables->{$tname};
-        next unless $table->can('column_names') && $table->can('column');
+        next unless $table->can('mark_has_triggers');
 
-        my @triggers = grep { ($_->{event} // '') =~ m/\b(?:INSERT|UPDATE)\b/i } $self->triggers_for_table($tname);
+        my $db_name  = $table->can('db_name') ? $table->db_name : $tname;
+        my @triggers = grep {
+            my $event = $_->{event} // '';
+
+            # An unreported event is uncertainty, not evidence that the trigger
+            # only deletes. Treat it as a write trigger so the Table is marked
+            # mutating and its written values are re-read.
+            $event =~ m/\S/ ? $event =~ m/\b(?:INSERT|UPDATE)\b/i : 1;
+        } $self->triggers_for_table($db_name, is_temp => ($table->can('is_temp') && $table->is_temp ? 1 : 0));
         next unless @triggers;
 
-        # Factual: the table has insert/update triggers. Flag it regardless of a
-        # volatile-free assertion, so writes can decide whether RETURNING is
-        # trustworthy for it (RETURNING does not reflect AFTER-trigger effects).
-        $table->mark_has_triggers if $table->can('mark_has_triggers');
-
-        # A volatile-free assertion means "trust me, the triggers here do not
-        # make any column volatile": skip both the best-effort trigger flagging
-        # and the warning (but not the has_triggers flag above). (Declarative
-        # auto-detection of generated/identity columns already happened during
-        # column introspection and stands.)
-        next if $all || $no_vol->{$tname} || ($table->can('no_volatile') && $table->no_volatile);
-
-        my %cols = map { $_ => $table->column($_) } $table->column_names;
-        my %affected;
-        for my $t (@triggers) {
-            $affected{$_} = 1 for $self->_columns_set_by_trigger($t->{body}, \%cols);
-        }
-
-        my @marked = grep { $cols{$_} } keys %affected;
-        $cols{$_}->mark_volatile for @marked;
-
-        # Only warn when the best-effort parse could not name a single column the
-        # trigger sets: then a written column really might hold a stale value and
-        # the user needs to mark it volatile (or assert no_volatile). When the
-        # parse did resolve columns we have already marked them volatile, so there
-        # is nothing left to warn about.
-        $self->_warn_trigger_volatility($tname) unless @marked;
+        $table->mark_has_triggers;
     }
 
     return;
-}
-
-sub _columns_set_by_trigger {
-    my $self = shift;
-    my ($body, $cols) = @_;
-
-    return () unless defined($body) && length($body);
-
-    # Strip string literals and comments so keyword/column matching cannot
-    # false-positive on text inside them.
-    my $clean = $self->_strip_sql_noise($body);
-
-    my %found;
-
-    # BEFORE/AFTER triggers that assign to the new row: NEW.col = ... (or the
-    # PL/pgSQL := assignment).
-    while ($clean =~ m/\bNEW\s*\.\s*"?(\w+)"?\s*:?=(?!=)/gi) {
-        $found{$1} = 1 if $cols->{$1};
-    }
-
-    # UPDATE ... SET col = ..., col2 := ... [WHERE ...]
-    while ($clean =~ m/\bSET\b(.*?)(?:\bWHERE\b|;|\z)/gis) {
-        my $set = $1;
-        while ($set =~ m/"?(\w+)"?\s*:?=(?!=)/g) {
-            $found{$1} = 1 if $cols->{$1};
-        }
-    }
-
-    return keys %found;
-}
-
-sub _warn_trigger_volatility {
-    my $self = shift;
-    my ($table) = @_;
-
-    carp "Table '$table' has an insert/update trigger, and QuickORM cannot " . "reliably determine which columns the trigger modifies, so a column it " . "changes may hold a stale value in memory after a write. Mark the " . "affected columns 'volatile', or assert the table has no volatile " . "columns (no_volatile) to silence this warning.";
 }
 
 sub _query_trigger_catalog {
@@ -1272,7 +1198,7 @@ sub _query_trigger_catalog {
     chomp($why);
     $self->{+TRIGGER_CATALOG_AVAILABLE} = 0;
     warn_safely(
-        "Could not read the trigger catalog for database '" . ($self->{+DB_NAME} // '') . "' ($why); columns a trigger changes will not be detected automatically on this connection, mark them 'volatile' if that matters.",
+        "Could not read the trigger catalog for database '" . ($self->{+DB_NAME} // '') . "' ($why); trigger-driven write mutation will not be detected automatically on this connection, declare the affected Table mutates_on_write if needed.",
     ) unless $self->{+TRIGGER_CATALOG_FAILED}++;
 
     return [];

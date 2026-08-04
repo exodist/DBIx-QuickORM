@@ -19,6 +19,12 @@ my $file = "$dir/autoname.sqlite";
 {
     my $dbh = DBI->connect("dbi:SQLite:dbname=$file", '', '', {RaiseError => 1, PrintError => 0});
     $dbh->do('CREATE TABLE widgets (id INTEGER PRIMARY KEY, name TEXT)');
+    $dbh->do(<<'    SQL');
+        CREATE TRIGGER widgets_upper AFTER INSERT ON widgets
+        BEGIN
+            UPDATE widgets SET name = upper(NEW.name) WHERE id = NEW.id;
+        END
+    SQL
     $dbh->disconnect;
 }
 
@@ -44,5 +50,11 @@ ok($table,                           "renamed table is keyed under its new name"
 ok(!$schema->maybe_table('widgets'), "no entry remains under the original database name");
 is($table->name,    'renamed_widgets', "table object carries the new ORM name");
 is($table->db_name, 'widgets',         "table object keeps the database name");
+ok($table->has_triggers,     'trigger discovery follows the physical database name after an ORM rename');
+ok($table->mutates_on_write, 'the renamed triggered table is conservatively mutating');
+
+my $row = $con->handle('renamed_widgets')->insert({id => 1, name => 'mixed'});
+ok(!exists $row->stored_data->{name}, 'the caller value is not trusted for a renamed triggered table');
+is($row->field('name'), 'MIXED', 'lazy readback observes the trigger-computed value');
 
 done_testing;

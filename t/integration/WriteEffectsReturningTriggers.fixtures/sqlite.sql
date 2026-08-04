@@ -11,5 +11,6 @@ END;
 
 CREATE TABLE plain (
     id   INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL
+    name TEXT NOT NULL,
+    stamp TEXT DEFAULT 'DB'
 );

@@ -279,6 +279,18 @@ C<insert_and_refresh> (or turn on C<auto_refresh>) to re-read the full row:
 
     my $row = $con->handle('people')->insert_and_refresh({name => 'Bob'});
 
+A literal SQL primary-key value is accepted only when that exact insert or
+upsert path obtains the computed key from trusted C<RETURNING> and can publish
+the Row under its real identity. Other insert/upsert paths reject it before
+executing SQL.
+
+Do not use triggers or other database machinery that rewrite a primary key
+after an insert, upsert, or update unless the exact write path returns the final
+key through trusted C<RETURNING>. QuickORM does not perform a defensive lookup
+after every write. An unsupported rewrite can leave the returned Row associated
+with the old key until a later refresh finds that identity missing and
+invalidates the Row.
+
 =head2 Upsert
 
 C<upsert> inserts the row, or updates it if a conflicting row already exists,
@@ -320,15 +332,19 @@ clause:
     $con->handle('people')->where({surname => 'smith'})->update({active => 0});
 
 Passing a row object instead writes that row's pending changes. C<update>
-cannot be combined with C<limit> or C<order_by>.
+cannot be combined with C<limit> or C<order_by>. A literal SQL primary-key
+change is accepted only by a synchronous Row-bound update with trusted
+C<RETURNING>; bulk, deferred, and untrusted update paths reject one before SQL.
 
 =head2 Compare and set
 
 C<cas> updates a single row only while a set of guard values still match, so
 two writers cannot overwrite each other unnoticed. It runs one
 C<UPDATE ... SET ... WHERE primary_key AND guard> statement and returns a
-L<DBIx::QuickORM::CAS::Result> that is true only when a row was updated; a
-failed guard is a normal C<lost> result, not an exception.
+L<DBIx::QuickORM::CAS::Result> that is true only when a row was updated. A
+literal SQL primary-key change is rejected before SQL because CAS must reserve
+the statement result for affected-row detection and cannot observe the new key.
+A failed guard is a normal C<lost> result, not an exception.
 
 The simplest form is on a row: guard on the fields you read, then write only if
 they have not changed since.

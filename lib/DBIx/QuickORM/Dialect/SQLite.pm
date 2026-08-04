@@ -489,7 +489,7 @@ sub build_tables_from_db {
         my $class = $self->_relation_class_for_type($type);
         $params{autofill}->hook(pre_table => {table => $table, class => \$class});
 
-        $table->{columns} = $self->build_columns_from_db($tname, %params, relation_class => $class, column_rows => $xinfo, identity_col => $identity_col);
+        $table->{columns} = $self->build_columns_from_db($tname, %params, relation_class => $class, table_meta => $table, column_rows => $xinfo, identity_col => $identity_col);
         $params{autofill}->hook(columns => {columns => $table->{columns}, table => $table});
 
         $table->{indexes} = $self->build_indexes_from_db($tname, %params, index_rows => ($all_indexes->{$temp}{$tname} // []), pk_fallback => \@pk);
@@ -653,7 +653,12 @@ sub build_columns_from_db {
         $col->{order}     = $res->{cid} + 1;
         $col->{identity}  = 1 if defined($identity_col) && $res->{name} eq $identity_col;
         $col->{generated} = 1 if $hidden >= 2;
-        $col->{volatile} //= 1 if $self->column_is_volatile_by_metadata($col, default => $res->{dflt_value}, relation_class => $params{relation_class});
+        $self->_apply_column_write_effects(
+            $params{table_meta} // {},
+            $col,
+            default        => $res->{dflt_value},
+            relation_class => $params{relation_class},
+        );
 
         $col->{sql_type} = $res->{type};
         my $type = $res->{type};
@@ -679,11 +684,12 @@ sub build_columns_from_db {
 
 Introspects a table's indexes and returns an arrayref of index specs.
 
-=item @triggers = $dialect->triggers_for_table($table)
+=item @triggers = $dialect->triggers_for_table($table, is_temp => $bool)
 
-Returns the C<CREATE TRIGGER> statements defined on a table (permanent and temp
-catalogs), each as a C<< { event => 'INSERT'|'UPDATE'|'DELETE', body => $sql } >>
-hashref, for volatile-column detection.
+Returns the C<CREATE TRIGGER> statements defined on the named physical table
+in the selected permanent or temporary catalog, each as a C<< { event =>
+'INSERT'|'UPDATE'|'DELETE', body => $sql } >> hashref, for Table write-effect
+detection. Omitting C<is_temp> returns matching triggers from both catalogs.
 
 =back
 
@@ -713,35 +719,107 @@ sub build_indexes_from_db {
 
 sub triggers_for_table {
     my $self = shift;
-    my ($table) = @_;
+    my ($table, %params) = @_;
+    my @catalogs  = exists($params{is_temp}) ? ($params{is_temp} ? 1 : 0) : (0, 1);
+    my $table_key = $self->_sqlite_identifier_key($table);
 
     my @out;
-    for my $sql (@{$self->_all_triggers->{$table} // []}) {
-        my $event = ($sql =~ m/\b(?:BEFORE|AFTER|INSTEAD\s+OF)\s+(INSERT|UPDATE|DELETE)\b/i) ? uc($1) : '';
-        push @out => {event => $event, body => $sql};
+    my %seen;
+    for my $is_temp (@catalogs) {
+        for my $sql (@{$self->_all_triggers->{$is_temp}{$table_key} // []}) {
+            next if $seen{$sql}++;
+            my ($event) = $self->_trigger_metadata($sql);
+            $event //= '';
+            push @out => {event => $event, body => $sql};
+        }
     }
 
     return @out;
 }
 
-# All triggers keyed by table name, fetched once per dialect (both catalogs) so
-# volatile-column detection does not add a query per table and stays within the
-# fixed-query-count introspection budget.
+# All triggers keyed by target-relation catalog and table name, fetched once
+# per dialect. A TEMP trigger may target a permanent relation, so the catalog
+# containing the trigger definition is not itself the target identity.
 sub _all_triggers {
     my $self = shift;
 
     return $self->{+ALL_TRIGGERS} if $self->{+ALL_TRIGGERS};
 
     my %map;
-    for my $master (@MASTERS) {
-        my $rows = $self->dbh->selectall_arrayref("SELECT tbl_name, sql FROM $master WHERE type = 'trigger'", {Slice => {}});
+    for my $trigger_is_temp (0 .. $#MASTERS) {
+        my $master = $MASTERS[$trigger_is_temp];
+        my $rows   = $self->dbh->selectall_arrayref("SELECT tbl_name, sql FROM $master WHERE type = 'trigger'", {Slice => {}});
         for my $r (@$rows) {
             next unless defined $r->{tbl_name} && defined $r->{sql};
-            push @{$map{$r->{tbl_name}}} => $r->{sql};
+            my $table_key = $self->_sqlite_identifier_key($r->{tbl_name});
+            push @{$map{$_}{$table_key}} => $r->{sql}
+                for $self->_trigger_target_catalogs($trigger_is_temp, $r->{sql});
         }
     }
 
     return $self->{+ALL_TRIGGERS} = \%map;
+}
+
+sub _sqlite_identifier_key {
+    my $self = shift;
+    my ($name) = @_;
+
+    return undef unless defined $name;
+    $name =~ tr/A-Z/a-z/;
+    return $name;
+}
+
+my $SQLITE_IDENTIFIER = qr{
+    "(?:[^"]|"")*"
+    | '(?:[^']|'')*'
+    | `(?:[^`]|``)*`
+    | \[(?:[^\]]|\]\])*\]
+    | [A-Za-z_\x{80}-\x{10ffff}][A-Za-z0-9_\$\x{80}-\x{10ffff}]*
+}x;
+
+my $SQLITE_NOISE = qr{
+    (?:
+        \s+
+        | --[^\r\n]*(?:\r\n?|\n|\z)
+        | /\*.*?\*/
+    )+
+}xs;
+
+sub _trigger_metadata {
+    my $self = shift;
+    my ($sql) = @_;
+
+    return unless $sql =~ m{
+        \A(?:$SQLITE_NOISE)?CREATE$SQLITE_NOISE
+        (?:TEMP(?:ORARY)?$SQLITE_NOISE)?TRIGGER$SQLITE_NOISE
+        (?:IF$SQLITE_NOISE NOT$SQLITE_NOISE EXISTS$SQLITE_NOISE)?
+        (?:$SQLITE_IDENTIFIER(?:$SQLITE_NOISE)?\.(?:$SQLITE_NOISE)?)?
+        $SQLITE_IDENTIFIER$SQLITE_NOISE
+        (?:(?:BEFORE|AFTER|INSTEAD$SQLITE_NOISE OF)$SQLITE_NOISE)?
+        (DELETE|INSERT|UPDATE)\b
+        (?:$SQLITE_NOISE OF$SQLITE_NOISE
+            $SQLITE_IDENTIFIER
+            (?:(?:$SQLITE_NOISE)?,(?:$SQLITE_NOISE)?$SQLITE_IDENTIFIER)*
+        )?
+        $SQLITE_NOISE ON$SQLITE_NOISE
+        (?:($SQLITE_IDENTIFIER)(?:$SQLITE_NOISE)?\.(?:$SQLITE_NOISE)?)?
+        $SQLITE_IDENTIFIER(?=$SQLITE_NOISE|\z)
+    }isx;
+
+    return (uc($1), $2);
+}
+
+sub _trigger_target_catalogs {
+    my $self = shift;
+    my ($trigger_is_temp, $sql) = @_;
+
+    return (0) unless $trigger_is_temp;
+
+    my $qualified = ($self->_trigger_metadata($sql))[1];
+
+    return (0, 1) unless defined $qualified;
+    return (1) if $qualified =~ m/\A(?:temp|"temp"|'temp'|`temp`|\[temp\])\z/i;
+    return (0);
 }
 
 =pod
@@ -769,9 +847,30 @@ with (or shadows) a permanent one of the same name.
 
 =item $by_table = $dialect->_all_triggers
 
-All triggers keyed by table name, fetched once per dialect from both catalogs
-(cached), so volatile-column detection adds a fixed two queries rather than one
-per table.
+All triggers keyed by target-relation temporary flag and table name, fetched
+once per dialect from both trigger-definition catalogs (cached), so Table
+write-effect detection adds a fixed two queries rather than one per table and
+keeps shadowed relation identities apart.
+
+=item @catalogs = $dialect->_trigger_target_catalogs($trigger_is_temp, $sql)
+
+Return the target relation's permanent/temporary catalog flags. A TEMP trigger
+with an explicit qualified target is classified from that qualifier. SQLite
+does not retain enough catalog metadata for an unqualified TEMP-trigger target,
+so that case conservatively returns both catalogs.
+
+=item $key = $dialect->_sqlite_identifier_key($name)
+
+Normalize a trigger/Table association key with SQLite's ASCII-only identifier
+case folding. Non-ASCII name characters remain distinct.
+
+=item ($event, $target_catalog) = $dialect->_trigger_metadata($sql)
+
+Parse the event and optional target-catalog qualifier from SQLite's stored
+trigger definition. The timing clause is optional in valid SQLite trigger
+syntax. SQL whitespace and comments separate tokens without altering quoted
+identifiers, and unquoted identifiers accept SQLite's non-ASCII name
+characters.
 
 =item @cols = $dialect->_pk_from_xinfo($xinfo_rows)
 

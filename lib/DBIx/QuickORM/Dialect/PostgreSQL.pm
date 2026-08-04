@@ -369,7 +369,7 @@ sub build_tables_from_db {
 
         $params{autofill}->hook(pre_table => {table => $table, class => \$class});
 
-        $table->{columns} = $self->build_columns_from_db($tname, %params, relation_class => $class, table_schema => $tschema, column_rows => ($all_columns->{$tschema}{$tname} // []));
+        $table->{columns} = $self->build_columns_from_db($tname, %params, relation_class => $class, table_meta => $table, table_schema => $tschema, column_rows => ($all_columns->{$tschema}{$tname} // []));
         $params{autofill}->hook(columns => {columns => $table->{columns}, table => $table});
 
         $table->{indexes} = $self->build_indexes_from_db($tname, %params, table_schema => $tschema, index_rows => ($all_indexes->{$tschema}{$tname} // []));
@@ -482,7 +482,12 @@ sub build_columns_from_db {
         # otherwise; _col_field_to_bool treats 'NEVER' as false.
         $col->{generated} = 1 if $self->_col_field_to_bool($res->{is_generated});
 
-        $col->{volatile} //= 1 if $self->column_is_volatile_by_metadata($col, default => $res->{column_default}, relation_class => $params{relation_class});
+        $self->_apply_column_write_effects(
+            $params{table_meta} // {},
+            $col,
+            default        => $res->{column_default},
+            relation_class => $params{relation_class},
+        );
 
         $col->{affinity} //= affinity_from_type($res->{udt_name}) // affinity_from_type($res->{data_type});
         $col->{affinity} //= 'string'  if grep { $self->_col_field_to_bool($res->{$_}) } grep { m/character/ } keys %$res;
@@ -553,9 +558,11 @@ sub build_indexes_from_db {
 
 =item @triggers = $dialect->triggers_for_table($table)
 
-Returns the insert/update/delete triggers on the visible table of that name,
-each as a C<< { event => ..., body => $function_source } >> hashref, for
-volatile-column and has-triggers detection.
+Returns the triggers on the visible table of that name, each as a
+C<< { event => $events, body => $function_source } >> hashref, for Table
+write-effect and C<has_triggers> detection. One PostgreSQL trigger may fire on
+several events, so C<event> is a space-separated list drawn from C<INSERT>,
+C<UPDATE>, C<DELETE>, and C<TRUNCATE>.
 
 =back
 
@@ -571,6 +578,12 @@ sub triggers_for_table {
 
 =over 4
 
+=item $bool = $dialect->source_write_is_trigger_handled($source)
+
+True for a visible view with a known C<INSTEAD OF> trigger. Its C<RETURNING>
+row is the trigger pseudo-row rather than a trustworthy observation of the
+stored base row.
+
 =item $bool = $dialect->source_affected_count_trustworthy($source)
 
 False for a visible view with an C<INSTEAD OF> trigger, whose function may
@@ -584,15 +597,25 @@ source.
 
 =cut
 
+sub source_write_is_trigger_handled {
+    my $self = shift;
+    my ($source) = @_;
+
+    return 0 unless $source && $source->can('is_view') && $source->is_view;
+    my $name     = $source->source_db_moniker;
+    my $triggers = $self->_all_triggers;
+    return 0 unless $self->{+TRIGGER_CATALOG_AVAILABLE};
+    return scalar grep { $_->{instead_of} } @{$triggers->{$name} // []};
+}
+
 sub source_affected_count_trustworthy {
     my $self = shift;
     my ($source) = @_;
 
     return 1 unless $source && $source->can('is_view') && $source->is_view;
-    my $name     = $source->source_db_moniker;
-    my $triggers = $self->_all_triggers;
+    $self->_all_triggers;
     return 0 unless $self->{+TRIGGER_CATALOG_AVAILABLE};
-    return 0 if grep { $_->{instead_of} } @{$triggers->{$name} // []};
+    return 0 if $self->source_write_is_trigger_handled($source);
     return 1;
 }
 
@@ -649,15 +672,18 @@ sub _all_triggers {
         my $in = join(', ' => ('?') x @$schemas);
 
         # pg_trigger.tgtype is a bitmask: INSERT = 4, DELETE = 8, UPDATE = 16,
-        # INSTEAD OF = 64.
+        # TRUNCATE = 32, INSTEAD OF = 64. Every event this catalog can report
+        # must have an arm below: an empty event means "not classified", which
+        # write-effect derivation treats as a possible write.
         # tgisinternal excludes the system triggers backing foreign keys, etc.
-        # The trigger's real logic lives in its function, so pull pg_proc.prosrc
-        # for the best-effort column parse.
+        # The trigger's real logic lives in its function, so retain
+        # pg_proc.prosrc as trigger-body metadata.
         my $sql = <<"        SQL";
             SELECT c.relname AS tbl,
                    (CASE WHEN (tg.tgtype &  4) > 0 THEN 'INSERT ' ELSE '' END ||
                     CASE WHEN (tg.tgtype & 16) > 0 THEN 'UPDATE ' ELSE '' END ||
-                    CASE WHEN (tg.tgtype &  8) > 0 THEN 'DELETE ' ELSE '' END) AS event,
+                    CASE WHEN (tg.tgtype &  8) > 0 THEN 'DELETE ' ELSE '' END ||
+                    CASE WHEN (tg.tgtype & 32) > 0 THEN 'TRUNCATE ' ELSE '' END) AS event,
                    p.prosrc AS body,
                    CASE WHEN (tg.tgtype & 64) > 0 THEN 1 ELSE 0 END AS instead_of
               FROM pg_catalog.pg_trigger   tg

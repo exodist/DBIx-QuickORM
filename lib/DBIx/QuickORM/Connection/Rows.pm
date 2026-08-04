@@ -799,11 +799,15 @@ sub _write_observation {
 
     unless ($row) {
         my $primary_key = $self->_primary_key_from_data($source, $fetched);
-        return $self->_new_detached(
-            $source,
-            $fetched,
-            row_class => $params{row_class},
-        ) unless $primary_key;
+        unless ($primary_key) {
+            my $detached = {%$fetched};
+            delete @{$detached}{@{$params{stored_clear}}} if $params{stored_clear};
+            return $self->_new_detached(
+                $source,
+                $detached,
+                row_class => $params{row_class},
+            );
+        }
         my $state = DBIx::QuickORM::RowState->new(connection => $self->{+CONNECTION}, source => $source);
         $row           = $self->_new_managed($scope, $source, $state, $params{row_class}, 0);
         $run_lifecycle = 1;

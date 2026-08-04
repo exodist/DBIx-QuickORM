@@ -538,11 +538,6 @@ aside and fork queries use separate private paths which retain those hooks.
 Before return, a hook-free dialect clone verifies or selects the asserted real
 database exactly as it does for Connection-owned handles.
 
-=item @names = $con->volatile_free_tables
-
-The sorted names of tables that have no volatile columns -- the tables whose
-written values can be trusted without a re-read. Delegates to the schema.
-
 =cut
 
 sub db                 { $_[0]->{+ORM}->db }
@@ -572,10 +567,6 @@ sub aside_dbh {
 
     return $dbh;
 }
-
-# The sorted names of tables that have no volatile columns (see the volatile
-# column marker) -- the tables whose written values can be trusted as-is.
-sub volatile_free_tables { $_[0]->{+SCHEMA}->volatile_free_tables }
 
 ########################
 # }}} SIMPLE ACCESSORS #
@@ -2927,22 +2918,7 @@ sub _schema_introspection_params {
     my $autofill = $orm->autofill
         or croak 'Schema introspection requires an autofilled ORM';
 
-    my %no_volatile;
-    if (my $configured = $autofill->no_volatile) {
-        if (ref($configured) eq 'ARRAY') { $no_volatile{$_} = 1 for @$configured }
-        else                             { $no_volatile{'*'} = 1 }
-    }
-    if (my $declared = $orm->schema) {
-        for my $declaration ($declared->_table_declarations) {
-            my ($name, $table) = @$declaration;
-            next unless $table->can('no_volatile') && $table->no_volatile;
-            $no_volatile{$_} = 1 for $name, $table->name, $table->db_name;
-        }
-    }
-    return (
-        autofill    => $autofill,
-        no_volatile => \%no_volatile,
-    );
+    return (autofill => $autofill);
 }
 
 sub _table_result_by_db_name {

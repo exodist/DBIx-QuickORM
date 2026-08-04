@@ -100,10 +100,11 @@ subtest sqlite_clone_clears_connection_local_trigger_cache => sub {
     });
 
     my $dialect = DBIx::QuickORM::Dialect::SQLite->new(dbh => $primary, db_name => 'main');
-    is(scalar($dialect->triggers_for_table('widgets')), 1, 'the primary dialect caches its temporary trigger');
+    is(scalar($dialect->triggers_for_table('widgets')),               1, 'trigger lookup without a catalog retains its union behavior');
+    is(scalar($dialect->triggers_for_table('widgets', is_temp => 1)), 1, 'the primary dialect caches its temporary trigger');
 
     my $clone = $dialect->clone_for_dbh($private);
-    is(scalar($clone->triggers_for_table('widgets')), 0, 'the clone reads the private handle instead of inheriting the primary trigger cache');
+    is(scalar($clone->triggers_for_table('widgets', is_temp => 1)), 0, 'the clone reads the private handle instead of inheriting the primary trigger cache');
 
     $private->disconnect;
     $primary->disconnect;

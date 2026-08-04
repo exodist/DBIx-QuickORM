@@ -100,6 +100,24 @@ do_for_all_dbs {
         is($fresh->($id, 'n'), 201, "upsert conflict-SET literal: DB n = 201");
     }
 
+    # A cached bulk update cannot treat the submitted expression as its result.
+    my $bulk    = $h->insert({n => 30, ver => 0});
+    my $bulk_id = $bulk->field('widget_id');
+    $h->where({widget_id => $bulk_id})->update({n => \'n + 1'});
+    ok(!exists $bulk->stored_data->{n}, 'a cached bulk literal result is cleared until observed');
+    is($bulk->field('n'), 31, 'later access observes the database-computed bulk value');
+
+    if ($con->dialect->async_supported) {
+        my $async    = $h->insert({n => 40, ver => 0});
+        my $async_id = $async->field('widget_id');
+        my $sth      = $h->row($async)->async->update({n => \'n + 2'});
+        $sth->result;
+
+        ok(!exists $async->stored_data->{n}, 'async completion clears the unobserved literal result');
+        is($async->field('n'),       42, 'later access observes the async database-computed value');
+        is($fresh->($async_id, 'n'), 42, 'async literal update reached the database');
+    }
+
     # cas WIN with literal guard advance + literal value (the cas POD example shape)
     my $c   = $con->insert(widgets => {n => 5, ver => 1});
     my $cid = $c->field('widget_id');

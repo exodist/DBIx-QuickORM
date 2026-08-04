@@ -77,7 +77,7 @@ my %WriteMakefileArgs = (
   },
   "VERSION" => "0.000029",
   "test" => {
-    "TESTS" => "t/*.t t/acceptance/*.t t/acceptance/DSL/*.t t/acceptance/Handle/*.t t/acceptance/Join/*.t t/acceptance/Manual/*.t t/acceptance/Volatile/*.t t/integration/*.t t/regression/*.t t/regression/handle/*.t t/unit/*.t t/unit/CAS/*.t t/unit/Connection/*.t t/unit/Dialect/*.t t/unit/Dialect/MySQL/*.t t/unit/Exception/*.t t/unit/Join/*.t t/unit/Plugin/*.t t/unit/Role/*.t t/unit/Role/SQLBuilder/*.t t/unit/Row/*.t t/unit/SQLBuilder/*.t t/unit/SQLBuilder/Internal/*.t t/unit/SQLBuilder/Internal/Engine/*.t t/unit/SQLBuilder/Internal/Engine/upstream/*.t t/unit/SQLBuilder/SQLAbstract/*.t t/unit/STH/*.t t/unit/Schema/*.t t/unit/Schema/Table/*.t t/unit/Type/*.t t/unit/Util/*.t"
+    "TESTS" => "t/*.t t/acceptance/*.t t/acceptance/DSL/*.t t/acceptance/Handle/*.t t/acceptance/Join/*.t t/acceptance/Manual/*.t t/acceptance/WriteEffects/*.t t/integration/*.t t/regression/*.t t/regression/handle/*.t t/unit/*.t t/unit/CAS/*.t t/unit/Connection/*.t t/unit/Dialect/*.t t/unit/Dialect/MySQL/*.t t/unit/Exception/*.t t/unit/Join/*.t t/unit/Plugin/*.t t/unit/Role/*.t t/unit/Role/SQLBuilder/*.t t/unit/Row/*.t t/unit/SQLBuilder/*.t t/unit/SQLBuilder/Internal/*.t t/unit/SQLBuilder/Internal/Engine/*.t t/unit/SQLBuilder/Internal/Engine/upstream/*.t t/unit/SQLBuilder/SQLAbstract/*.t t/unit/STH/*.t t/unit/Schema/*.t t/unit/Schema/Table/*.t t/unit/Type/*.t t/unit/Util/*.t"
   }
 );
 

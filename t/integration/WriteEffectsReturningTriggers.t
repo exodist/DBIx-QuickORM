@@ -5,9 +5,9 @@ use DBIx::QuickORM;
 use lib 't/lib';
 use DBIx::QuickORM::Test;
 
-# Cross-flavor consistency for trigger-driven values: a column a trigger sets on
-# write is auto-marked volatile and read back with the real stored value on
-# EVERY flavor. On SQLite and PostgreSQL a RETURNING clause would miss an
+# Cross-flavor consistency for trigger-driven values: a detected trigger marks
+# its whole Table mutating, and the real stored value is observed on every
+# flavor. On SQLite and PostgreSQL a RETURNING clause would miss an
 # AFTER-trigger change (RETURNING is computed before AFTER triggers), so the
 # dialect must fall back to a fetch for a table with triggers -- exactly what
 # MySQL/MariaDB already do (no RETURNING). Each flavor's schema (with a
@@ -36,11 +36,11 @@ do_for_all_dbs {
     my $con;
     my $warnings = warnings { $con = orm('my_orm')->connect };
     my $name     = curname();
-    is($warnings, [], "the resolvable trigger emits no introspection warning ($name)");
+    is($warnings, [], "trigger detection needs no assignment-parser warning ($name)");
 
     my $t = $con->schema->table('things');
-    ok($t->has_triggers,            "has_triggers detected on a triggered table ($name)");
-    ok($t->column('tag')->volatile, "the trigger-set column 'tag' is auto-marked volatile ($name)");
+    ok($t->has_triggers,     "has_triggers detected on a triggered table ($name)");
+    ok($t->mutates_on_write, "the triggered Table is marked mutating ($name)");
 
     my $row = $con->handle('things')->insert({name => 'alice'});
     is($row->field('tag'), 'DB:alice', "trigger-computed value read back correctly, not the untrusted written value ($name)");
@@ -50,6 +50,19 @@ do_for_all_dbs {
     my $safe = $con->handle('plain')->insert({name => 'bob'});
     is($safe->field('name'), 'bob', "a trigger-free table still round-trips normally ($name)");
     ok(!$con->schema->table('plain')->has_triggers, "the trigger-free table is not flagged has_triggers ($name)");
+
+    if ($con->dialect->async_supported) {
+        my $async = $con->handle('plain')->async->insert({name => 'deferred'});
+        is($async->field('name'), 'deferred', "the asynchronous insert materialized ($name)");
+        ok(!exists $async->stored_data->{stamp}, "async completion leaves an omitted fillable field unknown ($name)");
+        is($async->field('stamp'), 'DB', "later access observes the asynchronous insert default ($name)");
+
+        my $updated = $con->handle('things')->insert({name => 'before async'});
+        my $sth     = $con->handle('things')->row($updated)->async->update({name => 'after async'});
+        $sth->result;
+        ok(!exists $updated->stored_data->{tag}, "async update completion clears unobserved mutating state ($name)");
+        is($updated->field('tag'), 'DB:before async', "later access observes the stored trigger value after async update ($name)");
+    }
 };
 
 done_testing;

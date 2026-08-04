@@ -25,6 +25,13 @@ is($table->field_orm_name('person_id'), 'id',             'table maps physical c
 is($table->fields_to_fetch,             [qw/id label/],   'default fetch returns ORM fields in declared order while omitting configured fields');
 is($table->fields_to_omit,              ['secret'],       'table records fields omitted from ordinary fetches');
 ok($table->field_is_generated('label'), 'table identifies database-generated fields');
+ok($table->mutates_on_write,            'a generated column makes the table mutating');
 ok($table->cachable,                    'table with a primary key satisfies the source cache contract');
+
+my $asserted = $table->clone(mutates_on_write => 0);
+ok(!$asserted->mutates_on_write, 'an explicit false mutation assertion wins over generated metadata');
+$asserted->mark_has_triggers;
+ok($asserted->has_triggers,      'trigger presence remains factual under the assertion');
+ok(!$asserted->mutates_on_write, 'trigger detection preserves the explicit false assertion');
 
 done_testing;

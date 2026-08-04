@@ -3,10 +3,9 @@ use Test2::V0 '!meta', '!pass';
 use DBI;
 use File::Temp qw/tempdir/;
 
-# The dialect auto-detects volatile columns during introspection: generated,
-# identity/auto-increment, and server-default columns are flagged volatile
-# (only the existence of a default matters, not its value). A plain NOT NULL
-# column with no default is not.
+# The dialect derives direct write effects during introspection. Generated
+# columns both fill on insert and make their Table mutating; identity and
+# server-default columns only fill on insert.
 
 BEGIN {
     skip_all "DBD::SQLite is required for these tests"
@@ -33,10 +32,11 @@ my $dsn = "dbi:SQLite:dbname=$dir/vol.sqlite";
 my $con   = DBIx::QuickORM->quick(credentials => {dsn => $dsn});
 my $table = $con->schema->table('widgets');
 
-ok($table->column('id')->volatile,         "AUTOINCREMENT identity column is auto-volatile");
-ok($table->column('full_label')->volatile, "generated column is auto-volatile");
-ok($table->column('status')->volatile,     "a server-default column is auto-volatile");
-ok(!$table->column('name')->volatile,      "a plain NOT NULL column with no default is not volatile");
+ok($table->mutates_on_write,                      'the generated column makes the Table mutating');
+ok($table->column('id')->fills_on_insert,         'AUTOINCREMENT identity fills on insert');
+ok($table->column('full_label')->fills_on_insert, 'the generated column fills on insert');
+ok($table->column('status')->fills_on_insert,     'the server-default column fills on insert');
+ok(!$table->column('name')->fills_on_insert,      'a plain NOT NULL column does not fill on insert');
 
 # The MySQL 'NULL'-string quirk: a nullable column with no default must not be
 # mistaken for having one. SQLite reports SQL NULL here, but assert the shape

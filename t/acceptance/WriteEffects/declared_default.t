@@ -45,6 +45,6 @@ orm declared_default_orm => sub {
 
 my $con = orm('declared_default_orm')->connect;
 my $col = $con->schema->table('events')->column('created_at');
-ok($col->volatile, 'the declared server default marks the merged Column volatile');
+ok($col->fills_on_insert, 'the declared server default marks the merged Column fillable on insert');
 
 done_testing;
