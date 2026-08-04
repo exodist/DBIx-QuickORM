@@ -1471,7 +1471,7 @@ See the methods in L<DBIx::QuickORM::Handle> for more info.
 
 =item $h = $con->update_or_insert(@handle_constructor_args, $method_arg)
 
-=item $h = $con->find_or_insert(@handle_constructor_args, $method_arg)
+=item $row = $con->find_or_insert(@handle_constructor_args, $method_arg)
 
 These are convenience methods that simply proxy to handle objects:
 
@@ -1501,13 +1501,7 @@ sub update  { my $self = shift; my $arg = pop; $self->_call_handle(update  => [@
 
 sub update_or_insert { my $self = shift; my $arg = pop; $self->_call_handle(upsert => [@_], [$arg]) }
 
-sub find_or_insert {
-    my $self = shift;
-    my $arg  = pop;
-    my $h    = $self->_new_handle(@_);
-    my $row  = $h->one($arg) // $h->insert($arg);
-    return $row;
-}
+sub find_or_insert { my $self = shift; my $arg = pop; $self->_call_handle(find_or_insert => [@_], [$arg]) }
 
 =pod
 

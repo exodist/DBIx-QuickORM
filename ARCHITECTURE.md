@@ -684,9 +684,9 @@ returns undef.
 class. Connection-level convenience methods (`all`, `one`, `first`, `any`,
 `count`, `iterator`, `iterate`, `by_id`, `by_ids`, `insert`, `update`,
 `delete`, `vivify`, `update_or_insert`, `find_or_insert`, `async`, `aside`,
-`forked`) build a handle and delegate; `find_or_insert` is `one() // insert()`
-and `update_or_insert` delegates to the Handle's `upsert`. Neither of those two
-is a Handle method. `Role::Handle` supplies the shared `any`/`handle` plumbing.
+`forked`) build a handle and delegate. `update_or_insert` delegates to the
+Handle's `upsert`; `find_or_insert` delegates to the Handle method described in
+§11.3. `Role::Handle` supplies the shared `any`/`handle` plumbing.
 
 ## 6. Dialects
 
@@ -1725,7 +1725,7 @@ intentionally partial field list because it constructs and caches nothing.
 ### 11.3 Writes
 
 `insert` / `insert_and_refresh`, `upsert` / `upsert_and_refresh`,
-`update`, `delete`, `cas` (§11.4). Common rules:
+`find_or_insert`, `update`, `delete`, `cas` (§11.4). Common rules:
 
 - Non-writable sources are rejected before SQL, as is a view on a flavor with
   no path for writing to views at all (§7.2). `data_only`, `limit`, `offset`,
@@ -1757,6 +1757,18 @@ intentionally partial field list because it constructs and caches nothing.
 - Upsert computes `stored_clear` for untrusted volatile fields rather than
   trusting the write's echo (§7.3). Insert/upsert reject unrelated `where`
   state or mandatory criteria rather than silently discarding them.
+
+`find_or_insert($data)` is a synchronous Row-returning operation. It rejects
+async, aside, forked, and `data_only` Handles before lookup (an execution-mode
+Handle may first convert with `sync()`). It runs `one($data) // insert($data)`
+inside the mandatory internal managed transaction path, nesting as a savepoint
+where the dialect supports one, as its joined logical child where required, or
+with rejection before SQL when that dialect does not support nesting.
+Insert-incompatible source, query, or relationship state is rejected before
+lookup so the operation cannot accept a hit but reject an equivalent miss.
+This narrows but cannot eliminate the find-then-insert race across database
+sessions: a relevant unique constraint is the final authority, and a losing
+insert propagates its database error without an implicit retry.
 
 ### 11.4 Compare-and-set
 
@@ -2970,3 +2982,13 @@ Dynamic DSL cleanup removes only the exact wrapper it installed. It does not
 restore a shadowed glob after user code replaces that wrapper; restoration
 could overwrite a deliberate later definition, while exact removal contains
 the temporary export without claiming ownership of subsequent package state.
+
+## Addendum 2026-08-09: make `find_or_insert` an exact Handle operation
+
+`find_or_insert` is an exact-data Handle operation rather than Connection sugar
+for `one() // insert()`. Its managed transaction preserves one operation
+boundary, and the Handle surface preserves source, relationship, and producer
+context while rejecting inputs that cannot be exact lookup data. It does not
+eliminate the cross-session lookup/insert race: a relevant database unique
+constraint remains final authority, and a losing insert propagates its error
+without an implicit retry.

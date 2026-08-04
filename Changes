@@ -3,6 +3,9 @@
     Documentation:
     - Add the distribution's AI/LLM contribution policy.
 
+    Write Semantics:
+    - Add synchronous Handle find_or_insert and make the Connection proxy run its lookup and possible insert in one mandatory managed transaction.
+
     Schema DSL:
     - Add TableDSL for compile-time standalone table declarations, with cleanup limited to the exact imported functions still installed.
 

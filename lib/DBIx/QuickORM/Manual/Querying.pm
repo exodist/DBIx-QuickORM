@@ -287,6 +287,30 @@ adds the post-write refresh.
 
     my $row = $con->handle('people')->upsert({id => 1, name => 'Bob'});
 
+=head2 Find or insert
+
+C<find_or_insert> first looks for a Row matching all supplied values and
+inserts from those same values only when nothing matches. It is available on a
+Handle or through the Connection convenience method:
+
+    my $row = $con->handle('people')->find_or_insert({email => $email});
+    my $same = $con->find_or_insert(people => {email => $email});
+
+The lookup and possible insert share one managed transaction. Inside an
+existing transaction QuickORM uses the dialect's normal nested managed
+boundary: a savepoint where supported, a joined logical child where required,
+or rejection before SQL when nesting is unsupported. The method is
+synchronous, always returns a Row, and rejects async, aside, forked, and
+C<data_only> Handles before querying; call C<sync> on an execution-mode Handle
+first. It also rejects source, query, or relationship state that could not be
+applied to both the lookup and a possible insert, instead of accepting a hit
+but failing a miss.
+
+The transaction narrows the find-then-insert race but cannot serialize every
+database session. Put a unique constraint on the values that must identify one
+row. If another writer inserts first, that constraint rejects the losing
+insert and its database error is propagated without a silent retry.
+
 =head2 Update
 
 C<update> applies a hashref of changes to every row matching the handle's WHERE

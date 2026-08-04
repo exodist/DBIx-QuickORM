@@ -3641,6 +3641,20 @@ share a transaction.
 Generated-column keys in C<%ROW_DATA> are dropped per C<insert>; the refreshed
 row's view of the generated column reflects the database-computed value.
 
+=item $row = $h->find_or_insert(\%ROW_DATA)
+
+Return the matching Row, or insert and return one from the same data when no
+row matches. The lookup and possible insert run in one mandatory managed
+transaction. An existing caller transaction gets the dialect's normal nested
+managed boundary: a savepoint where supported, a joined logical child where
+required, or rejection before SQL when nesting is unsupported.
+
+This method is synchronous and always returns a Row. It rejects async, aside,
+forked, and C<data_only> Handles before lookup; call C<sync> first to convert an
+execution-mode Handle. A unique constraint remains the final authority when
+another database session wins the race between the lookup and insert. The
+losing insert throws its database error; this method does not retry it.
+
 =back
 
 =cut
@@ -3673,6 +3687,21 @@ sub insert_and_refresh {
     my $self = shift->_row_or_hashref(TARGET() => @_);
     my $row  = $self->_insert_and_refresh();
     return $row;
+}
+
+sub find_or_insert {
+    my $self = shift;
+    my ($arg) = @_;
+
+    croak "find_or_insert() requires a synchronous Handle; call sync() first"
+        unless $self->is_sync;
+    croak "find_or_insert() cannot be used with data_only; it always returns a Row"
+        if $self->is_data_only;
+    croak "find_or_insert() cannot be used with a Row-bound Handle; construct a fresh source Handle"
+        if $self->{+ROW};
+    $self->_assert_insert_handle_state(undef, $arg);
+
+    return $self->_internal_txn(sub { $self->one($arg) // $self->insert($arg) });
 }
 
 =pod
@@ -3800,6 +3829,12 @@ sub _volatile_field_names {
 
 Prepare insert input, SQL, cache invalidation, and statement result handling.
 
+=item $link_data = $h->_assert_insert_handle_state($upsert, $input)
+
+Reject source, query, and relationship state that cannot be applied
+consistently to an insert. Return the frozen relationship values to add to the
+insert payload, or an empty hashref for an ordinary source Handle.
+
 =item $h->_require_supplied_identity($data, $has_pk, $upsert)
 
 Croak before SQL when a trigger-handled write would need the database to report
@@ -3851,9 +3886,10 @@ sub _relationship_insert_data {
     return \%out;
 }
 
-sub _prepare_insert_data {
-    my $self         = shift;
-    my ($upsert)     = @_;
+sub _assert_insert_handle_state {
+    my $self = shift;
+    my ($upsert, $input) = @_;
+
     my $relationship = $self->{+QORM_RELATIONSHIP_SCOPE};
     croak "Cannot upsert through a relationship Handle; use insert() for a new related row"
         if $upsert && $relationship;
@@ -3868,6 +3904,14 @@ sub _prepare_insert_data {
     croak "Cannot insert rows using a handle with an offset set"   if defined $self->{+OFFSET};
     croak "Cannot insert rows using a handle with an order_by set" if defined $self->{+ORDER_BY};
     croak "Cannot insert rows using a handle with distinct set"    if $self->{+DISTINCT};
+    return $relationship ? $self->_relationship_insert_data($input) : {};
+}
+
+sub _prepare_insert_data {
+    my $self         = shift;
+    my ($upsert)     = @_;
+    my $relationship = $self->{+QORM_RELATIONSHIP_SCOPE};
+    $self->_assert_insert_handle_state($upsert) unless $relationship;
 
     my $data;
     if (defined(my $in = $self->{+TARGET})) {
@@ -3889,7 +3933,7 @@ sub _prepare_insert_data {
     $data = {%$data};
 
     my $source    = $self->{+SOURCE};
-    my $link_data = $self->_relationship_insert_data($data);
+    my $link_data = $relationship ? $self->_assert_insert_handle_state($upsert, $data) : {};
     $data->{$_} = $link_data->{$_} for keys %$link_data;
 
     for my $col ($source->columns) {
