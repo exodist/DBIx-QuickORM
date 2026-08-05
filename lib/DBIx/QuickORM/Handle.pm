@@ -3862,6 +3862,7 @@ sub upsert {
     my $row             = $self->{+AUTO_REFRESH} || $self->_write_has_literal($data, $conflict_update)
         ? $self->_insert_and_refresh(
         upsert                   => 1,
+        refresh_all              => $self->{+AUTO_REFRESH} ? 1 : 0,
         prepared_data            => $data,
         prepared_supplied        => \%supplied,
         prepared_conflict_update => $conflict_update,
@@ -3877,23 +3878,25 @@ sub upsert {
 
 sub upsert_and_refresh {
     my $self = shift->_row_or_hashref(TARGET() => @_);
-    my $row  = $self->_insert_and_refresh(upsert => 1);
+    my $row  = $self->_insert_and_refresh(upsert => 1, refresh_all => 1);
     return $row;
 }
 
 sub insert {
     my $self = shift->_row_or_hashref(TARGET() => @_);
     my $data = $self->_prepare_insert_data();
-    my $row =
-          $self->{+AUTO_REFRESH} || $self->_write_has_literal($data)
-        ? $self->_insert_and_refresh(prepared_data => $data)
+    my $row  = $self->{+AUTO_REFRESH} || $self->_write_has_literal($data)
+        ? $self->_insert_and_refresh(
+        refresh_all   => $self->{+AUTO_REFRESH} ? 1 : 0,
+        prepared_data => $data,
+        )
         : $self->_insert(prepared_data => $data);
     return $row;
 }
 
 sub insert_and_refresh {
     my $self = shift->_row_or_hashref(TARGET() => @_);
-    my $row  = $self->_insert_and_refresh();
+    my $row  = $self->_insert_and_refresh(refresh_all => 1);
     return $row;
 }
 
@@ -3975,31 +3978,41 @@ sub _write_is_trigger_handled {
 }
 
 sub _insert_and_refresh {
-    my $self   = shift;
-    my %params = @_;
+    my $self        = shift;
+    my %params      = @_;
+    my $refresh_all = delete $params{refresh_all};
 
     croak "Cannot refresh a row without a primary key" unless $self->_has_pk;
+
+    my $refresh_fields = $refresh_all ? [@{$self->{+SOURCE}->fields_list_all}] : undef;
+    my $write_handle   = $refresh_fields
+        ? $self->_clone_private(
+        FIELDS() => $refresh_fields,
+        OMIT()   => undef,
+        )
+        : $self;
 
     # A write whose RETURNING data cannot describe the final stored row takes
     # the write-then-fetch path even on a RETURNING dialect. This also keeps the
     # two synchronous statements in one transaction.
     my $dialect = $self->dialect;
-    return $self->handle(AUTO_REFRESH() => 1)->_insert(%params)
+    return $write_handle->handle(AUTO_REFRESH() => 1)->_insert(%params)
         if $dialect->supports_returning_insert
         && $dialect->returning_reflects_write($self->{+SOURCE});
 
     if ($self->is_sync) {
-        return $self->_internal_txn(
+        return $write_handle->_internal_txn(
             sub {
-                my $row = $self->_insert(%params);
-                $row->refresh;
+                my $row = $write_handle->_insert(%params);
+                $refresh_fields ? $row->_refresh($refresh_fields) : $row->refresh;
                 return $row;
             },
         );
     }
 
-    my $row = $self->_insert(%params);
-    $row->{auto_refresh} = 1;
+    my $row = $write_handle->_insert(%params);
+    $row->{auto_refresh}   = 1;
+    $row->{refresh_fields} = $refresh_fields if $refresh_fields;
     return $row;
 }
 

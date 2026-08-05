@@ -359,12 +359,7 @@ sub force_sync {
 # Fetch new data from the db
 sub refresh {
     my $self = shift;
-
-    my $row = $self->_stored_handle->one;
-    return $row if $row;
-
-    $self->connection->_row_invalidate(source => $self->source, row => $self, reason => "row no longer exists in the database");
-    croak "Cannot refresh: this row no longer exists in the database";
+    return $self->_refresh;
 }
 
 sub invalidate {
@@ -667,6 +662,12 @@ Assert the row is mutable and current, has a primary key, and is stored, then
 return a handle bound to it. Shared preamble for C<refresh> / C<delete> /
 C<cas>.
 
+=item $row = $row->_refresh($fields)
+
+Refresh through the ordinary stored-Row path, optionally replacing the
+selection with an internal arrayref of fields. Explicit insert/upsert refresh
+uses the complete source field list even when normal reads omit columns.
+
 =item $state = $row->_state(%params)
 
 =item $data = $row->_state_data(%params)
@@ -807,6 +808,19 @@ sub _stored_handle {
     $self->check_pk;
     croak "This row is not in the database yet" unless $self->is_stored;
     return $self->connection->_new_handle($self);
+}
+
+sub _refresh {
+    my $self = shift;
+    my ($fields) = @_;
+
+    my $handle = $self->_stored_handle;
+    $handle = $handle->fields($fields) if $fields;
+    my $row = $handle->one;
+    return $row if $row;
+
+    $self->connection->_row_invalidate(source => $self->source, row => $self, reason => "row no longer exists in the database");
+    croak "Cannot refresh: this row no longer exists in the database";
 }
 
 sub _check_stale {

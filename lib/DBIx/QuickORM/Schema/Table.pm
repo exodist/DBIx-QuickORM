@@ -173,10 +173,10 @@ sub column_names { sort keys %{$_[0]->{+COLUMNS}} }
 =item $bool = $table->has_triggers
 
 True when the table has an insert or update trigger (set during introspection).
-Used to decide whether a write's C<RETURNING> clause can be trusted to reflect
-the final stored row: it cannot when a trigger may change a row after the
-statement, so such a table reads its written row back with a follow-up fetch
-instead (see L<DBIx::QuickORM::Dialect/returning_reflects_write>).
+Detected triggers default C<mutates_on_write> true. That Table-level setting,
+including an explicit false override, decides whether a write's C<RETURNING>
+clause can be trusted to reflect the final stored row (see
+L<DBIx::QuickORM::Dialect/returning_reflects_write>).
 
 =item $table->mark_has_triggers
 

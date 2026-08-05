@@ -78,6 +78,15 @@ subtest fills_on_insert_uses_final_payload_omission => sub {
     my $supplied_conflict = $h->upsert({id => 1, name => 'changed again', stamp => 'UPSERT'});
     ref_is($supplied_conflict->row_identity, $omitted->row_identity, 'the supplied upsert still reuses the cached Row identity');
     is($omitted->stored_data->{stamp}, 'UPSERT', 'a supplied plain upsert field remains trusted on a nonmutating Table');
+
+    my $refreshed = $h->omit('stamp')->insert_and_refresh({id => 5, name => 'refreshed'});
+    is($refreshed->stored_data->{stamp}, 'DB', 'insert_and_refresh returns an omitted default through trusted RETURNING');
+
+    my $upsert_refreshed = $h->omit('stamp')->upsert_and_refresh({id => 5, name => 'upsert refreshed'});
+    is($upsert_refreshed->stored_data->{stamp}, 'DB', 'upsert_and_refresh returns every field through trusted RETURNING');
+
+    my $auto_refreshed = $h->omit('stamp')->auto_refresh->insert({id => 6, name => 'auto refreshed'});
+    is($auto_refreshed->stored_data->{stamp}, 'DB', 'auto_refresh also overrides the ordinary Handle projection');
 };
 
 subtest pkless_insert_applies_stored_clear_to_detached_row => sub {
@@ -140,7 +149,10 @@ subtest mutating_insert_clears_plain_values => sub {
     is($row->field('secret'), 'DB:alice', 'next access lazily fetches the real database value');
 
     my $refreshed = $con->handle('things')->insert_and_refresh({id => 11, name => 'eve', secret => 'SENT'});
-    is($refreshed->field('secret'), 'DB:eve', 'insert_and_refresh reads through the unreported trigger');
+    is($refreshed->stored_data->{secret}, 'DB:eve', 'insert_and_refresh reads an omitted field through the unreported trigger');
+
+    my $forked = $con->handle('things')->forked->insert_and_refresh({id => 12, name => 'forked eve', secret => 'SENT'});
+    is($forked->stored_data->{secret}, 'DB:forked eve', 'deferred insert_and_refresh reads every field during materialization');
 };
 
 subtest mutating_update_clears_non_primary_values => sub {
