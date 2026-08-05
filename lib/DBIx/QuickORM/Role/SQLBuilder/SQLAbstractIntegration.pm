@@ -172,19 +172,30 @@ Convert columns-shaped engine binds into QuickORM bind specifications.
 Append portable placeholder pagination for engines without a native select
 hook.
 
+=item $where = $builder->_qorm_mark_guard_equalities($source, $where, \%facts)
+
+Return a fresh condition in which each exact, necessarily-true CAS equality
+bind carries guard-observation provenance. The rendered SQL is unchanged.
+
 =cut
 
 sub _qorm_build_operation {
-    my $self      = shift;
-    my $operation = shift;
-    my %params    = @_;
-    my $source    = delete $params{source} or croak 'No source provided';
+    my $self               = shift;
+    my $operation          = shift;
+    my %params             = @_;
+    my $source             = delete $params{source} or croak 'No source provided';
+    my $guard_observations = delete $params{_qorm_guard_observations};
 
     my $offset_without_limit = defined($params{offset}) && !defined($params{limit});
     croak "Cannot use 'offset' without a 'limit'"
         if $operation ne 'where' && $offset_without_limit;
 
-    $self->_translate_params($source, \%params) if blessed($source);
+    my $mark_guards = $operation eq 'update';
+    $mark_guards &&= blessed($source);
+    $mark_guards &&= ref($guard_observations) eq 'HASH';
+    $mark_guards &&= keys %$guard_observations if $mark_guards;
+    $params{where} = $self->_qorm_mark_guard_equalities($source, $params{where}, $guard_observations) if $mark_guards;
+    $self->_translate_params($source, \%params)                                                       if blessed($source);
     $operation eq 'insert'
         ? $self->qorm_assert_no_criteria(\%params)
         : $self->_apply_criteria($source, \%params);
@@ -244,7 +255,8 @@ sub _qorm_normalize_engine_bind {
             value => $value->value,
             type  => $value->representation eq 'raw' ? 'raw' : 'field',
             field => $field,
-            ($bind_args ? (bind_args => $bind_args) : ()),
+            ($bind_args                ? (bind_args         => $bind_args) : ()),
+            ($value->guard_observation ? (guard_observation => 1)          : ()),
         };
     }
     if (blessed($value) && $value->isa('DBIx::QuickORM::SQLBuilder::Internal::SemanticBind')) {
@@ -266,6 +278,59 @@ sub _qorm_append_pagination {
         push @$bind => {param => $param, value => $offset, type => 'offset'};
     }
     return;
+}
+
+sub _qorm_mark_guard_equalities {
+    my $self = shift;
+    my ($source, $condition, $facts) = @_;
+    return $condition unless ref($condition) eq 'HASH';
+
+    my %out;
+    for my $field (keys %$condition) {
+        my $value = $condition->{$field};
+        if ($field eq '-and') {
+            $out{$field} =
+                ref($value) eq 'ARRAY'
+                ? [map { $self->_qorm_mark_guard_equalities($source, $_, $facts) } @$value]
+                : $self->_qorm_mark_guard_equalities($source, $value, $facts);
+            next;
+        }
+
+        unless (substr($field, 0, 1) eq '-' || !$source->has_field($field)) {
+            my $guard_value = $value;
+            if (ref($guard_value) eq 'HASH') {
+                my @keys = keys %$guard_value;
+                $guard_value =
+                      @keys == 1 && ($keys[0] eq '=' || $keys[0] eq '-eq' || $keys[0] eq '-value')
+                    ? $guard_value->{$keys[0]}
+                    : $guard_value;
+            }
+
+            my $name        = $source->field_orm_name($field);
+            my $fact        = $facts->{$name};
+            my $expected    = ref($fact) eq 'HASH' ? $fact->{value} : undef;
+            my $same_null   = !defined($guard_value) && !defined($expected);
+            my $same_scalar = defined($guard_value)  && defined($expected) && $guard_value eq $expected;
+            my $matches     = !ref($guard_value)     && ref($fact) eq 'HASH';
+            $matches &&= $same_null || $same_scalar;
+            if ($matches) {
+                $out{$field} = defined($guard_value)
+                    ? {
+                    '-value' => DBIx::QuickORM::SQLBuilder::CriterionBind->new(
+                        value             => $guard_value,
+                        representation    => 'ordinary',
+                        guard_observation => 1,
+                    ),
+                    }
+                    : undef;
+                next;
+            }
+        }
+
+        $out{$field} = $value;
+    }
+
+    return \%out;
 }
 
 =pod
@@ -438,7 +503,14 @@ sub _format_insert_and_update_data {
         }
 
         unless (literal_write_value($v)) {
-            $out{$field} = {'-value' => $v};
+            $out{$field} = {
+                '-value' => DBIx::QuickORM::SQLBuilder::EmbeddedBind->new({
+                    field            => $field,
+                    value            => $v,
+                    type             => 'field',
+                    write_assignment => 1,
+                }),
+            };
             next;
         }
 

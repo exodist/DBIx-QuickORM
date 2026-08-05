@@ -14,7 +14,7 @@ use Role::Tiny ();
 
 use DBIx::QuickORM::Schema::Autofill();
 
-use DBIx::QuickORM::Util qw/load_class load_class_for_method find_modules normalize_bool/;
+use DBIx::QuickORM::Util qw/load_class load_class_for_method find_modules literal_write_value normalize_bool/;
 use DBIx::QuickORM::Util::Hooks qw/normalize_hook_list/;
 use DBIx::QuickORM::Util::TableSelector qw/normalize_table_selector/;
 use DBIx::QuickORM::Util::Type qw/assert_column_type/;
@@ -88,6 +88,8 @@ my @EXPORT = qw{
        affinity
        type
        default
+       on_update
+       touch_on_update
       columns
       primary_key
       unique
@@ -1567,6 +1569,34 @@ sub default {
     $top->{meta}->{$key} = $val;
 }
 
+sub on_update {
+    my $self = shift;
+    croak 'on_update requires exactly one coderef or literal-write value' unless @_ == 1;
+    my ($value) = @_;
+
+    my $callback;
+    if (ref($value) eq 'CODE') {
+        $callback = $value;
+    }
+    elsif (literal_write_value($value)) {
+        $callback = sub { return $value };
+    }
+    else {
+        croak 'on_update requires a coderef or recognized literal-write value';
+    }
+
+    return (perl_on_update => $callback) if defined wantarray;
+
+    my $top = $self->_in_builder('column');
+    $top->{meta}->{perl_on_update} = $callback;
+}
+
+sub touch_on_update {
+    my $self = shift;
+    croak 'touch_on_update does not accept arguments' if @_;
+    return $self->on_update(\'CURRENT_TIMESTAMP');
+}
+
 sub _in_builder {
     my $self     = shift;
     my %builders = map { lc($_) => 1 } @_;
@@ -3022,6 +3052,40 @@ In the above cases they return:
     (sql_default => "NOW()")
     (perl_default => sub { 123 })
 
+Can be nested under C<column>.
+
+=item C<< on_update sub { ... } >>
+
+=item C<< on_update \'SQL EXPRESSION' >>
+
+=item C<< on_update [\'SQL ?', @binds] >>
+
+Declare a C<perl_on_update> value generator for this Column. QuickORM uses it
+when preparing C<update>, C<cas>, and an upsert's conflict-update arm, unless
+the caller explicitly supplied the field (including C<undef>). A callback is
+called in list context: no values skip the field, one supplies it including
+C<undef> for SQL NULL, and multiple values are an error before SQL.
+
+A recognized literal-write value may be supplied directly and is normalized
+to the same callback metadata. Scalar refs and scalar-ref-led arrays use the
+ordinary literal SQL pipeline; a producer-owned structured literal is also
+accepted and retains its exact producer-ownership checks. Other references are
+data, not SQL, and require a callback.
+
+Hooks run while a statement is prepared. An upsert may insert instead of
+updating and CAS may lose its guard, so a callback's result may not be used by
+the database and its side effects do not prove that an update occurred.
+
+In void context this assigns the callback to the active Column. In list
+context it returns C<(perl_on_update =E<gt> $callback)>; scalar context yields
+the callback. Can be nested under C<column>.
+
+=item C<touch_on_update>
+
+Exact sugar for C<< on_update \'CURRENT_TIMESTAMP' >>. This asks the database
+clock for a value whenever the update hook is eligible; the returned timestamp
+format, time zone, and precision belong to the database. It follows the same
+void/list/scalar context behavior as C<on_update> and accepts no arguments.
 Can be nested under C<column>.
 
 =item C<columns(@names)>

@@ -437,6 +437,52 @@ during statement preparation; in a conditional write a generated value may not
 ultimately be used by the database, so callback side effects are not evidence
 that a particular write arm ran.
 
+=head2 PERL UPDATE GENERATORS
+
+C<< on_update(sub { ... }) >> declares a C<perl_on_update> generator for one
+Column. QuickORM applies it to ordinary Handle/Row updates, Row saves, CAS SET
+values, and the conflict-update arm of upsert. An explicit caller field always
+wins by key existence, including C<undef>. A Row's pending field wins the same
+way when that Row is the write's own change set, which covers a Row-bound
+update, a save, C<touch>, C<cas>, and C<touch_cas>. A bulk update writes one
+statement for many rows, so it cannot consult any individual cached Row: its
+hook value is written to every matched row, and the affected rows' pending
+proposals for that field are cleared as stale.
+
+    column revision => sub {
+        on_update sub { return 1 + next_revision() };
+    };
+
+The callback uses the shared Perl write-generator contract: no values skip the
+field, exactly one supplies it (including C<undef> for SQL NULL), and multiple
+values croak before SQL. Plain values use the Column's Type pipeline. A scalar
+ref, a scalar-ref-led array with binds, or a producer-owned structured literal
+uses the existing literal SQL pipeline instead. These recognized literal forms
+can also be passed directly and are normalized to a callback:
+
+    column counter => sub {
+        on_update [\'counter + ?', 1];
+    };
+
+C<touch_on_update> is exact sugar for
+C<< on_update \'CURRENT_TIMESTAMP' >> and uses the database clock:
+
+    column updated_at => sub {
+        touch_on_update;
+    };
+
+The exact result is backend-specific. SQLite's C<CURRENT_TIMESTAMP> is UTC at
+second precision. MySQL-family servers use the session time zone and normally
+second precision unless an explicit fractional form such as
+C<CURRENT_TIMESTAMP(6)> is requested. PostgreSQL returns C<timestamptz> with
+fractional precision.
+
+Generators run while the statement is prepared. CAS can lose and an upsert
+can take its insert arm, so an eligible callback may run even though its value
+is never used. Callback side effects do not prove that an update occurred.
+Update hooks do not make an empty ordinary update valid; they augment an
+existing caller or pending change.
+
 =head2 C<fills_on_insert> ON A COLUMN
 
 C<fills_on_insert> means that omitting the Column from the final insert payload

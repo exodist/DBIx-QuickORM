@@ -90,6 +90,52 @@ subtest perl_default_validation => sub {
     );
 };
 
+subtest perl_on_update_validation => sub {
+    my $callback = sub { 'value' };
+    my $valid    = DBIx::QuickORM::Schema::Table::Column->new(
+        name           => 'updated',
+        order          => 1,
+        perl_on_update => $callback,
+    );
+    ref_is($valid->perl_on_update, $callback, 'a coderef is retained as the Perl update generator');
+
+    like(
+        dies {
+            DBIx::QuickORM::Schema::Table::Column->new(
+                name           => 'invalid',
+                order          => 1,
+                perl_on_update => '',
+            );
+        },
+        qr/'perl_on_update' must be a coderef/,
+        'defined false non-coderef update metadata is rejected',
+    );
+
+    like(
+        dies {
+            DBIx::QuickORM::Schema::Table::Column->new(
+                name           => 'computed',
+                order          => 1,
+                generated      => 1,
+                perl_on_update => $callback,
+            );
+        },
+        qr/database-generated column cannot have a 'perl_on_update' hook/i,
+        'database-generated and Perl-updated metadata is contradictory',
+    );
+
+    my $generated = DBIx::QuickORM::Schema::Table::Column->new(
+        name      => 'computed',
+        order     => 1,
+        generated => 1,
+    );
+    like(
+        dies { $generated->merge($valid) },
+        qr/database-generated column cannot have a 'perl_on_update' hook/i,
+        'merge revalidates the generated-column contradiction',
+    );
+};
+
 subtest concrete_sql_type => sub {
     my $explicit = DBIx::QuickORM::Schema::Table::Column->new(
         name     => 'code',

@@ -30,11 +30,12 @@ use DBIx::QuickORM::Schema::Table::Column;
     use DBIx::QuickORM::Util qw/parse_conflate_args/;
     with 'DBIx::QuickORM::Role::Type';
 
-    our ($ARGS, $RAW_ARGS, $DELEGATED_ARGS);
+    our ($ARGS, $RAW_ARGS, $DELEGATED_ARGS, $CALLS);
     sub new { bless {}, shift }
 
     sub qorm_deflate {
         my $self = shift;
+        $CALLS++;
         $RAW_ARGS       = {@_};
         $ARGS           = parse_conflate_args($self, @_);
         $DELEGATED_ARGS = parse_conflate_args(
@@ -154,6 +155,9 @@ subtest bind_conflation_context => sub {
         ],
     };
 
+    $Local::BindValue::CALLS = 0;
+    my @prepared = $handle->_prepare_bind_item($sql->{bind}->[0], $typed_source);
+    is(\@prepared, [1, 'deflated'], 'bind preparation returns the exact DBI arguments');
     $handle->_do_binds($sth, $sql);
     is(
         $Local::BindValue::ARGS,
@@ -169,6 +173,7 @@ subtest bind_conflation_context => sub {
         'per-value Type deflation receives affinity and concrete SQL type',
     );
     is($Local::CountingBindSource::SQL_TYPE_CALLS,    1,             'bind deflation probes a known concrete SQL type once');
+    is($Local::BindValue::CALLS,                      1,             'DBI binding reuses the value from earlier bind preparation');
     is($Local::BindValue::DELEGATED_ARGS->{sql_type}, 'VARCHAR(40)', 'delegated bind deflation restores concrete SQL metadata');
     ok(!grep(m/^_/, keys %{$Local::BindValue::RAW_ARGS}), 'bind Type callbacks receive no private resolution arguments');
     is($sth->{calls}, [[1, 'deflated']], 'the deflated value is bound');
@@ -187,6 +192,7 @@ subtest bind_conflation_context => sub {
     $handle                          = DBIx::QuickORM::Handle->new(connection => $con, source => $unknown_source);
     $sql->{source}                   = $unknown_source;
     $sql->{bind}->[0]->{qorm_source} = $unknown_source;
+    delete $sql->{bind}->[0]->{sent_value};
     $handle->_do_binds(Local::BindStatement->new, $sql);
     is($Local::CountingBindSource::SQL_TYPE_CALLS, 1, 'bind deflation probes an unknown concrete SQL type once');
     ok(!defined($Local::BindValue::ARGS->{sql_type}),           'an unavailable concrete SQL type remains undefined');

@@ -19,6 +19,7 @@ use Object::HashBase qw{
     +name
     <sql_default
     <perl_default
+    <perl_on_update
     <omit
     <order
     <nullable
@@ -83,6 +84,14 @@ The column's SQL-level default.
 A Perl-side default generator coderef. It is called in list context during
 insert/upsert preparation: no values skip this Column, one value supplies it
 (including C<undef> for SQL NULL), and multiple values are an error.
+
+=item perl_on_update
+
+A Perl-side update-value generator coderef. It is called in list context when
+QuickORM prepares an update and the caller did not supply this Column: no
+values skip it, one value supplies it (including C<undef> for SQL NULL), and
+multiple values are an error. A database-generated Column cannot carry this
+metadata because QuickORM never writes such a Column.
 
 =item omit
 
@@ -165,6 +174,10 @@ sub init {
         if $self->{+AFFINITY} && !validate_affinity($self->{+AFFINITY});
     croak "'perl_default' must be a coderef${debug}"
         if defined($self->{+PERL_DEFAULT}) && ref($self->{+PERL_DEFAULT}) ne 'CODE';
+    croak "'perl_on_update' must be a coderef${debug}"
+        if defined($self->{+PERL_ON_UPDATE}) && ref($self->{+PERL_ON_UPDATE}) ne 'CODE';
+    croak "A database-generated column cannot have a 'perl_on_update' hook${debug}"
+        if defined($self->{+PERL_ON_UPDATE}) && $self->{+GENERATED};
 
     $self->{+FILLS_ON_INSERT} //= 1
         if $self->{+IDENTITY}

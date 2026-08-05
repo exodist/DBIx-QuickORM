@@ -17,5 +17,6 @@ CREATE TRIGGER things_ai AFTER INSERT ON things
 CREATE TABLE plain (
     id   SERIAL PRIMARY KEY,
     name TEXT NOT NULL,
-    stamp TEXT DEFAULT 'DB'
+    stamp TEXT DEFAULT 'DB',
+    hooked TEXT
 );

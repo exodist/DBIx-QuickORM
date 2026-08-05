@@ -2,6 +2,7 @@
 use Test2::V0 '!meta', '!pass';
 use DBI;
 use File::Temp qw/tempdir/;
+use DBIx::QuickORM::SQLBuilder::SQLAbstractPlus;
 
 BEGIN {
     skip_all "DBD::SQLite is required for these tests"
@@ -67,6 +68,75 @@ BEGIN {
     }
 }
 
+{
+
+    package My::StatefulGuardTenX;
+    use Role::Tiny::With qw/with/;
+    with 'DBIx::QuickORM::Role::Type';
+
+    our $DEFLATIONS = 0;
+
+    sub qorm_inflate {
+        my $class  = shift;
+        my %params = @_;
+        return defined($params{value}) ? $params{value} / 10 : undef;
+    }
+
+    sub qorm_deflate {
+        my $class  = shift;
+        my %params = @_;
+        return undef unless defined $params{value};
+        return ($params{value} * 10) + $DEFLATIONS++;
+    }
+
+    sub qorm_affinity { 'numeric' }
+
+    sub qorm_value_type { 'inflated' }
+
+    sub qorm_compare {
+        my ($class, $left, $right) = @_;
+        no warnings 'uninitialized';
+        return $left == $right;
+    }
+}
+
+{
+
+    package My::UnmarkedGuardBuilder;
+    use Object::HashBase;
+    use Role::Tiny::With qw/with/;
+    with 'DBIx::QuickORM::Role::SQLBuilder';
+
+    sub _delegate {
+        my $self = shift;
+        return DBIx::QuickORM::SQLBuilder::SQLAbstractPlus->new(dialect => $self->dialect);
+    }
+
+    sub _without_assignments {
+        my $self = shift;
+        my ($envelope) = @_;
+        delete $_->{write_assignment} for @{$envelope->{bind}};
+        return $envelope;
+    }
+
+    sub qorm_update {
+        my $self = shift;
+        return $self->_without_assignments($self->_delegate->qorm_update(@_));
+    }
+
+    sub qorm_insert {
+        my $self = shift;
+        return $self->_without_assignments($self->_delegate->qorm_insert(@_));
+    }
+
+    sub qorm_analyze_guard {
+        my $self = shift;
+        return $self->_delegate->qorm_analyze_guard(@_);
+    }
+
+    sub _qorm_capability_names { qw/guard_analysis insert mandatory_criteria update/ }
+}
+
 use DBIx::QuickORM;
 
 my $dir = tempdir(CLEANUP => 1);
@@ -75,7 +145,17 @@ my $dsn = "dbi:SQLite:dbname=$dir/update-deflation.sqlite";
 {
     my $dbh = DBI->connect($dsn, '', '', {RaiseError => 1, PrintError => 0});
     $dbh->do('CREATE TABLE tracks (track_id INTEGER PRIMARY KEY, title TEXT, rating INTEGER, payload BLOB)');
+    $dbh->do('CREATE TABLE stateful_tracks (track_id INTEGER PRIMARY KEY, title TEXT, rating INTEGER)');
+    $dbh->do('CREATE TABLE untrusted_identity (track_id INTEGER PRIMARY KEY, title TEXT)');
     $dbh->do(q{INSERT INTO tracks (track_id, title, rating) VALUES (1, 'one', 60), (2, 'two', 50)});
+    $dbh->do(q{INSERT INTO stateful_tracks (track_id, title, rating) VALUES (1, 'stateful', 60)});
+    $dbh->do(<<'    SQL');
+        CREATE TRIGGER move_untrusted_identity
+        AFTER INSERT ON untrusted_identity
+        BEGIN
+            UPDATE untrusted_identity SET track_id = NEW.track_id + 100 WHERE track_id = NEW.track_id;
+        END
+    SQL
     $dbh->disconnect;
 }
 
@@ -94,6 +174,16 @@ orm update_deflation_orm => sub {
             column title    => sub { affinity 'string' };
             column rating   => sub { type 'My::UpdateTenX' };
             column payload  => sub { type 'My::UpdateBinary' };
+        };
+        table stateful_tracks => sub {
+            column track_id => sub { primary_key; affinity 'numeric' };
+            column title    => sub { affinity 'string' };
+            column rating   => sub { type 'My::StatefulGuardTenX' };
+        };
+        table untrusted_identity => sub {
+            mutates_on_write 1;
+            column track_id => sub { primary_key; affinity 'numeric' };
+            column title    => sub { affinity 'string' };
         };
     };
 };
@@ -167,6 +257,112 @@ subtest cas_win => sub {
     is($row->field('rating'),            4,  'CAS leaves the inflated field correct');
     is($row->raw_stored_field('rating'), 40, 'CAS caches the deflated value');
     is(db_rating(1),                     40, 'CAS sent the deflated value');
+};
+
+subtest ordinary_typed_cas_guard_retains_raw_observation => sub {
+    my $con = connect_orm();
+    my $row = $con->by_id(tracks => 1);
+    $row->update({title => 'typed-guard-ready', rating => 6});
+
+    my $first;
+    my $warnings = warnings {
+        $first = $row->cas({rating => 6}, {title => 'typed-guard-observed', rating => 6});
+    };
+    ok($first, 'ordinary CAS with a typed equality guard wins');
+    like(join("\n", @$warnings), qr/do not advance any guard column/, 'an equal typed assignment and guard compare in database format and warn');
+    is($row->raw_stored_field('rating'), 60, 'the winning ordinary guard retains the exact deflated database value');
+
+    my $second = $row->cas(['rating'], {rating => 7});
+    ok($second, 'a later raw-state CAS uses the retained database-format guard and wins');
+    is($row->raw_stored_field('rating'), 70, 'the later CAS stores its deflated assignment');
+    is(db_rating(1),                     70, 'the row and database remain synchronized across both guard forms');
+};
+
+subtest ordinary_null_cas_guard_is_exact_without_a_bind => sub {
+    my $con = connect_orm();
+    my $row = $con->by_id(tracks => 20);
+    $row->update({title => undef, rating => 5});
+
+    my $first;
+    my $first_warnings = warnings {
+        $first = $row->cas({title => undef}, {rating => 6});
+    };
+    ok($first, 'a CAS with an ordinary NULL equality guard wins');
+    like(join("\n", @$first_warnings), qr/do not advance any guard column/, 'an untouched NULL guard still warns');
+    ok(exists($row->raw_stored_fields->{title}), 'the winning IS NULL predicate retains an exact guard observation');
+    is($row->raw_stored_field('title'), undef, 'the retained NULL guard stays raw undef');
+
+    my $second;
+    my $second_warnings = warnings {
+        $second = $row->cas({title => undef}, {title => 'advanced'});
+    };
+    ok($second, 'a CAS can advance from an ordinary NULL guard');
+    is($second_warnings, [], 'advancing from NULL does not emit the non-advancing warning');
+};
+
+subtest unmarked_custom_guard_is_cleared_instead_of_redeflated => sub {
+    my $con     = connect_orm();
+    my $builder = My::UnmarkedGuardBuilder->new;
+    my $row     = $con->handle('stateful_tracks')->by_id(1);
+    $My::StatefulGuardTenX::DEFLATIONS = 0;
+
+    my $first;
+    my $first_warnings = warnings {
+        $first = $con->handle($row)->sql_builder($builder)->cas({rating => 6}, {title => 'first'});
+    };
+    ok($first, 'the custom producer CAS wins with its ordinary typed guard');
+    like(join("\n", @$first_warnings), qr/do not advance any guard column/, 'missing exact guard provenance warns conservatively');
+    is($My::StatefulGuardTenX::DEFLATIONS, 1, 'the executed guard is deflated exactly once');
+    ok(!exists($row->raw_stored_fields->{rating}), 'an unmarked ordinary guard is cleared instead of synthesized');
+    ok(!exists($row->raw_stored_fields->{title}),  'an unmarked CAS assignment is not published from application input');
+    is($row->raw_field('rating'), 60,      'lazy readback restores the database-format guard value');
+    is($row->raw_field('title'),  'first', 'lazy readback restores the unmarked CAS assignment');
+
+    my $second;
+    my $second_warnings = warnings { $second = $row->cas(['rating'], {title => 'second'}) };
+    ok($second, 'a later raw-state CAS wins with the lazily observed guard');
+    like(join("\n", @$second_warnings), qr/do not advance any guard column/, 'the later unchanged raw guard still warns');
+};
+
+subtest unmarked_custom_writes_are_not_raw_observations => sub {
+    my $con     = connect_orm();
+    my $builder = My::UnmarkedGuardBuilder->new;
+    my $handle  = $con->handle('stateful_tracks');
+    my $row     = $handle->by_id(1);
+
+    $My::StatefulGuardTenX::DEFLATIONS = 0;
+    $con->handle($row)->sql_builder($builder)->update({rating => 7});
+    is($My::StatefulGuardTenX::DEFLATIONS, 1, 'an unmarked custom update deflates its typed value exactly once');
+    ok(!exists($row->raw_stored_fields->{rating}), 'an unmarked custom update clears its unproven typed value');
+    is($handle->where({track_id => 1})->data_only->one->{rating}, 70, 'the custom update stored its deflated value');
+    is($row->raw_field('rating'),                                 70, 'lazy readback restores the custom update value');
+
+    $My::StatefulGuardTenX::DEFLATIONS = 0;
+    my $inserted = $handle->sql_builder($builder)->insert({track_id => 2, title => 'inserted', rating => 8});
+    is($My::StatefulGuardTenX::DEFLATIONS, 1, 'an unmarked custom insert deflates its typed value exactly once');
+    ok(!exists($inserted->raw_stored_fields->{rating}), 'an unmarked custom insert does not publish application data as raw state');
+    is($handle->where({track_id => 2})->data_only->one->{rating}, 80, 'the custom insert stored its deflated value');
+    is($inserted->raw_field('rating'),                            80, 'lazy readback restores the custom insert value');
+
+    like(
+        dies { $con->handle($row)->sql_builder($builder)->update({track_id => 3}) },
+        qr/primary-key.*assignment provenance/,
+        'an unmarked custom update cannot relocate Row identity from application input',
+    );
+    like(
+        dies { $con->handle($row)->sql_builder($builder)->cas({rating => 7}, {track_id => 3}) },
+        qr/primary-key.*assignment provenance/,
+        'an unmarked custom CAS cannot relocate Row identity from application input',
+    );
+    ok($handle->by_id(1), 'rejected unmarked primary-key writes execute no SQL');
+
+    my $untrusted = $con->handle('untrusted_identity')->sql_builder($builder);
+    like(
+        dies { $untrusted->insert({track_id => 7, title => 'would-move'}) },
+        qr/primary-key.*assignment provenance/,
+        'untrusted RETURNING cannot establish an unmarked inserted identity',
+    );
+    is($con->handle('untrusted_identity')->count, 0, 'the untrusted identity preflight runs before the trigger can move the key');
 };
 
 subtest rollback_restores_stored => sub {

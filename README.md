@@ -935,6 +935,38 @@ than silently misrouting into the builder.
 
     Can be nested under `column`.
 
+- `on_update sub { ... }`
+- `on_update \'SQL EXPRESSION'`
+- `on_update [\'SQL ?', @binds]`
+
+    Declare a `perl_on_update` value generator for this Column. QuickORM uses it
+    when preparing `update`, `cas`, and an upsert's conflict-update arm, unless
+    the caller explicitly supplied the field (including `undef`). A callback is
+    called in list context: no values skip the field, one supplies it including
+    `undef` for SQL NULL, and multiple values are an error before SQL.
+
+    A recognized literal-write value may be supplied directly and is normalized
+    to the same callback metadata. Scalar refs and scalar-ref-led arrays use the
+    ordinary literal SQL pipeline; a producer-owned structured literal is also
+    accepted and retains its exact producer-ownership checks. Other references are
+    data, not SQL, and require a callback.
+
+    Hooks run while a statement is prepared. An upsert may insert instead of
+    updating and CAS may lose its guard, so a callback's result may not be used by
+    the database and its side effects do not prove that an update occurred.
+
+    In void context this assigns the callback to the active Column. In list
+    context it returns `(perl_on_update => $callback)`; scalar context yields
+    the callback. Can be nested under `column`.
+
+- `touch_on_update`
+
+    Exact sugar for `on_update \'CURRENT_TIMESTAMP'`. This asks the database
+    clock for a value whenever the update hook is eligible; the returned timestamp
+    format, time zone, and precision belong to the database. It follows the same
+    void/list/scalar context behavior as `on_update` and accepts no arguments.
+    Can be nested under `column`.
+
 - `columns(@names)`
 - `columns(@names, \%attrs)`
 - `columns(@names, sub { ... })`

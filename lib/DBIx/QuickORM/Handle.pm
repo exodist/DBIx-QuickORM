@@ -2544,15 +2544,39 @@ Extract scalar statement and source context without retaining the source.
 Bind parameters, applying type deflation and binary-data quoting per the
 dialect.
 
-=item $values = $h->_deflated_stored_values($sql, $source, \@fields, $relayed)
+=item ($param, $value, @bind_args) = $h->_prepare_bind_item($item, $source)
 
-Return the database-format value each field was written with, using executed
-binds or the optional values relayed by a forked child.
+Prepare one structured bind for DBI. Type deflation is cached in the reserved
+C<sent_value> bookkeeping field so code that needs to inspect the exact value
+and the later DBI bind share one result.
+
+=item ($values, $unknown) = $h->_write_observations($sql, $source, \@fields, $relayed)
+
+Return the exact database-format plain-write observations and the requested
+fields for which the producer supplied no complete assignment provenance.
+
+=item $fields = $h->_write_assignment_fields_from_binds($sql, $source)
+
+Return the ORM field names whose bind specifications claim complete plain
+write assignments, without requiring execution bookkeeping.
+
+=item $h->_assert_plain_primary_key_provenance($operation, $sql, $source, \%changes, \@pk_fields, $database_observed)
+
+Reject a plain primary-key write which cannot supply its exact database-format
+identity through assignment provenance or a trusted database observation.
 
 =item $values = $h->_sent_values_from_binds($sql, $source)
 
-Return the first database-format value bound for each field, keyed by its ORM
-name.
+Return complete plain write assignments keyed by ORM field name. Repeated
+assignments must agree on the exact database-format scalar value; a differing
+or referential repetition is unobserved because a conditional statement may
+execute either assignment. Predicate and expression binds may carry field
+metadata for deflation, but are not write assignments.
+
+=item $values = $h->_sent_guard_values_from_binds($sql, $source)
+
+Return the exact database-format value sent for each explicitly marked CAS
+guard observation, keyed by its ORM field name.
 
 =item $sth = $h->_make_sync_sth($sql, %params)
 
@@ -2830,18 +2854,27 @@ sub _do_binds {
     my $self = shift;
     my ($sth, $sql) = @_;
 
-    my $bind      = $sql->{bind};
-    my $source    = $sql->{+SOURCE};
-    my $dialect   = $self->dialect;
-    my $quote_bin = $dialect->quote_binary_data;
+    my $source = $sql->{+SOURCE};
+    for my $item (@{$sql->{bind}}) {
+        $sth->bind_param($self->_prepare_bind_item($item, $source));
+    }
 
-    for my $item (@$bind) {
-        my ($field, $val, $param, $type) = @{$item}{qw/field value param type/};
-        my $bind_source = $item->{qorm_source} // $source;
+    return $sth;
+}
 
-        my @args = @{$item->{bind_args} // []};
-        if (($type // '') eq 'field') {
-            my $affinity      = $bind_source->field_affinity($field, $dialect);
+sub _prepare_bind_item {
+    my $self = shift;
+    my ($item, $source) = @_;
+
+    my ($field, $val, $param, $type) = @{$item}{qw/field value param type/};
+    my $bind_source = $item->{qorm_source} // $source;
+    my $dialect     = $self->dialect;
+    my $quote_bin   = $dialect->quote_binary_data;
+    my @args        = @{$item->{bind_args} // []};
+
+    if (($type // '') eq 'field') {
+        my $affinity = $bind_source->field_affinity($field, $dialect);
+        unless (exists $item->{sent_value}) {
             my %conflate_args = (
                 affinity => $affinity,
                 field    => $field,
@@ -2866,37 +2899,68 @@ sub _do_binds {
                 }
             }
 
-            if (!@args && $quote_bin && $affinity eq 'binary') {
-                @args = ($quote_bin);
-            }
-
             $item->{sent_value} = $val;
         }
-        elsif (($type // '') eq 'raw' && defined $field) {
-            my $affinity =
-                   $bind_source
-                && $bind_source->can('has_field')
-                && $bind_source->has_field($field)
-                ? $bind_source->field_affinity($field, $dialect)
-                : 'string';
-            @args = ($quote_bin) if !@args && $quote_bin && $affinity eq 'binary';
-            $item->{sent_value} = $val;
-        }
-
-        $sth->bind_param($param, $val, @args);
+        $val  = $item->{sent_value};
+        @args = ($quote_bin) if !@args && $quote_bin && $affinity eq 'binary';
+    }
+    elsif (($type // '') eq 'raw' && defined $field) {
+        my $affinity =
+               $bind_source
+            && $bind_source->can('has_field')
+            && $bind_source->has_field($field)
+            ? $bind_source->field_affinity($field, $dialect)
+            : 'string';
+        $item->{sent_value} = $val unless exists $item->{sent_value};
+        $val                = $item->{sent_value};
+        @args               = ($quote_bin) if !@args && $quote_bin && $affinity eq 'binary';
     }
 
-    return $sth;
+    return ($param, $val, @args);
 }
 
-sub _deflated_stored_values {
+sub _write_observations {
     my $self = shift;
     my ($sql, $source, $fields, $relayed) = @_;
 
-    my %wanted = map { $_ => 1 } @$fields;
-    my $values = ref($relayed) eq 'HASH' ? $relayed : $self->_sent_values_from_binds($sql, $source);
+    my %wanted  = map { $_ => 1 } @$fields;
+    my $values  = ref($relayed) eq 'HASH' ? $relayed : $self->_sent_values_from_binds($sql, $source);
+    my %known   = map  { $_ => $values->{$_} } grep { $wanted{$_} } keys %$values;
+    my @unknown = grep { !exists $known{$_} } @$fields;
 
-    return {map { $_ => $values->{$_} } grep { $wanted{$_} } keys %$values};
+    return (\%known, \@unknown);
+}
+
+sub _write_assignment_fields_from_binds {
+    my $self = shift;
+    my ($sql, $source) = @_;
+
+    my $can_translate = $source && $source->can('field_orm_name');
+    my %fields;
+    for my $item (@{$sql->{bind} // []}) {
+        my $type = $item->{type} // '';
+        next unless $item->{write_assignment};
+        next unless $type eq 'field' || $type eq 'raw';
+
+        my $field = $item->{field};
+        next unless defined $field;
+        my $name = $can_translate ? $source->field_orm_name($field) : $field;
+        $fields{$name} = 1;
+    }
+
+    return \%fields;
+}
+
+sub _assert_plain_primary_key_provenance {
+    my $self = shift;
+    my ($operation, $sql, $source, $changes, $pk_fields, $database_observed) = @_;
+    return if $database_observed;
+
+    my $assignments = $self->_write_assignment_fields_from_binds($sql, $source);
+    my @unproven    = grep { exists($changes->{$_}) && !literal_write_value($changes->{$_}) && !$assignments->{$_} } @$pk_fields;
+    return unless @unproven;
+
+    croak "Cannot $operation() plain primary-key value(s) lacking complete SQL-builder assignment provenance for " . join(', ' => map { "'$_'" } @unproven);
 }
 
 sub _sent_values_from_binds {
@@ -2904,10 +2968,11 @@ sub _sent_values_from_binds {
     my ($sql, $source) = @_;
 
     my $can_translate = $source && $source->can('field_orm_name');
-    my %values;
+    my (%values, %ambiguous);
 
-    for my $item (@{$sql->{bind} // []}) {
+    for my $item (sort { $a->{param} <=> $b->{param} } @{$sql->{bind} // []}) {
         my $type = $item->{type} // '';
+        next unless $item->{write_assignment};
         next unless $type eq 'field' || $type eq 'raw';
         next unless exists $item->{sent_value};
 
@@ -2916,9 +2981,42 @@ sub _sent_values_from_binds {
 
         my $name = $can_translate ? $source->field_orm_name($field) : $field;
 
-        # UPDATE bind descriptors are ordered with SET values before WHERE
-        # values. Keep the first value for a field so a primary-key update
-        # records the new SET value rather than the old guarded value.
+        next if $ambiguous{$name};
+        unless (exists $values{$name}) {
+            $values{$name} = $item->{sent_value};
+            next;
+        }
+
+        my $prior = $values{$name};
+        my $value = $item->{sent_value};
+        my $same  = !defined($prior) && !defined($value);
+        $same ||= defined($prior) && defined($value) && !ref($prior) && !ref($value) && $prior eq $value;
+        next if $same;
+
+        delete $values{$name};
+        $ambiguous{$name} = 1;
+    }
+
+    return \%values;
+}
+
+sub _sent_guard_values_from_binds {
+    my $self = shift;
+    my ($sql, $source) = @_;
+
+    my $can_translate = $source && $source->can('field_orm_name');
+    my %values;
+
+    for my $item (sort { $a->{param} <=> $b->{param} } @{$sql->{bind} // []}) {
+        my $type = $item->{type} // '';
+        next unless $item->{guard_observation};
+        next unless $type eq 'field' || $type eq 'raw';
+        next unless exists $item->{sent_value};
+
+        my $field = $item->{field};
+        next unless defined $field;
+
+        my $name = $can_translate ? $source->field_orm_name($field) : $field;
         next if exists $values{$name};
         $values{$name} = $item->{sent_value};
     }
@@ -3535,7 +3633,7 @@ sub _operation_sql_builder {
     my ($params) = @_;
 
     my $expression_builder;
-    for my $key (qw/insert update/) {
+    for my $key (qw/insert update conflict_update/) {
         my $data = $params->{$key};
         next unless ref($data) eq 'HASH';
         for my $value (values %$data) {
@@ -3613,6 +3711,15 @@ conflict C<UPDATE SET> clause. The database computes the value and will reject
 an explicit write, so passing one is treated as a no-op rather than an error.
 The generated column is still readable on the returned row.
 
+A Column carrying C<perl_on_update> contributes its generated value only to
+the conflict C<UPDATE SET> arm. It never enters the insert column list. An
+explicit caller field suppresses that hook in both arms, while a value supplied
+only by C<perl_default> remains insert-only and does not suppress it. Hooks run
+before the database reveals which arm wins, so an insert-winning upsert may
+discard their values. Hook-generated literals select the refresh/readback path;
+otherwise an unobserved conflict-only field is cleared from cached state
+because the executed arm is unknown.
+
 A literal SQL primary-key value is accepted only when this exact upsert path
 can observe the computed key through trusted C<RETURNING> and publish the Row
 under that identity. Other paths croak before executing SQL.
@@ -3680,11 +3787,22 @@ losing insert throws its database error; this method does not retry it.
 
 sub upsert {
     my $self = shift->_row_or_hashref(TARGET() => @_);
-    my $data = $self->_prepare_insert_data(1);
-    my $row =
-          $self->{+AUTO_REFRESH} || $self->_write_has_literal($data)
-        ? $self->_insert_and_refresh(upsert => 1, prepared_data => $data)
-        : $self->_insert(upsert => 1, prepared_data => $data);
+    my %supplied;
+    my $data            = $self->_prepare_insert_data(1, \%supplied);
+    my $conflict_update = $self->_prepare_upsert_conflict_update(\%supplied);
+    my $row             = $self->{+AUTO_REFRESH} || $self->_write_has_literal($data, $conflict_update)
+        ? $self->_insert_and_refresh(
+        upsert                   => 1,
+        prepared_data            => $data,
+        prepared_supplied        => \%supplied,
+        prepared_conflict_update => $conflict_update,
+        )
+        : $self->_insert(
+        upsert                   => 1,
+        prepared_data            => $data,
+        prepared_supplied        => \%supplied,
+        prepared_conflict_update => $conflict_update,
+        );
     return $row;
 }
 
@@ -3731,7 +3849,7 @@ sub find_or_insert {
 
 =over 4
 
-=item $bool = $h->_write_has_literal(\%prepared_data)
+=item $bool = $h->_write_has_literal(\%prepared_data, ...)
 
 True when the data this handle is about to insert/upsert contains a literal SQL
 write value (a scalar ref or C<[\'sql ?', @binds]>) and the source has a primary
@@ -3768,14 +3886,17 @@ row, applying per-column defaults and returning-clause handling.
 
 sub _write_has_literal {
     my $self = shift;
-    my ($data) = @_;
+    my @data = @_;
 
     # Routing a literal write through the refresh path only makes sense when the
     # row can be recovered afterward, which needs a primary key.
     return 0 unless $self->_has_pk;
 
-    return 0 unless ref($data) eq 'HASH';
-    return scalar grep { literal_write_value($_) } values %$data;
+    for my $data (@data) {
+        next unless ref($data) eq 'HASH';
+        return 1 if grep { literal_write_value($_) } values %$data;
+    }
+    return 0;
 }
 
 sub _write_is_trigger_handled {
@@ -3833,6 +3954,13 @@ sub _source_fills_on_insert_columns {
     return grep { $_->can('fills_on_insert') && $_->fills_on_insert } $source->columns;
 }
 
+sub _source_perl_on_update_columns {
+    my $self   = shift;
+    my $source = $self->{+SOURCE};
+    return () unless $source->can('columns');
+    return grep { $_->can('perl_on_update') && defined($_->perl_on_update) } $source->columns;
+}
+
 sub _source_mutates_on_write {
     my $self   = shift;
     my $source = $self->{+SOURCE};
@@ -3855,7 +3983,11 @@ sub _non_primary_field_names {
 
 =over 4
 
-=item $data = $h->_prepare_insert_data($upsert)
+=item $data = $h->_prepare_insert_data($upsert, \%supplied)
+
+=item $changes = $h->_prepare_upsert_conflict_update(\%supplied)
+
+=item $changes = $h->_apply_perl_on_update_hooks(\%changes, \%supplied)
 
 =item ($present, $value) = $h->_write_generator_result($generator, $label)
 
@@ -3863,7 +3995,7 @@ sub _non_primary_field_names {
 
 =item @fields = $h->_insert_stored_clear(...)
 
-=item @parts = $h->_prepare_insert_sql($data, $upsert)
+=item @parts = $h->_prepare_insert_sql($data, $upsert, $conflict_update)
 
 =item $callback = $h->_insert_fetcher(...)
 
@@ -3962,8 +4094,8 @@ sub _write_generator_result {
 }
 
 sub _prepare_insert_data {
-    my $self         = shift;
-    my ($upsert)     = @_;
+    my $self = shift;
+    my ($upsert, $supplied) = @_;
     my $relationship = $self->{+QORM_RELATIONSHIP_SCOPE};
     $self->_assert_insert_handle_state($upsert) unless $relationship;
 
@@ -3982,7 +4114,8 @@ sub _prepare_insert_data {
 
     $data = {} if !$data && $relationship;
     croak "No data provided to insert" unless $data;
-    $data = {%$data};
+    $data      = {%$data};
+    %$supplied = map { $_ => 1 } keys %$data if $supplied;
 
     my $source    = $self->{+SOURCE};
     my $link_data = $relationship ? $self->_assert_insert_handle_state($upsert, $data) : {};
@@ -4004,9 +4137,35 @@ sub _prepare_insert_data {
     return $data;
 }
 
+sub _apply_perl_on_update_hooks {
+    my $self = shift;
+    my ($changes, $supplied) = @_;
+    $supplied //= $changes;
+
+    for my $column ($self->_source_perl_on_update_columns) {
+        my $name = $column->name;
+        next if exists $supplied->{$name};
+
+        my ($present, $value) = $self->_write_generator_result(
+            $column->perl_on_update,
+            "perl_on_update for column '$name'",
+        );
+        $changes->{$name} = $value if $present;
+    }
+
+    return $changes;
+}
+
+sub _prepare_upsert_conflict_update {
+    my $self       = shift;
+    my ($supplied) = @_;
+    my $changes    = {};
+    return $self->_apply_perl_on_update_hooks($changes, $supplied);
+}
+
 sub _insert_stored_clear {
     my $self = shift;
-    my ($data, $has_pk, $ret_trusted, $returning) = @_;
+    my ($data, $has_pk, $ret_trusted, $returning, $conflict_update) = @_;
 
     my %observed = map { $_ => 1 } @{$ret_trusted ? ($returning // []) : []};
     my %is_pk    = map { $_ => 1 } @{$has_pk || []};
@@ -4019,13 +4178,15 @@ sub _insert_stored_clear {
         for grep { !$is_pk{$_->name} && !exists($data->{$_->name}) && !$observed{$_->name} } $self->_source_fills_on_insert_columns;
     $clear{$_} = 1
         for grep { !$is_pk{$_} && !$observed{$_} && literal_write_value($data->{$_}) } keys %$data;
+    $clear{$_} = 1
+        for grep { !$is_pk{$_} && !$observed{$_} } keys %{$conflict_update // {}};
 
     return sort keys %clear;
 }
 
 sub _prepare_insert_sql {
     my $self = shift;
-    my ($data, $upsert) = @_;
+    my ($data, $upsert, $conflict_update) = @_;
     my $source       = $self->{+SOURCE};
     my $dialect      = $self->dialect;
     my $builder_args = $self->_builder_args(
@@ -4041,7 +4202,9 @@ sub _prepare_insert_sql {
             if grep { !defined $data->{$_} } @$has_pk;
     }
 
-    $builder_args->{insert} = $data;
+    $builder_args->{insert}          = $data;
+    $builder_args->{conflict_update} = $conflict_update
+        if $upsert && $conflict_update && keys %$conflict_update;
     my $ret_trusted     = $dialect->returning_reflects_write($source);
     my $trigger_handled = $self->_write_is_trigger_handled;
     $self->_require_supplied_identity($data, $has_pk, $upsert) if $trigger_handled;
@@ -4056,13 +4219,23 @@ sub _prepare_insert_sql {
         my %seen;
         $builder_args->{returning} = [
             grep { !$seen{$_}++ } @$has_pk,
-            ($ret_trusted && $self->{+AUTO_REFRESH} ? (@$fields, keys %$data) : ()),
+            ($ret_trusted && $self->{+AUTO_REFRESH} ? (@$fields, keys %$data, keys %{$conflict_update // {}}) : ()),
         ];
     }
 
-    my @stored_clear = $self->_insert_stored_clear($data, $has_pk, $ret_trusted, $builder_args->{returning});
-    my $operation    = $upsert ? 'upsert' : 'insert';
+    my $operation = $upsert ? 'upsert' : 'insert';
     my ($sql, $builder) = $self->_build_sql_with_builder($operation, %$builder_args);
+    my $assignments = $self->_write_assignment_fields_from_binds($sql, $source);
+    my %is_pk       = map  { $_ => 1 } @{$has_pk                    || []};
+    my %returned    = map  { $_ => 1 } @{$builder_args->{returning} || []};
+    my @unproven    = grep { !literal_write_value($data->{$_}) && !$assignments->{$_} } keys %$data;
+    my @unproven_pk = grep { $is_pk{$_} && defined($data->{$_}) && !($ret_trusted && $returned{$_}) } @unproven;
+    croak "Cannot $operation() with plain primary-key value(s) lacking complete SQL-builder assignment provenance for " . join(', ' => map { "'$_'" } @unproven_pk)
+        if @unproven_pk;
+
+    my %stored_clear = map { $_ => 1 } $self->_insert_stored_clear($data, $has_pk, $ret_trusted, $builder_args->{returning}, $conflict_update);
+    $stored_clear{$_} = 1 for grep { !$is_pk{$_} && !($ret_trusted && $returned{$_}) } @unproven;
+    my @stored_clear = sort keys %stored_clear;
     return ($sql, $builder, $builder_args, $has_pk, $ret_trusted, \@stored_clear);
 }
 
@@ -4085,20 +4258,20 @@ sub _require_supplied_identity {
 
 sub _insert_fetcher {
     my $self = shift;
-    my ($data, $builder, $builder_args, $source, $has_pk) = @_;
+    my ($data, $builder, $builder_args, $source, $has_pk, $stored_clear) = @_;
     return sub {
         my ($dbh, $sth, $res, $sql) = @_;
-        my $fetched  = {};
-        my $deflated = $self->_deflated_stored_values($sql, $source, [keys %$data]);
+        my $fetched = {};
+        my ($observed, $unknown) = $self->_write_observations($sql, $source, [keys %$data]);
         my $row_data;
 
         if ($builder_args->{returning}) {
             my $db_row = $self->_fetch_dbi($dbh, $sth, $sql, 'fetchrow_hashref');
             $fetched  = $builder->qorm_row_to_orm($self->{+SOURCE}, $db_row);
-            $row_data = {%$data, %$deflated, %$fetched};
+            $row_data = {%$observed, %$fetched};
         }
         elsif ($has_pk) {
-            $row_data = {%$data, %$deflated};
+            $row_data = {%$observed};
             $row_data->{$has_pk->[0]} = $self->_fetch_dbi(
                 $dbh,
                 $dbh,
@@ -4110,8 +4283,13 @@ sub _insert_fetcher {
             ) unless defined $row_data->{$has_pk->[0]};
         }
         else {
-            $row_data = {%$data, %$deflated};
+            $row_data = {%$observed};
         }
+
+        my %is_pk = map { $_ => 1 } @{$has_pk // []};
+        my %clear = map { $_ => 1 } @$stored_clear;
+        $clear{$_}     = 1 for grep { !$is_pk{$_} && !exists($fetched->{$_}) } @$unknown;
+        @$stored_clear = sort keys %clear;
 
         delete @{$row_data}{grep { literal_write_value($row_data->{$_}) } keys %$row_data};
         my $sent = 0;
@@ -4120,12 +4298,19 @@ sub _insert_fetcher {
 }
 
 sub _insert {
-    my $self   = shift;
-    my %params = @_;
-    my $upsert = delete $params{upsert};
-    my $data   = delete $params{prepared_data};
-    $data = $self->_prepare_insert_data($upsert) unless defined $data;
-    my ($sql, $builder, $builder_args, $has_pk, $ret_trusted, $stored_clear) = $self->_prepare_insert_sql($data, $upsert);
+    my $self            = shift;
+    my %params          = @_;
+    my $upsert          = delete $params{upsert};
+    my $data            = delete $params{prepared_data};
+    my $supplied        = delete $params{prepared_supplied};
+    my $conflict_update = delete $params{prepared_conflict_update};
+    unless (defined $data) {
+        $supplied = {};
+        $data     = $self->_prepare_insert_data($upsert, $supplied);
+    }
+    $conflict_update = $self->_prepare_upsert_conflict_update($supplied)
+        if $upsert && !defined $conflict_update;
+    my ($sql, $builder, $builder_args, $has_pk, $ret_trusted, $stored_clear) = $self->_prepare_insert_sql($data, $upsert, $conflict_update);
     my $source        = $self->{+SOURCE};
     my @pending_clear = keys %$data;
     my @row_state_args =
@@ -4135,7 +4320,7 @@ sub _insert {
     my $sth = $self->_make_sth(
         $sql,
         only_one     => 1,
-        on_ready     => $self->_insert_fetcher($data, $builder, $builder_args, $source, $has_pk),
+        on_ready     => $self->_insert_fetcher($data, $builder, $builder_args, $source, $has_pk, $stored_clear),
         row_source   => $source->row_source,
         row_identity => $has_pk ? 1 : 0,
     );
@@ -4145,7 +4330,7 @@ sub _insert {
             async      => $sth,
             row_class  => $self->_async_row_class($sth),
             row_method => '_row_insert',
-            row_args   => [row => $self->{+ROW}, @row_state_args, (@$stored_clear ? (stored_clear => $stored_clear) : ())],
+            row_args   => [row => $self->{+ROW}, @row_state_args, stored_clear => $stored_clear],
         );
     }
 
@@ -4156,7 +4341,7 @@ sub _insert {
         row       => $self->{+ROW},
         row_class => $self->rows_as,
         @row_state_args,
-        (@$stored_clear ? (stored_clear => $stored_clear) : ()),
+        stored_clear => $stored_clear,
     );
 
     return $row;
@@ -4192,6 +4377,13 @@ Apply the changes (field names and new values) to all rows matching the where co
 Keys in C<%CHANGES> that name a database-generated column are silently dropped
 before SQL generation. If filtering leaves no fields to write, C<update>
 croaks with "Changes may not be empty".
+
+A Column C<perl_on_update> generator adds its value unless C<%CHANGES>
+already contains that field, including with C<undef>. It runs in list context:
+no values skip the field, one supplies it including C<undef> for SQL NULL, and
+multiple values croak before SQL. Plain results use the ordinary Type pipeline;
+recognized literal results use the literal pipeline described below. Hooks
+augment a real caller or pending change; C<update({})> remains an error.
 
 A literal SQL change value (a scalar ref like C<\'NOW()'>) is computed by the
 database. When updating a specific row its value is read back so the row's cached
@@ -4266,6 +4458,12 @@ Some database engines, and MySQL or MariaDB with the found-rows client flag
 turned off, report the number of rows changed rather than matched. On those, a
 win that sets a column to the value it already holds makes no net change and is
 reported as a loss.
+
+Eligible C<perl_on_update> generators add values to the CAS C<SET> clause but
+never to its guard. They run before the statement, so they also run when the
+guard ultimately loses; their side effects are not evidence of a win. An
+explicit change suppresses the corresponding hook, and an accidentally empty
+caller change set still croaks before hooks are considered.
 
 =back
 
@@ -4419,6 +4617,8 @@ sub delete {
 
 =item @fields = $h->_write_stored_clear($pk_fields, @literal_fields)
 
+=item $h->_assert_update_handle_state($operation)
+
 =item $callback = $h->_update_row_handler($context)
 
 =item $result = $h->_update_without_cache($context, $callback)
@@ -4447,6 +4647,22 @@ sub _write_stored_clear {
     return sort keys %clear;
 }
 
+sub _assert_update_handle_state {
+    my $self = shift;
+    my ($operation) = @_;
+
+    $self->_require_writable_source($operation);
+    croak "$operation() with data_only set is not currently supported"        if $self->{+DATA_ONLY};
+    croak "$operation() with a 'limit' clause is not currently supported"     if defined $self->{+LIMIT};
+    croak "$operation() with an 'offset' clause is not currently supported"   if defined $self->{+OFFSET};
+    croak "$operation() with an 'order_by' clause is not currently supported" if $self->{+ORDER_BY};
+    croak "$operation() with distinct set is not currently supported"         if $self->{+DISTINCT};
+    croak "Cannot $operation a row bound to a handle when its table has no primary key (no WHERE clause can be derived)"
+        if $self->{+ROW} && !$self->_has_pk;
+    $self->_row_identity_snapshot($operation) if $self->{+ROW};
+    return;
+}
+
 sub _update_context {
     my $self      = shift;
     my ($changes) = @_;
@@ -4455,15 +4671,7 @@ sub _update_context {
     my $row_scope = $con->_row_scope_for_query($self);
     weaken($row_scope);
 
-    $self->_require_writable_source('update');
-    croak "update() with data_only set is not currently supported"        if $self->{+DATA_ONLY};
-    croak "update() with a 'limit' clause is not currently supported"     if defined $self->{+LIMIT};
-    croak "update() with an 'offset' clause is not currently supported"   if defined $self->{+OFFSET};
-    croak "update() with an 'order_by' clause is not currently supported" if $self->{+ORDER_BY};
-    croak "update() with distinct set is not currently supported"         if $self->{+DISTINCT};
-    croak "Cannot update a row bound to a handle when its table has no primary key (no WHERE clause can be derived)"
-        if $self->{+ROW} && !$self->_has_pk;
-    $self->_row_identity_snapshot('update') if $self->{+ROW};
+    $self->_assert_update_handle_state('update');
 
     my $row = $self->{+ROW};
     if ($changes && $row) {
@@ -4479,13 +4687,14 @@ sub _update_context {
     my $source = $self->{+SOURCE};
     $changes = {map { $_ => $changes->{$_} } grep { !$source->field_is_generated($_) } keys %$changes};
     croak "Changes may not be empty" unless keys %$changes;
-
+    $self->_apply_perl_on_update_hooks($changes);
     my $sync              = $self->is_sync;
     my $dialect           = $self->dialect;
     my $pk_fields         = $self->_has_pk;
     my $builder_args      = $self->_builder_args;
     my $do_cache          = $pk_fields && @$pk_fields && $con->_row_does_cache;
-    my $changes_pk_fields = $pk_fields ? (grep { exists $changes->{$_} } @$pk_fields) : ();
+    my @changed_pk_fields = $pk_fields         ? (grep { exists $changes->{$_} } @$pk_fields) : ();
+    my $changes_pk_fields = @changed_pk_fields ? 1                                            : 0;
     my @literal_fields    = grep { literal_write_value($changes->{$_}) } keys %$changes;
     my @stored_clear      = $self->_write_stored_clear($pk_fields, @literal_fields);
     my @readback_fields   = @literal_fields;
@@ -4501,7 +4710,8 @@ sub _update_context {
     my ($sql, $builder) = $self->_build_sql_with_builder(update => %$builder_args, update => $changes);
     my %literal = map  { $_ => 1 } @literal_fields;
     my @plain   = grep { !$literal{$_} } keys %$changes;
-    my $ctx     = {
+    $self->_assert_plain_primary_key_provenance('update', $sql, $source, $changes, \@changed_pk_fields, $db_returning);
+    my $ctx = {
         builder_args      => $builder_args,
         builder           => $builder,
         changes           => $changes,
@@ -4532,15 +4742,15 @@ sub _update_row_handler {
         my ($old_pk, $new_pk, $fetched);
         if (blessed($row)) {
             $old_pk  = $ctx->{changes_pk_fields} ? [$row->primary_key_value_list] : undef;
-            $fetched = {%{$row->stored_data}, %{$ctx->{changes}}};
+            $fetched = {%{$row->stored_data}};
         }
         else {
             $old_pk  = $ctx->{changes_pk_fields} ? [map { $row->{$_} } @{$ctx->{pk_fields}}] : undef;
-            $fetched = {%$row, %{$ctx->{changes}}};
+            $fetched = {%$row};
         }
 
-        my $deflated = $self->_deflated_stored_values($ctx->{sql}, $ctx->{source}, $ctx->{plain}, $relayed);
-        $fetched->{$_} = $deflated->{$_} for keys %$deflated;
+        my ($observed, $unknown) = $self->_write_observations($ctx->{sql}, $ctx->{source}, $ctx->{plain}, $relayed);
+        $fetched->{$_} = $observed->{$_} for keys %$observed;
         my $got = $db_row ? $ctx->{builder}->qorm_row_to_orm($ctx->{source}, $db_row) : {};
 
         if (@{$ctx->{literal_fields}}) {
@@ -4548,9 +4758,10 @@ sub _update_row_handler {
             $fetched->{$_} = $got->{$_} for grep { exists $got->{$_} } @{$ctx->{literal_fields}};
         }
 
+        my %clear = map { $_ => 1 } @{$ctx->{stored_clear}}, @$unknown;
         my @stored_clear;
-        if (@{$ctx->{stored_clear}}) {
-            for my $field (@{$ctx->{stored_clear}}) {
+        if (keys %clear) {
+            for my $field (sort keys %clear) {
                 if (exists $got->{$field}) { $fetched->{$field} = $got->{$field} }
                 else                       { delete $fetched->{$field}; push @stored_clear => $field }
             }
@@ -4732,8 +4943,14 @@ sub cas {
 
     my ($row, $guard_where, $raw_fields) = $self->_cas_inputs($input);
 
-    my %clean = map { $_ => $changes->{$_} } grep { !$source->field_is_generated($_) } keys %$changes;
+    my %clean     = map { $_ => $changes->{$_} } grep { !$source->field_is_generated($_) } keys %$changes;
+    my %supplied  = map { $_ => 1 } keys %clean;
+    my $cas_state = $row->_cas_state;
+    for my $pending ($cas_state->pending_raw_data, $cas_state->pending_literal_data) {
+        $supplied{$_} = 1 for keys %{$pending // {}};
+    }
     croak "cas() changes may not be empty" unless keys %clean;
+    $self->_apply_perl_on_update_hooks(\%clean, \%supplied);
     $self->_assert_observable_literal_primary_key('cas', \%clean, $pk_fields, 0);
 
     my %sql_params = (
@@ -4745,16 +4962,15 @@ sub cas {
     my ($criteria, $where, $guard_facts) = $self->_cas_conditions($builder, $row, $guard_where, $raw_fields);
     my @guard_fields = sort keys %$guard_facts;
 
+    my $sql = $self->_cas_build_sql($builder, \%sql_params, $criteria, $where, $guard_facts);
+    $self->_assert_plain_primary_key_provenance('cas', $sql, $source, \%clean, $pk_fields, 0);
+
     # CAS only protects against a concurrent writer if at least one guard column
     # is given a value that differs from the one being guarded against; setting a
     # guard to the value it already has lets the same update win for two writers
     # at once, just as omitting the guard from the changes does.
     carp "cas() changes do not advance any guard column (@guard_fields); concurrent writers could both succeed because the guard value does not change"
-        if @guard_fields && !$self->_cas_guard_advances($row, \%clean, $guard_facts);
-
-    $sql_params{criteria} = $criteria;
-    $sql_params{where}    = $where;
-    my $sql = $self->_build_sql_with_selected_builder($builder, 'update', %sql_params);
+        if @guard_fields && !$self->_cas_guard_advances($row, \%clean, $guard_facts, $sql);
 
     $self->_cas_warn_found_rows;
 
@@ -4788,6 +5004,11 @@ Bind a row only for one C<cas> call. Unlike a general row-bound handle, this
 does not materialize current-scope state while deriving an ordinary write
 where clause, so CAS may use its sanctioned closest stored ancestor.
 
+=item $sql = $h->_cas_build_sql($builder, \%params, $criteria, $where, \%guard_facts)
+
+Add mandatory identity criteria and maintained-producer guard provenance, then
+build the CAS update envelope.
+
 =item ($row, $guard_where, $raw_fields) = $h->_cas_inputs($input)
 
 Resolve a C<cas> call's row, hashref guard, and raw-field guard from the
@@ -4800,12 +5021,12 @@ field-list guards. An opaque producer-language guard remains in C<$where>.
 C<$facts> contains only equality values known from a field-list guard or
 proven by the selected producer.
 
-=item $bool = $h->_cas_guard_advances($row, \%changes, \%facts)
+=item $bool = $h->_cas_guard_advances($row, \%changes, \%facts, $sql)
 
 Return true when the changes give at least one guard column a value that differs
 from the one being guarded against, comparing with the field's type/affinity
-comparator. A computed SQL value counts as advancing. Used to decide whether
-C<cas> should warn that its guard never changes.
+comparator after bind deflation. A computed SQL value counts as advancing. Used
+to decide whether C<cas> should warn that its guard never changes.
 
 =item $val = $h->_cas_raw_stored_guard($row, $field)
 
@@ -4822,9 +5043,10 @@ matched.
 
 Apply a winning compare-and-set's database-format changes to the row object and
 the cache. Non-primary-key values that the write cannot trust are cleared for
-lazy re-fetch. An untouched guard equality is retained because the winning
-WHERE proved its database value, unless the field is omitted and
-database-owned.
+lazy re-fetch. An untouched guard equality is retained when the winning WHERE
+proved its exact database-format value. An ordinary guard from a custom
+producer without exact bind provenance is cleared instead of being synthesized
+by another Type invocation.
 
 =item $h->_cas_warn_found_rows
 
@@ -4834,6 +5056,18 @@ found-rows client flag is off), which can turn a no-net-change win into a loss.
 =back
 
 =cut
+
+sub _cas_build_sql {
+    my $self = shift;
+    my ($builder, $params, $criteria, $where, $guard_facts) = @_;
+
+    my %sql_params = (%$params, criteria => $criteria, where => $where);
+    my %ordinary   = map { $_ => $guard_facts->{$_} }
+        grep { $guard_facts->{$_}->{representation} eq 'ordinary' } keys %$guard_facts;
+    $sql_params{_qorm_guard_observations} = \%ordinary
+        if keys(%ordinary) && $builder->can('_qorm_mark_guard_equalities');
+    return $self->_build_sql_with_selected_builder($builder, 'update', %sql_params);
+}
 
 sub _cas_for_row {
     my $self = shift;
@@ -4928,18 +5162,27 @@ sub _cas_conditions {
 
 sub _cas_guard_advances {
     my $self = shift;
-    my ($row, $changes, $facts) = @_;
+    my ($row, $changes, $facts, $sql) = @_;
 
     my $data = $row->_cas_state;
+    $self->_prepare_bind_item($_, $sql->{+SOURCE}) for @{$sql->{bind}};
+    my $sent       = $self->_sent_values_from_binds($sql, $self->{+SOURCE});
+    my $guard_sent = $self->_sent_guard_values_from_binds($sql, $self->{+SOURCE});
+
     for my $field (keys %$facts) {
         next unless exists $changes->{$field};
 
         # A computed value is resolved by the database, so it cannot be proven
         # equal to the guard value. Assume it advances.
         my $new = $changes->{$field};
-        return 1 if ref($new);
+        return 1 if literal_write_value($new);
 
-        my $old = $facts->{$field}->{value};
+        my $fact       = $facts->{$field};
+        my $exact_null = $fact->{representation} eq 'ordinary' && !defined($fact->{value});
+        next if $fact->{representation} ne 'raw' && !$exact_null && !exists($guard_sent->{$field});
+        next unless exists $sent->{$field};
+        my $old = $fact->{representation} eq 'raw' || $exact_null ? $fact->{value} : $guard_sent->{$field};
+        $new = $sent->{$field};
         return 1 unless $data->compare_field($field, {$field => $old}, {$field => $new});
     }
 
@@ -5013,26 +5256,33 @@ sub _cas_sync_row {
     my @literal = grep { literal_write_value($changes->{$_}) } keys %$changes;
 
     my $observed   = $row->_cas_state->stored_data;
-    my $sent       = $self->_sent_values_from_binds($sql, $self->{+SOURCE});
+    my $guard_sent = $self->_sent_guard_values_from_binds($sql, $self->{+SOURCE});
     my $changes_pk = grep { exists $changes->{$_} } @$pk_fields;
     my $fetched    = {map { $_ => $observed->{$_} } grep { exists $observed->{$_} } @$pk_fields};
+    my @unknown_guards;
     for my $field (keys %$guard_facts) {
         my $fact = $guard_facts->{$field};
-        $fetched->{$field} =
-              $fact->{representation} eq 'raw' ? $fact->{value}
-            : exists($sent->{$field})          ? $sent->{$field}
-            :                                    $fact->{value};
+        if ($fact->{representation} eq 'raw' || !defined($fact->{value})) {
+            $fetched->{$field} = $fact->{value};
+        }
+        elsif (exists $guard_sent->{$field}) {
+            $fetched->{$field} = $guard_sent->{$field};
+        }
+        else {
+            push @unknown_guards => $field;
+        }
     }
-    @{$fetched}{keys %$changes} = values %$changes;
-
-    my %literal  = map  { $_ => 1 } @literal;
-    my @plain    = grep { !$literal{$_} } keys %$changes;
-    my $deflated = $self->_deflated_stored_values($sql, $self->{+SOURCE}, \@plain);
-    $fetched->{$_} = $deflated->{$_} for keys %$deflated;
+    my %literal = map  { $_ => 1 } @literal;
+    my @plain   = grep { !$literal{$_} } keys %$changes;
+    my ($write_observed, $unknown_writes) = $self->_write_observations($sql, $self->{+SOURCE}, \@plain);
+    $fetched->{$_} = $write_observed->{$_} for keys %$write_observed;
 
     delete @{$fetched}{@literal} if @literal;
 
-    my @stored_clear = $self->_write_stored_clear($pk_fields);
+    my %stored_clear = map { $_ => 1 } $self->_write_stored_clear($pk_fields, @literal);
+    $stored_clear{$_} = 1 for grep { !exists $changes->{$_} } @unknown_guards;
+    $stored_clear{$_} = 1 for @$unknown_writes;
+    my @stored_clear = sort keys %stored_clear;
     for my $field (@stored_clear) {
         delete $fetched->{$field};
     }

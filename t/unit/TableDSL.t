@@ -21,9 +21,13 @@ BEGIN {
             primary_key;
             affinity 'numeric';
         };
+        column updated => sub {
+            on_update sub { return 'dsl update value' };
+        };
     };
 
-    sub column { 'row method' }
+    sub column    { 'row method' }
+    sub on_update { 'row update method' }
 }
 
 {
@@ -67,17 +71,24 @@ is(
     'row method',
     'a method declared after TableDSL is not removed or shadowed',
 );
+is(
+    Test::QORM::TableDSL::Widget->on_update,
+    'row update method',
+    'a Row method named on_update remains independent of the earlier DSL declaration',
+);
 
 ok(
     !Test::QORM::TableDSL::Widget->can('affinity'),
     'the temporary table DSL is gone before later compilation continues',
 );
+ok(!Test::QORM::TableDSL::Widget->can('touch_on_update'), 'TableDSL removes the touch_on_update wrapper');
 
 my $first  = Test::QORM::TableDSL::Widget->qorm_table;
 my $second = Test::QORM::TableDSL::Widget->qorm_table;
 
-is($first->{name},      'widgets',                      'TableDSL passes the table name to the existing builder');
-is($first->{row_class}, 'Test::QORM::TableDSL::Widget', 'the package is installed as the row class');
+is($first->{name},                                                     'widgets',                      'TableDSL passes the table name to the existing builder');
+is($first->{row_class},                                                'Test::QORM::TableDSL::Widget', 'the package is installed as the row class');
+is($first->{meta}->{columns}->{updated}->{meta}->{perl_on_update}->(), 'dsl update value',             'the earlier DSL on_update declaration produced Column metadata');
 ref_is_not($first, $second, 'qorm_table still returns a deep clone');
 
 for my $class (qw/Test::QORM::TableDSL::Preferred Test::QORM::TableDSL::ExplicitBegin/) {

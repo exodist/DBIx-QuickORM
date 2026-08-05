@@ -53,9 +53,19 @@ subtest values_and_canonical_storage => sub {
         update => {payload => {-json => {b => 2, a => 1}}},
         where  => {id      => 1},
     );
-    is($envelope->{bind}->[0]->{value}, '{"a":1,"b":2}', 'the execution envelope contains database-ready canonical JSON');
-    is($envelope->{bind}->[0]->{type},  'raw',           'the encoded JSON bind is not deflated a second time');
-    is($envelope->{bind}->[0]->{field}, 'payload',       'the JSON bind retains its target field for row synchronization');
+    is($envelope->{bind}->[0]->{value},            '{"a":1,"b":2}', 'the execution envelope contains database-ready canonical JSON');
+    is($envelope->{bind}->[0]->{type},             'raw',           'the encoded JSON bind is not deflated a second time');
+    is($envelope->{bind}->[0]->{field},            'payload',       'the JSON bind retains its target field for row synchronization');
+    is($envelope->{bind}->[0]->{write_assignment}, 1,               'the JSON bind identifies its complete assigned value');
+
+    my $predicate = $builder->qorm_select(
+        source => $handle->source,
+        fields => ['id'],
+        where  => {payload => {'=' => {-json => {a => 1, b => 2}}}},
+    );
+    my ($json_predicate) = grep { ($_->{field} // '') eq 'payload' } @{$predicate->{bind}};
+    is($json_predicate->{type}, 'raw', 'a semantic JSON predicate retains raw field metadata');
+    ok(!exists($json_predicate->{write_assignment}), 'a semantic JSON predicate does not claim write-assignment provenance');
 
     $handle->where({id => 1})->update({payload => {-json => {b => 2, a => 1}}});
     is($handle->by_id(1)->field('payload'), {a => 1, b => 2}, 'updates synchronize the semantic bound value');

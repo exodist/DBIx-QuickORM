@@ -336,6 +336,17 @@ cannot be combined with C<limit> or C<order_by>. A literal SQL primary-key
 change is accepted only by a synchronous Row-bound update with trusted
 C<RETURNING>; bulk, deferred, and untrusted update paths reject one before SQL.
 
+A Column declared with C<on_update> supplies a value unless that field is
+already part of the write: the caller's changes, or the pending data of the Row
+the write is bound to. A bulk update has no single Row to consult, so its hook
+value is written to every matched row and clears those rows' pending proposals
+for that field. The same generators participate in C<cas> SET
+values and only the conflict-update arm of C<upsert>. They run while the
+statement is prepared: a losing CAS or insert-winning upsert can discard the
+generated value, so callback side effects do not prove that an update occurred.
+Use C<touch_on_update> in a Column declaration for database-clock timestamp
+sugar. Hooks augment real changes; an empty C<update({})> remains invalid.
+
 =head2 Compare and set
 
 C<cas> updates a single row only while a set of guard values still match, so

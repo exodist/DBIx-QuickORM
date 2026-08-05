@@ -2565,7 +2565,7 @@ sub _query_bind_values {
     my $self = shift;
     my ($sql) = @_;
     my @binds;
-    for my $bind (@{$sql->{bind} // []}) {
+    for my $bind (sort { $a->{param} <=> $b->{param} } @{$sql->{bind} // []}) {
         my $value =
             exists($bind->{sent_value})
             ? $bind->{sent_value}

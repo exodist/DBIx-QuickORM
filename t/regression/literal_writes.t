@@ -24,10 +24,26 @@ subtest formatter => sub {
         litbnd => [\'x + ?', 7],    # literal SQL with a bind
     });
 
-    is($out->{plain}, {-value => 5},          "plain scalar wrapped as bind value");
-    is($out->{nul},   {-value => undef},      "undef wrapped as bind value");
-    is($out->{op},    {-value => {'>' => 5}}, "operator-looking hashref stays a bound value (injection guard)");
-    is($out->{arr},   {-value => [1, 2, 3]},  "plain arrayref stays a bound value (injection guard)");
+    my %plain = (
+        plain => 5,
+        nul   => undef,
+        op    => {'>' => 5},
+        arr   => [1, 2, 3],
+    );
+    for my $field (qw/plain nul op arr/) {
+        my $marker = $out->{$field}->{'-value'};
+        isa_ok($marker, ['DBIx::QuickORM::SQLBuilder::EmbeddedBind'], "$field is protected by a trusted value marker");
+        is(
+            $marker->spec,
+            {
+                field            => $field,
+                value            => $plain{$field},
+                type             => 'field',
+                write_assignment => 1,
+            },
+            "$field remains bound data with complete assignment provenance",
+        );
+    }
 
     is(ref($out->{lit}), 'SCALAR', "scalar-ref literal passed through");
     is(${$out->{lit}},   'NOW()',  "scalar-ref literal text preserved");

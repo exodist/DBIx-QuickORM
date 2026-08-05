@@ -31,6 +31,13 @@ do_for_all_dbs {
     orm my_orm => sub {
         db 'mydb';
         autofill sub { };
+        schema write_effect_schema => sub {
+            table plain => sub {
+                column hooked => sub {
+                    on_update sub { return 'HOOK' }
+                };
+            };
+        };
     };
 
     my $con;
@@ -62,6 +69,11 @@ do_for_all_dbs {
         $sth->result;
         ok(!exists $updated->stored_data->{tag}, "async update completion clears unobserved mutating state ($name)");
         is($updated->field('tag'), 'DB:before async', "later access observes the stored trigger value after async update ($name)");
+
+        my $hooked   = $con->handle('plain')->insert({name => 'before hook'});
+        my $hook_sth = $con->handle($hooked)->async->update({name => 'after hook'});
+        $hook_sth->result;
+        is($hooked->field('hooked'), 'HOOK', "async update completion publishes a plain hook value ($name)");
     }
 };
 

@@ -376,8 +376,12 @@ metadata reaches a `DB` through the frame copy a nested `db` performs.
 - **column scope:** `omit`, `fills_on_insert`, `identity`, `nullable`, `not_null`
   (dual-mode: in non-void context these return meta tokens for the inline
   `column NAME => (...)` form), `affinity`, `type`, `default` (scalar-ref =
-  SQL default, coderef = Perl default), `db_name`, `primary_key`, `unique`,
-  `link`.
+  SQL default, coderef = Perl default), `on_update` (coderef or recognized
+  literal-write value normalized to `perl_on_update`), `touch_on_update`
+  (`CURRENT_TIMESTAMP` update-literal sugar), `db_name`, `primary_key`,
+  `unique`, `link`. The update declarations assign normalized callback
+  metadata in void context and return the usual metadata pair/final value in
+  list/scalar context.
 
 A `view` block builds in the same context as a `table` block.
 
@@ -954,12 +958,15 @@ name (§7.8).
 
 `Schema::Table::Column` carries `name`/`db_name` (mutually defaulting),
 `order` (required), `omit`, `nullable`, `identity`, `generated`,
-`fills_on_insert`, `affinity`, `type`, `sql_type`, `sql_default`, `perl_default`.
+`fills_on_insert`, `affinity`, `type`, `sql_type`, `sql_default`, `perl_default`,
+`perl_on_update`.
 `sql_type` is the concrete database declaration (for example `BINARY(16)` or
 `timestamp(6)`), independent of the semantic Type handler. A scalar-ref Type
 supplies it unless the direct Column constructor received a `sql_type` key;
 supplying that key with undef records honestly unknown metadata and suppresses
-derivation. The schema DSL drops `meta(sql_type => undef)` as absent before
+derivation. Defined `perl_on_update` metadata must also be a coderef and is
+rejected on a database-generated Column, which QuickORM cannot write. The
+schema DSL drops `meta(sql_type => undef)` as absent before
 Column construction, so a scalar-ref Type still supplies the declaration on
 that path. Defined `perl_default` metadata must be a coderef. A column
 type is a scalar-ref raw SQL type name or a type class/object satisfying
@@ -1470,8 +1477,8 @@ QuickORM does not own the caller's condition language. A Handle passes
 interpreting them; the producer parses, renders, or rejects them. QuickORM
 owns and passes structurally: the source, mandatory criteria (§10.2),
 limit, offset, distinct, the Projection (SELECT-shaped requests only), and
-operation semantics (insert/update data, `returning` field lists, a count
-identity).
+operation semantics (insert/update data, upsert-only `conflict_update`
+assignments, `returning` field lists, a count identity).
 
 The ORM dispatches operations by name as `qorm_<operation>`: `select`,
 `insert`, `update`, `delete`, `upsert`, `count`. `qorm_where` builds a
@@ -1501,7 +1508,8 @@ The execution envelope is the single return shape:
 Producers return **fresh, exclusively owned** outer, bind, and bind-spec
 containers on every invocation; QuickORM may annotate them during
 execution and does not copy or validate them on the normal path (§10.7).
-Bind positions are unique positive integers. Unknown envelope and bind
+Bind positions are unique positive integers. Bind-array order is not semantic;
+`param` identifies the DBI placeholder position. Unknown envelope and bind
 keys survive transport. The key `sent_value` is reserved for QuickORM's
 post-execution bookkeeping and may not appear in a returned bind.
 Operations may extend the envelope — `count` attaches its result column's
@@ -1512,8 +1520,24 @@ field's type or affinity), `raw` (already database form), `untyped`,
 `limit`, `offset`, or absent (bind as-is). Deflation happens at execution
 time in the Handle — a per-value type object on the bind wins, else the
 column's type, else the value passes through (§14.4). The bind layer
-records the exact value it sent as `sent_value` (which the Row layer
-treats as the stored observation) and appends the dialect's binary bind
+records the exact value it sent as `sent_value`. A true producer-supplied
+`write_assignment` says that this bind is the complete plain value assigned to
+its `field`; only such binds become stored observations. Predicate and
+expression binds omit it even when `field` supplies Type/affinity metadata. A
+custom producer which omits assignment provenance does not cause QuickORM to
+publish application-form input as raw state: unproven non-key fields are
+cleared for lazy readback, while a changed or supplied primary key requires an
+exact marked assignment or a trusted database-returned identity.
+The `guard_observation` marker identifies the exact bind for a necessarily-true
+CAS guard equality. A successful CAS uses that bind's database-format
+`sent_value` when retaining the value the WHERE clause proved and when deciding
+whether a typed assignment advances that guard. If a custom producer analyzes
+an ordinary guard without supplying exact bind provenance, QuickORM does not
+re-deflate and invent an observation: it warns conservatively when advancement
+cannot be proved and clears an untouched guarded field for lazy readback. An
+ordinary `undef` equality is itself an exact SQL `IS NULL` observation and
+needs no bind marker.
+The bind layer appends the dialect's binary bind
 argument when the field's affinity is `binary` and the producer supplied
 no explicit `bind_args`.
 
@@ -1553,8 +1577,9 @@ Per-Handle selection precedence:
    advertisement is consulted; conflicting advertisements croak);
 3. the connection default (`Internal` unless configured).
 
-A structured literal embedded in insert/update data may select its owning
-producer only when the Handle would otherwise use the connection default.
+A structured literal embedded in insert/update/conflict-update data may select
+its owning producer only when the Handle would otherwise use the connection
+default.
 `and`/`or` follow the same advertisement rule.
 
 Producers are **connection-owned and query-stateless**. Class names resolve
@@ -1775,6 +1800,18 @@ intentionally partial field list because it constructs and caches nothing.
   multi-column auto-generated primary key croaks, as does an insert through a
   trigger-handled source (§7.2) whose declared primary key the caller did not
   supply in full as plain values.
+- A defined Column `perl_on_update` generator augments ordinary updates, Row
+  saves, CAS SET values, and only the conflict-update arm of upsert. Caller or
+  pending fields suppress it by key existence, including `undef`; a value
+  supplied only by `perl_default` does not suppress the upsert conflict hook.
+  It uses the shared list-result and Type/literal pipeline above. Update and CAS
+  reject an accidentally empty caller change set before hook injection. CAS
+  loss and insert-winning upsert may discard a prepared result, so callback
+  side effects prove nothing about the executed outcome. Upsert carries these
+  values to producers as `conflict_update`; both maintained upsert paths derive
+  the ordinary conflict set, overlay this set, exclude primary keys, and only
+  then choose any no-op fallback. Unobserved conflict-only fields are cleared
+  because the executed arm is unknown.
 - Refresh-after-write uses RETURNING when the dialect supports and trusts
   it (§7.3); otherwise a synchronous handle wraps write+refresh in one
   managed internal transaction. A trigger-handled write always takes that
@@ -3060,3 +3097,12 @@ through trusted `RETURNING` and can publish or relocate the managed Row under
 the observed identity. Bulk, deferred, CAS, and untrusted-returning paths still
 reject them before SQL. There is no compatibility switch because the accepted
 paths now carry the identity evidence the earlier universal rejection lacked.
+
+## Addendum 2026-08-09: require producer write provenance
+
+A field bind's internal `sent_value` is not, by itself, a stored observation.
+SQL producers must mark complete assignments with `write_assignment => 1` and
+exact CAS guards with `guard_observation => 1`; otherwise QuickORM clears
+unproven cached state instead of trusting producer-shaped metadata. This trust
+boundary has no compatibility switch because unmarked metadata cannot prove
+what a custom statement stored.

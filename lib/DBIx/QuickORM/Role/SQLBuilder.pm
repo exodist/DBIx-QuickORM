@@ -189,15 +189,26 @@ dispatching through this convenience method.
 
 C<statement>, C<bind>, and C<source> are required. C<statement> must be a
 plain defined scalar, and C<bind> must be an arrayref of hashrefs with unique
-positive integer C<param> values. A bind's optional C<bind_args> must be an
-arrayref. Envelope and bind containers must be plain and untied.
+positive integer C<param> values. The array itself need not be in parameter
+order; C<param> identifies the DBI placeholder position. A bind's optional
+C<bind_args> must be an arrayref. Envelope and bind containers must be plain
+and untied.
 
 QuickORM recognizes C<value>, C<type>, and C<field> in each bind. A
 C<< type => 'field' >> bind is deflated using the named source field;
 C<'raw'> means the value is already in database form, and C<'untyped'> has no
 field semantics. Omitting C<type> is valid for a custom envelope, but no field
 deflation is then performed. C<bind_args> are passed after the value to
-C<bind_param>.
+C<bind_param>. C<< write_assignment => 1 >> marks a bind as the complete plain
+value assigned to its C<field>; expression and predicate binds must omit it.
+Without this provenance QuickORM treats the written field as unobserved rather
+than publishing application-form input as raw Row state. A primary-key write
+must be marked or supplied by a trusted database observation so Row identity
+can be maintained.
+C<< guard_observation => 1 >> marks the exact bind for a necessarily-true CAS
+guard equality so QuickORM can retain the database-format value it compared.
+An ordinary C<undef> equality is an exact SQL C<IS NULL> observation and needs
+no bind marker.
 
 =cut
 
@@ -258,6 +269,24 @@ sub _qorm_validate_envelope {
                 unless ref($bind_args) eq 'ARRAY';
             croak "SQL builder bind specification 'bind_args' must not be tied"
                 if tied(@$bind_args);
+        }
+        if (exists $spec->{write_assignment}) {
+            croak "SQL builder bind specification 'write_assignment' must be exactly 1"
+                unless defined($spec->{write_assignment})
+                && !ref($spec->{write_assignment})
+                && $spec->{write_assignment} eq '1';
+            croak "SQL builder bind specification with 'write_assignment' needs a field bind"
+                unless defined($spec->{field})
+                && (($spec->{type} // '') eq 'field' || ($spec->{type} // '') eq 'raw');
+        }
+        if (exists $spec->{guard_observation}) {
+            croak "SQL builder bind specification 'guard_observation' must be exactly 1"
+                unless defined($spec->{guard_observation})
+                && !ref($spec->{guard_observation})
+                && $spec->{guard_observation} eq '1';
+            croak "SQL builder bind specification with 'guard_observation' needs a field bind"
+                unless defined($spec->{field})
+                && (($spec->{type} // '') eq 'field' || ($spec->{type} // '') eq 'raw');
         }
     }
 

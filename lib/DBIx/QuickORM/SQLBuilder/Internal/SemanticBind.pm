@@ -8,6 +8,7 @@ use Object::HashBase qw{
     <value
     <type
     <tracks_field
+    <write_assignment
 };
 
 use overload q{""} => sub { $_[0]->{+VALUE} }, fallback => 1;
@@ -30,9 +31,10 @@ provenance.
 =head1 SYNOPSIS
 
     my $bind = DBIx::QuickORM::SQLBuilder::Internal::SemanticBind->new(
-        value        => $encoded,
-        type         => 'raw',
-        tracks_field => 1,
+        value            => $encoded,
+        type             => 'raw',
+        tracks_field     => 1,
+        write_assignment => 1,
     );
 
 =head1 ATTRIBUTES
@@ -50,7 +52,12 @@ The QuickORM bind type, C<raw> or C<untyped>.
 =item tracks_field
 
 True when a surrounding SQL::Abstract column name should be retained for row
-state synchronization.
+state synchronization and Type/affinity metadata.
+
+=item write_assignment
+
+True when the tracked field is also the complete value assigned by a plain
+write. Predicate and expression binds omit this flag.
 
 =back
 
@@ -72,7 +79,14 @@ sub qorm_bind_spec {
     return {
         value => $self->{+VALUE},
         type  => $self->{+TYPE},
-        ($self->{+TRACKS_FIELD} && defined($field) ? (field => $field) : ()),
+        (
+            $self->{+TRACKS_FIELD} && defined($field)
+            ? (
+                field => $field,
+                ($self->{+WRITE_ASSIGNMENT} ? (write_assignment => 1) : ()),
+                )
+            : ()
+        ),
     };
 }
 
