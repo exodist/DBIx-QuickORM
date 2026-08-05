@@ -2995,7 +2995,15 @@ When given a scalar reference it declares the database-side default for the
 column.
 
 When given a coderef it will be used as a default value generator for the
-column whenever DBIx::QuickORM C<INSERT>s a new row.
+column whenever DBIx::QuickORM prepares an insert or upsert. The callback is
+called in list context. Returning no values skips the field so a database
+default may apply; exactly one value supplies the field, including C<undef>
+for SQL NULL; returning multiple values is an error before SQL. An explicit
+caller field, including C<undef>, suppresses the callback.
+
+Generators run while the statement is prepared. For a conditional write their
+return value may not ultimately be used by the database, so callback side
+effects do not prove that a particular write arm ran.
 
 In void context it will apply the default to the column being defined, or will
 throw an exception if no column is being built.

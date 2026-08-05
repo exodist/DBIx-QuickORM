@@ -418,6 +418,25 @@ codebase, and other focused tasks, see L<DBIx::QuickORM::Manual::Recipes>.
 QuickORM records two separate operational facts instead of asking one flag to
 describe every kind of database-owned value.
 
+=head2 PERL DEFAULT GENERATORS
+
+C<< default(sub { ... }) >> installs a C<perl_default> generator for insert
+and upsert preparation. QuickORM calls it in list context: no return values
+skip the Column, exactly one supplies its value, and multiple values are an
+error before SQL. One C<undef> is a real value and writes SQL NULL; it is
+different from a bare C<return>, which lets an SQL default apply. Zero and the
+empty string are also real values.
+
+An explicitly supplied field always wins, including C<undef> and pending Row
+data, and suppresses that callback. Generated plain values pass through the
+ordinary Type validation/deflation path, while recognized literal-write values
+use the existing literal SQL and immediate-readback path. An empty input hash
+is allowed when these generators produce the final insert payload; QuickORM
+rejects the operation if that final payload is still empty. Generators run
+during statement preparation; in a conditional write a generated value may not
+ultimately be used by the database, so callback side effects are not evidence
+that a particular write arm ran.
+
 =head2 C<fills_on_insert> ON A COLUMN
 
 C<fills_on_insert> means that omitting the Column from the final insert payload

@@ -68,6 +68,28 @@ subtest fills_on_insert_derivation => sub {
     ok($declared->(generated => 1)->fills_on_insert, 'generated metadata fills on insert');
 };
 
+subtest perl_default_validation => sub {
+    my $callback = sub { 'value' };
+    my $valid    = DBIx::QuickORM::Schema::Table::Column->new(
+        name         => 'generated',
+        order        => 1,
+        perl_default => $callback,
+    );
+    ref_is($valid->perl_default, $callback, 'a coderef is retained as the Perl default generator');
+
+    like(
+        dies {
+            DBIx::QuickORM::Schema::Table::Column->new(
+                name         => 'invalid',
+                order        => 1,
+                perl_default => 0,
+            );
+        },
+        qr/'perl_default' must be a coderef/,
+        'defined false non-coderef metadata is rejected rather than silently skipped',
+    );
+};
+
 subtest concrete_sql_type => sub {
     my $explicit = DBIx::QuickORM::Schema::Table::Column->new(
         name     => 'code',

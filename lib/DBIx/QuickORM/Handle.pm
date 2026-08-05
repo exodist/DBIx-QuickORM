@@ -3680,10 +3680,11 @@ losing insert throws its database error; this method does not retry it.
 
 sub upsert {
     my $self = shift->_row_or_hashref(TARGET() => @_);
+    my $data = $self->_prepare_insert_data(1);
     my $row =
-          $self->{+AUTO_REFRESH} || $self->_write_has_literal
-        ? $self->_insert_and_refresh(upsert => 1)
-        : $self->_insert(upsert => 1);
+          $self->{+AUTO_REFRESH} || $self->_write_has_literal($data)
+        ? $self->_insert_and_refresh(upsert => 1, prepared_data => $data)
+        : $self->_insert(upsert => 1, prepared_data => $data);
     return $row;
 }
 
@@ -3695,10 +3696,11 @@ sub upsert_and_refresh {
 
 sub insert {
     my $self = shift->_row_or_hashref(TARGET() => @_);
+    my $data = $self->_prepare_insert_data();
     my $row =
-          $self->{+AUTO_REFRESH} || $self->_write_has_literal
-        ? $self->_insert_and_refresh()
-        : $self->_insert();
+          $self->{+AUTO_REFRESH} || $self->_write_has_literal($data)
+        ? $self->_insert_and_refresh(prepared_data => $data)
+        : $self->_insert(prepared_data => $data);
     return $row;
 }
 
@@ -3729,12 +3731,14 @@ sub find_or_insert {
 
 =over 4
 
-=item $bool = $h->_write_has_literal
+=item $bool = $h->_write_has_literal(\%prepared_data)
 
 True when the data this handle is about to insert/upsert contains a literal SQL
 write value (a scalar ref or C<[\'sql ?', @binds]>) and the source has a primary
 key. Such writes route through the refresh path so the database-computed value
-replaces the literal in the row's cached state.
+replaces the literal in the row's cached state. The prepared payload lets
+generated defaults participate in this routing without invoking them a second
+time.
 
 =item $bool = $h->_write_is_trigger_handled
 
@@ -3764,18 +3768,11 @@ row, applying per-column defaults and returning-clause handling.
 
 sub _write_has_literal {
     my $self = shift;
+    my ($data) = @_;
 
     # Routing a literal write through the refresh path only makes sense when the
     # row can be recovered afterward, which needs a primary key.
     return 0 unless $self->_has_pk;
-
-    my $data;
-    if (ref($self->{+TARGET}) eq 'HASH') {
-        $data = $self->{+TARGET};
-    }
-    elsif (my $row = $self->{+ROW}) {
-        $data = $row->pending_literal_data;
-    }
 
     return 0 unless ref($data) eq 'HASH';
     return scalar grep { literal_write_value($_) } values %$data;
@@ -3860,6 +3857,8 @@ sub _non_primary_field_names {
 
 =item $data = $h->_prepare_insert_data($upsert)
 
+=item ($present, $value) = $h->_write_generator_result($generator, $label)
+
 =item $data = $h->_relationship_insert_data($input)
 
 =item @fields = $h->_insert_stored_clear(...)
@@ -3868,7 +3867,10 @@ sub _non_primary_field_names {
 
 =item $callback = $h->_insert_fetcher(...)
 
-Prepare insert input, SQL, cache invalidation, and statement result handling.
+Prepare insert input, Perl write-generator results, SQL, cache invalidation,
+and statement result handling. A write generator is called in list context;
+zero results skip its field, one result supplies it, and multiple results
+croak.
 
 =item $link_data = $h->_assert_insert_handle_state($upsert, $input)
 
@@ -3948,6 +3950,17 @@ sub _assert_insert_handle_state {
     return $relationship ? $self->_relationship_insert_data($input) : {};
 }
 
+sub _write_generator_result {
+    my $self = shift;
+    my ($generator, $label) = @_;
+
+    croak "$label must be a coderef" unless ref($generator) eq 'CODE';
+    my @results = $generator->();
+    croak "$label returned more than one value" if @results > 1;
+    return unless @results;
+    return (1, $results[0]);
+}
+
 sub _prepare_insert_data {
     my $self         = shift;
     my ($upsert)     = @_;
@@ -3969,8 +3982,6 @@ sub _prepare_insert_data {
 
     $data = {} if !$data && $relationship;
     croak "No data provided to insert" unless $data;
-    croak "Refusing to insert an empty row"
-        unless keys(%$data) || $relationship;
     $data = {%$data};
 
     my $source    = $self->{+SOURCE};
@@ -3978,9 +3989,14 @@ sub _prepare_insert_data {
     $data->{$_} = $link_data->{$_} for keys %$link_data;
 
     for my $col ($source->columns) {
-        my $def  = $col->perl_default or next;
+        my $def = $col->perl_default;
+        next unless defined $def;
+
         my $name = $col->name;
-        $data->{$name} = $def->() unless exists $data->{$name};
+        next if exists $data->{$name};
+
+        my ($present, $value) = $self->_write_generator_result($def, "perl_default for column '$name'");
+        $data->{$name} = $value if $present;
     }
 
     delete $data->{$_} for grep { $source->field_is_generated($_) } keys %$data;
@@ -4106,8 +4122,9 @@ sub _insert_fetcher {
 sub _insert {
     my $self   = shift;
     my %params = @_;
-    my $upsert = $params{upsert};
-    my $data   = $self->_prepare_insert_data($upsert);
+    my $upsert = delete $params{upsert};
+    my $data   = delete $params{prepared_data};
+    $data = $self->_prepare_insert_data($upsert) unless defined $data;
     my ($sql, $builder, $builder_args, $has_pk, $ret_trusted, $stored_clear) = $self->_prepare_insert_sql($data, $upsert);
     my $source        = $self->{+SOURCE};
     my @pending_clear = keys %$data;

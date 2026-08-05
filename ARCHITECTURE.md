@@ -961,7 +961,7 @@ supplies it unless the direct Column constructor received a `sql_type` key;
 supplying that key with undef records honestly unknown metadata and suppresses
 derivation. The schema DSL drops `meta(sql_type => undef)` as absent before
 Column construction, so a scalar-ref Type still supplies the declaration on
-that path. A column
+that path. Defined `perl_default` metadata must be a coderef. A column
 type is a scalar-ref raw SQL type name or a type class/object satisfying
 `Role::Type` and declaring itself valid as a column type (§14.3). Affinity
 derives lazily from the type and dialect, is cached, and croaks when
@@ -1761,10 +1761,20 @@ intentionally partial field list because it constructs and caches nothing.
   column lists, conflict-update clauses, and UPDATE change sets (the
   column stays readable); if filtering leaves nothing to write, the
   operation croaks.
-- `insert` applies declared `perl_default` values. A non-RETURNING dialect
-  with a multi-column auto-generated primary key croaks, as does an insert
-  through a trigger-handled source (§7.2) whose declared primary key the
-  caller did not supply in full as plain values.
+- `insert` and `upsert` apply declared `perl_default` generators during
+  statement preparation. They run in list context: zero results omit the
+  field, one result supplies it (including `undef` as SQL NULL), and multiple
+  results croak before SQL. Caller fields win by key existence and suppress
+  the relevant callback. Plain results use the ordinary Type pipeline and
+  recognized literal-write results use the literal pipeline, including its
+  immediate readback routing. An initially empty hash is valid when generators
+  produce the final payload; the operation rejects the row only if the final
+  payload is empty. A callback's result may go unused when a conditional write
+  takes another arm, so its side effects prove nothing about execution. A
+  non-RETURNING dialect with a
+  multi-column auto-generated primary key croaks, as does an insert through a
+  trigger-handled source (§7.2) whose declared primary key the caller did not
+  supply in full as plain values.
 - Refresh-after-write uses RETURNING when the dialect supports and trusts
   it (§7.3); otherwise a synchronous handle wraps write+refresh in one
   managed internal transaction. A trigger-handled write always takes that

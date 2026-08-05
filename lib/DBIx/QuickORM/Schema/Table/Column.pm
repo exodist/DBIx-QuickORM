@@ -80,7 +80,9 @@ The column's SQL-level default.
 
 =item perl_default
 
-A Perl-side default value or generator.
+A Perl-side default generator coderef. It is called in list context during
+insert/upsert preparation: no values skip this Column, one value supplies it
+(including C<undef> for SQL NULL), and multiple values are an error.
 
 =item omit
 
@@ -161,6 +163,8 @@ sub init {
     croak "Column must have an order number${debug}" unless $self->{+ORDER};
     croak "'$self->{+AFFINITY}' is not a valid affinity${debug}"
         if $self->{+AFFINITY} && !validate_affinity($self->{+AFFINITY});
+    croak "'perl_default' must be a coderef${debug}"
+        if defined($self->{+PERL_DEFAULT}) && ref($self->{+PERL_DEFAULT}) ne 'CODE';
 
     $self->{+FILLS_ON_INSERT} //= 1
         if $self->{+IDENTITY}
