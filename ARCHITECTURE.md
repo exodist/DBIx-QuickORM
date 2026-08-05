@@ -1094,6 +1094,14 @@ commits a fully validated plan atomically. Rules:
   subclass would mask (`Plugin::Factory->assert_method_growth`, §15.4). The
   remedy is an explicit alias or a naming hook.
 - `P` and `RAW` are reserved and cannot be generated.
+- Lowercase native Row method names are not reserved. Inherited methods such
+  as `touch` and `touch_cas` prevent default same-named accessor generation;
+  the field remains available through `field($name)`, and skipped
+  relationships remain available through the generic link APIs. A same-named
+  accessor supplied by a Row class instead masks the native method. Prefer an
+  explicit `autoname` alias for either confusing interface; a caller may reach
+  the native operation as `$row->DBIx::QuickORM::Row::touch()` or
+  `$row->DBIx::QuickORM::Row::touch_cas($input)`.
 - Row classes derive from the table name (underscore segments,
   `ucfirst(lc)` each) under the autorow base namespace. An existing class
   on disk is loaded and used; only a "not found in `@INC`" failure falls
@@ -1786,6 +1794,17 @@ intentionally partial field list because it constructs and caches nothing.
   column lists, conflict-update clauses, and UPDATE change sets (the
   column stays readable); if filtering leaves nothing to write, the
   operation croaks.
+- Write-data hashes canonicalize a Table column's physical database spelling
+  to its ORM name before defaults, generated-column filtering, hook
+  precedence, or producer selection. Naming one field under both spellings is
+  rejected before callbacks or SQL instead of producing duplicate,
+  order-dependent assignments. Pending Row data used by `touch()` or
+  `touch_cas()` crosses the same boundary; successful writes clear both
+  accepted spellings of every logical field in the unconditional write
+  payload from pending state. An upsert does not clear pending values for
+  conflict-only hook fields: its portable completion path cannot identify the
+  winning arm, and preserving an unsaved proposal takes precedence over
+  guessing that the conflict assignment ran.
 - `insert` and `upsert` apply declared `perl_default` generators during
   statement preparation. They run in list context: zero results omit the
   field, one result supplies it (including `undef` as SQL NULL), and multiple
@@ -1810,8 +1829,10 @@ intentionally partial field list because it constructs and caches nothing.
   side effects prove nothing about the executed outcome. Upsert carries these
   values to producers as `conflict_update`; both maintained upsert paths derive
   the ordinary conflict set, overlay this set, exclude primary keys, and only
-  then choose any no-op fallback. Unobserved conflict-only fields are cleared
-  because the executed arm is unknown.
+  then choose any no-op fallback. Unobserved stored values for conflict-only
+  fields are cleared because the executed arm is unknown, but same-field
+  pending proposals are preserved. They remain the Row's explicit unsaved
+  view over whatever stored value the winning arm produced.
 - `touch()` is the explicit hook-driven update operation on Row and Handle. A
   Row touch includes existing pending values; a Handle touch starts empty
   unless bound to a Row with pending values. The shared update engine injects
@@ -1819,6 +1840,13 @@ intentionally partial field list because it constructs and caches nothing.
   no arguments, while `update({})`, a generated-only update, and Row
   `update()` without pending data remain errors. Row `save()` remains a no-op
   without pending data.
+- `touch_cas($input)` is the corresponding explicit pending/hook-driven CAS
+  operation. On a Row or Row-bound Handle, the input is the guard; on a
+  where-bound Handle, it is the Row. The selected CAS RowState supplies pending
+  assignments without materializing a newer transaction frame. Hooks run once,
+  pending keys suppress same-field hooks, and final assignments drive ordinary
+  guard-advance analysis. Exactly one input is required and a post-hook empty
+  assignment set croaks before SQL; `cas($input, {})` remains invalid.
 - Refresh-after-write uses RETURNING when the dialect supports and trusts
   it (§7.3); otherwise a synchronous handle wraps write+refresh in one
   managed internal transaction. A trigger-handled write always takes that
@@ -1898,7 +1926,10 @@ or a `where`; `$input` supplies the other half.
   propagate as exceptions.
 - Async/aside CAS results start pending: `ready` polls without blocking
   (but reaps the statement, surfacing real errors); other methods resolve
-  once, blocking if needed. Forked CAS is unsupported.
+  once, blocking if needed. A resolver retains the exact DBI statement and
+  database handles across completion because aside finalization releases them
+  from its public wrapper before affected-row inspection. Forked CAS is
+  unsupported.
 
 ### 11.5 Row-bound identity preflight and snapshots
 

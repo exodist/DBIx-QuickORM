@@ -41,6 +41,38 @@ use DBIx::QuickORM::Type::Raw;
     }
 }
 
+{
+
+    package Test::QORM::UpdateHooks::StatefulType;
+    use Role::Tiny::With qw/with/;
+    with 'DBIx::QuickORM::Role::Type';
+
+    our $DEFLATIONS = 0;
+
+    sub qorm_deflate {
+        my $class  = shift;
+        my %params = @_;
+        return undef unless defined $params{value};
+        return $params{value} . '-' . ++$DEFLATIONS;
+    }
+
+    sub qorm_inflate {
+        my $class  = shift;
+        my %params = @_;
+        return $params{value};
+    }
+
+    sub qorm_affinity   { 'string' }
+    sub qorm_value_type { 'inflated' }
+
+    sub qorm_compare {
+        my ($class, $left, $right) = @_;
+        return 1 unless defined($left) || defined($right);
+        return 0 unless defined($left) && defined($right);
+        return $left eq $right;
+    }
+}
+
 subtest dsl_and_metadata_contract => sub {
     ok(Test::QORM::UpdateHooks::ImportOptions->can('when_updated'),     'on_update participates in DSL rename and only handling');
     ok(!Test::QORM::UpdateHooks::ImportOptions->can('on_update'),       'a renamed on_update export does not retain its original spelling');
@@ -107,6 +139,8 @@ my $dsn = "dbi:SQLite:dbname=$dir/update-hooks.sqlite";
     $dbh->do('CREATE TABLE plain_hooks (id INTEGER PRIMARY KEY, name TEXT, status TEXT)');
     $dbh->do('CREATE TABLE no_hooks (id INTEGER PRIMARY KEY, name TEXT)');
     $dbh->do('CREATE TABLE skipping_hooks (id INTEGER PRIMARY KEY, name TEXT, status TEXT)');
+    $dbh->do('CREATE TABLE aliased_hooks (id INTEGER PRIMARY KEY, name TEXT, status TEXT)');
+    $dbh->do('CREATE TABLE stateful_upserts (id INTEGER PRIMARY KEY, name TEXT, value TEXT)');
     $dbh->do(<<'    SQL');
         CREATE TRIGGER mutating_after_update
         AFTER UPDATE ON mutating
@@ -120,6 +154,7 @@ my $dsn = "dbi:SQLite:dbname=$dir/update-hooks.sqlite";
 my @status_results   = ('hooked');
 my $status_calls     = 0;
 my $skip_touch_calls = 0;
+my $aliased_calls    = 0;
 my $structured_expression;
 my $json_hook_value = {z => 2, a => 1};
 
@@ -183,6 +218,22 @@ orm update_hook_orm => sub {
                 };
             };
         };
+
+        table aliased_hooks => sub {
+            column my_status => sub {
+                db_name 'status';
+                on_update sub {
+                    $aliased_calls++;
+                    return 'HOOK';
+                };
+            };
+        };
+
+        table stateful_upserts => sub {
+            column value => sub {
+                type 'Test::QORM::UpdateHooks::StatefulType';
+            };
+        };
     };
 };
 
@@ -192,6 +243,14 @@ $structured_expression = $h->sql_builder->literal(
     sql   => '?',
     binds => [{field => 'name', value => 42}],
 );
+
+sub db_status {
+    my ($id)  = @_;
+    my $dbh   = DBI->connect($dsn, '', '', {RaiseError => 1, PrintError => 0});
+    my ($got) = $dbh->selectrow_array('SELECT status FROM things WHERE id = ?', undef, $id);
+    $dbh->disconnect;
+    return $got;
+}
 
 sub make_row {
     my ($id, $name) = @_;
@@ -243,6 +302,172 @@ subtest row_bound_update_and_caller_precedence => sub {
     is($row->field('bound_value'), 7,              'an explicit caller value suppresses a bound literal hook');
     is($row->field('aaa_value'),   8,              'an explicit caller value suppresses a producer-owned hook');
     is($row->field('json_value'),  {manual => 1},  'an explicit typed value suppresses its hook');
+};
+
+subtest aliased_caller_precedence_across_builders => sub {
+    my @builders = qw/Internal SQLAbstract SQLAbstractPlus LiteralSQL/;
+    my $id       = 100;
+
+    for my $builder (@builders) {
+        my $handle = $con->handle('aliased_hooks')->sql_builder($builder);
+        my $row    = $handle->insert({id => ++$id, name => "start-$builder", status => 'insert physical'});
+        is($row->field('my_status'), 'insert physical', "$builder insert canonicalizes a physical field spelling");
+
+        my $before_calls = $aliased_calls;
+        $con->handle($row)->sql_builder($builder)->update({status => 'update physical'});
+        is($aliased_calls,           $before_calls,     "$builder update physical spelling suppresses the ORM-named hook");
+        is($row->field('my_status'), 'update physical', "$builder update stores the explicit physical-spelling value");
+
+        $row->field(status => 'touch pending physical');
+        $before_calls = $aliased_calls;
+        $con->handle($row)->sql_builder($builder)->touch;
+        is($aliased_calls,           $before_calls,            "$builder touch pending physical spelling suppresses the hook");
+        is($row->field('my_status'), 'touch pending physical', "$builder touch stores the pending physical-spelling value");
+
+        $row->field(status => 'stale CAS pending physical');
+        $before_calls = $aliased_calls;
+        my $canonical_cas = $con->handle($row)->sql_builder($builder)->cas(
+            ['name'],
+            {name => "canonical-cas-$builder", my_status => 'canonical CAS'},
+        );
+        ok($canonical_cas, "$builder CAS with an ORM-spelling assignment wins over physical pending data");
+        is($aliased_calls,           $before_calls,   "$builder ORM-spelling CAS recognizes alias-equivalent pending precedence");
+        is($row->field('my_status'), 'canonical CAS', "$builder ORM-spelling CAS stores its explicit value");
+        ok(!$row->has_pending, "$builder ORM-spelling CAS clears alias-equivalent physical pending data after a win");
+
+        $row->field(status => 'second stale CAS pending physical');
+        $before_calls = $aliased_calls;
+        my $cas = $con->handle($row)->sql_builder($builder)->cas(
+            ['name'],
+            {name => "cas-$builder", status => 'cas physical'},
+        );
+        ok($cas, "$builder CAS with a physical-spelling assignment wins");
+        is($aliased_calls,           $before_calls,  "$builder CAS physical spelling suppresses the hook");
+        is($row->field('my_status'), 'cas physical', "$builder CAS stores the explicit physical-spelling value");
+        ok(!$row->has_pending, "$builder CAS clears both spellings of its explicit assignments after a win");
+
+        $row->field(status => 'touch CAS pending physical');
+        $before_calls = $aliased_calls;
+        my $touch_cas = $con->handle($row)->sql_builder($builder)->touch_cas(['my_status']);
+        ok($touch_cas, "$builder touch_cas with pending physical spelling wins");
+        is($aliased_calls,           $before_calls,                "$builder touch_cas pending physical spelling suppresses the hook");
+        is($row->field('my_status'), 'touch CAS pending physical', "$builder touch_cas stores the pending physical-spelling value");
+        ok(!$row->has_pending, "$builder touch_cas clears the original pending spelling after a win");
+
+        $before_calls = $aliased_calls;
+        like(
+            dies {
+                $con->handle($row)->sql_builder($builder)->update({my_status => 'ORM', status => 'physical'});
+            },
+            qr/update\(\) names field 'my_status' twice, as 'my_status' and as 'status'/,
+            "$builder update rejects duplicate spellings deterministically",
+        );
+        is($aliased_calls, $before_calls, "$builder duplicate spellings are rejected before the hook runs");
+
+        like(
+            dies {
+                $con->handle($row)->sql_builder($builder)->cas(
+                    ['name'],
+                    {name => "duplicate-$builder", my_status => 'ORM', status => 'physical'},
+                );
+            },
+            qr/cas\(\) names field 'my_status' twice, as 'my_status' and as 'status'/,
+            "$builder CAS rejects duplicate spellings deterministically",
+        );
+
+        $row->field(my_status => 'pending ORM');
+        $row->field(status    => 'pending physical');
+        like(
+            dies { $con->handle($row)->sql_builder($builder)->touch },
+            qr/touch\(\) names field 'my_status' twice, as 'my_status' and as 'status'/,
+            "$builder touch rejects duplicate pending spellings deterministically",
+        );
+        like(
+            dies { $con->handle($row)->sql_builder($builder)->touch_cas(['name']) },
+            qr/touch_cas\(\) names field 'my_status' twice, as 'my_status' and as 'status'/,
+            "$builder touch_cas rejects duplicate pending spellings deterministically",
+        );
+        $row->discard;
+
+        like(
+            dies {
+                $handle->insert({id => $id + 10_000, name => 'duplicate insert', my_status => 'ORM', status => 'physical'});
+            },
+            qr/insert\(\) names field 'my_status' twice, as 'my_status' and as 'status'/,
+            "$builder insert rejects duplicate spellings deterministically",
+        );
+
+        next if $builder eq 'SQLAbstract';
+
+        $row->field(status => 'stale canonical-upsert pending physical');
+        $before_calls = $aliased_calls;
+        my $canonical_upsert = $handle->upsert({id => $id, name => "canonical-upsert-$builder", my_status => 'canonical upsert'});
+        ref_is($canonical_upsert->row_identity, $row->row_identity, "$builder cached upsert deduplicates to the existing identity");
+        is($aliased_calls,                        $before_calls,      "$builder ORM-spelling upsert suppresses the conflict hook");
+        is($canonical_upsert->field('my_status'), 'canonical upsert', "$builder ORM-spelling upsert stores its explicit value");
+        ok(!$canonical_upsert->has_pending, "$builder ORM-spelling upsert clears alias-equivalent physical pending data");
+        ok(!$row->has_pending,              "$builder ORM-spelling upsert clears pending data through the original Row facade");
+
+        $row->field(my_status => 'stale physical-upsert pending ORM');
+        $before_calls = $aliased_calls;
+        my $upsert = $handle->upsert({id => $id, name => "upsert-$builder", status => 'upsert physical'});
+        is($aliased_calls,              $before_calls,     "$builder upsert physical spelling suppresses the conflict hook");
+        is($upsert->field('my_status'), 'upsert physical', "$builder upsert stores the explicit physical-spelling value");
+        ok(!$upsert->has_pending, "$builder physical-spelling upsert clears alias-equivalent ORM pending data");
+
+        $row->field(status => 'stale hook-only upsert pending physical');
+        $before_calls = $aliased_calls;
+        my $hook_upsert = $handle->upsert({id => $id, name => "hook-upsert-$builder"});
+        is($aliased_calls,                   $before_calls + 1, "$builder conflict-only hook runs for upsert");
+        is($hook_upsert->field('my_status'), 'HOOK',            "$builder upsert publishes the conflict-hook value");
+        is(
+            $hook_upsert->pending_field('status'),
+            'stale hook-only upsert pending physical',
+            "$builder upsert preserves a conflict-only pending proposal",
+        );
+        ok($hook_upsert->has_pending, "$builder conflict-only pending proposal remains visible on the returned Row");
+        ok($row->has_pending,         "$builder conflict-only pending proposal remains visible through the original Row facade");
+
+        $row->field(status => 'stale refreshed-hook pending physical');
+        $before_calls = $aliased_calls;
+        my $refreshed_upsert = $handle->upsert_and_refresh({id => $id, name => "refreshed-hook-$builder"});
+        is($aliased_calls,                        $before_calls + 1, "$builder conflict-only hook runs for upsert_and_refresh");
+        is($refreshed_upsert->field('my_status'), 'HOOK',            "$builder refreshed upsert publishes the conflict-hook value");
+        is(
+            $refreshed_upsert->pending_field('status'),
+            'stale refreshed-hook pending physical',
+            "$builder refreshed upsert preserves a conflict-only pending proposal",
+        );
+        ok($refreshed_upsert->has_pending, "$builder refreshed conflict-only proposal remains visible on the returned Row");
+        ok($row->has_pending,              "$builder refreshed conflict-only proposal remains visible through the original Row facade");
+
+        my $insert_id   = $id + 20_000;
+        my $pending_new = $handle->vivify({id => $insert_id, name => "vivified-$builder"});
+        $pending_new->field(status => 'insert-winning pending physical');
+        $before_calls = $aliased_calls;
+        my $inserted = $handle->upsert({id => $insert_id, name => "insert-winning-$builder"});
+        ref_is($inserted->row_identity, $pending_new->row_identity, "$builder insert-winning upsert deduplicates to the vivified identity");
+        is($aliased_calls, $before_calls + 1, "$builder insert-winning upsert invokes the possibly-unused conflict hook");
+        is(
+            $con->handle('aliased_hooks')->where({id => $insert_id})->data_only->one->{my_status},
+            undef,
+            "$builder insert arm does not apply the conflict-only hook result",
+        );
+        is(
+            $inserted->pending_field('status'),
+            'insert-winning pending physical',
+            "$builder insert-winning upsert preserves pending data the executed arm did not write",
+        );
+        ok($pending_new->has_pending, "$builder insert-winning pending proposal remains visible through the original Row facade");
+
+        like(
+            dies {
+                $handle->upsert({id => $id, name => 'duplicate', my_status => 'ORM', status => 'physical'});
+            },
+            qr/upsert\(\) names field 'my_status' twice, as 'my_status' and as 'status'/,
+            "$builder upsert rejects duplicate spellings deterministically",
+        );
+    }
 };
 
 subtest row_save_and_row_update_paths => sub {
@@ -427,6 +652,148 @@ subtest cas_pending_fields_suppress_hooks_without_joining_the_write => sub {
     is($where_row->pending_field('status'), 'WHERE-PENDING', 'where-bound pending data survives a loss');
 };
 
+subtest explicit_touch_cas_paths => sub {
+    @status_results = ('hook-only-cas');
+    my $row          = make_row(25, 'touch-cas-row');
+    my $before_calls = $status_calls;
+
+    my $hook_only;
+    my $hook_only_warnings = warnings {
+        $hook_only = $row->touch_cas(['name']);
+    };
+    ok($hook_only, 'Row touch_cas can win using only hook assignments');
+    is($status_calls,         $before_calls + 1, 'hook-only touch_cas invokes the hook exactly once');
+    is($row->field('status'), 'hook-only-cas',   'hook-only touch_cas publishes the winning hook value');
+    like(
+        join("\n", @$hook_only_warnings),
+        qr/touch_cas\(\) changes do not advance any guard column/,
+        'hook assignments outside the guard preserve the concurrency warning',
+    );
+
+    @status_results = ('hook-advances');
+    my $advanced;
+    my $advanced_warnings = warnings {
+        $advanced = $row->touch_cas(['status']);
+    };
+    ok($advanced, 'a hook can advance its guarded field');
+    is($advanced_warnings,    [],              'an advancing hook assignment emits no concurrency warning');
+    is($row->field('status'), 'hook-advances', 'the advancing hook value is stored');
+
+    $row->field(name   => 'pending-advance');
+    $row->field(status => 'pending-suppresses-hook');
+    $before_calls = $status_calls;
+    my $pending;
+    my $pending_warnings = warnings {
+        $pending = $row->touch_cas(['name']);
+    };
+    ok($pending, 'Row touch_cas includes existing pending assignments');
+    is($pending_warnings,     [],                        'a differing pending guard assignment advances without warning');
+    is($status_calls,         $before_calls,             'pending status suppresses its hook');
+    is($row->field('name'),   'pending-advance',         'pending guard value reaches the database');
+    is($row->field('status'), 'pending-suppresses-hook', 'pending hook field wins');
+    ok(!$row->has_pending, 'a winning touch_cas clears the pending values it wrote');
+
+    @status_results = ('must-not-publish');
+    $before_calls   = $status_calls;
+    my $lost;
+    my $lost_warnings = warnings {
+        $lost = $row->touch_cas({name => 'not-current'});
+    };
+    ok(!$lost, 'Row touch_cas reports a normal loss');
+    is($status_calls,         $before_calls + 1,         'the hook runs before a touch_cas loss is known');
+    is($row->field('status'), 'pending-suppresses-hook', 'a losing touch_cas publishes no hook value');
+    like(join("\n", @$lost_warnings), qr/do not advance any guard column/, 'a losing non-advancing touch still warns');
+
+    @status_results = ('handle-touch-cas');
+    my $handle_row    = make_row(26, 'touch-cas-handle');
+    my $handle_result = $con->handle($handle_row)->touch_cas(['status']);
+    ok($handle_result, 'a Row-bound Handle touch_cas wins');
+    is($handle_row->field('status'), 'handle-touch-cas', 'the Row-bound Handle publishes its hook');
+
+    @status_results = ('where-touch-cas');
+    my $where_row = make_row(27, 'touch-cas-where');
+    $where_row->field(name => 'where-pending');
+    my $where_result = $h->where({status => 'before'})->touch_cas($where_row);
+    ok($where_result, 'a where-bound Handle touch_cas accepts a Row');
+    is($where_row->field('name'),   'where-pending',   'the where-bound form includes pending data');
+    is($where_row->field('status'), 'where-touch-cas', 'the where-bound form also includes hooks');
+
+    like(dies { $row->touch_cas() }, qr/requires exactly one guard input/, 'Row touch_cas rejects a missing input');
+    like(
+        dies { $row->touch_cas(['name'], {}) },
+        qr/requires exactly one guard input/,
+        'Row touch_cas rejects a changes argument',
+    );
+    like(
+        dies { $con->handle($row)->touch_cas() },
+        qr/requires exactly one guard or Row input/,
+        'Handle touch_cas rejects a missing input',
+    );
+    like(
+        dies { $con->handle($row)->touch_cas(['name'], {}) },
+        qr/requires exactly one guard or Row input/,
+        'Handle touch_cas rejects a changes argument',
+    );
+    like(
+        dies { $con->handle($row)->forked->touch_cas(['name']) },
+        qr/touch_cas\(\) is not supported with forked handles/,
+        'forked touch_cas remains unsupported',
+    );
+
+    my $no_hooks = $con->handle('no_hooks');
+    my $plain    = $no_hooks->insert({id => 2, name => 'plain-cas'});
+    like(
+        dies { $plain->touch_cas(['name']) },
+        qr/touch_cas\(\) produced no writable assignments/,
+        'touch_cas without pending data or hooks croaks before SQL',
+    );
+    $plain->field(name => 'plain-cas-pending');
+    ok($plain->touch_cas(['name']), 'pending data makes touch_cas valid without hooks');
+    is($plain->field('name'), 'plain-cas-pending', 'the no-hook CAS touch writes its pending value');
+
+    my $skipping     = $con->handle('skipping_hooks')->insert({id => 2, name => 'skip-cas', status => 'before'});
+    my $before_skips = $skip_touch_calls;
+    like(
+        dies { $skipping->touch_cas(['name']) },
+        qr/touch_cas\(\) produced no writable assignments/,
+        'a CAS touch whose every hook skips croaks before SQL',
+    );
+    is($skip_touch_calls, $before_skips + 1, 'the CAS touch invokes a skipping hook exactly once');
+};
+
+subtest touch_cas_uses_the_selected_ancestor_state => sub {
+    my $plain = $con->handle('no_hooks');
+    my $row   = $plain->insert({id => 28, name => 'ancestor-start'});
+
+    my @statements;
+    my $capture = 0;
+    $con->add_query_hook(sub {
+        my $event = shift;
+        push @statements => $event->{statement} if $capture;
+    });
+
+    my $outer = $con->txn;
+    $row->refresh;
+    $row->field(name => 'ancestor-pending');
+
+    my $inner = $con->txn;
+    my $scope = $con->_current_row_scope;
+    ok(!$scope->state_for($row), 'the newer savepoint starts without materializing a RowState');
+
+    $capture = 1;
+    my $result = $row->touch_cas(['name']);
+    $capture = 0;
+
+    ok($result,                 'touch_cas wins from pending data in the closest stored ancestor');
+    ok($scope->state_for($row), 'the winning write installs its result in the selected savepoint');
+    is([grep { m{\ASELECT\b}i } @statements], [],                 'touch_cas does not issue a read to materialize the newer frame');
+    is($row->field('name'),                   'ancestor-pending', 'the ancestor pending assignment is published');
+
+    $inner->rollback;
+    is($row->pending_field('name'), 'ancestor-pending', 'rolling back the savepoint restores the ancestor pending proposal');
+    $outer->rollback;
+};
+
 subtest cas_guard_advance_classifies_hook_values => sub {
     my $row = make_row(23, 'typed-guard');
     $con->handle($row)->update({name => 'typed-equal-ready', json_value => {a => 1, z => 2}});
@@ -531,6 +898,16 @@ subtest upsert_arms_and_precedence => sub {
     );
     is($h->one({id => 33}), undef, 'the failed upsert inserted nothing');
     @status_results = ('hooked');
+
+    my $stateful_h = $con->handle('stateful_upserts');
+    my $stateful   = $stateful_h->insert({id => 34, name => 'stateful-before', value => 'original'});
+    $Test::QORM::UpdateHooks::StatefulType::DEFLATIONS = 0;
+    my $stateful_result = $stateful_h->upsert({id => 34, name => 'stateful-after', value => 'arm'});
+    my $database_result = $stateful_h->where({id => 34})->data_only->one->{value};
+    is($database_result, 'arm-2', 'the conflict arm stores its independently deflated value');
+    ok(!exists($stateful_result->stored_data->{value}), 'differing upsert-arm observations leave cached state unknown');
+    is($stateful_result->raw_field('value'), 'arm-2', 'lazy readback observes the conflict-winning value');
+    ref_is($stateful_result->row_identity, $stateful->row_identity, 'the conflict result still reuses the cached Row identity');
 };
 
 subtest mutating_table_distrusts_plain_hook_input => sub {
@@ -557,7 +934,12 @@ subtest upsert_clears_unobserved_conflict_only_state => sub {
 };
 
 subtest async_row_update => sub {
-    skip_all 'the dialect does not support async statements' unless $con->dialect->async_supported;
+    no warnings qw/once redefine/;
+    local *DBIx::QuickORM::Dialect::SQLite::async_supported    = sub { 1 };
+    local *DBIx::QuickORM::Dialect::SQLite::async_prepare_args = sub { };
+    local *DBIx::QuickORM::Dialect::SQLite::async_result       = sub { 1 };
+
+    @status_results = ('hooked');
     my $async = make_row(40, 'async');
     my $sth   = $con->handle($async)->async->update({name => 'async-updated'});
     $sth->result;
@@ -570,9 +952,34 @@ subtest async_row_update => sub {
     my $touch_sth = $con->handle($touched)->async->touch;
     $touch_sth->result;
     is($touched->field('status'), 'async-touch', 'async Row touch publishes its hook value on completion');
+
+    @status_results = ('async-touch-cas');
+    my $cas_row    = make_row(44, 'async-touch-cas');
+    my $cas_result = $con->handle($cas_row)->async->touch_cas(['status']);
+    ok($cas_result, 'async touch_cas resolves as a win');
+    is($cas_row->field('status'), 'async-touch-cas', 'async touch_cas publishes its hook value on resolution');
+
+    # The stubbed async_result cannot report a loss, so the resolution above
+    # proves plumbing rather than the write. Read the database directly.
+    is(db_status(44), 'async-touch-cas', 'the async touch_cas statement reached the database');
+};
+
+subtest aside_touch_cas => sub {
+    no warnings qw/once redefine/;
+    local *DBIx::QuickORM::Dialect::SQLite::async_supported    = sub { 1 };
+    local *DBIx::QuickORM::Dialect::SQLite::async_prepare_args = sub { };
+    local *DBIx::QuickORM::Dialect::SQLite::async_result       = sub { 1 };
+
+    @status_results = ('aside-touch-cas');
+    my $row    = make_row(45, 'aside-touch-cas');
+    my $result = $con->handle($row)->aside->touch_cas(['status']);
+    ok($result, 'aside touch_cas resolves as a win');
+    is($row->field('status'), 'aside-touch-cas', 'aside touch_cas publishes its hook value on resolution');
+    is(db_status(45), 'aside-touch-cas', 'the aside touch_cas statement reached the database');
 };
 
 subtest forked_row_update => sub {
+    @status_results = ('hooked');
     my $forked = make_row(41, 'forked');
     {
         my $fork_sth = $con->handle($forked)->forked->update({name => 'forked-updated'});

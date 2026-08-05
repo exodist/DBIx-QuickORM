@@ -179,6 +179,19 @@ naming).
         };
     };
 
+C<autorow> reserves C<P> and C<RAW>, but it does not reserve lowercase native
+Row method names. A field or relationship named C<touch> or C<touch_cas> is
+therefore legal but can produce a confusing interface. Normally the inherited
+method prevents a default same-named accessor from being generated; read such
+a field explicitly with C<< $row->field('touch') >> or give the field or
+relationship accessor an C<autoname> alias. If a Row class supplies an
+accessor with one of these names, it masks the native operation under ordinary
+method dispatch. The native methods remain available with fully qualified
+calls:
+
+    $row->DBIx::QuickORM::Row::touch();
+    my $result = $row->DBIx::QuickORM::Row::touch_cas('version');
+
 =head2 RESTRICT INITIAL INTROSPECTION
 
 An autofilled ORM normally introspects every visible relation. A focused
@@ -440,14 +453,15 @@ that a particular write arm ran.
 =head2 PERL UPDATE GENERATORS
 
 C<< on_update(sub { ... }) >> declares a C<perl_on_update> generator for one
-Column. QuickORM applies it to ordinary Handle/Row updates, Row saves, CAS SET
-values, and the conflict-update arm of upsert. An explicit caller field always
-wins by key existence, including C<undef>. A Row's pending field wins the same
-way when that Row is the write's own change set, which covers a Row-bound
-update, a save, C<touch>, C<cas>, and C<touch_cas>. A bulk update writes one
-statement for many rows, so it cannot consult any individual cached Row: its
-hook value is written to every matched row, and the affected rows' pending
-proposals for that field are cleared as stale.
+Column. QuickORM applies it to ordinary Handle/Row updates, Row saves,
+C<touch>, CAS SET values, C<touch_cas>, and the conflict-update arm of upsert.
+An explicit caller field always wins by key existence, including C<undef>. A
+Row's pending field wins the same way when that Row is the write's own change
+set, which covers a Row-bound update, a save, C<touch>, C<cas>, and
+C<touch_cas>. A bulk update writes one statement for many rows, so it cannot
+consult any individual cached Row: its hook value is written to every matched
+row, and the affected rows' pending proposals for that field are cleared as
+stale.
 
     column revision => sub {
         on_update sub { return 1 + next_revision() };
@@ -480,8 +494,9 @@ fractional precision.
 Generators run while the statement is prepared. CAS can lose and an upsert
 can take its insert arm, so an eligible callback may run even though its value
 is never used. Callback side effects do not prove that an update occurred.
-Update hooks do not make an empty ordinary update valid; they augment an
-existing caller or pending change.
+Update hooks do not make an empty ordinary update valid. Use C<touch> or
+C<touch_cas> when pending data and/or the hooks themselves should supply the
+entire assignment set.
 
 =head2 C<fills_on_insert> ON A COLUMN
 

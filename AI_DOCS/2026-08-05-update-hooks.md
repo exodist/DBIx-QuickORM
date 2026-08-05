@@ -34,6 +34,18 @@ data for a Row-bound call, injects hooks exactly once, and still rejects the
 operation before SQL if no writable value results. No-argument Row `update()`
 writes pending data but rejects an empty Row; `save()` keeps its no-op behavior.
 
+`touch_cas($input)` is separate from ordinary `cas($input, \%changes)` so an
+accidentally empty changes hash cannot request a write. It selects pending data
+from the CAS RowState, injects hooks once with pending-key precedence, requires
+a final assignment, and then runs the ordinary CAS guard analysis, result, and
+Row-state pipeline. Its private intent is control data, never an assignment
+sentinel or producer input.
+
+CAS resolution now retains the exact execution handles before asking a
+deferred statement for its result. This keeps ordinary and touch CAS affected
+counts available after aside finalization removes those handles from the
+public statement wrapper.
+
 Upsert producers accept a distinct `conflict_update` hash. Both maintained
 producer paths derive the normal conflict set from the insert payload, overlay
 these conflict-only values, remove primary-key assignments, and only then add
@@ -44,7 +56,11 @@ same Column.
 An upsert callback necessarily runs before the database reveals which arm
 wins, just as a CAS callback runs before its guard outcome. Its result may be
 unused. Conflict-only values never enter the insert list, and unobserved fields
-are cleared from cached Row state because the executed arm is unknown.
+are cleared from cached stored Row state because the executed arm is unknown.
+Pending proposals for conflict-only fields are preserved: portable completion
+cannot identify the winning arm, and clearing them unconditionally would lose
+caller state when the insert arm did not use the callback result. A pending
+proposal remains the explicit unsaved view over the stored database result.
 
 Execution-envelope provenance keeps three independent concepts separate:
 field/type metadata, a complete plain write assignment, and an exact CAS guard
@@ -54,6 +70,12 @@ retains untouched typed guard state and compares typed guard advancement from
 `guard_observation`. Internal semantic JSON therefore marks assignments and
 predicates differently, and query observers publish binds in `param` order
 rather than producer-array order.
+
+A conditional statement may contain more than one complete assignment bind for
+the same field. QuickORM publishes that field only when the database-format
+observations agree. If independently executed Type deflations produce
+different insert- and conflict-arm values, the winning arm is not portable to
+infer, so cached state is cleared for lazy database readback.
 
 Exact provenance is optional for custom producers, but absence is never filled
 by calling a Type a second time. For an analyzed ordinary guard without a

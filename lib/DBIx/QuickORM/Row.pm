@@ -333,6 +333,18 @@ example:
 
 See the C<cas> method in L<DBIx::QuickORM::Handle> for the full description.
 
+=item $result = $row->touch_cas($input)
+
+Compare-and-set using this Row's pending values plus eligible update hooks as
+the assignments. C<$input> has the same guard forms as C<cas>. Exactly one
+guard argument is required; use ordinary C<cas> when supplying an explicit
+changes hashref.
+
+A Row class accessor named C<touch_cas> masks this native method. Prefer an
+C<autoname> alias for a same-named field or relationship accessor. If the
+accessor must keep its name, call the native operation as
+C<< $row->DBIx::QuickORM::Row::touch_cas($input) >>.
+
 =back
 
 =cut
@@ -385,7 +397,25 @@ sub cas {
     $self->_assert_mutable;
     $self->check_pk;
     $self->_cas_state;
-    return $self->connection->_new_handle($self->source)->_cas_for_row($self, $input, $changes);
+    return $self->connection->_new_handle($self->source)->_cas_for_row(
+        intent  => 'cas',
+        row     => $self,
+        input   => $input,
+        changes => $changes,
+    );
+}
+
+sub touch_cas {
+    my $self = shift;
+    croak "touch_cas() requires exactly one guard input" unless @_ == 1;
+    $self->_assert_mutable;
+    $self->check_pk;
+    $self->_cas_state;
+    return $self->connection->_new_handle($self->source)->_cas_for_row(
+        intent => 'touch_cas',
+        row    => $self,
+        input  => $_[0],
+    );
 }
 
 sub update {
@@ -692,7 +722,11 @@ pending inflated values are disposable caches.
 Resolve an automatic assignment to C<raw> or C<inflated>, or return an
 explicit requested representation unchanged.
 
-=item $data = $row->_pending_write_data
+=item $data = $row->_pending_write_data($state)
+
+Return pending values in write form, optionally from an already-selected
+RowState. Supplying the state lets CAS preserve its closest-materialized-state
+rule without creating a newer transaction frame.
 
 Return pending data in the shape consumed by the SQL layer. Raw values are
 wrapped in L<DBIx::QuickORM::Type::Raw> so the SQL bind path does not deflate them a
@@ -941,8 +975,9 @@ sub _value_kind {
 
 sub _pending_write_data {
     my $self = shift;
-    my $data = $self->_state_data;
-    my %out  = %{$data->{+PENDING_LITERAL} // {}};
+    my ($data) = @_;
+    $data //= $self->_state_data;
+    my %out = %{$data->{+PENDING_LITERAL} // {}};
 
     # The idempotent constructor: an already-wrapped value must not gain a
     # second wrapper, which would survive one deflation and reach the

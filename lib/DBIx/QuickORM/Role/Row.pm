@@ -250,10 +250,10 @@ Write existing pending changes plus eligible C<perl_on_update> values. With no
 pending changes, the update hooks alone supply the write. Croaks before SQL if
 there are no values to write or if any arguments are provided.
 
-An C<autorow> field or relationship accessor named C<touch> masks this native
-method and is likely to be confusing. Prefer to alias that accessor with an
-C<autoname> hook. If the accessor must keep its name, call the native operation
-as C<< $row->DBIx::QuickORM::Row::touch() >>.
+A Row class accessor named C<touch> masks this native method and is likely to
+be confusing. Prefer to alias a same-named field or relationship accessor with
+an C<autoname> hook. If the accessor must keep its name, call the native
+operation as C<< $row->DBIx::QuickORM::Row::touch() >>.
 
 =item $row->delete
 

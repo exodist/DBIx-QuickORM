@@ -25,8 +25,10 @@
     Query Handles:
     - Add is_data_only() and is_distinct() Handle predicates for reading query state without cloning.
     - Align Perl write generators under a list-result contract: no values skip, one value including undef writes, and multiple values fail before SQL.
-    - Add per-column on_update generators and touch_on_update timestamp sugar across update, CAS, and the conflict arm of upsert.
+    - Add per-column on_update generators and touch_on_update timestamp sugar across update, CAS, and the conflict arm of upsert, with alias-aware caller precedence.
     - Add explicit Row and Handle touch() updates that run on_update generators without making an empty update implicit.
+    - Add touch_cas() for pending- and hook-driven compare-and-set without overloading an empty CAS change set.
+    - Write data now accepts a column's physical database name, and naming one field under both spellings croaks before hooks run or SQL is built.
 
     Utilities:
     - Mask values now reject array dereference instead of exposing their private lazy-wrapper slots.
@@ -40,6 +42,7 @@
 
     CAS:
     - Compare-and-set results now reject invalid affected-row counts consistently without numeric-conversion warnings.
+    - Preserve affected-row inspection when an aside compare-and-set finalizes its private statement.
 
     Owner Rulings:
     - Manual and nested transaction facades can now finish an engine-completed SQLite rollback while ordinary connection use remains frozen.

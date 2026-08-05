@@ -285,6 +285,23 @@ fields are dropped, and a field named by either spelling is carried once.
 Return the source's ORM spelling for a field name so either spelling compares
 equal. Unknown names pass through, and an alias-free source costs nothing.
 
+=item $data = $h->_canonical_write_data($operation, $input)
+
+Copy write data under canonical ORM field names. Naming one field under both
+its ORM and physical database spellings croaks instead of leaving duplicate,
+order-dependent assignments for a SQL producer.
+
+=item ($data, $pending_clear) = $h->_canonical_write_data_with_clear($operation, $input)
+
+Canonicalize write data and also return each distinct original, ORM, and
+physical spelling so a successful write can clear matching pending Row
+assignments.
+
+=item ($source, $changes, $pending_clear) = $h->_canonical_update_data($operation, $input)
+
+Canonicalize an update or touch change set, discard generated fields, and
+retain both original and canonical pending spellings for post-write cleanup.
+
 =item $h->_require_writable_source($operation)
 
 Croak when the current source does not support C<$operation>, including a view
@@ -453,6 +470,49 @@ sub _canonical_field_name {
     my $self = shift;
     my ($name) = @_;
     return $self->{+SOURCE}->field_orm_name($name);
+}
+
+sub _canonical_write_data {
+    my $self = shift;
+    my ($operation, $input) = @_;
+
+    my (%data, %spelling);
+    for my $name (sort keys %$input) {
+        my $field = $self->_canonical_field_name($name);
+        if (exists $spelling{$field}) {
+            my $prior = $spelling{$field};
+            croak "$operation() names field '$field' twice, as '$prior' and as '$name'";
+        }
+        $data{$field}     = $input->{$name};
+        $spelling{$field} = $name;
+    }
+
+    return \%data;
+}
+
+sub _canonical_write_data_with_clear {
+    my $self = shift;
+    my ($operation, $input) = @_;
+
+    my @pending_clear = keys %$input;
+    my $data          = $self->_canonical_write_data($operation, $input);
+    push @pending_clear => map { $self->{+SOURCE}->field_db_name($_) } keys %$data;
+    my %pending_clear;
+    @pending_clear = grep { !$pending_clear{$_}++ } @pending_clear, keys %$data;
+    return ($data, \@pending_clear);
+}
+
+sub _canonical_update_data {
+    my $self = shift;
+    my ($operation, $input) = @_;
+
+    croak "No changes for update"                  unless defined($input) || $operation eq 'touch';
+    $input = {}                                    unless defined $input;
+    croak "Changes must be a hashref (got $input)" unless ref($input) eq 'HASH';
+    my $source = $self->{+SOURCE};
+    my ($changes, $pending_clear) = $self->_canonical_write_data_with_clear($operation, $input);
+    $changes = {map { $_ => $changes->{$_} } grep { !$source->field_is_generated($_) } keys %$changes};
+    return ($source, $changes, $pending_clear);
 }
 
 sub _normalize_omit {
@@ -3711,14 +3771,20 @@ conflict C<UPDATE SET> clause. The database computes the value and will reject
 an explicit write, so passing one is treated as a no-op rather than an error.
 The generated column is still readable on the returned row.
 
+Write-data keys use canonical ORM field names. A physical database spelling is
+accepted and canonicalized before defaults or update-hook precedence are
+evaluated; naming one field under both spellings is an error.
+
 A Column carrying C<perl_on_update> contributes its generated value only to
 the conflict C<UPDATE SET> arm. It never enters the insert column list. An
 explicit caller field suppresses that hook in both arms, while a value supplied
 only by C<perl_default> remains insert-only and does not suppress it. Hooks run
 before the database reveals which arm wins, so an insert-winning upsert may
 discard their values. Hook-generated literals select the refresh/readback path;
-otherwise an unobserved conflict-only field is cleared from cached state
-because the executed arm is unknown.
+otherwise an unobserved conflict-only field is cleared from cached stored
+state because the executed arm is unknown. A same-field pending proposal is
+preserved: portable completion cannot identify the arm, and pending user
+intent takes precedence over guessing that the conflict assignment ran.
 
 A literal SQL primary-key value is accepted only when this exact upsert path
 can observe the computed key through trusted C<RETURNING> and publish the Row
@@ -3744,6 +3810,9 @@ cannot constrain an INSERT and therefore croak instead of being discarded.
 Keys in C<%ROW_DATA> that name a database-generated column are silently dropped
 from the C<INSERT> column list (see C<upsert> above for rationale). The
 generated column is still readable on the returned row.
+
+Physical database field spellings are canonicalized as described for
+C<upsert>; do not supply both spellings for one field.
 
 A literal SQL primary-key value is accepted only when this exact insert path
 can observe the computed key through trusted C<RETURNING> and publish the Row
@@ -4114,7 +4183,7 @@ sub _prepare_insert_data {
 
     $data = {} if !$data && $relationship;
     croak "No data provided to insert" unless $data;
-    $data      = {%$data};
+    $data      = $self->_canonical_write_data($upsert ? 'upsert' : 'insert', $data);
     %$supplied = map { $_ => 1 } keys %$data if $supplied;
 
     my $source    = $self->{+SOURCE};
@@ -4308,15 +4377,16 @@ sub _insert {
         $supplied = {};
         $data     = $self->_prepare_insert_data($upsert, $supplied);
     }
+    my $pending_clear;
+    ($data, $pending_clear) = $self->_canonical_write_data_with_clear($upsert ? 'upsert' : 'insert', $data);
     $conflict_update = $self->_prepare_upsert_conflict_update($supplied)
         if $upsert && !defined $conflict_update;
     my ($sql, $builder, $builder_args, $has_pk, $ret_trusted, $stored_clear) = $self->_prepare_insert_sql($data, $upsert, $conflict_update);
-    my $source        = $self->{+SOURCE};
-    my @pending_clear = keys %$data;
+    my $source = $self->{+SOURCE};
     my @row_state_args =
         $self->{+ROW}
         ? (clear_pending => 1)
-        : (pending_clear => \@pending_clear);
+        : (pending_clear => $pending_clear);
     my $sth = $self->_make_sth(
         $sql,
         only_one     => 1,
@@ -4377,6 +4447,10 @@ Apply the changes (field names and new values) to all rows matching the where co
 Keys in C<%CHANGES> that name a database-generated column are silently dropped
 before SQL generation. If filtering leaves no fields to write, C<update>
 croaks with "Changes may not be empty".
+
+A physical database field spelling is canonicalized to its ORM name before
+generated-field filtering or hook precedence. Naming one field under both
+spellings croaks before a hook runs or SQL is built.
 
 A Column C<perl_on_update> generator adds its value unless C<%CHANGES>
 already contains that field, including with C<undef>. It runs in list context:
@@ -4445,6 +4519,10 @@ already holds -- C<cas> warns, because two concurrent writers could then both
 win. On a win the row object is updated in place; on a loss it is left
 unchanged.
 
+Change keys have the same canonicalization and duplicate-spelling rule as
+C<update>. Pending data used by C<touch_cas> is normalized before hook
+precedence as well.
+
 For example, a simple incrementing integer is sufficient:
 
  my $result = $row->cas('version', {version => $row->field('version') + 1});
@@ -4473,6 +4551,15 @@ never to its guard. They run before the statement, so they also run when the
 guard ultimately loses; their side effects are not evidence of a win. An
 explicit change suppresses the corresponding hook, and an accidentally empty
 caller change set still croaks before hooks are considered.
+
+=item $result = $h->touch_cas($input)
+
+Run compare-and-set with pending Row data and eligible C<perl_on_update>
+values as the assignments. On a Row-bound Handle, C<$input> is the ordinary
+guard; on a where-bound Handle, it is the Row whose pending state supplies the
+initial assignments. C<touch_cas> accepts exactly that one argument and croaks
+before SQL if pending data and hooks together produce no writable assignment.
+Hooks run before the guard outcome is known, exactly as for C<cas>.
 
 =back
 
@@ -4695,11 +4782,8 @@ sub _update_context {
         $changes = $row->_pending_write_data;
     }
 
-    croak "No changes for update"                    unless defined($changes) || $intent eq 'touch';
-    $changes = {}                                    unless defined $changes;
-    croak "Changes must be a hashref (got $changes)" unless ref($changes) eq 'HASH';
-    my $source = $self->{+SOURCE};
-    $changes = {map { $_ => $changes->{$_} } grep { !$source->field_is_generated($_) } keys %$changes};
+    my ($source, $pending_clear);
+    ($source, $changes, $pending_clear) = $self->_canonical_update_data($intent, $changes);
     croak "Changes may not be empty" unless keys(%$changes) || $intent eq 'touch';
     $self->_apply_perl_on_update_hooks($changes);
     croak "$intent() produced no writable values" unless keys %$changes;
@@ -4735,6 +4819,7 @@ sub _update_context {
         db_returning      => $db_returning,
         do_cache          => $do_cache,
         literal_fields    => \@literal_fields,
+        pending_clear     => $pending_clear,
         pk_fields         => $pk_fields,
         plain             => \@plain,
         row               => $row,
@@ -4788,7 +4873,7 @@ sub _update_row_handler {
             old_primary_key => $old_pk,
             new_primary_key => $new_pk,
             fetched         => $fetched,
-            pending_clear   => [keys %{$ctx->{changes}}],
+            pending_clear   => $ctx->{pending_clear},
             source          => $ctx->{source},
             (blessed($row) ? (row          => $row)           : ()),
             (@stored_clear ? (stored_clear => \@stored_clear) : ()),
@@ -4966,68 +5051,121 @@ sub touch {
     return $self->_update(intent => 'touch');
 }
 
-sub cas {
+=pod
+
+=head1 PRIVATE METHODS
+
+=over 4
+
+=item ($changes, $pending_clear) = $h->_cas_changes($intent, $row, $source, $changes, $cas_state)
+
+Select ordinary caller assignments or touch-pending assignments, apply update
+hooks with the appropriate precedence, and enforce the intent's empty-change
+contract. Touch intent also returns every original and canonical pending-field
+spelling to clear after a win.
+
+=item $result = $h->_cas(%params)
+
+Execute the shared compare-and-set pipeline for an ordinary CAS or explicit
+pending/hook-driven CAS touch. The private C<intent> never enters assignment
+data or producer inputs.
+
+=back
+
+=cut
+
+sub _cas_changes {
     my $self = shift;
-    my ($input, $changes) = @_;
+    my ($intent, $row, $source, $changes, $cas_state) = @_;
+
+    my (%clean, %supplied);
+    my $pending_clear;
+    if ($intent eq 'cas') {
+        ($changes, $pending_clear) = $self->_canonical_write_data_with_clear($intent, $changes);
+        %clean    = map { $_ => $changes->{$_} } grep { !$source->field_is_generated($_) } keys %$changes;
+        %supplied = map { $_ => 1 } keys %clean;
+        my %pending_fields;
+        for my $pending_data ($cas_state->pending_raw_data, $cas_state->pending_literal_data) {
+            $pending_fields{$_} = 1 for keys %{$pending_data // {}};
+        }
+        my $canonical_pending = $self->_canonical_write_data($intent, \%pending_fields);
+        $supplied{$_} = 1 for keys %$canonical_pending;
+        croak "cas() changes may not be empty" unless keys %clean;
+    }
+    else {
+        my $pending = $row->_pending_write_data($cas_state);
+        ($pending, $pending_clear) = $self->_canonical_write_data_with_clear($intent, $pending);
+        %clean    = map { $_ => $pending->{$_} } grep { !$source->field_is_generated($_) } keys %$pending;
+        %supplied = map { $_ => 1 } keys %clean;
+    }
+
+    $self->_apply_perl_on_update_hooks(\%clean, \%supplied);
+    croak "$intent() produced no writable assignments" unless keys %clean;
+    return (\%clean, $pending_clear);
+}
+
+sub _cas {
+    my $self   = shift;
+    my %params = @_;
+    my $intent = $params{intent};
+    confess "Unknown private CAS intent"
+        unless defined($intent) && ($intent eq 'cas' || $intent eq 'touch_cas');
+
+    my $input   = $params{input};
+    my $changes = $params{changes};
 
     my $con = $self->{+CONNECTION};
     $con->pid_and_async_check;
 
-    $self->_require_writable_source('cas');
+    $self->_require_writable_source($intent);
 
-    croak "cas() requires a changes hashref" unless ref($changes) eq 'HASH';
-    croak "cas() is not supported with data_only set"                  if $self->{+DATA_ONLY};
-    croak "cas() is not supported with forked handles"                 if $self->is_forked;
-    croak "cas() with a 'limit' clause is not currently supported"     if defined $self->{+LIMIT};
-    croak "cas() with an 'offset' clause is not currently supported"   if defined $self->{+OFFSET};
-    croak "cas() with an 'order_by' clause is not currently supported" if $self->{+ORDER_BY};
-    croak "cas() with distinct set is not currently supported"         if $self->{+DISTINCT};
+    croak "cas() requires a changes hashref"
+        if $intent eq 'cas' && ref($changes) ne 'HASH';
+    croak "$intent() is not supported with data_only set"                  if $self->{+DATA_ONLY};
+    croak "$intent() is not supported with forked handles"                 if $self->is_forked;
+    croak "$intent() with a 'limit' clause is not currently supported"     if defined $self->{+LIMIT};
+    croak "$intent() with an 'offset' clause is not currently supported"   if defined $self->{+OFFSET};
+    croak "$intent() with an 'order_by' clause is not currently supported" if $self->{+ORDER_BY};
+    croak "$intent() with distinct set is not currently supported"         if $self->{+DISTINCT};
 
     my $source    = $self->{+SOURCE};
-    my $pk_fields = $self->_has_pk or croak "cas() requires a source with a primary key";
+    my $pk_fields = $self->_has_pk or croak "$intent() requires a source with a primary key";
 
-    my ($row, $guard_where, $raw_fields) = $self->_cas_inputs($input);
-
-    my %clean     = map { $_ => $changes->{$_} } grep { !$source->field_is_generated($_) } keys %$changes;
-    my %supplied  = map { $_ => 1 } keys %clean;
+    my ($row, $guard_where, $raw_fields) = $self->_cas_inputs($input, $intent);
     my $cas_state = $row->_cas_state;
-    for my $pending ($cas_state->pending_raw_data, $cas_state->pending_literal_data) {
-        $supplied{$_} = 1 for keys %{$pending // {}};
-    }
-    croak "cas() changes may not be empty" unless keys %clean;
-    $self->_apply_perl_on_update_hooks(\%clean, \%supplied);
-    $self->_assert_observable_literal_primary_key('cas', \%clean, $pk_fields, 0);
+    my ($clean, $pending_clear) = $self->_cas_changes($intent, $row, $source, $changes, $cas_state);
+    $self->_assert_observable_literal_primary_key($intent, $clean, $pk_fields, 0);
 
     my %sql_params = (
         source => $source,
         where  => $guard_where,
-        update => \%clean,
+        update => $clean,
     );
     my $builder = $self->_operation_sql_builder(\%sql_params);
     my ($criteria, $where, $guard_facts) = $self->_cas_conditions($builder, $row, $guard_where, $raw_fields);
     my @guard_fields = sort keys %$guard_facts;
 
     my $sql = $self->_cas_build_sql($builder, \%sql_params, $criteria, $where, $guard_facts);
-    $self->_assert_plain_primary_key_provenance('cas', $sql, $source, \%clean, $pk_fields, 0);
+    $self->_assert_plain_primary_key_provenance($intent, $sql, $source, $clean, $pk_fields, 0);
 
     # CAS only protects against a concurrent writer if at least one guard column
     # is given a value that differs from the one being guarded against; setting a
     # guard to the value it already has lets the same update win for two writers
     # at once, just as omitting the guard from the changes does.
-    carp "cas() changes do not advance any guard column (@guard_fields); concurrent writers could both succeed because the guard value does not change"
-        if @guard_fields && !$self->_cas_guard_advances($row, \%clean, $guard_facts, $sql);
+    carp "$intent() changes do not advance any guard column (@guard_fields); concurrent writers could both succeed because the guard value does not change"
+        if @guard_fields && !$self->_cas_guard_advances($row, $clean, $guard_facts, $sql);
 
     $self->_cas_warn_found_rows;
 
-    my $resolver = $self->_cas_resolver($row, \%clean, $pk_fields, $sql, \@guard_fields, $guard_facts);
     my $sth      = $self->_make_sth($sql, no_rows => 1);
+    my $resolver = $self->_cas_resolver($row, $clean, $pk_fields, \@guard_fields, $guard_facts, $sth, $pending_clear);
 
     require DBIx::QuickORM::CAS::Result;
     my $result = DBIx::QuickORM::CAS::Result->new(
         sth      => $sth,
         resolver => $resolver,
         row      => $row,
-        changes  => \%clean,
+        changes  => $clean,
     );
 
     # Resolve synchronous results now so the row update lands before cas()
@@ -5039,11 +5177,40 @@ sub cas {
 
 =pod
 
+=head1 PUBLIC METHODS
+
+=over 4
+
+=item $result = $h->cas($input, \%changes)
+
+=item $result = $h->touch_cas($input)
+
+Run ordinary or pending/hook-driven compare-and-set through the shared CAS
+engine.
+
+=back
+
+=cut
+
+sub cas {
+    my $self = shift;
+    my ($input, $changes) = @_;
+    return $self->_cas(intent => 'cas', input => $input, changes => $changes);
+}
+
+sub touch_cas {
+    my $self = shift;
+    croak "touch_cas() requires exactly one guard or Row input" unless @_ == 1;
+    return $self->_cas(intent => 'touch_cas', input => $_[0]);
+}
+
+=pod
+
 =head1 PRIVATE METHODS
 
 =over 4
 
-=item $result = $h->_cas_for_row($row, $input, \%changes)
+=item $result = $h->_cas_for_row(%params)
 
 Bind a row only for one C<cas> call. Unlike a general row-bound handle, this
 does not materialize current-scope state while deriving an ordinary write
@@ -5054,7 +5221,7 @@ where clause, so CAS may use its sanctioned closest stored ancestor.
 Add mandatory identity criteria and maintained-producer guard provenance, then
 build the CAS update envelope.
 
-=item ($row, $guard_where, $raw_fields) = $h->_cas_inputs($input)
+=item ($row, $guard_where, $raw_fields) = $h->_cas_inputs($input, $operation)
 
 Resolve a C<cas> call's row, hashref guard, and raw-field guard from the
 handle's row-or-where state and the supplied input.
@@ -5078,13 +5245,13 @@ to decide whether C<cas> should warn that its guard never changes.
 Return a field-list guard's stored raw value, croaking if the row has not
 fetched that field.
 
-=item $resolver = $h->_cas_resolver($row, \%changes, $pk_fields, $sql, $guard_fields, $guard_facts)
+=item $resolver = $h->_cas_resolver($row, \%changes, $pk_fields, $guard_fields, $guard_facts, $sth, $pending_clear)
 
 Return a coderef that reads the affected-row count from a finished statement
 handle, applying the row update on a win and croaking if more than one row
 matched.
 
-=item $h->_cas_sync_row($row, \%changes, $pk_fields, $sql, $scope, $guard_facts)
+=item $h->_cas_sync_row($row, \%changes, $pk_fields, $sql, $scope, $guard_facts, $pending_clear)
 
 Apply a winning compare-and-set's database-format changes to the row object and
 the cache. Non-primary-key values that the write cannot trust are cleared for
@@ -5115,37 +5282,39 @@ sub _cas_build_sql {
 }
 
 sub _cas_for_row {
-    my $self = shift;
-    my ($row, $input, $changes) = @_;
+    my $self   = shift;
+    my %params = @_;
+    my $row    = $params{row};
     $self->_check_row($row);
     croak "CAS row is from a different source than this handle"
         unless $row->source == $self->{+SOURCE}->row_source;
     croak "The internal CAS handle must not already carry a row or where clause"
         if $self->{+ROW} || $self->{+WHERE};
     local $self->{+ROW} = $row;
-    return $self->cas($input, $changes);
+    return $self->_cas(%params);
 }
 
 sub _cas_inputs {
     my $self = shift;
-    my ($input) = @_;
+    my ($input, $operation) = @_;
+    $operation //= 'cas';
     if (my $row = $self->{+ROW}) {
         my $ref = ref $input;
         return ($row, $input, undef)    if $ref eq 'HASH';
         return ($row, undef,  $input)   if $ref eq 'ARRAY';
         return ($row, undef,  [$input]) if !$ref && defined $input;
-        croak "cas() on a row handle needs a where hashref, a field-name arrayref, or a field name";
+        croak "$operation() on a row handle needs a where hashref, a field-name arrayref, or a field name";
     }
 
     if (my $where = $self->{+WHERE}) {
-        croak "cas() on a where handle needs a row object"
+        croak "$operation() on a where handle needs a row object"
             unless blessed($input) && $input->DOES('DBIx::QuickORM::Role::Row');
-        croak "cas() row is from a different source than the handle"
+        croak "$operation() row is from a different source than the handle"
             unless $input->source == $self->{+SOURCE}->row_source;
         return ($input, $where, undef);
     }
 
-    croak "cas() needs a handle with a row or a where clause";
+    croak "$operation() needs a handle with a row or a where clause";
 }
 
 sub _cas_conditions {
@@ -5247,11 +5416,18 @@ sub _cas_raw_stored_guard {
 
 sub _cas_resolver {
     my $self = shift;
-    my ($row, $changes, $pk_fields, $sql, $guard_fields, $guard_facts) = @_;
+    my ($row, $changes, $pk_fields, $guard_fields, $guard_facts, $sth, $pending_clear) = @_;
+
+    # ready() finalizes a no-row aside statement and clears its wrapper's DBI
+    # handles. Retain the exact execution state before callers can poll it so a
+    # later count()/won()/state resolution still inspects that statement.
+    my $scope         = $sth->row_scope;
+    my $dbh           = $sth->dbh;
+    my $dbi_sth       = $sth->sth;
+    my $execution_sql = $sth->sql;
 
     return sub {
         my ($sth) = @_;
-        my $scope = $sth->row_scope;
         $self->{+CONNECTION}->_assert_row_scope($scope, $scope ? $scope->epoch : undef);
 
         # Drivers disagree on where the affected-row count lives. Most report it
@@ -5261,7 +5437,7 @@ sub _cas_resolver {
         # shows up as 1 in exactly one of them, a loss as 0. -1 from both means
         # the driver could not tell us.
         my $exec = $sth->result;
-        my $rows = $self->_fetch_dbi($sth->dbh, $sth->sth, $sth->sql, 'rows');
+        my $rows = $self->_fetch_dbi($dbh, $dbi_sth, $execution_sql, 'rows');
 
         my $count = -1;
         for my $val ((defined($exec) ? 0 + $exec : -1), (defined($rows) ? 0 + $rows : -1)) {
@@ -5270,7 +5446,7 @@ sub _cas_resolver {
         croak "cas() matched more than one row; the guard does not identify a single row" if $count > 1;
 
         if ($count == 1) {
-            $self->_cas_sync_row($row, $changes, $pk_fields, $sql, $sth->row_scope, $guard_facts);
+            $self->_cas_sync_row($row, $changes, $pk_fields, $execution_sql, $scope, $guard_facts, $pending_clear);
         }
         elsif ($count == 0) {
             # Some trigger paths can store rows while the statement reports
@@ -5280,7 +5456,7 @@ sub _cas_resolver {
             return -1 if $count_untrustworthy;
 
             $self->{+CONNECTION}->_row_cas_lost(
-                scope  => $sth->row_scope,
+                scope  => $scope,
                 row    => $row,
                 fields => $guard_fields,
             );
@@ -5292,7 +5468,7 @@ sub _cas_resolver {
 
 sub _cas_sync_row {
     my $self = shift;
-    my ($row, $changes, $pk_fields, $sql, $scope, $guard_facts) = @_;
+    my ($row, $changes, $pk_fields, $sql, $scope, $guard_facts, $pending_clear) = @_;
     $self->{+CONNECTION}->_assert_row_scope($scope, $scope ? $scope->epoch : undef);
 
     # Literal SQL write values are computed by the database. cas() recovers them
@@ -5340,7 +5516,7 @@ sub _cas_sync_row {
         old_primary_key => $old_pk,
         new_primary_key => $new_pk,
         fetched         => $fetched,
-        pending_clear   => [keys %$changes],
+        pending_clear   => $pending_clear // [keys %$changes],
         source          => $self->{+SOURCE},
         row             => $row,
         (@stored_clear ? (stored_clear => \@stored_clear) : ()),

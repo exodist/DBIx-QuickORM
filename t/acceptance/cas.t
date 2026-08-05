@@ -177,6 +177,26 @@ do_for_all_dbs {
         ok(!$lose, "async cas lost");
         is($lose->count,        0,        "async loss count 0");
         is($row->field('name'), 'async2', "row unchanged after async loss");
+
+        my $touch = $h->insert({name => 'async-touch', revision => 1});
+        $touch->field(revision => 2);
+        my $touch_result = $h->row($touch)->async->touch_cas([qw/revision/]);
+        ok($touch_result, 'async touch_cas writes pending data');
+        is($touch->field('revision'), 2, 'async touch_cas publishes the pending assignment');
+
+        my $aside_ordinary = $h->insert({name => 'aside-cas', revision => 1});
+        my $aside_cas      = $h->row($aside_ordinary)->aside->cas([qw/revision/], {revision => 2});
+        wait_ready($aside_cas);
+        is($aside_ordinary->field('revision'), 1, 'aside cas readiness does not publish before resolution');
+        is($aside_cas->count,                  1, 'ordinary aside cas resolves after readiness polling');
+        is($aside_ordinary->field('revision'), 2, 'ordinary aside cas publishes its assignment');
+
+        my $aside = $h->insert({name => 'aside-touch', revision => 1});
+        $aside->field(revision => 2);
+        my $aside_result = $h->row($aside)->aside->touch_cas([qw/revision/]);
+        wait_ready($aside_result);
+        is($aside_result->count,      1, 'aside touch_cas resolves after readiness polling');
+        is($aside->field('revision'), 2, 'aside touch_cas publishes the pending assignment');
         }
         if $h->dialect->async_supported;
 

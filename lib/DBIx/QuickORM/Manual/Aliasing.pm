@@ -130,21 +130,37 @@ names.
 Two columns in the same table may not map to the same database name; that is
 rejected when the schema is built.
 
+Handle write-data hashes also recognize a physical database column name as a
+compatibility spelling. They immediately canonicalize it to the ORM name before
+defaults, update hooks, generated-column filtering, or SQL production. Do not
+name one field under both spellings in an insert, upsert, update, CAS, or touch
+pending set; that is rejected instead of relying on hash or producer order.
+The Row setter also accepts a physical spelling for staging a write, such as
+C<< $row->field(name => $value) >> when C<name> is the physical spelling.
+This is a write-only compatibility affordance: read with the ORM name. After a
+successful write, pending data under either spelling is cleared for fields in
+the unconditional write payload, and stored Row data and returned result
+hashes remain keyed by ORM names. An upsert preserves a pending proposal for a
+conflict-only hook field because its portable completion path cannot know
+whether the conflict arm used that hook; the proposal remains the Row's
+unsaved view over the stored database result.
+
 =head1 HOW IT BEHAVES
 
 =over 4
 
-=item Everything you write uses ORM names.
+=item Use ORM names in application code.
 
-Schema definitions, handle methods, where-clauses, C<order_by>, insert/update
-data, primary keys, and the keys on fetched rows (including C<data_only>) are
-all ORM names.
+Schema definitions, handle methods, where-clauses, C<order_by>, primary keys,
+and the keys on fetched rows (including C<data_only>) use ORM names. Physical
+spellings are accepted only for the write-data and Row-setter compatibility
+boundary described above.
 
 =item Generated SQL uses database names.
 
 The SQL builder translates ORM names to database names for every statement it
-builds, and translates fetched rows back to ORM names. You never see database
-names on a row.
+builds, and translates fetched rows back to ORM names. Database-read Row state
+does not expose physical names.
 
 =item Literal SQL you write is never rewritten.
 

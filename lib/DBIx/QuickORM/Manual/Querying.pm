@@ -299,6 +299,13 @@ adds the post-write refresh.
 
     my $row = $con->handle('people')->upsert({id => 1, name => 'Bob'});
 
+Update hooks are prepared before the database chooses the insert or conflict
+arm, so a callback may run even when its result is unused. QuickORM distrusts
+unobserved stored values for conflict-only hook fields, but preserves an
+existing same-field pending proposal on a cached Row. The portable completion
+path cannot identify the winning arm, and pending user intent takes precedence
+over guessing that the conflict assignment executed.
+
 =head2 Find or insert
 
 C<find_or_insert> first looks for a Row matching all supplied values and
@@ -367,6 +374,22 @@ L<DBIx::QuickORM::CAS::Result> that is true only when a row was updated. A
 literal SQL primary-key change is rejected before SQL because CAS must reserve
 the statement result for affected-row detection and cannot observe the new key.
 A failed guard is a normal C<lost> result, not an exception.
+
+Use C<touch_cas> when pending Row data and update hooks should supply the
+assignments:
+
+    $row->field(version => $row->field('version') + 1);
+    my $result = $row->touch_cas('version');
+
+    my $result = $con->handle('counters')
+        ->where({version => $old_version})
+        ->touch_cas($row);
+
+On a Row or Row-bound Handle, the one argument is the ordinary CAS guard. On a
+where-bound Handle, it is the Row. Pending fields suppress same-field hooks;
+the final pending-plus-hook assignments determine whether the guard advances.
+The call croaks before SQL when no assignment results. C<cas($input, {})>
+remains an error, so an accidental empty hash cannot become a CAS touch.
 
 The simplest form is on a row: guard on the fields you read, then write only if
 they have not changed since.

@@ -68,6 +68,7 @@ do_for_all_dbs {
         autofill sub { autotype 'UUID' };
         schema myschema => sub {
             table widgets => sub {
+                column n => sub { omit };
                 # perl_default returning a scalar-ref: a set-on-create literal.
                 column stamp => sub {
                     default sub { \'10 + 5' }
@@ -80,7 +81,7 @@ do_for_all_dbs {
     note "dialect: " . $con->dialect->dialect_name;
     my $h = $con->handle('widgets');
 
-    my $fresh  = sub { my ($id, $f)    = @_; $con->handle('widgets', where => {widget_id => $id})->data_only->one->{$f} };
+    my $fresh  = sub { my ($id, $f)    = @_; $con->handle('widgets', where => {widget_id => $id})->fields([$f])->data_only->one->{$f} };
     my $no_ref = sub { my ($v,  $name) = @_; ok(!ref($v), "$name is not a ref") or diag("got ref: " . ref($v)); };
 
     # insert with a scalar-ref literal
@@ -138,7 +139,8 @@ do_for_all_dbs {
     my $c   = $con->insert(widgets => {n => 5, ver => 1});
     my $cid = $c->field('widget_id');
     my $win = $con->handle($c)->cas(['ver'], {ver => \'ver + 1', n => \'7 * 6'});
-    ok($win, "cas win");
+    ok($win,                          "cas win");
+    ok(!exists($c->stored_data->{n}), 'cas clears an omitted literal result before its partial refresh');
     is($c->field('n'),   42, "cas win: cached n = 42 (computed literal)");
     is($c->field('ver'), 2,  "cas win: cached ver advanced to 2");
     $no_ref->($c->field('n'), "cas cached n");
