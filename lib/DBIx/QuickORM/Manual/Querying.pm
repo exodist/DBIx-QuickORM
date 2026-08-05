@@ -347,6 +347,17 @@ generated value, so callback side effects do not prove that an update occurred.
 Use C<touch_on_update> in a Column declaration for database-clock timestamp
 sugar. Hooks augment real changes; an empty C<update({})> remains invalid.
 
+Use C<touch> when update hooks are intentionally the whole write:
+
+    $row->touch;
+    $con->handle('people')->where({active => 1})->touch;
+
+A Row touch also writes any existing pending changes. A Handle bound to that
+Row does the same. C<touch> accepts no arguments and croaks before SQL if
+pending data and hooks together produce no values. No-argument Row C<update>
+writes pending changes but croaks when none exist; C<save> remains the harmless
+no-op form when there is nothing pending.
+
 =head2 Compare and set
 
 C<cas> updates a single row only while a set of guard values still match, so

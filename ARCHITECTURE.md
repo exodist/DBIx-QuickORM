@@ -1777,7 +1777,7 @@ intentionally partial field list because it constructs and caches nothing.
 ### 11.3 Writes
 
 `insert` / `insert_and_refresh`, `upsert` / `upsert_and_refresh`,
-`find_or_insert`, `update`, `delete`, `cas` (§11.4). Common rules:
+`find_or_insert`, `update`, `touch`, `delete`, `cas` (§11.4). Common rules:
 
 - Non-writable sources are rejected before SQL, as is a view on a flavor with
   no path for writing to views at all (§7.2). `data_only`, `limit`, `offset`,
@@ -1812,6 +1812,13 @@ intentionally partial field list because it constructs and caches nothing.
   the ordinary conflict set, overlay this set, exclude primary keys, and only
   then choose any no-op fallback. Unobserved conflict-only fields are cleared
   because the executed arm is unknown.
+- `touch()` is the explicit hook-driven update operation on Row and Handle. A
+  Row touch includes existing pending values; a Handle touch starts empty
+  unless bound to a Row with pending values. The shared update engine injects
+  hooks once and then requires at least one writable value. `touch()` accepts
+  no arguments, while `update({})`, a generated-only update, and Row
+  `update()` without pending data remain errors. Row `save()` remains a no-op
+  without pending data.
 - Refresh-after-write uses RETURNING when the dialect supports and trusts
   it (§7.3); otherwise a synchronous handle wraps write+refresh in one
   managed internal transaction. A trigger-handled write always takes that

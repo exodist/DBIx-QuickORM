@@ -34,8 +34,8 @@ this role supplies a small set of convenience aliases.
 Consumers must provide the full handle interface, including C<handle>,
 C<clone>, the C<is_*> mode predicates, the C<by_id>/C<by_ids> lookups, the
 C<all>/C<one>/C<count>/C<first>/C<iterate>/C<iterator> result methods, the
-C<delete>/C<find_or_insert>/C<insert>/C<update>/C<vivify>/C<upsert> write
-methods, the
+C<delete>/C<find_or_insert>/C<insert>/C<update>/C<touch>/C<vivify>/C<upsert>
+write methods, the
 accessors (C<connection>, C<dialect>, C<source>, C<sql_builder>, C<sync>,
 C<aside>, C<async>, C<forked>, C<data_only>, C<fields>, C<limit>, C<omit>,
 C<order_by>, C<row>, C<where>), and the join methods (C<cross_join>,
@@ -66,6 +66,7 @@ requires qw{
     find_or_insert
     insert
     update
+    touch
     vivify
     upsert
 

@@ -28,6 +28,12 @@ conflict-update arm of upsert. Ordinary `update({})` and `cas($guard, {})`
 remain errors so accidental empty data cannot become an implicit touch; the
 separate touch APIs own intentional hook-only writes.
 
+`touch()` is the explicit Row/Handle update operation whose initial change set
+may be empty. It shares the ordinary update engine, includes existing pending
+data for a Row-bound call, injects hooks exactly once, and still rejects the
+operation before SQL if no writable value results. No-argument Row `update()`
+writes pending data but rejects an empty Row; `save()` keeps its no-op behavior.
+
 Upsert producers accept a distinct `conflict_update` hash. Both maintained
 producer paths derive the normal conflict set from the insert payload, overlay
 these conflict-only values, remove primary-key assignments, and only then add

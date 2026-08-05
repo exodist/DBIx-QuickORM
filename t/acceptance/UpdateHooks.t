@@ -105,6 +105,8 @@ my $dsn = "dbi:SQLite:dbname=$dir/update-hooks.sqlite";
     SQL
     $dbh->do('CREATE TABLE mutating (id INTEGER PRIMARY KEY, name TEXT, status TEXT)');
     $dbh->do('CREATE TABLE plain_hooks (id INTEGER PRIMARY KEY, name TEXT, status TEXT)');
+    $dbh->do('CREATE TABLE no_hooks (id INTEGER PRIMARY KEY, name TEXT)');
+    $dbh->do('CREATE TABLE skipping_hooks (id INTEGER PRIMARY KEY, name TEXT, status TEXT)');
     $dbh->do(<<'    SQL');
         CREATE TRIGGER mutating_after_update
         AFTER UPDATE ON mutating
@@ -115,8 +117,9 @@ my $dsn = "dbi:SQLite:dbname=$dir/update-hooks.sqlite";
     $dbh->disconnect;
 }
 
-my @status_results = ('hooked');
-my $status_calls   = 0;
+my @status_results   = ('hooked');
+my $status_calls     = 0;
+my $skip_touch_calls = 0;
 my $structured_expression;
 my $json_hook_value = {z => 2, a => 1};
 
@@ -169,6 +172,15 @@ orm update_hook_orm => sub {
         table plain_hooks => sub {
             column status => sub {
                 on_update sub { return 'HOOK' }
+            };
+        };
+
+        table skipping_hooks => sub {
+            column status => sub {
+                on_update sub {
+                    $skip_touch_calls++;
+                    return;
+                };
             };
         };
     };
@@ -245,7 +257,70 @@ subtest row_save_and_row_update_paths => sub {
     is($row->field('status'), 'from-row-update', 'Row update applies update hooks through Row save');
 };
 
+subtest explicit_touch_paths => sub {
+    @status_results = ('row-touch');
+    my $row          = make_row(4, 'touch-row');
+    my $before_calls = $status_calls;
+    ref_is($row->touch, $row, 'Row touch returns the Row');
+    is($status_calls,         $before_calls + 1, 'Row touch runs each eligible hook exactly once');
+    is($row->field('status'), 'row-touch',       'Row touch publishes a plain hook value');
+    ok(defined($row->field('updated_at')), 'Row touch reads back a literal hook value');
+
+    $row->field(name   => 'pending-touch');
+    $row->field(status => 'pending-wins');
+    $before_calls = $status_calls;
+    $row->touch;
+    is($status_calls,         $before_calls,   'pending data suppresses its same-field hook during touch');
+    is($row->field('name'),   'pending-touch', 'Row touch writes existing pending data');
+    is($row->field('status'), 'pending-wins',  'the pending value wins over the hook');
+    ok(!$row->has_pending, 'Row touch clears the pending data it writes');
+
+    @status_results = ('handle-row-touch');
+    my $handle_row = make_row(5, 'touch-handle-row');
+    $before_calls = $status_calls;
+    $con->handle($handle_row)->touch;
+    is($status_calls,                $before_calls + 1,  'a Row-bound Handle touch runs the hook once');
+    is($handle_row->field('status'), 'handle-row-touch', 'a Row-bound Handle touch updates its Row');
+
+    @status_results = ('where-touch');
+    my $where_row = make_row(6, 'touch-where');
+    $before_calls = $status_calls;
+    $h->where({id => 6})->touch;
+    is($status_calls,               $before_calls + 1, 'a where-bound Handle touch runs the hook once');
+    is($where_row->field('status'), 'where-touch',     'a cached Row reflects a where-bound touch');
+
+    like(dies { $row->touch({}) }, qr/touch\(\) does not accept arguments/, 'Row touch rejects arguments');
+    like(
+        dies { $con->handle($row)->touch({}) },
+        qr/touch\(\) does not accept arguments/,
+        'Handle touch rejects arguments',
+    );
+
+    my $no_hooks = $con->handle('no_hooks');
+    my $plain    = $no_hooks->insert({id => 1, name => 'plain'});
+    like(dies { $plain->touch }, qr/touch\(\) produced no writable values/, 'Row touch without pending data or hooks croaks before SQL');
+    like(
+        dies { $no_hooks->where({id => 1})->touch },
+        qr/touch\(\) produced no writable values/,
+        'where-bound touch without values croaks before SQL',
+    );
+    $plain->field(name => 'pending-plain');
+    ok(lives { $plain->touch }, 'pending data makes a touch valid without hooks');
+    is($plain->field('name'), 'pending-plain', 'the no-hook touch writes its pending data');
+
+    my $skipping     = $con->handle('skipping_hooks')->insert({id => 1, name => 'skip', status => 'before'});
+    my $before_skips = $skip_touch_calls;
+    like(
+        dies { $skipping->touch },
+        qr/touch\(\) produced no writable values/,
+        'a touch whose every eligible hook skips croaks before SQL',
+    );
+    is($skip_touch_calls,          $before_skips + 1, 'the skipping hook was invoked exactly once');
+    is($skipping->field('status'), 'before',          'the rejected skipping touch changed no data');
+};
+
 subtest skip_and_multiple_result_contract => sub {
+    @status_results = ('hooked');
     my $row = make_row(3, 'arity');
 
     my $before_calls = $status_calls;
@@ -256,9 +331,23 @@ subtest skip_and_multiple_result_contract => sub {
     );
     is($status_calls, $before_calls, 'the empty ordinary update invoked no hook');
 
+    like(dies { $row->update({}) }, qr/Changes may not be empty/, 'an empty Row update is not a touch');
+    like(dies { $row->update() },   qr/Changes may not be empty/, 'Row update without pending data croaks');
+    like(
+        dies { $row->update(undef) },
+        qr/Changes must be a hashref or key\/value list/,
+        'Row update undef has a deliberate invalid-input diagnostic',
+    );
+    is($status_calls, $before_calls, 'invalid Row update forms invoke no hook');
+
+    $row->field(name => 'pending-update');
+    $row->update;
+    is($row->field('name'),   'pending-update', 'no-argument Row update writes existing pending data');
+    is($row->field('status'), 'hooked',         'the pending Row update still applies hooks');
+
     @status_results = ();
     $con->handle($row)->update({name => 'skipped-status'});
-    is($row->field('status'), 'before', 'an empty dynamic result leaves the existing value untouched');
+    is($row->field('status'), 'hooked', 'an empty dynamic result leaves the existing value untouched');
 
     @status_results = qw/first second/;
     my $count = $h->count;
@@ -475,6 +564,12 @@ subtest async_row_update => sub {
     is($async->field('status'), 'hooked', 'async completion publishes a plain hook value');
     ok(!exists($async->stored_data->{updated_at}), 'async completion clears an unobserved literal hook result');
     ok(defined($async->field('updated_at')),       'later access observes the async timestamp');
+
+    @status_results = ('async-touch');
+    my $touched   = make_row(42, 'async-touch');
+    my $touch_sth = $con->handle($touched)->async->touch;
+    $touch_sth->result;
+    is($touched->field('status'), 'async-touch', 'async Row touch publishes its hook value on completion');
 };
 
 subtest forked_row_update => sub {
@@ -486,6 +581,14 @@ subtest forked_row_update => sub {
     is($forked->field('status'), 'hooked', 'fork completion publishes a plain hook value');
     ok(!exists($forked->stored_data->{updated_at}), 'fork completion clears an unobserved literal hook result');
     ok(defined($forked->field('updated_at')),       'later access observes the forked timestamp');
+
+    @status_results = ('fork-touch');
+    my $touched = make_row(43, 'fork-touch');
+    {
+        my $touch_sth = $con->handle($touched)->forked->touch;
+        ok($touch_sth->DOES('DBIx::QuickORM::Role::Async'), 'forked touch returns a deferred statement');
+    }
+    is($touched->field('status'), 'fork-touch', 'fork completion publishes the touch hook value');
 };
 
 done_testing;

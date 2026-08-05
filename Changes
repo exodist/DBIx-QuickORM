@@ -26,6 +26,7 @@
     - Add is_data_only() and is_distinct() Handle predicates for reading query state without cloning.
     - Align Perl write generators under a list-result contract: no values skip, one value including undef writes, and multiple values fail before SQL.
     - Add per-column on_update generators and touch_on_update timestamp sugar across update, CAS, and the conflict arm of upsert.
+    - Add explicit Row and Handle touch() updates that run on_update generators without making an empty update implicit.
 
     Utilities:
     - Mask values now reject array dereference instead of exposing their private lazy-wrapper slots.

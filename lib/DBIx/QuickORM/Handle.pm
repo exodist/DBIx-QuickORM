@@ -4395,6 +4395,15 @@ observation. A primary-key literal is accepted only by a synchronous Row-bound
 update with trusted C<RETURNING>, which observes the computed key and relocates
 the Row identity. Bulk, deferred, or untrusted paths reject one before SQL.
 
+=item $h->touch
+
+Run an update whose initial change set is empty, allowing eligible
+C<perl_on_update> generators to supply the values to write. A Row-bound Handle
+also includes that Row's pending changes. C<touch> accepts no arguments and
+croaks before SQL when pending data and hooks together produce no writable
+values. It otherwise has the same source, Row-state, cache, transaction,
+literal-readback, and execution-mode behavior as C<update>.
+
 =item $h->update($row_obj)
 
 Write pending changes to the row.
@@ -4613,7 +4622,7 @@ sub delete {
 
 =over 4
 
-=item $context = $h->_update_context(\%changes)
+=item $context = $h->_update_context(%params)
 
 =item @fields = $h->_write_stored_clear($pk_fields, @literal_fields)
 
@@ -4664,14 +4673,18 @@ sub _assert_update_handle_state {
 }
 
 sub _update_context {
-    my $self      = shift;
-    my ($changes) = @_;
-    my $con       = $self->{+CONNECTION};
+    my $self   = shift;
+    my %params = @_;
+    my $intent = $params{intent};
+    confess "Unknown private update intent" unless defined($intent) && ($intent eq 'update' || $intent eq 'touch');
+
+    my $changes = $params{changes};
+    my $con     = $self->{+CONNECTION};
     $con->pid_and_async_check;
     my $row_scope = $con->_row_scope_for_query($self);
     weaken($row_scope);
 
-    $self->_assert_update_handle_state('update');
+    $self->_assert_update_handle_state($intent);
 
     my $row = $self->{+ROW};
     if ($changes && $row) {
@@ -4682,12 +4695,14 @@ sub _update_context {
         $changes = $row->_pending_write_data;
     }
 
-    croak "No changes for update"                    unless $changes;
+    croak "No changes for update"                    unless defined($changes) || $intent eq 'touch';
+    $changes = {}                                    unless defined $changes;
     croak "Changes must be a hashref (got $changes)" unless ref($changes) eq 'HASH';
     my $source = $self->{+SOURCE};
     $changes = {map { $_ => $changes->{$_} } grep { !$source->field_is_generated($_) } keys %$changes};
-    croak "Changes may not be empty" unless keys %$changes;
+    croak "Changes may not be empty" unless keys(%$changes) || $intent eq 'touch';
     $self->_apply_perl_on_update_hooks($changes);
+    croak "$intent() produced no writable values" unless keys %$changes;
     my $sync              = $self->is_sync;
     my $dialect           = $self->dialect;
     my $pk_fields         = $self->_has_pk;
@@ -4700,7 +4715,7 @@ sub _update_context {
     my @readback_fields   = @literal_fields;
     my $db_returning      = @readback_fields && $row && $sync && $pk_fields && @$pk_fields && $dialect->supports_returning_update && $dialect->returning_reflects_write($source);
 
-    $self->_assert_observable_literal_primary_key('update', $changes, $pk_fields, $db_returning);
+    $self->_assert_observable_literal_primary_key($intent, $changes, $pk_fields, $db_returning);
 
     if ($db_returning) {
         my %seen;
@@ -4710,7 +4725,7 @@ sub _update_context {
     my ($sql, $builder) = $self->_build_sql_with_builder(update => %$builder_args, update => $changes);
     my %literal = map  { $_ => 1 } @literal_fields;
     my @plain   = grep { !$literal{$_} } keys %$changes;
-    $self->_assert_plain_primary_key_provenance('update', $sql, $source, $changes, \@changed_pk_fields, $db_returning);
+    $self->_assert_plain_primary_key_provenance($intent, $sql, $source, $changes, \@changed_pk_fields, $db_returning);
     my $ctx = {
         builder_args      => $builder_args,
         builder           => $builder,
@@ -4878,23 +4893,24 @@ sub _update_cached_sth {
 
 =pod
 
-=head1 PUBLIC METHODS
+=head1 PRIVATE METHODS
 
 =over 4
 
-=item $h->update(...)
+=item $result = $h->_update(%params)
 
-Update the bound or selected rows and publish confirmed values to the
-statement's Row scope.
+Execute the shared update pipeline for an ordinary update or explicit touch.
+The private C<intent> parameter controls only empty-input validation and never
+enters the change data or SQL producer.
 
 =back
 
 =cut
 
-sub update {
-    my $changes;
-    my $self       = shift->_row_or_hashref(sub { $changes = pop; $_[0] }, @_);
-    my $ctx        = $self->_update_context($changes);
+sub _update {
+    my $self       = shift;
+    my %params     = @_;
+    my $ctx        = $self->_update_context(%params);
     my $handle_row = $self->_update_row_handler($ctx);
     my $execute    = sub {
         return $self->_update_without_cache($ctx, $handle_row) unless $ctx->{do_cache};
@@ -4919,6 +4935,35 @@ sub update {
     }
 
     return $execute->();
+}
+
+=pod
+
+=head1 PUBLIC METHODS
+
+=over 4
+
+=item $h->update(...)
+
+=item $h->touch
+
+Update or touch the bound or selected rows and publish confirmed values to the
+statement's Row scope.
+
+=back
+
+=cut
+
+sub update {
+    my $changes;
+    my $self = shift->_row_or_hashref(sub { $changes = pop; $_[0] }, @_);
+    return $self->_update(intent => 'update', changes => $changes);
+}
+
+sub touch {
+    my $self = shift;
+    croak "touch() does not accept arguments" if @_;
+    return $self->_update(intent => 'touch');
 }
 
 sub cas {

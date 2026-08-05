@@ -39,7 +39,7 @@ DBIx::QuickORM::Row - A single row of data backed by a source and connection.
 
 The concrete row class. It consumes L<DBIx::QuickORM::Role::Row>, which
 supplies the higher-level operations (insert / save, primary-key helpers,
-link traversal); this class supplies the low-level state and field
+touch, link traversal); this class supplies the low-level state and field
 accessors that role builds on.
 
 Managed Rows are public facades over canonical RowIdentity cells whose mutable
@@ -309,6 +309,10 @@ explicit overwrite of a conflicting value. If a B<different> field is still
 desynced the save will croak; resolving the full conflict (via C<discard>,
 C<force_sync>, or updating every desynced field) is required first.
 
+With no arguments, C<update> writes existing pending changes and croaks when
+there are none. An explicitly empty hashref is also invalid. Use C<touch> for
+an intentional hook-driven update.
+
 =item $row->delete
 
 Delete the row from the database (requires a stored row with a primary
@@ -388,6 +392,12 @@ sub update {
     my $self = shift;
     $self->_assert_mutable;
 
+    unless (@_) {
+        croak "Changes may not be empty" unless $self->has_pending;
+        $self->save;
+        return $self;
+    }
+
     my $changes;
     if (@_ == 1) {
         ($changes) = @_;
@@ -395,6 +405,9 @@ sub update {
     else {
         $changes = {@_};
     }
+
+    croak "Changes must be a hashref or key/value list" unless ref($changes) eq 'HASH';
+    croak "Changes may not be empty"                    unless keys %$changes;
 
     $self->check_pk;
 
