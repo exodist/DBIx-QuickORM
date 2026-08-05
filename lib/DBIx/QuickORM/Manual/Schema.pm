@@ -440,10 +440,12 @@ error before SQL. One C<undef> is a real value and writes SQL NULL; it is
 different from a bare C<return>, which lets an SQL default apply. Zero and the
 empty string are also real values.
 
-An explicitly supplied field always wins, including C<undef> and pending Row
-data, and suppresses that callback. Generated plain values pass through the
-ordinary Type validation/deflation path, while recognized literal-write values
-use the existing literal SQL and immediate-readback path. An empty input hash
+An explicitly supplied writable field always wins, including C<undef> and
+pending Row data, and suppresses that callback. Generated plain values pass
+through the ordinary Type validation/deflation path. Recognized literal-write
+values use the existing literal SQL path and, when the source has a complete
+primary key, its immediate readback path. Without a primary key an unobserved
+computed value remains unavailable on the detached result. An empty input hash
 is allowed when these generators produce the final insert payload; QuickORM
 rejects the operation if that final payload is still empty. Generators run
 during statement preparation; in a conditional write a generated value may not
@@ -511,12 +513,16 @@ override:
     };
 
 Omission is decided after relationship values, Perl defaults, and generated
-field filtering. An explicit C<undef> is supplied SQL NULL. An omitted fillable
+field filtering. An explicit C<undef> for a writable field is supplied SQL
+NULL; supplied generated fields are removed before SQL. An omitted fillable
 non-primary-key value is published only when trusted C<RETURNING> or a follow-up
-read observes it; otherwise it remains absent and is fetched lazily when read.
-QuickORM does not add every fillable field to C<RETURNING> or force an immediate
-read. Use C<insert_and_refresh> or C<upsert_and_refresh> when you want the whole
-stored row immediately.
+read observes it. Otherwise it remains absent and a managed Row with a complete
+primary key fetches it lazily when read. QuickORM does not add every fillable
+field to C<RETURNING> or force an immediate read. On a source with a primary
+key, use C<insert_and_refresh> or C<upsert_and_refresh> when you want the whole
+stored row immediately. A primary-key-free detached result cannot perform that
+lookup, and the explicit refresh variants reject such a source; query it
+separately if you need database-computed values.
 
 =head2 C<mutates_on_write> ON A TABLE
 
@@ -544,8 +550,10 @@ an audit-only trigger, does not alter the written row:
 When true, only a trusted database observation may repopulate non-primary-key
 stored state. Without trusted C<RETURNING> or a follow-up read, QuickORM clears
 those fields from every affected cached Row and later access fetches them
-lazily. When false, submitted plain values remain trusted. A literal SQL
-expression is still unknown because the submitted expression is not its result.
+lazily. When false, a submitted plain value remains trusted only when the SQL
+producer marks its complete assignment provenance or a trusted database
+observation returns it. A literal SQL expression is still unknown because the
+submitted expression is not its result.
 
 C<omit> is independent selection metadata. It decides which fields an ordinary
 C<SELECT> requests; it does not change insert filling or write trust.

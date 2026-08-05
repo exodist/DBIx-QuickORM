@@ -1,4 +1,4 @@
-# Test origin: human
+# Test origin: mixed
 use Test2::V0 -target => 'DBIx::QuickORM', '!meta', '!pass';
 use DBIx::QuickORM;
 use Time::HiRes();
@@ -178,6 +178,21 @@ do_for_all_dbs {
         is($lose->count,        0,        "async loss count 0");
         is($row->field('name'), 'async2', "row unchanged after async loss");
 
+        }
+        if $h->dialect->async_supported;
+
+    subtest croaks => sub {
+        my $row = $h->insert({name => 'croaker', revision => 1});
+
+        like(dies { $h->row($row)->cas([qw/revision/], {}) },                            qr/changes may not be empty/,             "empty changes croaks");
+        like(dies { $h->row($row)->cas($row, {revision => 2}) },                         qr/where hashref|field-name|field name/,  "row handle with a row input croaks");
+        like(dies { $h->where({revision => 1})->cas({revision => 1}, {revision => 2}) }, qr/needs a row object/,                   "where handle without a row input croaks");
+        like(dies { $h->cas([qw/revision/], {revision => 2}) },                          qr/needs a handle with a row or a where/, "bare handle croaks");
+        like(dies { $h->row($row)->cas([qw/nope/], {nope => 2}) },                       qr/not a field/,                          "unknown guard field croaks");
+    };
+
+# Test origin: AI
+    subtest deferred_touch_cas_completion => sub {
         my $touch = $h->insert({name => 'async-touch', revision => 1});
         $touch->field(revision => 2);
         my $touch_result = $h->row($touch)->async->touch_cas([qw/revision/]);
@@ -199,16 +214,6 @@ do_for_all_dbs {
         is($aside->field('revision'), 2, 'aside touch_cas publishes the pending assignment');
         }
         if $h->dialect->async_supported;
-
-    subtest croaks => sub {
-        my $row = $h->insert({name => 'croaker', revision => 1});
-
-        like(dies { $h->row($row)->cas([qw/revision/], {}) },                            qr/changes may not be empty/,             "empty changes croaks");
-        like(dies { $h->row($row)->cas($row, {revision => 2}) },                         qr/where hashref|field-name|field name/,  "row handle with a row input croaks");
-        like(dies { $h->where({revision => 1})->cas({revision => 1}, {revision => 2}) }, qr/needs a row object/,                   "where handle without a row input croaks");
-        like(dies { $h->cas([qw/revision/], {revision => 2}) },                          qr/needs a handle with a row or a where/, "bare handle croaks");
-        like(dies { $h->row($row)->cas([qw/nope/], {nope => 2}) },                       qr/not a field/,                          "unknown guard field croaks");
-    };
 };
 
 done_testing;

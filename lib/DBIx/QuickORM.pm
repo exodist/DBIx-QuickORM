@@ -1454,7 +1454,7 @@ sub column {
                 elsif ($arg eq 'fills_on_insert') {
                     $meta->{fills_on_insert} = 1;
                 }
-                elsif ($arg eq 'sql_default' || $arg eq 'perl_default') {
+                elsif ($arg eq 'sql_default' || $arg eq 'perl_default' || $arg eq 'perl_on_update') {
                     $meta->{$arg} = shift @$extra;
                 }
                 elsif (validate_affinity($arg)) {
@@ -1956,7 +1956,7 @@ sub _build_parse_args {
             else                                 { $name = $arg }
         }
         elsif ($ref eq 'CODE') {
-            if (@extra && $extra[-1] eq 'perl_default') {
+            if (@extra && ($extra[-1] eq 'perl_default' || $extra[-1] eq 'perl_on_update')) {
                 push @extra => $arg;
             }
             else {
@@ -2892,8 +2892,10 @@ columns; an explicit true or false declaration wins over that metadata.
 An omitted fillable non-primary-key field is not synthesized from caller data.
 It is published only when trusted C<RETURNING> or a follow-up read observes the
 database value; otherwise it remains absent and is fetched lazily on access.
-An explicit C<undef> is supplied SQL NULL, not an omission. C<omit> controls
-selection only and does not change this write-state rule.
+An explicit C<undef> for a writable field is supplied SQL NULL, not an
+omission; supplied generated fields are removed before SQL. Lazy or explicit
+refresh requires a primary key. C<omit> controls selection only and does not
+change this write-state rule.
 
 In a non-void context the function returns the string C<fills_on_insert> when
 enabled, for use in a column specification without a builder.
@@ -3166,8 +3168,10 @@ known trigger does not alter the written row.
 When true, only trusted C<RETURNING> or a follow-up read may publish
 non-primary-key stored values after a write. Without that observation QuickORM
 clears them from cached Row state so later access reads the database. When
-false, submitted plain values remain trusted; database-computed literal SQL is
-still unknown until observed. Can be nested under C<table>.
+false, a submitted plain value remains trusted only when the SQL producer
+marks its complete assignment provenance or a trusted database observation
+returns it; database-computed literal SQL is still unknown until observed. Can
+be nested under C<table>.
 
 =item C<unique>
 

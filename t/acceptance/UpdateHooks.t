@@ -140,7 +140,8 @@ my $dsn = "dbi:SQLite:dbname=$dir/update-hooks.sqlite";
     $dbh->do('CREATE TABLE no_hooks (id INTEGER PRIMARY KEY, name TEXT)');
     $dbh->do('CREATE TABLE skipping_hooks (id INTEGER PRIMARY KEY, name TEXT, status TEXT)');
     $dbh->do('CREATE TABLE aliased_hooks (id INTEGER PRIMARY KEY, name TEXT, status TEXT)');
-    $dbh->do('CREATE TABLE stateful_upserts (id INTEGER PRIMARY KEY, name TEXT, value TEXT)');
+    $dbh->do('CREATE TABLE stateful_upserts (id INTEGER PRIMARY KEY, name TEXT, value TEXT, stable TEXT)');
+    $dbh->do('CREATE TABLE positional_hooks (id INTEGER PRIMARY KEY, status TEXT, updated_at TEXT)');
     $dbh->do(<<'    SQL');
         CREATE TRIGGER mutating_after_update
         AFTER UPDATE ON mutating
@@ -233,12 +234,30 @@ orm update_hook_orm => sub {
             column value => sub {
                 type 'Test::QORM::UpdateHooks::StatefulType';
             };
+            column stable => sub {
+                default sub { return 'same' };
+                on_update sub { return 'same' };
+            };
+        };
+
+        table positional_hooks => sub {
+            column status     => on_update(sub { return 'direct' });
+            column updated_at => touch_on_update();
         };
     };
 };
 
 my $con = orm('update_hook_orm')->connect;
 my $h   = $con->handle('things');
+
+my $positional = $con->source('positional_hooks');
+is($positional->column('status')->perl_on_update->(), 'direct', 'the positional column parser retains a direct on_update pair');
+is(
+    ${scalar $positional->column('updated_at')->perl_on_update->()},
+    'CURRENT_TIMESTAMP',
+    'the positional column parser retains a direct touch_on_update pair',
+);
+
 $structured_expression = $h->sql_builder->literal(
     sql   => '?',
     binds => [{field => 'name', value => 42}],
@@ -377,17 +396,15 @@ subtest aliased_caller_precedence_across_builders => sub {
 
         $row->field(my_status => 'pending ORM');
         $row->field(status    => 'pending physical');
-        like(
-            dies { $con->handle($row)->sql_builder($builder)->touch },
-            qr/touch\(\) names field 'my_status' twice, as 'my_status' and as 'status'/,
-            "$builder touch rejects duplicate pending spellings deterministically",
+        is(
+            $row->pending_fields,
+            {my_status => 'pending physical'},
+            "$builder physical setter overwrites the same canonical pending field",
         );
-        like(
-            dies { $con->handle($row)->sql_builder($builder)->touch_cas(['name']) },
-            qr/touch_cas\(\) names field 'my_status' twice, as 'my_status' and as 'status'/,
-            "$builder touch_cas rejects duplicate pending spellings deterministically",
-        );
-        $row->discard;
+        $before_calls = $aliased_calls;
+        $con->handle($row)->sql_builder($builder)->touch;
+        is($aliased_calls,           $before_calls,      "$builder canonical pending field suppresses its hook");
+        is($row->field('my_status'), 'pending physical', "$builder touch writes the final canonical pending value");
 
         like(
             dies {
@@ -418,10 +435,18 @@ subtest aliased_caller_precedence_across_builders => sub {
         $row->field(status => 'stale hook-only upsert pending physical');
         $before_calls = $aliased_calls;
         my $hook_upsert = $handle->upsert({id => $id, name => "hook-upsert-$builder"});
-        is($aliased_calls,                   $before_calls + 1, "$builder conflict-only hook runs for upsert");
-        is($hook_upsert->field('my_status'), 'HOOK',            "$builder upsert publishes the conflict-hook value");
+        is($aliased_calls, $before_calls + 1, "$builder conflict-only hook runs for upsert");
+        ok(
+            !exists($hook_upsert->stored_data->{my_status}),
+            "$builder ordinary upsert leaves its unobserved conflict-hook field absent from stored state",
+        );
         is(
-            $hook_upsert->pending_field('status'),
+            $hook_upsert->field('my_status'),
+            'stale hook-only upsert pending physical',
+            "$builder canonical pending proposal remains the visible unsaved value",
+        );
+        is(
+            $hook_upsert->pending_field('my_status'),
             'stale hook-only upsert pending physical',
             "$builder upsert preserves a conflict-only pending proposal",
         );
@@ -431,10 +456,15 @@ subtest aliased_caller_precedence_across_builders => sub {
         $row->field(status => 'stale refreshed-hook pending physical');
         $before_calls = $aliased_calls;
         my $refreshed_upsert = $handle->upsert_and_refresh({id => $id, name => "refreshed-hook-$builder"});
-        is($aliased_calls,                        $before_calls + 1, "$builder conflict-only hook runs for upsert_and_refresh");
-        is($refreshed_upsert->field('my_status'), 'HOOK',            "$builder refreshed upsert publishes the conflict-hook value");
+        is($aliased_calls,                               $before_calls + 1, "$builder conflict-only hook runs for upsert_and_refresh");
+        is($refreshed_upsert->stored_field('my_status'), 'HOOK',            "$builder refreshed upsert publishes the conflict-hook value to stored state");
         is(
-            $refreshed_upsert->pending_field('status'),
+            $refreshed_upsert->field('my_status'),
+            'stale refreshed-hook pending physical',
+            "$builder refreshed canonical pending proposal remains the visible unsaved value",
+        );
+        is(
+            $refreshed_upsert->pending_field('my_status'),
             'stale refreshed-hook pending physical',
             "$builder refreshed upsert preserves a conflict-only pending proposal",
         );
@@ -454,7 +484,7 @@ subtest aliased_caller_precedence_across_builders => sub {
             "$builder insert arm does not apply the conflict-only hook result",
         );
         is(
-            $inserted->pending_field('status'),
+            $inserted->pending_field('my_status'),
             'insert-winning pending physical',
             "$builder insert-winning upsert preserves pending data the executed arm did not write",
         );
@@ -589,10 +619,12 @@ subtest skip_and_multiple_result_contract => sub {
 subtest cached_bulk_update => sub {
     my $one = make_row(10, 'bulk');
     my $two = make_row(11, 'bulk');
+    $one->field(status => 'stale-pending');
     $con->handle('things', where => {name => 'bulk'})->update({name => 'bulk-updated'});
 
     is($one->field('status'), 'hooked', 'a cached bulk update publishes its plain hook value');
     is($two->field('status'), 'hooked', 'every cached matching Row receives the hook value');
+    ok(!$one->has_pending,                       'the cached bulk update clears a pending proposal for its hook-added assignment');
     ok(!exists($one->stored_data->{updated_at}), 'a bulk literal result is cleared until observed');
     ok(defined($one->field('updated_at')),       'later access observes the bulk database timestamp');
 };
@@ -908,6 +940,11 @@ subtest upsert_arms_and_precedence => sub {
     ok(!exists($stateful_result->stored_data->{value}), 'differing upsert-arm observations leave cached state unknown');
     is($stateful_result->raw_field('value'), 'arm-2', 'lazy readback observes the conflict-winning value');
     ref_is($stateful_result->row_identity, $stateful->row_identity, 'the conflict result still reuses the cached Row identity');
+
+    my $agreeing        = $stateful_h->insert({id => 35, name => 'agree-before', value => 'plain', stable => 'old'});
+    my $agreeing_result = $stateful_h->upsert({id => 35, name => 'agree-after',  value => 'plain'});
+    ref_is($agreeing_result->row_identity, $agreeing->row_identity, 'the agreeing upsert arms retain the cached Row identity');
+    is($agreeing_result->stored_data->{stable}, 'same', 'agreeing insert and conflict assignments publish their exact shared value');
 };
 
 subtest mutating_table_distrusts_plain_hook_input => sub {

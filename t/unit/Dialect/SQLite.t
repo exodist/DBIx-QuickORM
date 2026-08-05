@@ -82,6 +82,11 @@ subtest trigger_target_catalogs => sub {
         'an explicitly qualified TEMP trigger can target a temporary relation',
     );
     is(
+        [$dialect->_trigger_target_catalogs(1, 'CREATE TEMP TRIGGER t AFTER INSERT ON aux.items BEGIN SELECT 1; END')],
+        [],
+        'a TEMP trigger targeting an attached database is outside the main/temp introspection catalogs',
+    );
+    is(
         [$dialect->_trigger_target_catalogs(1, 'CREATE TRIGGER t AFTER INSERT ON items BEGIN SELECT 1; END')],
         [0, 1],
         'an unqualified TEMP-trigger target is conservatively associated with both catalogs',

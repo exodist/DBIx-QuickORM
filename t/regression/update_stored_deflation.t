@@ -102,6 +102,30 @@ BEGIN {
 
 {
 
+    package My::StatefulPrimaryKey;
+    use Role::Tiny::With qw/with/;
+    with 'DBIx::QuickORM::Role::Type';
+
+    our $DEFLATIONS = 0;
+
+    sub qorm_inflate {
+        my $class  = shift;
+        my %params = @_;
+        return $params{value};
+    }
+
+    sub qorm_deflate {
+        my $class  = shift;
+        my %params = @_;
+        return $params{value} . '-' . ++$DEFLATIONS;
+    }
+
+    sub qorm_affinity   { 'string' }
+    sub qorm_value_type { 'inflated' }
+}
+
+{
+
     package My::UnmarkedGuardBuilder;
     use Object::HashBase;
     use Role::Tiny::With qw/with/;
@@ -137,6 +161,29 @@ BEGIN {
     sub _qorm_capability_names { qw/guard_analysis insert mandatory_criteria update/ }
 }
 
+{
+
+    package My::AmbiguousPrimaryKeyBuilder;
+    use parent 'DBIx::QuickORM::SQLBuilder::SQLAbstractPlus';
+
+    sub qorm_update {
+        my $self         = shift;
+        my $envelope     = $self->SUPER::qorm_update(@_);
+        my ($assignment) = grep { $_->{write_assignment} && ($_->{field} // '') eq 'track_id' } @{$envelope->{bind}};
+        return $envelope unless $assignment;
+
+        my $after_assignments = 1 + (sort { $b <=> $a } map { $_->{param} } grep { $_->{write_assignment} } @{$envelope->{bind}})[0];
+        $_->{param}++ for grep { $_->{param} >= $after_assignments } @{$envelope->{bind}};
+        push @{$envelope->{bind}} => {
+            %$assignment,
+            param => $after_assignments,
+            value => $assignment->{value} + 1,
+        };
+        $envelope->{statement} =~ s/(\s+WHERE\s+)/, "track_id" = ?$1/;
+        return $envelope;
+    }
+}
+
 use DBIx::QuickORM;
 
 my $dir = tempdir(CLEANUP => 1);
@@ -146,6 +193,7 @@ my $dsn = "dbi:SQLite:dbname=$dir/update-deflation.sqlite";
     my $dbh = DBI->connect($dsn, '', '', {RaiseError => 1, PrintError => 0});
     $dbh->do('CREATE TABLE tracks (track_id INTEGER PRIMARY KEY, title TEXT, rating INTEGER, payload BLOB)');
     $dbh->do('CREATE TABLE stateful_tracks (track_id INTEGER PRIMARY KEY, title TEXT, rating INTEGER)');
+    $dbh->do('CREATE TABLE typed_keys (track_id TEXT PRIMARY KEY, title TEXT)');
     $dbh->do('CREATE TABLE untrusted_identity (track_id INTEGER PRIMARY KEY, title TEXT)');
     $dbh->do(q{INSERT INTO tracks (track_id, title, rating) VALUES (1, 'one', 60), (2, 'two', 50)});
     $dbh->do(q{INSERT INTO stateful_tracks (track_id, title, rating) VALUES (1, 'stateful', 60)});
@@ -179,6 +227,10 @@ orm update_deflation_orm => sub {
             column track_id => sub { primary_key; affinity 'numeric' };
             column title    => sub { affinity 'string' };
             column rating   => sub { type 'My::StatefulGuardTenX' };
+        };
+        table typed_keys => sub {
+            column track_id => sub { primary_key; type 'My::StatefulPrimaryKey' };
+            column title    => sub { affinity 'string' };
         };
         table untrusted_identity => sub {
             mutates_on_write 1;
@@ -365,6 +417,29 @@ subtest unmarked_custom_writes_are_not_raw_observations => sub {
     is($con->handle('untrusted_identity')->count, 0, 'the untrusted identity preflight runs before the trigger can move the key');
 };
 
+subtest ambiguous_primary_key_assignments_are_rejected => sub {
+    my $con     = connect_orm();
+    my $builder = My::AmbiguousPrimaryKeyBuilder->new;
+    my $handle  = $con->handle('typed_keys');
+    my @updates;
+    $con->add_query_hook(
+        sub {
+            my $event = shift;
+            push @updates => $event->{statement} if $event->{statement} =~ m{\AUPDATE}i;
+        },
+    );
+    $My::StatefulPrimaryKey::DEFLATIONS = 0;
+
+    like(
+        dies { $handle->where({track_id => 'missing'})->sql_builder($builder)->update({track_id => 3}) },
+        qr/primary-key.*assignment provenance/,
+        'differing post-deflation assignments cannot prove the primary key written by a custom producer',
+    );
+    is($My::StatefulPrimaryKey::DEFLATIONS, 2,  'each marked primary-key assignment is deflated exactly once during preflight');
+    is(\@updates,                           [], 'the ambiguous typed primary-key preflight sends no UPDATE');
+    is($handle->count,                      0,  'the rejected preflight leaves the table empty');
+};
+
 subtest rollback_restores_stored => sub {
     connect_orm()->by_id(tracks => 1)->update({rating => 7});
 
@@ -395,6 +470,21 @@ subtest forked_bound_update => sub {
     is($row->field('rating'),            8,  'the parent uses the value bound by the child');
     is($row->raw_stored_field('rating'), 80, 'the relayed value is not deflated twice');
     is(db_rating(1),                     80, 'the child sent the deflated value');
+};
+
+subtest forked_primary_key_update_relocates_parent_identity => sub {
+    my $con    = connect_orm();
+    my $handle = $con->handle('tracks');
+    my $row    = $handle->insert({track_id => 30, title => 'fork-key', rating => 4});
+
+    {
+        my $sth = $con->handle($row)->forked->update({track_id => 31});
+        ok($sth->DOES('DBIx::QuickORM::Role::Async'), 'the primary-key update runs through the forked path');
+    }
+
+    is($row->raw_stored_field('track_id'), 31, 'the parent Row receives the child-bound primary key');
+    ref_is($handle->by_id(31)->row_identity, $row->row_identity, 'the parent identity map moves to the relayed key');
+    ok(!$handle->where({track_id => 30})->data_only->one, 'the old database key is gone after fork completion');
 };
 
 subtest forked_binary_update => sub {

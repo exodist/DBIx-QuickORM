@@ -201,10 +201,13 @@ field semantics. Omitting C<type> is valid for a custom envelope, but no field
 deflation is then performed. C<bind_args> are passed after the value to
 C<bind_param>. C<< write_assignment => 1 >> marks a bind as the complete plain
 value assigned to its C<field>; expression and predicate binds must omit it.
-Without this provenance QuickORM treats the written field as unobserved rather
-than publishing application-form input as raw Row state. A primary-key write
-must be marked or supplied by a trusted database observation so Row identity
-can be maintained.
+Repeated marked assignments for one field are a stored observation only when
+their exact database-format scalar values agree; differing values or any
+referential repetition are unobserved because a conditional statement may
+execute either assignment. Without this provenance QuickORM treats the written
+field as unobserved rather than publishing application-form input as raw Row
+state. A primary-key write must be marked or supplied by a trusted database
+observation so Row identity can be maintained.
 C<< guard_observation => 1 >> marks the exact bind for a necessarily-true CAS
 guard equality so QuickORM can retain the database-format value it compared.
 An ordinary C<undef> equality is an exact SQL C<IS NULL> observation and needs

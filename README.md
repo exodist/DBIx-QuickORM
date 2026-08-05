@@ -624,7 +624,8 @@ than silently misrouting into the builder.
     which is a feature, not a bug.
 
     Can be nested under `schema`. Can contain `column`, `columns`,
-    `primary_key`, `unique`, `index`, `db_name`, `row_class`, and `link`.
+    `primary_key`, `unique`, `index`, `db_name`, `row_class`,
+    `mutates_on_write`, and `link`.
 
 - `view $NAME => sub { ... }`
 - `view $CLASS`
@@ -689,8 +690,7 @@ than silently misrouting into the builder.
     The `TableDSL` form is preferred because it completes the declaration and
     removes the DSL during compilation, before later row methods are declared. Its
     custom row class must already be loadable. The ordinary `table(...)` form is
-    still available when same-file or circular loading requires runtime
-    finalization.
+    still available when circular loading requires runtime finalization.
 
     Can be nested under `table` or `schema`.
 
@@ -752,9 +752,10 @@ than silently misrouting into the builder.
 
         column foo => ('not_null', 'identity', \'BIGINT');
 
-    Can be nested under `table`. Can contain `omit`, `nullable`, `not_null`,
-    `identity`, `affinity`, `type`, `default`, `primary_key`, `unique`,
-    `link`, and `db_name`.
+    Can be nested under `table`. Can contain `omit`, `fills_on_insert`,
+    `nullable`, `not_null`, `identity`, `affinity`, `type`, `default`,
+    `on_update`, `touch_on_update`, `primary_key`, `unique`, `link`, and
+    `db_name`.
 
 - `omit`
 
@@ -789,8 +790,10 @@ than silently misrouting into the builder.
     An omitted fillable non-primary-key field is not synthesized from caller data.
     It is published only when trusted `RETURNING` or a follow-up read observes the
     database value; otherwise it remains absent and is fetched lazily on access.
-    An explicit `undef` is supplied SQL NULL, not an omission. `omit` controls
-    selection only and does not change this write-state rule.
+    An explicit `undef` for a writable field is supplied SQL NULL, not an
+    omission; supplied generated fields are removed before SQL. Lazy or explicit
+    refresh requires a primary key. `omit` controls selection only and does not
+    change this write-state rule.
 
     In a non-void context the function returns the string `fills_on_insert` when
     enabled, for use in a column specification without a builder.
@@ -1039,8 +1042,10 @@ than silently misrouting into the builder.
     When true, only trusted `RETURNING` or a follow-up read may publish
     non-primary-key stored values after a write. Without that observation QuickORM
     clears them from cached Row state so later access reads the database. When
-    false, submitted plain values remain trusted; database-computed literal SQL is
-    still unknown until observed. Can be nested under `table`.
+    false, a submitted plain value remains trusted only when the SQL producer
+    marks its complete assignment provenance or a trusted database observation
+    returns it; database-computed literal SQL is still unknown until observed. Can
+    be nested under `table`.
 
 - `unique`
 - `unique(@COLUMNS)`

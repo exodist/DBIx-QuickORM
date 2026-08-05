@@ -45,7 +45,7 @@ when a circular class-loading arrangement prevents that.
 
     sub display_name {
         my $self = shift;
-        return $self->get('name');
+        return $self->field('name');
     }
 
 =head1 PUBLIC METHODS

@@ -268,7 +268,8 @@ subtest a_supplied_key_trigger_view_insert_returns_stored_data => sub {
     );
 
     my $plain = $con->handle('keyed_view')->insert({id => 12, name => 'plain'});
-    is($plain->field('id'), 12, 'a plain insert through the view returns a Row with its identity');
+    is($plain->field('id'),   12,      'a plain insert through the view returns a Row with its identity');
+    is($plain->field('name'), 'PLAIN', 'a plain trigger-handled insert refreshes the value the trigger stored');
     is(
         trigger_view_dbh()->selectrow_array('SELECT name FROM parts WHERE id = 12'),
         'PLAIN',
@@ -299,9 +300,9 @@ subtest a_trigger_view_refresh_failure_rolls_the_write_back => sub {
     my $before = $con->handle('parts')->count;
 
     like(
-        dies { $con->handle('filtered_view')->insert_and_refresh({id => 21, name => 'x'}) },
+        dies { $con->handle('filtered_view')->insert({id => 21, name => 'x'}) },
         qr/Cannot refresh: this row no longer exists in the database/,
-        'the insert reports the failure of the refresh that completes it',
+        'an ordinary trigger-handled insert reports the failure of its completing refresh',
     );
     is($con->handle('parts')->count, $before, 'and the write it could not confirm was rolled back');
 };

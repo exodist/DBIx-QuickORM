@@ -28,7 +28,7 @@ warning are removed. Explicit true or false declarations win over derived
 metadata, with false Table mutation serving as the assertion that a known
 ordinary trigger does not alter the row.
 
-A true C<mutates_on_write> value also makes C<RETURNING> untrustworthy as a
+A true `mutates_on_write` value also makes `RETURNING` untrustworthy as a
 final row observation. This includes explicit declarations for schemas whose
 trigger behavior introspection cannot see; the direct effect has the same
 meaning regardless of how it was established.

@@ -133,17 +133,22 @@ rejected when the schema is built.
 Handle write-data hashes also recognize a physical database column name as a
 compatibility spelling. They immediately canonicalize it to the ORM name before
 defaults, update hooks, generated-column filtering, or SQL production. Do not
-name one field under both spellings in an insert, upsert, update, CAS, or touch
-pending set; that is rejected instead of relying on hash or producer order.
-The Row setter also accepts a physical spelling for staging a write, such as
-C<< $row->field(name => $value) >> when C<name> is the physical spelling.
-This is a write-only compatibility affordance: read with the ORM name. After a
-successful write, pending data under either spelling is cleared for fields in
-the unconditional write payload, and stored Row data and returned result
-hashes remain keyed by ORM names. An upsert preserves a pending proposal for a
+name one field under both spellings in one insert, upsert, update, or CAS hash;
+that is rejected instead of relying on hash or producer order. The Row setter
+also accepts a physical spelling for staging a write, such as C<<
+$row->field(name => $value) >> when C<name> is the physical spelling. It
+immediately stores the proposal under the ORM name, so successive single-field
+setters using both spellings address one pending field and the later proposal
+wins. A multi-field Row update naming both spellings is rejected.
+
+For Row value access, the physical setter spelling is a write-only
+compatibility affordance: read C<< $row->field(...) >> with the ORM name. After
+a successful write, pending data under either spelling is cleared for fields in
+the unconditional write payload, and stored Row data and returned result hashes
+remain keyed by ORM names. An upsert preserves a pending proposal for a
 conflict-only hook field because its portable completion path cannot know
-whether the conflict arm used that hook; the proposal remains the Row's
-unsaved view over the stored database result.
+whether the conflict arm used that hook; the proposal remains the Row's unsaved
+view over the stored database result.
 
 =head1 HOW IT BEHAVES
 
@@ -151,10 +156,11 @@ unsaved view over the stored database result.
 
 =item Use ORM names in application code.
 
-Schema definitions, handle methods, where-clauses, C<order_by>, primary keys,
-and the keys on fetched rows (including C<data_only>) use ORM names. Physical
-spellings are accepted only for the write-data and Row-setter compatibility
-boundary described above.
+Schema definitions, where-clauses, C<order_by>, primary keys, and the keys on
+fetched rows (including C<data_only>) use ORM names. Handle C<fields> and
+C<omit> also accept physical spellings for projection selection. Write-data
+hashes and Row setters accept the compatibility boundary described above;
+stored Row data remains ORM-keyed.
 
 =item Generated SQL uses database names.
 

@@ -46,6 +46,13 @@ subtest trusted_returning_can_relocate_identity => sub {
     is($row->field('id'), 101, 'synchronous Row update observes the computed primary key');
     ref_is($h->by_id(101)->row_identity, $row->row_identity, 'synchronous Row update relocates the cached identity');
     ok(!$h->where({id => 1})->data_only->one, 'the old database identity is gone');
+
+    my $normalized = $h->insert({id => 6, name => 'before-normalization', version => 1});
+    my $name_sql   = q{upper('normalized')};
+    $h->row($normalized)->update({id => '0007', name => \$name_sql});
+    is($normalized->raw_stored_field('id'), 7,            'trusted UPDATE RETURNING replaces a bound key with its normalized database value');
+    is($normalized->field('name'),          'NORMALIZED', 'the companion literal assignment is returned from the same update');
+    ref_is($h->by_id(7)->row_identity, $normalized->row_identity, 'the identity cache uses the normalized returned key');
 };
 
 subtest paths_without_exact_observation_reject_before_sql => sub {

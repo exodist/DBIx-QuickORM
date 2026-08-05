@@ -317,13 +317,16 @@ QuickORM currently uses C<type =E<gt> 'field'> for values which need the
 source field's type and affinity, C<'raw'> for already-deflated values, and
 C<'untyped'> for values with no field semantics. Pagination binds use
 C<'limit'> and C<'offset'>. Extension keys are preserved at both envelope and
-bind level. C<< write_assignment => 1 >> marks the one bind whose complete plain
+bind level. C<< write_assignment => 1 >> marks a bind whose complete plain
 value is assigned to its C<field>. Predicate binds and binds embedded in SQL
-expressions omit it even when C<field> supplies their Type and affinity. When a
-custom producer omits this marker, QuickORM clears the unproven non-key field
-for lazy readback instead of treating application-form input as raw stored
-data. A supplied or changed primary key must have assignment provenance or a
-trusted database-returned identity.
+expressions omit it even when C<field> supplies their Type and affinity.
+Repeated marked assignments for one field are a stored observation only when
+their exact database-format scalar values agree; differing values or any
+referential repetition are unobserved because a conditional statement may
+execute either assignment. When a custom producer omits this marker, QuickORM
+clears the unproven non-key field for lazy readback instead of treating
+application-form input as raw stored data. A supplied or changed primary key
+must have assignment provenance or a trusted database-returned identity.
 C<< guard_observation => 1 >> marks the exact bind for a necessarily-true CAS
 guard equality. QuickORM uses the resulting database-format C<sent_value> to
 retain the value proved by a successful compare-and-set. A custom producer

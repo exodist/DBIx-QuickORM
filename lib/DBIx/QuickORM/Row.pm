@@ -437,8 +437,15 @@ sub update {
     $self->check_pk;
 
     my $source = $self->source;
-    for my $field (keys %$changes) {
-        croak "This row does not have a '$field' field" unless $source->has_field($field);
+    my %canonical_fields;
+    for my $name (sort keys %$changes) {
+        croak "This row does not have a '$name' field" unless $source->has_field($name);
+        my $field = $source->field_orm_name($name);
+        if (exists $canonical_fields{$field}) {
+            croak "update() names field '$field' twice, as '$canonical_fields{$field}' and as '$name'";
+        }
+        $canonical_fields{$field} = $name;
+
         croak "Cannot set field '$field': it is a database-generated column"
             if $source->field_is_generated($field);
     }
@@ -452,7 +459,7 @@ sub update {
     if ($self->track_desync) {
         if (my $desync = $self->_state_data->{+DESYNC}) {
             my %remaining = %$desync;
-            delete $remaining{$_} for keys %$changes;
+            delete $remaining{$_} for keys %canonical_fields;
             croak <<"    EOT" if keys %remaining;
 
 This row is out of sync, this means it was refreshed while it had pending
@@ -839,6 +846,11 @@ sub _field {
 
     croak "This row does not have a '$field' field" unless $self->has_field($field);
 
+    # has_field accepts either spelling, so both must resolve to the same slot.
+    # Canonicalizing here rather than after staging keeps a read through a
+    # physical database name from missing its own pending value.
+    $field = $self->source->field_orm_name($field);
+
     my $row_data = $self->_state_data;
 
     if (@_) {
@@ -921,13 +933,21 @@ sub _stage_fields {
 
     my $source = $self->source;
     my (%raw, %inflated, %literal);
+    my %spelling;
 
-    for my $field (keys %$changes) {
-        croak "This row does not have a '$field' field" unless $source->has_field($field);
+    for my $name (sort keys %$changes) {
+        croak "This row does not have a '$name' field" unless $source->has_field($name);
+        my $field = $source->field_orm_name($name);
+        if (exists $spelling{$field}) {
+            my $prior = $spelling{$field};
+            croak "Row setter names field '$field' twice, as '$prior' and as '$name'";
+        }
+        $spelling{$field} = $name;
+
         croak "Cannot set field '$field': it is a database-generated column"
             if $source->field_is_generated($field);
 
-        my $value = $changes->{$field};
+        my $value = $changes->{$name};
         my $value_kind =
             !defined($value) && $kind ne 'literal'
             ? 'raw'

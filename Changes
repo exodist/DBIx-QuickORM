@@ -21,15 +21,18 @@
     - Trigger-aware refreshes apply trusted observations atomically, and reject a database-computed primary key unless the write path observes the real identity.
     - A server-side primary-key rewrite performed after the write itself is documented as unsupported.
     - A trigger reported without a classifiable event now marks its table as mutating, so an unparseable trigger header distrusts written values instead of keeping them.
+    - A trigger-handled write through a source with no primary key completes as an ordinary insert with a detached result; only an explicitly requested refresh rejects it.
 
     Query Handles:
     - Add is_data_only() and is_distinct() Handle predicates for reading query state without cloning.
+    - Make find_or_insert treat its one hashref as exact typed row data and reject literal or generated values before lookup.
     - Align Perl write generators under a list-result contract: no values skip, one value including undef writes, and multiple values fail before SQL.
     - Add per-column on_update generators and touch_on_update timestamp sugar across update, CAS, and the conflict arm of upsert, with alias-aware caller precedence.
     - Add explicit Row and Handle touch() updates that run on_update generators without making an empty update implicit.
     - Add touch_cas() for pending- and hook-driven compare-and-set without overloading an empty CAS change set.
     - Explicit insert/upsert refreshes now load every source column even when ordinary Handle or Table projections omit it.
     - Write data now accepts a column's physical database name, and naming one field under both spellings croaks before hooks run or SQL is built.
+    - Row field access resolves a physical database name to its ORM field for reads as well as writes, instead of reading undef and caching that key.
 
     Utilities:
     - Mask values now reject array dereference instead of exposing their private lazy-wrapper slots.
@@ -44,6 +47,7 @@
     CAS:
     - Compare-and-set results now reject invalid affected-row counts consistently without numeric-conversion warnings.
     - Preserve affected-row inspection when an aside compare-and-set finalizes its private statement.
+    - Compare-and-set now rejects a Row bound to another connection before running any SQL, even when both connections share a source.
 
     Owner Rulings:
     - Manual and nested transaction facades can now finish an engine-completed SQLite rollback while ordinary connection use remains frozen.

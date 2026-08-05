@@ -819,7 +819,8 @@ sub _trigger_target_catalogs {
 
     return (0, 1) unless defined $qualified;
     return (1) if $qualified =~ m/\A(?:temp|"temp"|'temp'|`temp`|\[temp\])\z/i;
-    return (0);
+    return (0) if $qualified =~ m/\A(?:main|"main"|'main'|`main`|\[main\])\z/i;
+    return;
 }
 
 =pod
@@ -855,9 +856,11 @@ keeps shadowed relation identities apart.
 =item @catalogs = $dialect->_trigger_target_catalogs($trigger_is_temp, $sql)
 
 Return the target relation's permanent/temporary catalog flags. A TEMP trigger
-with an explicit qualified target is classified from that qualifier. SQLite
-does not retain enough catalog metadata for an unqualified TEMP-trigger target,
-so that case conservatively returns both catalogs.
+with an explicit C<main> or C<temp> target is classified from that qualifier.
+Another qualifier names an attached database outside these introspection
+catalogs and returns no flags. SQLite does not retain enough catalog metadata
+for an unqualified TEMP-trigger target, so that case conservatively returns
+both catalogs.
 
 =item $key = $dialect->_sqlite_identifier_key($name)
 

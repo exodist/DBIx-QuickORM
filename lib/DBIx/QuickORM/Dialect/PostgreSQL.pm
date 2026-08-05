@@ -578,13 +578,14 @@ sub triggers_for_table {
 
 =over 4
 
-=item $bool = $dialect->source_write_is_trigger_handled($source)
+=item $bool = $dialect->source_write_is_trigger_handled($source[, $operation])
 
-True for a visible view with a known C<INSTEAD OF> trigger. Its C<RETURNING>
-row is the trigger pseudo-row rather than a trustworthy observation of the
-stored base row.
+True for a visible view with a known C<INSTEAD OF> trigger for C<$operation>.
+Its C<RETURNING> row is the trigger pseudo-row rather than a trustworthy
+observation of the stored base row. Omitting C<$operation> asks whether any
+write event is handled that way.
 
-=item $bool = $dialect->source_affected_count_trustworthy($source)
+=item $bool = $dialect->source_affected_count_trustworthy($source[, $operation])
 
 False for a visible view with an C<INSTEAD OF> trigger, whose function may
 change base rows and return no row to PostgreSQL. Also false for any view while
@@ -599,23 +600,28 @@ source.
 
 sub source_write_is_trigger_handled {
     my $self = shift;
-    my ($source) = @_;
+    my ($source, $operation) = @_;
 
     return 0 unless $source && $source->can('is_view') && $source->is_view;
     my $name     = $source->source_db_moniker;
     my $triggers = $self->_all_triggers;
     return 0 unless $self->{+TRIGGER_CATALOG_AVAILABLE};
-    return scalar grep { $_->{instead_of} } @{$triggers->{$name} // []};
+    my $event = uc($operation // '');
+    return scalar grep {
+        my $trigger = $_;
+        $trigger->{instead_of}
+            && (!$event || grep { $_ eq $event } split m/\s+/ => ($trigger->{event} // ''));
+    } @{$triggers->{$name} // []};
 }
 
 sub source_affected_count_trustworthy {
     my $self = shift;
-    my ($source) = @_;
+    my ($source, $operation) = @_;
 
     return 1 unless $source && $source->can('is_view') && $source->is_view;
     $self->_all_triggers;
     return 0 unless $self->{+TRIGGER_CATALOG_AVAILABLE};
-    return 0 if $self->source_write_is_trigger_handled($source);
+    return 0 if $self->source_write_is_trigger_handled($source, $operation);
     return 1;
 }
 

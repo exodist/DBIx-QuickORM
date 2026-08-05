@@ -22,6 +22,7 @@ require DBIx::QuickORM;
 
 my $dir             = tempdir(CLEANUP => 1);
 my $dsn             = "dbi:SQLite:dbname=$dir/shadow.sqlite";
+my $aux_file        = "$dir/attached.sqlite";
 my $unicode_table   = "caf\x{e9}";
 my $unicode_trigger = "d\x{e9}clencheur";
 
@@ -31,6 +32,7 @@ my $unicode_trigger = "d\x{e9}clencheur";
     my $dbh = DBI->connect($dsn, '', '', {RaiseError => 1, PrintError => 0});
     $dbh->do('CREATE TABLE foo (perm_id INTEGER PRIMARY KEY, perm_val TEXT)');
     $dbh->do('CREATE TABLE bar (id INTEGER PRIMARY KEY, name TEXT)');
+    $dbh->do('CREATE TABLE attached_only (id INTEGER PRIMARY KEY, name TEXT)');
     $dbh->do('CREATE TABLE untimed (id INTEGER PRIMARY KEY, name TEXT, stamp TEXT)');
     $dbh->do('CREATE TABLE "MiXeD" (id INTEGER PRIMARY KEY, name TEXT)');
     $dbh->do("CREATE TABLE $unicode_table (id INTEGER PRIMARY KEY, name TEXT)");
@@ -60,6 +62,8 @@ my $unicode_trigger = "d\x{e9}clencheur";
             UPDATE $unicode_table SET name = upper(NEW.name) WHERE id = NEW.id;
         END
     SQL
+    $dbh->do('ATTACH DATABASE ' . $dbh->quote($aux_file) . ' AS aux');
+    $dbh->do('CREATE TABLE aux.attached_only (id INTEGER PRIMARY KEY, name TEXT)');
     $dbh->disconnect;
 }
 
@@ -68,6 +72,7 @@ my $unicode_trigger = "d\x{e9}clencheur";
 my $con = DBIx::QuickORM->quick(
     connect => sub {
         my $dbh = DBI->connect($dsn, '', '', {RaiseError => 1, PrintError => 0, AutoCommit => 1});
+        $dbh->do('ATTACH DATABASE ' . $dbh->quote($aux_file) . ' AS aux');
         $dbh->do('CREATE TEMP TABLE base (bid INTEGER PRIMARY KEY)');
         $dbh->do(<<'        EOT');
             CREATE TEMP TABLE foo (
@@ -84,16 +89,23 @@ my $con = DBIx::QuickORM->quick(
                 UPDATE bar SET name = upper(NEW.name) WHERE id = NEW.id;
             END
         EOT
+        $dbh->do(<<'        EOT');
+            CREATE TEMP TRIGGER attached_only_aux_trigger AFTER INSERT ON aux.attached_only
+            BEGIN
+                SELECT NEW.id;
+            END
+        EOT
         return $dbh;
     },
 );
 
-my $schema  = $con->schema;
-my $foo     = $schema->table('foo');
-my $bar     = $schema->table('bar');
-my $untimed = $schema->table('untimed');
-my $mixed   = $schema->table('MiXeD');
-my $unicode = $schema->table($unicode_table);
+my $schema        = $con->schema;
+my $foo           = $schema->table('foo');
+my $bar           = $schema->table('bar');
+my $attached_only = $schema->table('attached_only');
+my $untimed       = $schema->table('untimed');
+my $mixed         = $schema->table('MiXeD');
+my $unicode       = $schema->table($unicode_table);
 
 subtest temp_shadows_permanent => sub {
     ok($foo->is_temp, "the temporary 'foo' shadows the permanent one");
@@ -131,6 +143,11 @@ subtest temp_trigger_on_permanent_table => sub {
     my $row = $con->handle('bar')->insert({id => 1, name => 'mixed'});
     ok(!exists $row->stored_data->{name}, 'the submitted value is not trusted');
     is($row->field('name'), 'MIXED', 'lazy readback observes the TEMP-trigger result');
+};
+
+subtest temp_trigger_on_attached_table_does_not_contaminate_main => sub {
+    ok(!$attached_only->has_triggers,     'an attached-table TEMP trigger is not associated with a same-named main table');
+    ok(!$attached_only->mutates_on_write, 'the unrelated main table retains ordinary write trust');
 };
 
 subtest trigger_without_timing_clause => sub {

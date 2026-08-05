@@ -174,8 +174,10 @@ sub column_names { sort keys %{$_[0]->{+COLUMNS}} }
 
 True when the table has an insert or update trigger (set during introspection).
 Detected triggers default C<mutates_on_write> true. That Table-level setting,
-including an explicit false override, decides whether a write's C<RETURNING>
-clause can be trusted to reflect the final stored row (see
+including an explicit false override, decides whether an ordinary trigger's
+C<RETURNING> row can be trusted to reflect final stored values. An C<INSTEAD
+OF> trigger remains trigger-handled and untrusted because its C<RETURNING>
+result describes a pseudo-row (see
 L<DBIx::QuickORM::Dialect/returning_reflects_write>).
 
 =item $table->mark_has_triggers

@@ -2,6 +2,8 @@
 use Test2::V0;
 use DBI;
 use File::Temp qw/tempdir/;
+use DBIx::QuickORM::Schema::Table;
+use DBIx::QuickORM::Schema::Table::Column;
 
 # Exercises desync detection and the save guard in DBIx::QuickORM::Row:
 # a refresh that changes stored values underneath pending changes flags the
@@ -42,6 +44,20 @@ sub db_value {
 
 my $con = DBIx::QuickORM->quick(credentials => {dsn => $dsn});
 my $h   = $con->handle('people');
+
+my $column         = 'DBIx::QuickORM::Schema::Table::Column';
+my $aliased_source = DBIx::QuickORM::Schema::Table->new(
+    name    => 'aliased_people',
+    db_name => 'people',
+    columns => {
+        person_id => $column->new(name => 'person_id', order   => 1,      affinity => 'numeric'),
+        full_name => $column->new(name => 'full_name', db_name => 'name', order    => 2, affinity => 'string'),
+        email     => $column->new(name => 'email',     order   => 3,      affinity => 'string'),
+        age       => $column->new(name => 'age',       order   => 4,      affinity => 'numeric'),
+    },
+    primary_key => ['person_id'],
+);
+my $aliased_h = $con->handle($aliased_source);
 
 sub desynced_row {
     my (%fields) = @_;
@@ -137,6 +153,38 @@ subtest update_unknown_field_croaks => sub {
         dies { $row->update({nope => 1}) },
         qr/This row does not have a 'nope' field/,
         "update() validates field names",
+    );
+};
+
+subtest physical_setter_names_stage_canonical_pending_state => sub {
+    my $row = $aliased_h->insert({full_name => 'sync', email => 'alias@example.com', age => 3});
+    my $pk  = $row->field('person_id');
+
+    $row->field(name => 'mine');
+    is($row->pending_fields,     {full_name => 'mine'}, 'a physical setter spelling stages the ORM field name');
+    is($row->field('name'),      'mine',                'a read through the physical spelling finds that pending value');
+    is($row->field('full_name'), 'mine',                'the ORM spelling reads the same slot');
+    is(
+        [sort keys %{$row->stored_data}],
+        [sort qw/person_id full_name email age/],
+        'a physical-spelling read adds no stored key',
+    );
+
+    db_change($pk, name => 'theirs');
+    $row->refresh;
+    ok($row->field_is_desynced('full_name'), 'refresh detects desync under the ORM field name');
+    is($row->stored_field('full_name'),  'theirs', 'the canonical stored view receives the database change');
+    is($row->pending_field('full_name'), 'mine',   'the canonical pending view retains the local edit');
+    like(dies { $row->save }, qr/This row is out of sync/, 'the aliased pending conflict blocks save');
+
+    ok(lives { $row->update({name => 'resolved'}) }, 'an explicit physical-spelling update resolves the canonical desync');
+    ok(!$row->is_desynced,                           'the physical-spelling update clears the canonical desync flag');
+    is(db_value(name => $pk), 'resolved', 'the resolved value reaches the physical column');
+
+    like(
+        dies { $row->update({full_name => 'first', name => 'second'}) },
+        qr/names field 'full_name' twice/,
+        'one setter call rejects duplicate ORM and physical spellings',
     );
 };
 

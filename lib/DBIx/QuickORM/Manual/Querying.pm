@@ -272,12 +272,17 @@ queries). See L<DBIx::QuickORM::Iterator> for details.
 
     my $row = $con->handle('people')->insert({name => 'Bob', surname => 'smith'});
 
-C<insert> returns a row object. By default only the primary key is read back
-from the database after the insert; the rest of the row reflects the values
-you supplied. If triggers or column defaults might change the stored data, use
-C<insert_and_refresh> (or turn on C<auto_refresh>) to re-read the full row:
+C<insert> returns a row object. By default QuickORM obtains its primary-key
+identity and publishes non-key values only when the SQL producer proves the
+exact assignment or the database returns a trusted observation. Values that
+may be filled, mutated, computed, conflict-only, or otherwise unproven remain
+absent until read. On a source with a primary key, use C<insert_and_refresh>
+(or turn on C<auto_refresh>) to re-read every source field immediately:
 
     my $row = $con->handle('people')->insert_and_refresh({name => 'Bob'});
+
+A primary-key-free source returns a detached snapshot and cannot use either
+refresh path to recover absent database-computed values; query it separately.
 
 A literal SQL primary-key value is accepted only when that exact insert or
 upsert path obtains the computed key from trusted C<RETURNING> and can publish
@@ -315,7 +320,19 @@ Handle or through the Connection convenience method:
     my $row = $con->handle('people')->find_or_insert({email => $email});
     my $same = $con->find_or_insert(people => {email => $email});
 
-The lookup and possible insert share one managed transaction. Inside an
+The method accepts exactly one row-data hashref. Supplied values are exact
+typed equalities, not query-expression grammar, so a hashref or arrayref may be
+ordinary typed column data. Literal SQL values and keys naming
+database-generated columns are rejected because they cannot describe the same
+value during both lookup and insert. These errors are reported before a
+transaction opens or a query runs. A physical database field name is
+canonicalized to its ORM name, but supplying both spellings for one field is an
+error.
+
+Each value is deflated once and its database representation is frozen before
+lookup. The lookup and possible insert therefore use the same raw snapshot even
+if a mutable typed value changes during a query hook. Both operations share one
+managed transaction. Inside an
 existing transaction QuickORM uses the dialect's normal nested managed
 boundary: a savepoint where supported, a joined logical child where required,
 or rejection before SQL when nesting is unsupported. The method is

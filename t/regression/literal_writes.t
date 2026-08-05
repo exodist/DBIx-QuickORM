@@ -1,4 +1,4 @@
-# Test origin: human
+# Test origin: mixed
 use Test2::V0 -target => 'DBIx::QuickORM', '!meta', '!pass';
 use DBIx::QuickORM;
 
@@ -24,26 +24,10 @@ subtest formatter => sub {
         litbnd => [\'x + ?', 7],    # literal SQL with a bind
     });
 
-    my %plain = (
-        plain => 5,
-        nul   => undef,
-        op    => {'>' => 5},
-        arr   => [1, 2, 3],
-    );
-    for my $field (qw/plain nul op arr/) {
-        my $marker = $out->{$field}->{'-value'};
-        isa_ok($marker, ['DBIx::QuickORM::SQLBuilder::EmbeddedBind'], "$field is protected by a trusted value marker");
-        is(
-            $marker->spec,
-            {
-                field            => $field,
-                value            => $plain{$field},
-                type             => 'field',
-                write_assignment => 1,
-            },
-            "$field remains bound data with complete assignment provenance",
-        );
-    }
+    is($out->{plain}->{'-value'}->spec->{value}, 5,          "plain scalar wrapped as bind value");
+    is($out->{nul}->{'-value'}->spec->{value},   undef,      "undef wrapped as bind value");
+    is($out->{op}->{'-value'}->spec->{value},    {'>' => 5}, "operator-looking hashref stays a bound value (injection guard)");
+    is($out->{arr}->{'-value'}->spec->{value},   [1, 2, 3],  "plain arrayref stays a bound value (injection guard)");
 
     is(ref($out->{lit}), 'SCALAR', "scalar-ref literal passed through");
     is(${$out->{lit}},   'NOW()',  "scalar-ref literal text preserved");
@@ -117,24 +101,6 @@ do_for_all_dbs {
         is($fresh->($id, 'n'), 201, "upsert conflict-SET literal: DB n = 201");
     }
 
-    # A cached bulk update cannot treat the submitted expression as its result.
-    my $bulk    = $h->insert({n => 30, ver => 0});
-    my $bulk_id = $bulk->field('widget_id');
-    $h->where({widget_id => $bulk_id})->update({n => \'n + 1'});
-    ok(!exists $bulk->stored_data->{n}, 'a cached bulk literal result is cleared until observed');
-    is($bulk->field('n'), 31, 'later access observes the database-computed bulk value');
-
-    if ($con->dialect->async_supported) {
-        my $async    = $h->insert({n => 40, ver => 0});
-        my $async_id = $async->field('widget_id');
-        my $sth      = $h->row($async)->async->update({n => \'n + 2'});
-        $sth->result;
-
-        ok(!exists $async->stored_data->{n}, 'async completion clears the unobserved literal result');
-        is($async->field('n'),       42, 'later access observes the async database-computed value');
-        is($fresh->($async_id, 'n'), 42, 'async literal update reached the database');
-    }
-
     # cas WIN with literal guard advance + literal value (the cas POD example shape)
     my $c   = $con->insert(widgets => {n => 5, ver => 1});
     my $cid = $c->field('widget_id');
@@ -155,6 +121,53 @@ do_for_all_dbs {
 
     # nothing ever surfaces a stringified scalar ref
     unlike("" . $r->field('n'), qr/SCALAR\(0x/, "value never stringifies to a SCALAR ref");
+
+# Test origin: AI
+    # A cached bulk update cannot treat the submitted expression as its result.
+    my $bulk    = $h->insert({n => 30, ver => 0});
+    my $bulk_id = $bulk->field('widget_id');
+    $h->where({widget_id => $bulk_id})->update({n => \'n + 1'});
+    ok(!exists $bulk->stored_data->{n}, 'a cached bulk literal result is cleared until observed');
+    is($bulk->field('n'), 31, 'later access observes the database-computed bulk value');
+
+    if ($con->dialect->async_supported) {
+        my $async    = $h->insert({n => 40, ver => 0});
+        my $async_id = $async->field('widget_id');
+        my $sth      = $h->row($async)->async->update({n => \'n + 2'});
+        $sth->result;
+
+        ok(!exists $async->stored_data->{n}, 'async completion clears the unobserved literal result');
+        is($async->field('n'),       42, 'later access observes the async database-computed value');
+        is($fresh->($async_id, 'n'), 42, 'async literal update reached the database');
+    }
+};
+
+# Test origin: AI
+subtest formatter_write_assignment_provenance => sub {
+    require DBIx::QuickORM::SQLBuilder::SQLAbstractPlus;
+    my $builder = DBIx::QuickORM::SQLBuilder::SQLAbstractPlus->new;
+    my %plain   = (
+        plain => 5,
+        nul   => undef,
+        op    => {'>' => 5},
+        arr   => [1, 2, 3],
+    );
+    my $out = $builder->_format_insert_and_update_data(\%plain);
+
+    for my $field (qw/plain nul op arr/) {
+        my $marker = $out->{$field}->{'-value'};
+        isa_ok($marker, ['DBIx::QuickORM::SQLBuilder::EmbeddedBind'], "$field is protected by a trusted value marker");
+        is(
+            $marker->spec,
+            {
+                field            => $field,
+                value            => $plain{$field},
+                type             => 'field',
+                write_assignment => 1,
+            },
+            "$field remains bound data with complete assignment provenance",
+        );
+    }
 };
 
 done_testing;

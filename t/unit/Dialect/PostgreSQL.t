@@ -148,6 +148,10 @@ subtest instead_of_trigger_write_trust => sub {
         all_triggers => {
             trigger_view => [{instead_of => 1}],
             plain_view   => [{instead_of => 0}],
+            mixed_view   => [
+                {event => 'INSERT ', instead_of => 1},
+                {event => 'UPDATE ', instead_of => 0},
+            ],
         },
         trigger_catalog_available => 1,
     } => 'DBIx::QuickORM::Dialect::PostgreSQL';
@@ -171,6 +175,17 @@ subtest instead_of_trigger_write_trust => sub {
 
     my $table = Local::PostgreSQLSource->new(is_view => 0, name => 'trigger_view', mutates_on_write => 0);
     ok(!$trigger_dialect->source_write_is_trigger_handled($table), 'a table is not trigger-handled by a same-named view entry');
+
+    my $mixed_view = Local::PostgreSQLSource->new(
+        is_view          => 1,
+        name             => 'mixed_view',
+        mutates_on_write => 0,
+    );
+    ok($trigger_dialect->source_write_is_trigger_handled($mixed_view, 'insert'),   'the matching INSTEAD OF INSERT event is trigger-handled');
+    ok(!$trigger_dialect->source_write_is_trigger_handled($mixed_view, 'update'),  'an ordinary UPDATE trigger does not replace native view updates');
+    ok(!$trigger_dialect->returning_reflects_write($mixed_view, 'insert'),         'INSERT pseudo-RETURNING remains untrusted');
+    ok($trigger_dialect->returning_reflects_write($mixed_view, 'update'),          'the unrelated INSERT trigger does not distrust UPDATE RETURNING');
+    ok($trigger_dialect->source_affected_count_trustworthy($mixed_view, 'update'), 'the unrelated INSERT trigger does not degrade UPDATE counts');
 };
 
 subtest native_types_and_json => sub {

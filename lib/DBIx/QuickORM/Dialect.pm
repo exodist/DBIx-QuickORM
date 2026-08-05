@@ -130,19 +130,22 @@ all. Whether one particular view accepts one particular write is still the
 database's decision; this only reports whether any path exists. The
 conservative base implementation returns false.
 
-=item $bool = $dialect->source_write_is_trigger_handled($source)
+=item $bool = $dialect->source_write_is_trigger_handled($source[, $operation])
 
 True when a write through C<$source> is not performed by the statement itself
 but by an C<INSTEAD OF> trigger, so the statement reports the trigger's own
 view of the operation: an affected-row count that says nothing about the rows
 the trigger stored, and a C<RETURNING> clause describing the view's pseudo-row
-rather than stored data. The base implementation returns false.
+rather than stored data. C<$operation> is C<insert>, C<update>, or C<delete>
+when the caller knows it; omitting it asks whether any write event is
+trigger-handled. The base implementation returns false.
 
-=item $bool = $dialect->source_affected_count_trustworthy($source)
+=item $bool = $dialect->source_affected_count_trustworthy($source[, $operation])
 
 True when a zero affected-row count for C<$source> proves that no row matched.
-The base implementation returns true. A dialect may return false for a source
-whose write path can change stored rows while reporting zero.
+C<$operation> has the same event-specific meaning as above. The base
+implementation returns true. A dialect may return false for a source whose
+write path can change stored rows while reporting zero.
 
 =item $bool = $dialect->failed_call_ended_transaction_by_rollback(%params)
 
@@ -150,7 +153,7 @@ True when an ordinary database call that began inside an aligned managed
 transaction failed by rolling back the whole database transaction. The
 conservative base implementation returns false.
 
-=item $bool = $dialect->returning_reflects_write($source)
+=item $bool = $dialect->returning_reflects_write($source[, $operation])
 
 True if a write's C<RETURNING> clause can be trusted to reflect the final stored
 row for C<$source>. On every engine C<RETURNING> is computed before AFTER
@@ -234,7 +237,7 @@ sub failed_call_ended_transaction_by_rollback { return 0 }
 
 sub returning_reflects_write {
     my $self = shift;
-    my ($source) = @_;
+    my ($source, $operation) = @_;
 
     # Whether a write's RETURNING clause can be trusted to reflect the final
     # stored row for this source. On every engine that supports RETURNING, the
@@ -248,7 +251,7 @@ sub returning_reflects_write {
     # the pseudo-row the statement was given, not any stored row, so no mutation
     # assertion can make it trustworthy.
     return 1 unless $source;
-    return 0 if $self->source_write_is_trigger_handled($source);
+    return 0 if $self->source_write_is_trigger_handled($source, $operation);
     return 0 if $source->can('mutates_on_write') && $source->mutates_on_write;
     return 1;
 }
