@@ -67,12 +67,14 @@ Feature flags and constants describing the SQLite dialect. SQLite does not
 support async queries. A write through a view needs an C<INSTEAD OF> trigger
 on that view.
 
-=item $bool = $dialect->source_write_is_trigger_handled($source)
+=item $bool = $dialect->source_write_is_trigger_handled($source[, $operation])
 
 True for every view source: SQLite has no updatable views, so a write a view
 accepts at all was performed by an C<INSTEAD OF> trigger, and the statement
 reports zero affected rows and a C<RETURNING> pseudo-row regardless of what the
-trigger stored.
+trigger stored. C<$operation> is accepted for the shared dialect contract but
+does not change this classification: a successful SQLite view write
+necessarily used a matching trigger.
 
 =item $bool = $dialect->failed_call_ended_transaction_by_rollback(%params)
 

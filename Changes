@@ -25,7 +25,7 @@
 
     Query Handles:
     - Add is_data_only() and is_distinct() Handle predicates for reading query state without cloning.
-    - Make find_or_insert treat its one hashref as exact typed row data and reject literal or generated values before lookup.
+    - Make find_or_insert treat its one hashref as exact typed row data and reject literal, generated, or undefined identity values before lookup.
     - Align Perl write generators under a list-result contract: no values skip, one value including undef writes, and multiple values fail before SQL.
     - Add per-column on_update generators and touch_on_update timestamp sugar across update, CAS, and the conflict arm of upsert, with alias-aware caller precedence.
     - Add explicit Row and Handle touch() updates that run on_update generators without making an empty update implicit.

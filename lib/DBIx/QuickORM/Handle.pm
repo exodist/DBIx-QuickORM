@@ -3866,10 +3866,10 @@ Return the matching Row, or insert and return one from the same data when no
 row matches. The method accepts exactly one hashref. Every supplied ordinary
 value is an exact typed equality, not public query-expression grammar; a
 hashref or arrayref may therefore be ordinary typed column data. Literal SQL
-values and keys naming database-generated columns are rejected because lookup
-and insert cannot give them the same meaning. Physical database field names
-are canonicalized to their ORM names; naming one field under both spellings is
-an error.
+values, keys naming database-generated columns, and undefined identity values
+are rejected because lookup and insert cannot give them the same meaning.
+Physical database field names are canonicalized to their ORM names; naming one
+field under both spellings is an error.
 
 The values are deflated once and their database representations are frozen
 before lookup, so a mutable typed value cannot change between lookup and
@@ -3974,8 +3974,9 @@ time.
 =item $data = $h->_canonical_find_or_insert_data($input)
 
 Copy exact row data under canonical ORM field names before insert-state
-validation. Reject duplicate ORM/database spellings, literal SQL, and
-database-generated fields before query or transaction work.
+validation. Reject duplicate ORM/database spellings, literal SQL,
+database-generated fields, and undefined identity values before query or
+transaction work.
 
 =item ($criteria_data, $insert_data) = $h->_prepare_find_or_insert_data($data)
 
@@ -4047,6 +4048,21 @@ sub _canonical_find_or_insert_data {
     my @literal = sort grep { literal_write_value($data{$_}) } keys %data;
     croak "find_or_insert() cannot use literal SQL value(s) for field(s): " . join(', ' => map { "'$_'" } @literal)
         if @literal;
+
+    # Only a Table has columns to ask. Any other source cannot be written
+    # through at all, and _assert_insert_handle_state says so with the
+    # project's own diagnostic.
+    my @undefined_identity;
+    if ($source->can('column')) {
+        for my $field (keys %data) {
+            next if defined $data{$field};
+            my $column = $source->column($field) or next;
+            push @undefined_identity => $field if $column->identity;
+        }
+    }
+    @undefined_identity = sort @undefined_identity;
+    croak "find_or_insert() cannot use undefined identity field(s): " . join(', ' => map { "'$_'" } @undefined_identity)
+        if @undefined_identity;
 
     return \%data;
 }
@@ -4198,6 +4214,8 @@ sub _non_primary_field_names {
 =item @parts = $h->_prepare_insert_sql($data, $upsert, $conflict_update)
 
 =item $callback = $h->_insert_fetcher(...)
+
+=item $callback = $h->_insert_fork_finisher(...)
 
 Prepare insert input, Perl write-generator results, SQL, cache invalidation,
 and statement result handling. A write generator is called in list context;
@@ -4497,6 +4515,22 @@ sub _insert_fetcher {
     };
 }
 
+sub _insert_fork_finisher {
+    my $self = shift;
+    my ($sql, $data, $source, $has_pk, $returning, $stored_clear) = @_;
+
+    my %is_pk    = map { $_ => 1 } @{$has_pk || []};
+    my %returned = map { $_ => 1 } @{$returning // []};
+    return sub {
+        my ($relayed) = @_;
+        my (undef, $unknown) = $self->_write_observations($sql, $source, [keys %$data], $relayed);
+        my %clear = map { $_ => 1 } @$stored_clear;
+        $clear{$_}     = 1 for grep { !$is_pk{$_} && !$returned{$_} } @$unknown;
+        @$stored_clear = sort keys %clear;
+        return;
+    };
+}
+
 sub _insert {
     my $self            = shift;
     my %params          = @_;
@@ -4518,12 +4552,26 @@ sub _insert {
         $self->{+ROW}
         ? (clear_pending => 1)
         : (pending_clear => $pending_clear);
+    my @fork_completion = $self->is_forked
+        ? (
+        on_finish => $self->_insert_fork_finisher(
+            $sql,
+            $data,
+            $source,
+            $has_pk,
+            $builder_args->{returning},
+            $stored_clear,
+        ),
+        relay_sent_values => 1,
+        )
+        : ();
     my $sth = $self->_make_sth(
         $sql,
         only_one     => 1,
         on_ready     => $self->_insert_fetcher($data, $builder, $builder_args, $source, $has_pk, $stored_clear),
         row_source   => $source->row_source,
         row_identity => $has_pk ? 1 : 0,
+        @fork_completion,
     );
 
     if ($sth->DOES('DBIx::QuickORM::Role::Async')) {

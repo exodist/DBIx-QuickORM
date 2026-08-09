@@ -322,12 +322,12 @@ Handle or through the Connection convenience method:
 
 The method accepts exactly one row-data hashref. Supplied values are exact
 typed equalities, not query-expression grammar, so a hashref or arrayref may be
-ordinary typed column data. Literal SQL values and keys naming
-database-generated columns are rejected because they cannot describe the same
-value during both lookup and insert. These errors are reported before a
-transaction opens or a query runs. A physical database field name is
-canonicalized to its ORM name, but supplying both spellings for one field is an
-error.
+ordinary typed column data. Literal SQL values, keys naming database-generated
+columns, and undefined identity values are rejected because they cannot
+describe the same value during both lookup and insert. These errors are
+reported before a transaction opens or a query runs. A physical database field
+name is canonicalized to its ORM name, but supplying both spellings for one
+field is an error.
 
 Each value is deflated once and its database representation is frozen before
 lookup. The lookup and possible insert therefore use the same raw snapshot even

@@ -23,10 +23,11 @@ The method requires one row-data hashref. It deflates each ordinary value once
 before lookup, then uses the frozen database representation as a mandatory
 equality outside the selected producer's public query grammar and as the value
 for insertion after a miss. This also freezes mutable blessed typed carriers,
-which a plain container copy cannot isolate. Literal SQL values and keys naming
-database-generated columns are rejected before opening the transaction because
-their lookup and insert meanings cannot be made identical. Input keys
-canonicalize to ORM field names before relationship/insert-state validation;
+which a plain container copy cannot isolate. Literal SQL values, keys naming
+database-generated columns, and undefined identity values are rejected before
+opening the transaction because their lookup and insert meanings cannot be
+made identical. Input keys canonicalize to ORM field names before
+relationship/insert-state validation;
 supplying ORM and physical spellings for the same field is rejected rather
 than left for a producer to collapse.
 

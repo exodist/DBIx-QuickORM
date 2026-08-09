@@ -304,7 +304,15 @@ subtest ambiguous_inputs_are_rejected_before_work => sub {
         qr/cannot use database-generated field.*'slug'/,
         'a supplied generated field is rejected clearly',
     );
-    is(\@queries,            [], 'a supplied generated field is rejected before a query');
+    is(\@queries, [], 'a supplied generated field is rejected before a query');
+
+    @queries = ();
+    like(
+        dies { $h->find_or_insert({id => undef, name => 'undefined identity'}) },
+        qr/cannot use undefined identity field.*'id'/,
+        'an undefined identity value is rejected clearly',
+    );
+    is(\@queries,            [], 'an undefined identity value is rejected before a query');
     is($transaction_entries, 0,  'argument and value validation opens no managed transaction');
 };
 
@@ -362,6 +370,16 @@ subtest insert_incompatible_state_is_rejected_before_lookup => sub {
         'a non-writable source is rejected',
     );
     is(\@queries, [], 'a non-writable source is rejected before lookup');
+
+    # An undefined value asks the source about its identity columns, which only
+    # a Table can answer. The non-writable rejection must still win.
+    @queries = ();
+    like(
+        dies { $con->handle($literal_source)->find_or_insert({name => undef}) },
+        qr/non-writable source/,
+        'a non-writable source with an undefined value is rejected',
+    );
+    is(\@queries, [], 'a non-writable source with an undefined value is rejected before lookup');
 };
 
 subtest relationship_scope_handles_valid_state_and_rejects_stale_state => sub {

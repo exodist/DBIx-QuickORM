@@ -705,7 +705,7 @@ dead handle. The `DB` holds the dialect **class**; the Connection holds the
 | Identity | `dialect_name`, `dbi_driver`, `db_version` (and MySQL-branch `db_vendor`). |
 | DSN | `dsn`, database-name and socket field hooks. |
 | Quoting and binds | `identifier_quote_char`, `identifier_name_separator`, `quote_binary_data`. |
-| Feature flags | `supports_returning_insert`/`_update`/`_delete`, `supports_on_conflict`, `supports_writable_views`, `source_write_is_trigger_handled($source)`, `source_affected_count_trustworthy($source)`, `failed_call_ended_transaction_by_rollback(%params)`, `returning_reflects_write($source)`, `supports_type`, `supports_json_operation`, `cas_count_reliable`, `nested_txn_mode`, `default_dbi_attributes`, `datetime_formatter`, `async_supported`, `async_cancel_supported`. |
+| Feature flags | `supports_returning_insert`/`_update`/`_delete`, `supports_on_conflict`, `supports_writable_views`, `source_write_is_trigger_handled($source[, $operation])`, `source_affected_count_trustworthy($source[, $operation])`, `failed_call_ended_transaction_by_rollback(%params)`, `returning_reflects_write($source[, $operation])`, `supports_type`, `supports_json_operation`, `cas_count_reliable`, `nested_txn_mode`, `default_dbi_attributes`, `datetime_formatter`, `async_supported`, `async_cancel_supported`. |
 | JSON rendering | Bind, path, and containment expression builders (consumed by the Internal producer, §10.5). |
 | Upsert | Conflict-clause statement and the no-op assignment form. |
 | Transactions | `start_txn`, `commit_txn`, `rollback_txn`, `reconcile_ended_txn`, `create_savepoint`, `commit_savepoint`, `rollback_savepoint`, `in_txn`. |
@@ -729,14 +729,15 @@ on the view), or false (DuckDB, and the conservative base default). It reports
 only whether the flavor has any path; the database still decides each
 individual view (§7.2).
 
-`source_affected_count_trustworthy` is positive by default. PostgreSQL returns
-false for a visible view carrying an `INSTEAD OF` trigger: the trigger may
-change base rows and then return no row, making the statement report zero.
-PostgreSQL also returns false for views while its trigger catalog has not been
-read on the connection, since a catalog it has not read cannot prove the
-trigger is absent. That covers both a failed catalog query and a session whose
-search path resolves to no schemas, where there is nothing to query (the failed
-query warns once per connection; an empty search path is silent).
+`source_affected_count_trustworthy` is positive by default. For a requested
+operation, PostgreSQL returns false for a visible view carrying a matching
+`INSTEAD OF` trigger: the trigger may change base rows and then return no row,
+making the statement report zero. Omitting the operation asks about any write
+event. PostgreSQL also returns false for views while its trigger catalog has
+not been read on the connection, since a catalog it has not read cannot prove
+the trigger is absent. That covers both a failed catalog query and a session
+whose search path resolves to no schemas, where there is nothing to query (the
+failed query warns once per connection; an empty search path is silent).
 Trigger metadata follows PostgreSQL's search-path visibility, so a hidden
 same-named relation cannot grade the visible source, and trigger timing is
 decoded independently of DBD::Pg's boolean-string mode. The capability affects
@@ -1913,12 +1914,13 @@ exactly one row-data hashref. Each ordinary value is deflated once before
 lookup, then its frozen database representation becomes mandatory equality
 criteria separate from the selected producer's public query-expression
 grammar. A possible insert receives that same raw snapshot, including for
-mutable blessed typed carriers. Literal SQL values and keys naming
-database-generated columns are rejected because lookup and insert cannot give
-them the same meaning. Input keys canonicalize to ORM field names before
-insert-state validation; two spellings resolving to one field are rejected
-rather than collapsed by a producer. Argument and value-shape errors are
-rejected before opening a transaction or running a query.
+mutable blessed typed carriers. Literal SQL values, keys naming
+database-generated columns, and undefined identity values are rejected because
+lookup and insert cannot give them the same meaning. Input keys canonicalize
+to ORM field names before insert-state validation; two spellings resolving to
+one field are rejected rather than collapsed by a producer. Argument and
+value-shape errors are rejected before opening a transaction or running a
+query.
 
 The method rejects async, aside, forked, and `data_only` Handles before lookup
 (an execution-mode Handle may first convert with `sync()`). It runs the exact

@@ -941,6 +941,16 @@ subtest upsert_arms_and_precedence => sub {
     is($stateful_result->raw_field('value'), 'arm-2', 'lazy readback observes the conflict-winning value');
     ref_is($stateful_result->row_identity, $stateful->row_identity, 'the conflict result still reuses the cached Row identity');
 
+    my $fork_stateful = $stateful_h->insert({id => 36, name => 'fork-before', value => 'original'});
+    $Test::QORM::UpdateHooks::StatefulType::DEFLATIONS = 0;
+    my $fork_result   = $stateful_h->forked->upsert({id => 36, name => 'fork-after', value => 'fork-arm'});
+    my $fork_stored   = $fork_result->stored_data;
+    my $fork_database = $stateful_h->where({id => 36})->data_only->one->{value};
+    is($fork_database, 'fork-arm-2', 'a forked conflict arm stores its independently deflated value');
+    ok(!exists($fork_stored->{value}), 'fork completion relays differing upsert-arm provenance to the cached Row');
+    is($fork_result->raw_field('value'), 'fork-arm-2', 'forked lazy readback observes the conflict-winning value');
+    ref_is($fork_result->row_identity, $fork_stateful->row_identity, 'the forked conflict result reuses the cached Row identity');
+
     my $agreeing        = $stateful_h->insert({id => 35, name => 'agree-before', value => 'plain', stable => 'old'});
     my $agreeing_result = $stateful_h->upsert({id => 35, name => 'agree-after',  value => 'plain'});
     ref_is($agreeing_result->row_identity, $agreeing->row_identity, 'the agreeing upsert arms retain the cached Row identity');
@@ -1012,7 +1022,7 @@ subtest aside_touch_cas => sub {
     my $result = $con->handle($row)->aside->touch_cas(['status']);
     ok($result, 'aside touch_cas resolves as a win');
     is($row->field('status'), 'aside-touch-cas', 'aside touch_cas publishes its hook value on resolution');
-    is(db_status(45), 'aside-touch-cas', 'the aside touch_cas statement reached the database');
+    is(db_status(45),         'aside-touch-cas', 'the aside touch_cas statement reached the database');
 };
 
 subtest forked_row_update => sub {

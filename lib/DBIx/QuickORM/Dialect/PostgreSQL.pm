@@ -587,12 +587,13 @@ write event is handled that way.
 
 =item $bool = $dialect->source_affected_count_trustworthy($source[, $operation])
 
-False for a visible view with an C<INSTEAD OF> trigger, whose function may
-change base rows and return no row to PostgreSQL. Also false for any view while
-the trigger catalog has not been read on this connection - either the catalog
-query failed, or the search path resolves to no schemas so nothing was queried -
-because neither case can prove the trigger is absent. True for every other
-source.
+False for a visible view with an C<INSTEAD OF> trigger matching
+C<$operation>, whose function may change base rows and return no row to
+PostgreSQL. Omitting C<$operation> asks about any write event. Also false for
+any view while the trigger catalog has not been read on this connection -
+either the catalog query failed, or the search path resolves to no schemas so
+nothing was queried - because neither case can prove the trigger is absent.
+True for every other source.
 
 =back
 

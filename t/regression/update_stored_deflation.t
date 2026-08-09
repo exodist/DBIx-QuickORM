@@ -396,17 +396,28 @@ subtest unmarked_custom_writes_are_not_raw_observations => sub {
     is($handle->where({track_id => 2})->data_only->one->{rating}, 80, 'the custom insert stored its deflated value');
     is($inserted->raw_field('rating'),                            80, 'lazy readback restores the custom insert value');
 
+    my @updates;
+    $con->add_query_hook(
+        sub {
+            my $event = shift;
+            push @updates => $event->{statement} if $event->{statement} =~ m{\AUPDATE}i;
+        },
+    );
     like(
         dies { $con->handle($row)->sql_builder($builder)->update({track_id => 3}) },
         qr/primary-key.*assignment provenance/,
         'an unmarked custom update cannot relocate Row identity from application input',
     );
+    is(\@updates, [], 'the rejected unmarked primary-key update sends no UPDATE');
+
+    @updates = ();
     like(
         dies { $con->handle($row)->sql_builder($builder)->cas({rating => 7}, {track_id => 3}) },
         qr/primary-key.*assignment provenance/,
         'an unmarked custom CAS cannot relocate Row identity from application input',
     );
-    ok($handle->by_id(1), 'rejected unmarked primary-key writes execute no SQL');
+    is(\@updates, [], 'the rejected unmarked primary-key CAS sends no UPDATE');
+    ok($handle->by_id(1), 'the rejected unmarked primary-key writes leave the Row at its original identity');
 
     my $untrusted = $con->handle('untrusted_identity')->sql_builder($builder);
     like(
