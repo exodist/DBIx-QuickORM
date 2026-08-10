@@ -272,12 +272,29 @@ queries). See L<DBIx::QuickORM::Iterator> for details.
 
     my $row = $con->handle('people')->insert({name => 'Bob', surname => 'smith'});
 
-C<insert> returns a row object. By default only the primary key is read back
-from the database after the insert; the rest of the row reflects the values
-you supplied. If triggers or column defaults might change the stored data, use
-C<insert_and_refresh> (or turn on C<auto_refresh>) to re-read the full row:
+C<insert> returns a row object. By default QuickORM obtains its primary-key
+identity and publishes non-key values only when the SQL producer proves the
+exact assignment or the database returns a trusted observation. Values that
+may be filled, mutated, computed, conflict-only, or otherwise unproven remain
+absent until read. On a source with a primary key, use C<insert_and_refresh>
+(or turn on C<auto_refresh>) to re-read every source field immediately:
 
     my $row = $con->handle('people')->insert_and_refresh({name => 'Bob'});
+
+A primary-key-free source returns a detached snapshot and cannot use either
+refresh path to recover absent database-computed values; query it separately.
+
+A literal SQL primary-key value is accepted only when that exact insert or
+upsert path obtains the computed key from trusted C<RETURNING> and can publish
+the Row under its real identity. Other insert/upsert paths reject it before
+executing SQL.
+
+Do not use triggers or other database machinery that rewrite a primary key
+after an insert, upsert, or update unless the exact write path returns the final
+key through trusted C<RETURNING>. QuickORM does not perform a defensive lookup
+after every write. An unsupported rewrite can leave the returned Row associated
+with the old key until a later refresh finds that identity missing and
+invalidates the Row.
 
 =head2 Upsert
 
@@ -286,6 +303,49 @@ in a single statement (the exact SQL depends on the dialect). C<upsert_and_refre
 adds the post-write refresh.
 
     my $row = $con->handle('people')->upsert({id => 1, name => 'Bob'});
+
+Update hooks are prepared before the database chooses the insert or conflict
+arm, so a callback may run even when its result is unused. QuickORM distrusts
+unobserved stored values for conflict-only hook fields, but preserves an
+existing same-field pending proposal on a cached Row. The portable completion
+path cannot identify the winning arm, and pending user intent takes precedence
+over guessing that the conflict assignment executed.
+
+=head2 Find or insert
+
+C<find_or_insert> first looks for a Row matching all supplied values and
+inserts from those same values only when nothing matches. It is available on a
+Handle or through the Connection convenience method:
+
+    my $row = $con->handle('people')->find_or_insert({email => $email});
+    my $same = $con->find_or_insert(people => {email => $email});
+
+The method accepts exactly one row-data hashref. Supplied values are exact
+typed equalities, not query-expression grammar, so a hashref or arrayref may be
+ordinary typed column data. Literal SQL values, keys naming database-generated
+columns, and undefined identity values are rejected because they cannot
+describe the same value during both lookup and insert. These errors are
+reported before a transaction opens or a query runs. A physical database field
+name is canonicalized to its ORM name, but supplying both spellings for one
+field is an error.
+
+Each value is deflated once and its database representation is frozen before
+lookup. The lookup and possible insert therefore use the same raw snapshot even
+if a mutable typed value changes during a query hook. Both operations share one
+managed transaction. Inside an
+existing transaction QuickORM uses the dialect's normal nested managed
+boundary: a savepoint where supported, a joined logical child where required,
+or rejection before SQL when nesting is unsupported. The method is
+synchronous, always returns a Row, and rejects async, aside, forked, and
+C<data_only> Handles before querying; call C<sync> on an execution-mode Handle
+first. It also rejects source, query, or relationship state that could not be
+applied to both the lookup and a possible insert, instead of accepting a hit
+but failing a miss.
+
+The transaction narrows the find-then-insert race but cannot serialize every
+database session. Put a unique constraint on the values that must identify one
+row. If another writer inserts first, that constraint rejects the losing
+insert and its database error is propagated without a silent retry.
 
 =head2 Update
 
@@ -296,15 +356,57 @@ clause:
     $con->handle('people')->where({surname => 'smith'})->update({active => 0});
 
 Passing a row object instead writes that row's pending changes. C<update>
-cannot be combined with C<limit> or C<order_by>.
+cannot be combined with C<limit> or C<order_by>. A literal SQL primary-key
+change is accepted only by a synchronous Row-bound update with trusted
+C<RETURNING>; bulk, deferred, and untrusted update paths reject one before SQL.
+
+A Column declared with C<on_update> supplies a value unless that field is
+already part of the write: the caller's changes, or the pending data of the Row
+the write is bound to. A bulk update has no single Row to consult, so its hook
+value is written to every matched row and clears those rows' pending proposals
+for that field. The same generators participate in C<cas> SET
+values and only the conflict-update arm of C<upsert>. They run while the
+statement is prepared: a losing CAS or insert-winning upsert can discard the
+generated value, so callback side effects do not prove that an update occurred.
+Use C<touch_on_update> in a Column declaration for database-clock timestamp
+sugar. Hooks augment real changes; an empty C<update({})> remains invalid.
+
+Use C<touch> when update hooks are intentionally the whole write:
+
+    $row->touch;
+    $con->handle('people')->where({active => 1})->touch;
+
+A Row touch also writes any existing pending changes. A Handle bound to that
+Row does the same. C<touch> accepts no arguments and croaks before SQL if
+pending data and hooks together produce no values. No-argument Row C<update>
+writes pending changes but croaks when none exist; C<save> remains the harmless
+no-op form when there is nothing pending.
 
 =head2 Compare and set
 
 C<cas> updates a single row only while a set of guard values still match, so
 two writers cannot overwrite each other unnoticed. It runs one
 C<UPDATE ... SET ... WHERE primary_key AND guard> statement and returns a
-L<DBIx::QuickORM::CAS::Result> that is true only when a row was updated; a
-failed guard is a normal C<lost> result, not an exception.
+L<DBIx::QuickORM::CAS::Result> that is true only when a row was updated. A
+literal SQL primary-key change is rejected before SQL because CAS must reserve
+the statement result for affected-row detection and cannot observe the new key.
+A failed guard is a normal C<lost> result, not an exception.
+
+Use C<touch_cas> when pending Row data and update hooks should supply the
+assignments:
+
+    $row->field(version => $row->field('version') + 1);
+    my $result = $row->touch_cas('version');
+
+    my $result = $con->handle('counters')
+        ->where({version => $old_version})
+        ->touch_cas($row);
+
+On a Row or Row-bound Handle, the one argument is the ordinary CAS guard. On a
+where-bound Handle, it is the Row. Pending fields suppress same-field hooks;
+the final pending-plus-hook assignments determine whether the guard advances.
+The call croaks before SQL when no assignment results. C<cas($input, {})>
+remains an error, so an accidental empty hash cannot become a CAS touch.
 
 The simplest form is on a row: guard on the fields you read, then write only if
 they have not changed since.

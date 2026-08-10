@@ -23,7 +23,7 @@ use Object::HashBase qw{
     <created
     <compiled
     <is_temp
-    <no_volatile
+    <mutates_on_write
     <has_triggers
     <links
     <indexes
@@ -99,6 +99,13 @@ Trace string for where the table was compiled.
 
 True if the table is temporary.
 
+=item mutates_on_write
+
+True when submitted or previously stored non-primary-key values cannot be
+trusted after a write. Generated columns and detected insert/update triggers
+set this automatically; an explicit true or false value overrides derived
+metadata.
+
 =item links
 
 Arrayref of L<DBIx::QuickORM::Link> objects connecting this table to others.
@@ -163,18 +170,15 @@ sub column_names { sort keys %{$_[0]->{+COLUMNS}} }
 
 =pod
 
-=item $bool = $table->has_volatile_columns
-
-True when any column on the table is volatile (see the C<volatile> column
-marker). Used to identify tables whose written values may need re-reading.
-
 =item $bool = $table->has_triggers
 
 True when the table has an insert or update trigger (set during introspection).
-Used to decide whether a write's C<RETURNING> clause can be trusted to reflect
-the final stored row: it cannot when a trigger may change a row after the
-statement, so such a table reads its written row back with a follow-up fetch
-instead (see L<DBIx::QuickORM::Dialect/returning_reflects_write>).
+Detected triggers default C<mutates_on_write> true. That Table-level setting,
+including an explicit false override, decides whether an ordinary trigger's
+C<RETURNING> row can be trusted to reflect final stored values. An C<INSTEAD
+OF> trigger remains trigger-handled and untrusted because its C<RETURNING>
+result describes a pseudo-row (see
+L<DBIx::QuickORM::Dialect/returning_reflects_write>).
 
 =item $table->mark_has_triggers
 
@@ -182,15 +186,12 @@ Flag the table as having triggers. Used by schema introspection.
 
 =cut
 
-sub has_volatile_columns {
+sub mark_has_triggers {
     my $self = shift;
-    for my $col ($self->columns) {
-        return 1 if $col->can('volatile') && $col->volatile;
-    }
-    return 0;
+    $self->{+HAS_TRIGGERS} = 1;
+    $self->{+MUTATES_ON_WRITE} //= 1;
+    return;
 }
-
-sub mark_has_triggers { $_[0]->{+HAS_TRIGGERS} = 1 }
 
 =pod
 
@@ -315,6 +316,9 @@ sub init {
             croak "Column '$cname' has database name '$db', which is also the ORM name of another column${debug}";
         }
     }
+
+    $self->{+MUTATES_ON_WRITE} //= 1
+        if grep { $_->generated } values %$cols;
 
     if (my $pk = $self->{+PRIMARY_KEY}) {
         croak "The 'primary_key' attribute must be an arrayref of column names${debug}" unless ref($pk) eq 'ARRAY';

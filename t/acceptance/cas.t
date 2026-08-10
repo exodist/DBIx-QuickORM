@@ -1,4 +1,4 @@
-# Test origin: human
+# Test origin: mixed
 use Test2::V0 -target => 'DBIx::QuickORM', '!meta', '!pass';
 use DBIx::QuickORM;
 use Time::HiRes();
@@ -79,7 +79,7 @@ do_for_all_dbs {
         my $res = $row->cas([qw/revision/], {revision => 4, name => 'wrapped'});
         ok($res, "row->cas with field list wins");
         is($row->field('name'),     'wrapped', "row updated");
-        is($row->field('revision'), 4,         "the changed volatile guard lazily fetches before it is reused");
+        is($row->field('revision'), 4,         'the changed guard is available before it is reused');
 
         ok($row->cas('revision',      {revision => 5, name => 'wrap2'}), "row->cas with single field wins");
         ok($row->cas({revision => 5}, {revision => 6, name => 'wrap3'}), "row->cas with where hashref wins");
@@ -137,7 +137,7 @@ do_for_all_dbs {
         like($same_where->[0], qr/do not advance any guard column/, "warns when a hashref guard is set to its own value");
 
         # Advancing the guard column is correct usage: no warning.
-        is($row->field('revision'), 1, "the changed volatile guard lazily fetches before it is reused");
+        is($row->field('revision'), 1, 'the current guard is available before it is reused');
         my $clean = warnings { $h->row($row)->cas([qw/revision/], {revision => 2, name => 'changed2'}) };
         is(@$clean, 0, "no warning when the guard column advances");
     };
@@ -177,6 +177,7 @@ do_for_all_dbs {
         ok(!$lose, "async cas lost");
         is($lose->count,        0,        "async loss count 0");
         is($row->field('name'), 'async2', "row unchanged after async loss");
+
         }
         if $h->dialect->async_supported;
 
@@ -189,6 +190,30 @@ do_for_all_dbs {
         like(dies { $h->cas([qw/revision/], {revision => 2}) },                          qr/needs a handle with a row or a where/, "bare handle croaks");
         like(dies { $h->row($row)->cas([qw/nope/], {nope => 2}) },                       qr/not a field/,                          "unknown guard field croaks");
     };
+
+# Test origin: AI
+    subtest deferred_touch_cas_completion => sub {
+        my $touch = $h->insert({name => 'async-touch', revision => 1});
+        $touch->field(revision => 2);
+        my $touch_result = $h->row($touch)->async->touch_cas([qw/revision/]);
+        ok($touch_result, 'async touch_cas writes pending data');
+        is($touch->field('revision'), 2, 'async touch_cas publishes the pending assignment');
+
+        my $aside_ordinary = $h->insert({name => 'aside-cas', revision => 1});
+        my $aside_cas      = $h->row($aside_ordinary)->aside->cas([qw/revision/], {revision => 2});
+        wait_ready($aside_cas);
+        is($aside_ordinary->field('revision'), 1, 'aside cas readiness does not publish before resolution');
+        is($aside_cas->count,                  1, 'ordinary aside cas resolves after readiness polling');
+        is($aside_ordinary->field('revision'), 2, 'ordinary aside cas publishes its assignment');
+
+        my $aside = $h->insert({name => 'aside-touch', revision => 1});
+        $aside->field(revision => 2);
+        my $aside_result = $h->row($aside)->aside->touch_cas([qw/revision/]);
+        wait_ready($aside_result);
+        is($aside_result->count,      1, 'aside touch_cas resolves after readiness polling');
+        is($aside->field('revision'), 2, 'aside touch_cas publishes the pending assignment');
+        }
+        if $h->dialect->async_supported;
 };
 
 done_testing;

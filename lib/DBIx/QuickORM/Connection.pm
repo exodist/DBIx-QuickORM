@@ -538,11 +538,6 @@ aside and fork queries use separate private paths which retain those hooks.
 Before return, a hook-free dialect clone verifies or selects the asserted real
 database exactly as it does for Connection-owned handles.
 
-=item @names = $con->volatile_free_tables
-
-The sorted names of tables that have no volatile columns -- the tables whose
-written values can be trusted without a re-read. Delegates to the schema.
-
 =cut
 
 sub db                 { $_[0]->{+ORM}->db }
@@ -572,10 +567,6 @@ sub aside_dbh {
 
     return $dbh;
 }
-
-# The sorted names of tables that have no volatile columns (see the volatile
-# column marker) -- the tables whose written values can be trusted as-is.
-sub volatile_free_tables { $_[0]->{+SCHEMA}->volatile_free_tables }
 
 ########################
 # }}} SIMPLE ACCESSORS #
@@ -1471,7 +1462,7 @@ See the methods in L<DBIx::QuickORM::Handle> for more info.
 
 =item $h = $con->update_or_insert(@handle_constructor_args, $method_arg)
 
-=item $h = $con->find_or_insert(@handle_constructor_args, $method_arg)
+=item $row = $con->find_or_insert(@handle_constructor_args, $method_arg)
 
 These are convenience methods that simply proxy to handle objects:
 
@@ -1501,13 +1492,7 @@ sub update  { my $self = shift; my $arg = pop; $self->_call_handle(update  => [@
 
 sub update_or_insert { my $self = shift; my $arg = pop; $self->_call_handle(upsert => [@_], [$arg]) }
 
-sub find_or_insert {
-    my $self = shift;
-    my $arg  = pop;
-    my $h    = $self->_new_handle(@_);
-    my $row  = $h->one($arg) // $h->insert($arg);
-    return $row;
-}
+sub find_or_insert { my $self = shift; my $arg = pop; $self->_call_handle(find_or_insert => [@_], [$arg]) }
 
 =pod
 
@@ -2580,7 +2565,7 @@ sub _query_bind_values {
     my $self = shift;
     my ($sql) = @_;
     my @binds;
-    for my $bind (@{$sql->{bind} // []}) {
+    for my $bind (sort { $a->{param} <=> $b->{param} } @{$sql->{bind} // []}) {
         my $value =
             exists($bind->{sent_value})
             ? $bind->{sent_value}
@@ -2933,22 +2918,7 @@ sub _schema_introspection_params {
     my $autofill = $orm->autofill
         or croak 'Schema introspection requires an autofilled ORM';
 
-    my %no_volatile;
-    if (my $configured = $autofill->no_volatile) {
-        if (ref($configured) eq 'ARRAY') { $no_volatile{$_} = 1 for @$configured }
-        else                             { $no_volatile{'*'} = 1 }
-    }
-    if (my $declared = $orm->schema) {
-        for my $declaration ($declared->_table_declarations) {
-            my ($name, $table) = @$declaration;
-            next unless $table->can('no_volatile') && $table->no_volatile;
-            $no_volatile{$_} = 1 for $name, $table->name, $table->db_name;
-        }
-    }
-    return (
-        autofill    => $autofill,
-        no_volatile => \%no_volatile,
-    );
+    return (autofill => $autofill);
 }
 
 sub _table_result_by_db_name {

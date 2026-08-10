@@ -60,6 +60,36 @@ subtest sqlabstract_analysis => sub {
     );
 };
 
+subtest analyzed_guard_observation_preserves_sql_shape => sub {
+    my $builder = $con->default_sql_builder;
+    my $where   = {
+        revision => 1,
+        -and     => [{note => {'=' => 'one'}}],
+    };
+    my $original = {%$where, -and => [{%{$where->{'-and'}->[0]}}]};
+    my $sql      = $builder->qorm_update(
+        source                   => $h->source,
+        update                   => {note => 'changed'},
+        where                    => $where,
+        _qorm_guard_observations => {
+            note     => {value => 'one', representation => 'ordinary'},
+            revision => {value => 1,     representation => 'ordinary'},
+        },
+    );
+
+    is($where, $original, 'guard-observation marking does not mutate the caller condition');
+    is(
+        scalar(grep { $_->{guard_observation} } @{$sql->{bind}}),
+        2,
+        'each necessarily-true equality bind carries exact observation provenance',
+    );
+    is(
+        scalar(() = $sql->{statement} =~ m/\?/g),
+        3,
+        'observation metadata does not duplicate guard predicates or placeholders',
+    );
+};
+
 subtest mandatory_identity_stays_outside_guard_or => sub {
     my $criteria = DBIx::QuickORM::SQLBuilder::Criteria->from_hash(
         {id => 1},

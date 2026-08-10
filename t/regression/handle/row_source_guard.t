@@ -56,6 +56,14 @@ subtest row_connection_must_match_handle_connection => sub {
         qr/The row is bound to a different connection than this handle/,
         "one() rejects a row from another connection",
     );
+
+    my $foreign = $other->handle($users->source)->by_id(1);
+    like(
+        dies { $users->where({id => 1})->cas($foreign, {name => 'wrong'}) },
+        qr/The row is bound to a different connection than this handle/,
+        "where-bound cas() rejects a foreign-connection Row even when the source object is shared",
+    );
+    is($users->where({id => 1})->data_only->one->{name}, 'alice', "the rejected CAS executed no SQL");
 };
 
 subtest matching_row_is_still_accepted => sub {
@@ -90,7 +98,7 @@ subtest display_names_do_not_authorize_source_identity => sub {
     );
     like(
         dies { $con->handle($distinct)->where({id => 1})->cas($user, {name => 'changed'}) },
-        qr/cas\(\) row is from a different source than the handle/,
+        qr/distinct source objects both named 'users'/,
         'CAS Row input requires exact source identity',
     );
 };

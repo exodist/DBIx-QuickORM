@@ -59,6 +59,19 @@ use DBIx::QuickORM::STH::Async;
     sub new { bless {value => $_[1], used => 0}, $_[0] }
 }
 
+{
+
+    package Local::ReverseBindOrder;
+    use parent 'DBIx::QuickORM::SQLBuilder::SQLAbstractPlus';
+
+    sub qorm_update {
+        my $self     = shift;
+        my $envelope = $self->SUPER::qorm_update(@_);
+        @{$envelope->{bind}} = reverse @{$envelope->{bind}};
+        return $envelope;
+    }
+}
+
 my $dir       = tempdir(CLEANUP => 1);
 my $file      = "$dir/hooks.sqlite";
 my $dsn       = "dbi:SQLite:dbname=$file";
@@ -441,6 +454,24 @@ sub observation_orm {
         @hooks ? (on_query => [@hooks]) : (),
     );
 }
+
+subtest query_bind_observations_follow_parameter_order => sub {
+    my @events;
+    my $con     = observation_orm(sub { push @events => $_[0] })->connection;
+    my $builder = Local::ReverseBindOrder->new;
+
+    $con->handle('items')->sql_builder($builder)->where({id => 1})->update({name => 'sync-bind-order'});
+    is(scalar(@events),     1,                      'the synchronous update emits one query event');
+    is($events[0]->{binds}, ['sync-bind-order', 1], 'synchronous observations follow SQL placeholder order');
+
+    @events = ();
+    my $sth = $con->handle('items')->sql_builder($builder)->where({id => 1})->forked->update({name => 'one'});
+    $sth->result;
+    is(scalar(@events),     1,          'the collected forked update emits one parent event');
+    is($events[0]->{binds}, ['one', 1], 'fork-relayed observations retain SQL placeholder order');
+
+    $con->disconnect;
+};
 
 subtest unstringifiable_observer_failure => sub {
     my @order;

@@ -39,7 +39,7 @@ DBIx::QuickORM::Row - A single row of data backed by a source and connection.
 
 The concrete row class. It consumes L<DBIx::QuickORM::Role::Row>, which
 supplies the higher-level operations (insert / save, primary-key helpers,
-link traversal); this class supplies the low-level state and field
+touch, link traversal); this class supplies the low-level state and field
 accessors that role builds on.
 
 Managed Rows are public facades over canonical RowIdentity cells whose mutable
@@ -309,6 +309,10 @@ explicit overwrite of a conflicting value. If a B<different> field is still
 desynced the save will croak; resolving the full conflict (via C<discard>,
 C<force_sync>, or updating every desynced field) is required first.
 
+With no arguments, C<update> writes existing pending changes and croaks when
+there are none. An explicitly empty hashref is also invalid. Use C<touch> for
+an intentional hook-driven update.
+
 =item $row->delete
 
 Delete the row from the database (requires a stored row with a primary
@@ -329,6 +333,18 @@ example:
 
 See the C<cas> method in L<DBIx::QuickORM::Handle> for the full description.
 
+=item $result = $row->touch_cas($input)
+
+Compare-and-set using this Row's pending values plus eligible update hooks as
+the assignments. C<$input> has the same guard forms as C<cas>. Exactly one
+guard argument is required; use ordinary C<cas> when supplying an explicit
+changes hashref.
+
+A Row class accessor named C<touch_cas> masks this native method. Prefer an
+C<autoname> alias for a same-named field or relationship accessor. If the
+accessor must keep its name, call the native operation as
+C<< $row->DBIx::QuickORM::Row::touch_cas($input) >>.
+
 =back
 
 =cut
@@ -343,12 +359,7 @@ sub force_sync {
 # Fetch new data from the db
 sub refresh {
     my $self = shift;
-
-    my $row = $self->_stored_handle->one;
-    return $row if $row;
-
-    $self->connection->_row_invalidate(source => $self->source, row => $self, reason => "row no longer exists in the database");
-    croak "Cannot refresh: this row no longer exists in the database";
+    return $self->_refresh;
 }
 
 sub invalidate {
@@ -381,12 +392,36 @@ sub cas {
     $self->_assert_mutable;
     $self->check_pk;
     $self->_cas_state;
-    return $self->connection->_new_handle($self->source)->_cas_for_row($self, $input, $changes);
+    return $self->connection->_new_handle($self->source)->_cas_for_row(
+        intent  => 'cas',
+        row     => $self,
+        input   => $input,
+        changes => $changes,
+    );
+}
+
+sub touch_cas {
+    my $self = shift;
+    croak "touch_cas() requires exactly one guard input" unless @_ == 1;
+    $self->_assert_mutable;
+    $self->check_pk;
+    $self->_cas_state;
+    return $self->connection->_new_handle($self->source)->_cas_for_row(
+        intent => 'touch_cas',
+        row    => $self,
+        input  => $_[0],
+    );
 }
 
 sub update {
     my $self = shift;
     $self->_assert_mutable;
+
+    unless (@_) {
+        croak "Changes may not be empty" unless $self->has_pending;
+        $self->save;
+        return $self;
+    }
 
     my $changes;
     if (@_ == 1) {
@@ -396,11 +431,21 @@ sub update {
         $changes = {@_};
     }
 
+    croak "Changes must be a hashref or key/value list" unless ref($changes) eq 'HASH';
+    croak "Changes may not be empty"                    unless keys %$changes;
+
     $self->check_pk;
 
     my $source = $self->source;
-    for my $field (keys %$changes) {
-        croak "This row does not have a '$field' field" unless $source->has_field($field);
+    my %canonical_fields;
+    for my $name (sort keys %$changes) {
+        croak "This row does not have a '$name' field" unless $source->has_field($name);
+        my $field = $source->field_orm_name($name);
+        if (exists $canonical_fields{$field}) {
+            croak "update() names field '$field' twice, as '$canonical_fields{$field}' and as '$name'";
+        }
+        $canonical_fields{$field} = $name;
+
         croak "Cannot set field '$field': it is a database-generated column"
             if $source->field_is_generated($field);
     }
@@ -414,7 +459,7 @@ sub update {
     if ($self->track_desync) {
         if (my $desync = $self->_state_data->{+DESYNC}) {
             my %remaining = %$desync;
-            delete $remaining{$_} for keys %$changes;
+            delete $remaining{$_} for keys %canonical_fields;
             croak <<"    EOT" if keys %remaining;
 
 This row is out of sync, this means it was refreshed while it had pending
@@ -624,6 +669,12 @@ Assert the row is mutable and current, has a primary key, and is stored, then
 return a handle bound to it. Shared preamble for C<refresh> / C<delete> /
 C<cas>.
 
+=item $row = $row->_refresh($fields)
+
+Refresh through the ordinary stored-Row path, optionally replacing the
+selection with an internal arrayref of fields. Explicit insert/upsert refresh
+uses the complete source field list even when normal reads omit columns.
+
 =item $state = $row->_state(%params)
 
 =item $data = $row->_state_data(%params)
@@ -679,7 +730,11 @@ pending inflated values are disposable caches.
 Resolve an automatic assignment to C<raw> or C<inflated>, or return an
 explicit requested representation unchanged.
 
-=item $data = $row->_pending_write_data
+=item $data = $row->_pending_write_data($state)
+
+Return pending values in write form, optionally from an already-selected
+RowState. Supplying the state lets CAS preserve its closest-materialized-state
+rule without creating a newer transaction frame.
 
 Return pending data in the shape consumed by the SQL layer. Raw values are
 wrapped in L<DBIx::QuickORM::Type::Raw> so the SQL bind path does not deflate them a
@@ -762,6 +817,19 @@ sub _stored_handle {
     return $self->connection->_new_handle($self);
 }
 
+sub _refresh {
+    my $self = shift;
+    my ($fields) = @_;
+
+    my $handle = $self->_stored_handle;
+    $handle = $handle->fields($fields) if $fields;
+    my $row = $handle->one;
+    return $row if $row;
+
+    $self->connection->_row_invalidate(source => $self->source, row => $self, reason => "row no longer exists in the database");
+    croak "Cannot refresh: this row no longer exists in the database";
+}
+
 sub _check_stale {
     my $self = shift;
     $self->_state;
@@ -777,6 +845,11 @@ sub _field {
     croak "Must specify a field name" unless defined $field && length $field;
 
     croak "This row does not have a '$field' field" unless $self->has_field($field);
+
+    # has_field accepts either spelling, so both must resolve to the same slot.
+    # Canonicalizing here rather than after staging keeps a read through a
+    # physical database name from missing its own pending value.
+    $field = $self->source->field_orm_name($field);
 
     my $row_data = $self->_state_data;
 
@@ -860,13 +933,21 @@ sub _stage_fields {
 
     my $source = $self->source;
     my (%raw, %inflated, %literal);
+    my %spelling;
 
-    for my $field (keys %$changes) {
-        croak "This row does not have a '$field' field" unless $source->has_field($field);
+    for my $name (sort keys %$changes) {
+        croak "This row does not have a '$name' field" unless $source->has_field($name);
+        my $field = $source->field_orm_name($name);
+        if (exists $spelling{$field}) {
+            my $prior = $spelling{$field};
+            croak "Row setter names field '$field' twice, as '$prior' and as '$name'";
+        }
+        $spelling{$field} = $name;
+
         croak "Cannot set field '$field': it is a database-generated column"
             if $source->field_is_generated($field);
 
-        my $value = $changes->{$field};
+        my $value = $changes->{$name};
         my $value_kind =
             !defined($value) && $kind ne 'literal'
             ? 'raw'
@@ -928,8 +1009,9 @@ sub _value_kind {
 
 sub _pending_write_data {
     my $self = shift;
-    my $data = $self->_state_data;
-    my %out  = %{$data->{+PENDING_LITERAL} // {}};
+    my ($data) = @_;
+    $data //= $self->_state_data;
+    my %out = %{$data->{+PENDING_LITERAL} // {}};
 
     # The idempotent constructor: an already-wrapped value must not gain a
     # second wrapper, which would survive one deflation and reach the

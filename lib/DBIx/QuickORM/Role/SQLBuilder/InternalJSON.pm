@@ -88,7 +88,7 @@ around _format_insert_and_update_data => sub {
     for my $field (keys %$data) {
         my $value = $data->{$field};
         if (ref($value) eq 'HASH' && keys(%$value) == 1 && exists($value->{'-json'})) {
-            $json{$field} = {-json => $value->{'-json'}};
+            $json{$field} = $self->_qorm_expand_json($field, $value->{'-json'}, 1);
         }
         else {
             $ordinary{$field} = $value;
@@ -165,11 +165,14 @@ Apply the same translation to JSON nodes used as select expressions.
 
 sub _qorm_expand_json {
     my $self = shift;
-    my (undef, $value) = @_;
+    my ($field, $value, $write_assignment) = @_;
+    $field = $DBIx::QuickORM::SQLBuilder::Internal::Engine::Cur_Col_Meta
+        unless $write_assignment;
     return {
         -qorm_json => [
-            $DBIx::QuickORM::SQLBuilder::Internal::Engine::Cur_Col_Meta,
+            $field,
             $value,
+            $write_assignment ? 1 : 0,
         ],
     };
 }
@@ -233,7 +236,7 @@ sub _qorm_expand_json_document {
 sub _qorm_render_json {
     my $self = shift;
     my (undef, $args) = @_;
-    my ($field, $value) = @$args;
+    my ($field, $value, $write_assignment) = @$args;
     my $dialect = $self->_qorm_require_dialect('JSON values');
     croak "Dialect '" . $dialect->dialect_name . "' does not support JSON values"
         unless $dialect->supports_json_operation('values');
@@ -243,9 +246,10 @@ sub _qorm_render_json {
         ? DBIx::QuickORM::Type::JSON->qorm_deflate(value => $value)
         : DBIx::QuickORM::Type::JSON->CJSON->encode(undef);
     my $bind = DBIx::QuickORM::SQLBuilder::Internal::SemanticBind->new(
-        value        => $encoded,
-        type         => 'raw',
-        tracks_field => 1,
+        value            => $encoded,
+        type             => 'raw',
+        tracks_field     => 1,
+        write_assignment => $write_assignment ? 1 : 0,
     );
     return [
         $dialect->json_bind_expression('?'),

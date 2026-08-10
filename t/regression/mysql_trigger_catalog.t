@@ -68,7 +68,7 @@ for my $round (1 .. 3) {
 is(scalar(@{$rounds[0]}), 1, "the failure warns exactly once");
 like($rounds[0]->[0], qr/Could not read the trigger catalog for database 'testdb'/, "the warning names the database");
 like($rounds[0]->[0], qr/mysql\.event/,                                             "and carries the driver's own failure");
-like($rounds[0]->[0], qr/volatile/,                                                 "and says what the caller loses");
+like($rounds[0]->[0], qr/write mutation/,                                           "and says what the caller loses");
 
 is(scalar(@{$rounds[1]}), 0, "a later build after a cache clear does not warn again");
 is(scalar(@{$rounds[2]}), 0, "nor any build after that");

@@ -203,30 +203,6 @@ subtest reconnect_retires_by_schema_key => sub {
     ok(!$after->retired_reason, 'the reloaded source is live');
 };
 
-subtest volatile_free_tables_reports_schema_keys => sub {
-    # The tags table has a TEXT primary key, so nothing about it is volatile.
-    my $declared = DBIx::QuickORM::Schema->new(
-        tables => {
-            zeroish => DBIx::QuickORM::Schema::Table->new(
-                name    => 'internal_tags',
-                db_name => 'tags',
-            ),
-        },
-    );
-    my $con = DBIx::QuickORM::ORM->new(
-        db          => new_db(),
-        schema      => $declared,
-        autofill    => DBIx::QuickORM::Schema::Autofill->new,
-        only_tables => ['zeroish'],
-    )->connection;
-    my $schema = $con->schema;
-
-    my @names = $schema->volatile_free_tables;
-    ok((grep { $_ eq 'zeroish' } @names),                    'volatile_free_tables reports the authoritative Schema key');
-    ok(!(grep { $_ eq 'internal_tags' } @names),             'volatile_free_tables does not report the Table name');
-    ok((grep { $schema->maybe_table($_) } @names) == @names, 'every reported name feeds back into Schema lookup');
-};
-
 subtest falsey_keys_work_in_links => sub {
     ok(
         lives {

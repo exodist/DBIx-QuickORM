@@ -92,6 +92,11 @@ subtest construction_and_binds => sub {
     );
     is($envelope->{bind}->[0]->{type}, 'field',   'a field bind retains affinity');
     is($envelope->{bind}->[1]->{type}, 'untyped', 'a plain bind remains untyped');
+    is(
+        scalar(grep { exists $_->{write_assignment} } @{$envelope->{bind}}),
+        0,
+        'expression and predicate binds do not claim complete write-assignment provenance',
+    );
 };
 
 subtest handle_and_row_writes => sub {

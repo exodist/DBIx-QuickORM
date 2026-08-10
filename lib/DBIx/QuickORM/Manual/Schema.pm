@@ -179,6 +179,19 @@ naming).
         };
     };
 
+C<autorow> reserves C<P> and C<RAW>, but it does not reserve lowercase native
+Row method names. A field or relationship named C<touch> or C<touch_cas> is
+therefore legal but can produce a confusing interface. Normally the inherited
+method prevents a default same-named accessor from being generated; read such
+a field explicitly with C<< $row->field('touch') >> or give the field or
+relationship accessor an C<autoname> alias. If a Row class supplies an
+accessor with one of these names, it masks the native operation under ordinary
+method dispatch. The native methods remain available with fully qualified
+calls:
+
+    $row->DBIx::QuickORM::Row::touch();
+    my $result = $row->DBIx::QuickORM::Row::touch_cas('version');
+
 =head2 RESTRICT INITIAL INTROSPECTION
 
 An autofilled ORM normally introspects every visible relation. A focused
@@ -237,6 +250,51 @@ after schema changes and use distinct names for temporary relations. See
 L<DBIx::QuickORM::Manual::Connections> for lifecycle, transaction, and
 reconnect rules.
 
+=head1 TABLE METADATA, ROW CLASSES, AND ROWS
+
+A L<DBIx::QuickORM::Schema::Table> object describes a relation: its database
+name, columns, keys, links, and Row-class configuration. It is metadata and is
+also a query source; it is not a Row instance or a Row class. A Row instance is
+one fetched, inserted, or proposed record whose values and transaction state
+are managed by L<DBIx::QuickORM::Row>.
+
+A Row class controls the methods available on those instances. An inline
+C<table> declaration can select one with C<row_class>. A schema-level
+C<row_class> supplies the default for tables that do not select one. The
+C<autorow> facility chooses or creates a separate class per introspected table
+and installs generated field and relationship accessors into it.
+
+A standalone table declaration is the one form where the declaration package
+is also the selected Row base class. Its C<row_class> setting therefore chooses
+that package's base class rather than replacing the declaration package in the
+Row-class hierarchy. The package gains C<qorm_table> for retrieving a clone of
+its Table metadata. Without configured Row plugins or an exact C<rows_as>
+selection, objects returned for the table may be blessed into that package
+itself.
+
+The effective Row base class for Rows returned by a Handle is selected in this
+order:
+
+=over 4
+
+=item 1. The Handle's explicit C<rows_as> selection
+
+=item 2. The Table's C<row_class>
+
+=item 3. The Schema's C<row_class>
+
+=item 4. L<DBIx::QuickORM::Row>
+
+=back
+
+Configured Row plugins compose a generated subclass over that selected base.
+An exact C<rows_as> selection wins outright: configured Row plugins do not
+compose over it. A Handle already bound to a Row retains that Row facade's
+class.
+
+Use C<rows_as>, not C<row_class>, when one query should return a different
+class.
+
 =head1 DEFINE TABLES IN THEIR OWN PACKAGES/FILES
 
 If you have many tables, or want each to have a custom row class (custom
@@ -250,7 +308,10 @@ C<row_class()> to set an alternative base.
 Any methods added in the file will be callable on the rows returned when
 querying this table.
 
-First create F<My/ORM/Table/Foo.pm>:
+First create F<My/ORM/Table/Foo.pm>. The C<TableDSL> form is preferred because
+it finishes the declaration, and removes the temporary DSL functions, during
+compilation of its C<use> statement. Methods declared afterward cannot be
+mistaken for an imported DSL function:
 
     package My::ORM::Table::Foo;
     use DBIx::QuickORM type => 'table';
@@ -258,7 +319,7 @@ First create F<My/ORM/Table/Foo.pm>:
     # Calling this will define the table. It will also:
     #  * Remove all functions imported from DBIx::QuickORM
     #  * Set the base class to DBIx::QuickORM::Row, or to whatever class you specify with 'row_class'.
-    table foo => sub {
+    use DBIx::QuickORM::TableDSL foo => sub {
         column a => sub { ... };
         column b => sub { ... };
         column c => sub { ... };
@@ -273,6 +334,26 @@ First create F<My/ORM/Table/Foo.pm>:
         my $self = shift;
         ...
     }
+
+The C<TableDSL> declaration runs at compile time, so a custom C<row_class>
+must already be loadable. A declared C<row_class> is loaded with C<require>
+under either form, so a row base needs its own file or an existing C<%INC>
+entry. A circular row-base arrangement can use the older runtime form instead:
+
+    package My::ORM::Table::Foo;
+    use DBIx::QuickORM type => 'table';
+
+    table foo => sub {
+        column a => sub { ... };
+    };
+
+The runtime form is fully supported, but its DSL imports remain in the package
+until C<table(...)> executes. An ordinary Perl redefine warning reports a
+method already present when an import overwrites it. Cleanup removes an
+imported function only when it is still the exact function QuickORM installed;
+it leaves a later replacement and every non-code package symbol alone. It does
+not restore a function that the original import overwrote. C<rename>, C<skip>,
+and C<only> remain available when a table package needs to avoid a name.
 
 Then in your ORM package:
 
@@ -345,94 +426,152 @@ connection separately and attaching it later, renaming the exported C<qorm()>
 accessor, supporting nearly-identical MySQL and PostgreSQL databases from one
 codebase, and other focused tasks, see L<DBIx::QuickORM::Manual::Recipes>.
 
-=head1 VOLATILE COLUMNS
+=head1 DATABASE WRITE EFFECTS
 
-A B<volatile> column is one whose stored value the database may set or change
-during a write, so the value you sent cannot be trusted as the in-memory truth.
-Typical sources are generated/computed columns, identity / auto-increment /
-sequence-backed columns, server-side C<DEFAULT>s, C<ON UPDATE> clauses, and
-triggers.
+QuickORM records two separate operational facts instead of asking one flag to
+describe every kind of database-owned value.
 
-Mark a column volatile with the C<volatile> marker:
+=head2 PERL DEFAULT GENERATORS
 
-    column updated_at => sub {
-        affinity 'string';
-        volatile;
+C<< default(sub { ... }) >> installs a C<perl_default> generator for insert
+and upsert preparation. QuickORM calls it in list context: no return values
+skip the Column, exactly one supplies its value, and multiple values are an
+error before SQL. One C<undef> is a real value and writes SQL NULL; it is
+different from a bare C<return>, which lets an SQL default apply. Zero and the
+empty string are also real values.
+
+An explicitly supplied writable field always wins, including C<undef> and
+pending Row data, and suppresses that callback. Generated plain values pass
+through the ordinary Type validation/deflation path. Recognized literal-write
+values use the existing literal SQL path and, when the source has a complete
+primary key, its immediate readback path. Without a primary key an unobserved
+computed value remains unavailable on the detached result. An empty input hash
+is allowed when these generators produce the final insert payload; QuickORM
+rejects the operation if that final payload is still empty. Generators run
+during statement preparation; in a conditional write a generated value may not
+ultimately be used by the database, so callback side effects are not evidence
+that a particular write arm ran.
+
+=head2 PERL UPDATE GENERATORS
+
+C<< on_update(sub { ... }) >> declares a C<perl_on_update> generator for one
+Column. QuickORM applies it to ordinary Handle/Row updates, Row saves,
+C<touch>, CAS SET values, C<touch_cas>, and the conflict-update arm of upsert.
+An explicit caller field always wins by key existence, including C<undef>. A
+Row's pending field wins the same way when that Row is the write's own change
+set, which covers a Row-bound update, a save, C<touch>, C<cas>, and
+C<touch_cas>. A bulk update writes one statement for many rows, so it cannot
+consult any individual cached Row: its hook value is written to every matched
+row, and the affected rows' pending proposals for that field are cleared as
+stale.
+
+    column revision => sub {
+        on_update sub { return 1 + next_revision() };
     };
 
-QuickORM B<auto-detects> volatile columns during introspection: generated
-columns, identity / sequence-backed columns, columns carrying a server-side
-default, and (on MySQL/MariaDB) C<ON UPDATE> columns. Only the existence of a
-default matters, not its value. Trigger effects cannot be determined in general
-(a trigger runs arbitrary code); QuickORM makes a best-effort attempt to flag
-the columns a simple trigger is seen to set, and otherwise warns once per table
-that a trigger was found whose column effects it could not resolve. Use the
-C<volatile> marker for anything auto-detection cannot see.
+The callback uses the shared Perl write-generator contract: no values skip the
+field, exactly one supplies it (including C<undef> for SQL NULL), and multiple
+values croak before SQL. Plain values use the Column's Type pipeline. A scalar
+ref, a scalar-ref-led array with binds, or a producer-owned structured literal
+uses the existing literal SQL pipeline instead. These recognized literal forms
+can also be passed directly and are normalized to a callback:
 
-=head2 WHAT VOLATILE DOES ON A WRITE
+    column counter => sub {
+        on_update [\'counter + ?', 1];
+    };
 
-QuickORM does not keep a stale in-memory value for a volatile column: rather than
-the value you sent, it lazily fetches the real stored value from the database the
-next time the column is read. It does B<not> fetch it eagerly on the write (use
-C<auto_refresh> / C<insert_and_refresh> to read the whole row back at once).
+C<touch_on_update> is exact sugar for
+C<< on_update \'CURRENT_TIMESTAMP' >> and uses the database clock:
 
-=over 4
+    column updated_at => sub {
+        touch_on_update;
+    };
 
-=item A value you B<explicitly send> on an insert
+The exact result is backend-specific. SQLite's C<CURRENT_TIMESTAMP> is UTC at
+second precision. MySQL-family servers use the session time zone and normally
+second precision unless an explicit fractional form such as
+C<CURRENT_TIMESTAMP(6)> is requested. PostgreSQL returns C<timestamptz> with
+fractional precision.
 
-is kept as-is -- a server default does not override a value you provided, so
-there is nothing to distrust.
+Generators run while the statement is prepared. CAS can lose and an upsert
+can take its insert arm, so an eligible callback may run even though its value
+is never used. Callback side effects do not prove that an update occurred.
+Update hooks do not make an empty ordinary update valid. Use C<touch> or
+C<touch_cas> when pending data and/or the hooks themselves should supply the
+entire assignment set.
 
-=item A column the database fills or changes
+=head2 C<fills_on_insert> ON A COLUMN
 
--- a generated or defaulted column you did not send, a column both B<volatile and
-omitted>, or any volatile column on an B<update> (where an C<ON UPDATE> or trigger
-may have changed it) -- is not kept from what you sent; it lazily fetches the real
-value the next time you read it.
+C<fills_on_insert> means that omitting the Column from the final insert payload
+may let the database fill it. Identity, generated, and real server-default
+columns are detected automatically. You can provide an explicit true or false
+override:
 
-=back
+    column created_at => sub {
+        affinity 'string';
+        fills_on_insert;
+    };
 
-This is consistent on every database. A subtlety it papers over: C<RETURNING>
-reflects generated/default and C<BEFORE>-trigger values but not C<AFTER>-trigger
-effects (the row is captured before C<AFTER> triggers run), so an
-C<auto_refresh>/literal read on a table with triggers cannot trust C<RETURNING>.
-QuickORM detects a table's triggers during introspection and, for a table that
-has any, reads the row back with a follow-up fetch instead -- just as it does on
-databases without C<RETURNING> -- so a trigger-changed value reads back correctly
-whether you are on SQLite, PostgreSQL, MySQL, or MariaDB.
+Omission is decided after relationship values, Perl defaults, and generated
+field filtering. An explicit C<undef> for a writable field is supplied SQL
+NULL; supplied generated fields are removed before SQL. An omitted fillable
+non-primary-key value is published only when trusted C<RETURNING> or a follow-up
+read observes it. Otherwise it remains absent and a managed Row with a complete
+primary key fetches it lazily when read. QuickORM does not add every fillable
+field to C<RETURNING> or force an immediate read. On a source with a primary
+key, use C<insert_and_refresh> or C<upsert_and_refresh> when you want the whole
+stored row immediately. A primary-key-free detached result cannot perform that
+lookup, and the explicit refresh variants reject such a source; query it
+separately if you need database-computed values.
 
-=head2 ASSERTING A TABLE IS VOLATILE-FREE
+=head2 C<mutates_on_write> ON A TABLE
 
-If you know a table has no volatile columns -- in particular that its triggers
-do not make any column volatile -- you can say so, which also silences the
-per-table trigger warning. In the DSL:
+C<mutates_on_write> means that submitted or previously stored non-primary-key
+values cannot prove the final stored row after a write. Generated columns,
+database-side C<ON UPDATE> behavior, and any detected insert/update trigger set
+it automatically for the whole Table. Trigger bodies are arbitrary code, so
+QuickORM deliberately does not guess which individual Columns they assign.
+
+Declare the fact directly when introspection cannot see it:
 
     table events => sub {
-        no_volatile;
+        mutates_on_write;
         ...
     };
 
-Or from the C<quick> interface, for one or more tables (or C<< => 1 >> for every
-table):
+An explicit false value is the assertion that known database behavior, such as
+an audit-only trigger, does not alter the written row:
 
-    my $con = DBIx::QuickORM->quick(
-        credentials => { dsn => $dsn },
-        no_volatile => [ 'events', 'audit_log' ],
-    );
+    table audit_source => sub {
+        mutates_on_write(0);
+        ...
+    };
 
-A volatile-free assertion skips both the best-effort trigger flagging and the
-warning for that table; it does not clear the generated/identity auto-detection,
-which is based on declared facts rather than trigger guesses.
+When true, only a trusted database observation may repopulate non-primary-key
+stored state. Without trusted C<RETURNING> or a follow-up read, QuickORM clears
+those fields from every affected cached Row and later access fetches them
+lazily. When false, a submitted plain value remains trusted only when the SQL
+producer marks its complete assignment provenance or a trusted database
+observation returns it. A literal SQL expression is still unknown because the
+submitted expression is not its result.
 
-To see which tables are safe (every column non-volatile) at a glance:
+C<omit> is independent selection metadata. It decides which fields an ordinary
+C<SELECT> requests; it does not change insert filling or write trust.
 
-    my @safe = $con->volatile_free_tables;   # sorted table names
+C<RETURNING> is computed before C<AFTER> triggers run on supported engines.
+QuickORM therefore does not trust it whenever C<mutates_on_write> is true,
+including an explicit declaration used when introspection cannot see the
+database behavior. An explicit false assertion permits trust in ordinary
+database behavior. A write performed by an C<INSTEAD OF> trigger remains
+untrustworthy even under that assertion because its result describes a
+pseudo-row rather than the stored base row.
 
-C<< $schema->volatile_free_tables >> and C<< $table->has_volatile_columns >> are
-also available.
-
-Note the term overlaps PostgreSQL I<function> volatility
-(C<VOLATILE>/C<STABLE>/C<IMMUTABLE>); that is about functions, not columns.
+C<mutates_on_write> governs non-primary-key trust. It does not make arbitrary
+primary-key rewrites recoverable. A trigger or other server-side mechanism must
+not change a primary key after a write unless the exact write path returns the
+final key through a trusted observation. QuickORM deliberately does not add an
+identity-confirmation query to every affected write; violating this restriction
+may leave a Row associated with the old key until refresh invalidates it.
 
 =head1 SEE ALSO
 

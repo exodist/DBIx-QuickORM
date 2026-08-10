@@ -678,8 +678,15 @@ sub _write_value {
         if blessed($value)
         && $value->isa('DBIx::QuickORM::SQLBuilder::LiteralExpression');
 
-    return ('?', [{field => $source->field_db_name($field), value => $value, type => 'field'}])
-        unless literal_write_value($value);
+    return (
+        '?',
+        [{
+            field            => $source->field_db_name($field),
+            value            => $value,
+            type             => 'field',
+            write_assignment => 1,
+        }],
+    ) unless literal_write_value($value);
     return ($$value, []) if ref($value) eq 'SCALAR';
 
     my ($sql, @values) = @$value;

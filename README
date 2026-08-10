@@ -9,6 +9,12 @@ PRIVATE METHODS FOR QUICK CONNECTION SETUP
       Build the database definition from the validated quick-interface
       connection parameters.
 
+    ($real_name, $alias) = $class->_quick_database_names($set, $spec)
+
+      Validate and copy an explicit Quick database-name scalar or exact
+      [REAL, ALIAS] pair. Returns no names when db_name was omitted so
+      driver detection can supply them.
+
     %classes = $class->_quick_classes(...)
 
       Load the configured application base classes.
@@ -162,6 +168,26 @@ DOCUMENTATION
     those DSL functions: what each one does and how they nest. It is
     intentionally function-focused rather than an end-to-end guide - for
     that, start with the manual.
+
+QUICK CLASS METHOD
+
+    my $connection = DBIx::QuickORM->quick(%params)
+
+      Build an anonymous autofilled ORM and return its live Connection.
+      Supply exactly one of credentials or a connect callback. db_name may
+      be the asserted real database name or an exact [REAL, ALIAS] pair;
+      the alias is configuration and diagnostic identity only. PostgreSQL
+      and MySQL-family Connections verify that every primary, reconnect,
+      managed aside/fork, and public aside_dbh handle selects REAL before
+      hooks or introspection.
+
+      When db_name is omitted, Quick uses a usable name detected from the
+      DSN or probe handle as the assertion. Its quickorm fallback is
+      synthetic and never causes MySQL to issue USE quickorm; an unselected
+      MySQL handle therefore needs an explicit real name. MySQL comparison
+      is exact: use the spelling returned by DATABASE() because the server
+      may normalize database-name case. The assertion has no opt-out,
+      including for proxied or pooled sessions.
 
 ORM BUILDER EXPORTS
 
@@ -646,7 +672,7 @@ ORM BUILDER EXPORTS
       table classes, which is a feature, not a bug.
 
       Can be nested under schema. Can contain column, columns, primary_key,
-      unique, index, db_name, row_class, and link.
+      unique, index, db_name, row_class, mutates_on_write, and link.
 
     view $NAME => sub { ... }
 
@@ -707,10 +733,16 @@ ORM BUILDER EXPORTS
           package My::ORM::Table::Foo;
           use DBIx::QuickORM type => 'table';
       
-          table foo => sub {
+          use DBIx::QuickORM::TableDSL foo => sub {
               # Sets the base class (@ISA) for this table class to 'My::Row::Class'
               row_class '+My::Row::Class';
           };
+
+      The TableDSL form is preferred because it completes the declaration
+      and removes the DSL during compilation, before later row methods are
+      declared. Its custom row class must already be loadable. The ordinary
+      table(...) form is still available when circular loading requires
+      runtime finalization.
 
       Can be nested under table or schema.
 
@@ -734,6 +766,11 @@ ORM BUILDER EXPORTS
           db theapp => sub {    # Name in the orm
               db_name 'myapp'    # Actual name on the server;
           };
+
+      At database scope db_name is an assertion, not a label: a selected
+      PostgreSQL or MySQL-family database must match it. MySQL may select
+      it when a new handle has no database selected. Use the db builder's
+      name as the ORM alias.
 
       It works the same way for an individual column, letting the ORM use
       one name for a column while the database uses another:
@@ -769,9 +806,9 @@ ORM BUILDER EXPORTS
 
           column foo => ('not_null', 'identity', \'BIGINT');
 
-      Can be nested under table. Can contain omit, nullable, not_null,
-      identity, affinity, type, default, primary_key, unique, link, and
-      db_name.
+      Can be nested under table. Can contain omit, fills_on_insert,
+      nullable, not_null, identity, affinity, type, default, on_update,
+      touch_on_update, primary_key, unique, link, and db_name.
 
     omit
 
@@ -791,53 +828,35 @@ ORM BUILDER EXPORTS
 
       Can be nested under column.
 
-    volatile
+    fills_on_insert
 
-      Marks a column as volatile. A volatile column is one whose stored
-      value the database may set or change during a write, so the value the
-      caller sent cannot be trusted as the in-memory truth. Common sources
-      are generated columns, identity or sequence-backed columns,
-      server-side defaults, ON UPDATE clauses, and triggers.
+    fills_on_insert(1)
 
-          column updated_at => sub {
+    fills_on_insert(0)
+
+      Declares whether omitting this column from an insert may let the
+      database fill it. QuickORM derives true for identity, generated, and
+      real server-default columns; an explicit true or false declaration
+      wins over that metadata.
+
+          column created_at => sub {
               affinity 'string';
-              volatile;
+              fills_on_insert;
           };
 
-      After a write QuickORM does not keep a stale in-memory value for a
-      volatile column the database owns. Instead of trusting the sent value
-      it lazily fetches the real stored value the next time the column is
-      read:
+      An omitted fillable non-primary-key field is not synthesized from
+      caller data. It is published only when trusted RETURNING or a
+      follow-up read observes the database value; otherwise it remains
+      absent and is fetched lazily on access. An explicit undef for a
+      writable field is supplied SQL NULL, not an omission; supplied
+      generated fields are removed before SQL. Lazy or explicit refresh
+      requires a primary key. omit controls selection only and does not
+      change this write-state rule.
 
-      When you explicitly send a value for a non-omitted column on an
-      insert, that value is kept (a server default does not override a
-      value you provided).
+      In a non-void context the function returns the string fills_on_insert
+      when enabled, for use in a column specification without a builder.
 
-      When the database fills a column you did not send (a generated or
-      defaulted column), that column is dropped and lazily re-fetched on
-      the next read.
-
-      When a column is both volatile and omitted, its sent value is cleared
-      and lazily re-fetched on the next read.
-
-      When the write is an update, every volatile column is lazily
-      re-fetched, because an ON UPDATE clause or a trigger may have changed
-      it.
-
-      When you call auto_refresh (or insert_and_refresh), the whole row is
-      read back from the database immediately instead of lazily.
-
-      QuickORM auto-marks the columns it can detect as volatile during
-      introspection (generated, identity or sequence-backed,
-      server-default, and on-update columns, plus columns a trigger is seen
-      to set). A declared real server default also marks a column volatile
-      when no Perl default was declared. Use this marker for anything
-      auto-detection cannot see.
-
-      In a non-void context it returns the string volatile for use in a
-      column specification without a builder.
-
-          column updated_at => ('string', 'volatile');
+          column created_at => ('string', 'fills_on_insert');
 
       Can be nested under column.
 
@@ -966,7 +985,17 @@ ORM BUILDER EXPORTS
       for the column.
 
       When given a coderef it will be used as a default value generator for
-      the column whenever DBIx::QuickORM INSERTs a new row.
+      the column whenever DBIx::QuickORM prepares an insert or upsert. The
+      callback is called in list context. Returning no values skips the
+      field so a database default may apply; exactly one value supplies the
+      field, including undef for SQL NULL; returning multiple values is an
+      error before SQL. An explicit caller field, including undef,
+      suppresses the callback.
+
+      Generators run while the statement is prepared. For a conditional
+      write their return value may not ultimately be used by the database,
+      so callback side effects do not prove that a particular write arm
+      ran.
 
       In void context it will apply the default to the column being
       defined, or will throw an exception if no column is being built.
@@ -986,6 +1015,43 @@ ORM BUILDER EXPORTS
           (perl_default => sub { 123 })
 
       Can be nested under column.
+
+    on_update sub { ... }
+
+    on_update \'SQL EXPRESSION'
+
+    on_update [\'SQL ?', @binds]
+
+      Declare a perl_on_update value generator for this Column. QuickORM
+      uses it when preparing update, cas, and an upsert's conflict-update
+      arm, unless the caller explicitly supplied the field (including
+      undef). A callback is called in list context: no values skip the
+      field, one supplies it including undef for SQL NULL, and multiple
+      values are an error before SQL.
+
+      A recognized literal-write value may be supplied directly and is
+      normalized to the same callback metadata. Scalar refs and
+      scalar-ref-led arrays use the ordinary literal SQL pipeline; a
+      producer-owned structured literal is also accepted and retains its
+      exact producer-ownership checks. Other references are data, not SQL,
+      and require a callback.
+
+      Hooks run while a statement is prepared. An upsert may insert instead
+      of updating and CAS may lose its guard, so a callback's result may
+      not be used by the database and its side effects do not prove that an
+      update occurred.
+
+      In void context this assigns the callback to the active Column. In
+      list context it returns (perl_on_update => $callback); scalar context
+      yields the callback. Can be nested under column.
+
+    touch_on_update
+
+      Exact sugar for on_update \'CURRENT_TIMESTAMP'. This asks the
+      database clock for a value whenever the update hook is eligible; the
+      returned timestamp format, time zone, and precision belong to the
+      database. It follows the same void/list/scalar context behavior as
+      on_update and accepts no arguments. Can be nested under column.
 
     columns(@names)
 
@@ -1047,27 +1113,32 @@ ORM BUILDER EXPORTS
               primary_key({override => 1});
           };
 
-    no_volatile
+    mutates_on_write
 
-    no_volatile(1)
+    mutates_on_write(1)
 
-    no_volatile(0)
+    mutates_on_write(0)
 
-      Marks a whole table as volatile-free: an explicit assertion that none
-      of its columns are volatile (see volatile under column). Use it to
-      opt a table out of the conservative trigger handling and to silence
-      the per-table warning QuickORM emits when it finds a trigger whose
-      column effects it cannot resolve.
+      Declares whether submitted or previously stored non-primary-key
+      values can be trusted after a write. QuickORM derives true for
+      generated columns, database-side ON UPDATE behavior, and detected
+      insert/update triggers. An explicit true or false declaration wins;
+      false is the assertion to use when a known trigger does not alter the
+      written row.
 
           table events => sub {
-              no_volatile;
+              mutates_on_write;
               column id => sub { primary_key; affinity 'numeric' };
               ...
           };
 
-      The same assertion can be made for one or more tables from the quick
-      interface with no_volatile => [ 'events', ... ] (or no_volatile => 1
-      for every table). Can be nested under table.
+      When true, only trusted RETURNING or a follow-up read may publish
+      non-primary-key stored values after a write. Without that observation
+      QuickORM clears them from cached Row state so later access reads the
+      database. When false, a submitted plain value remains trusted only
+      when the SQL producer marks its complete assignment provenance or a
+      trusted database observation returns it; database-computed literal
+      SQL is still unknown until observed. Can be nested under table.
 
     unique
 

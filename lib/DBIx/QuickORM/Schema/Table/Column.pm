@@ -19,12 +19,13 @@ use Object::HashBase qw{
     +name
     <sql_default
     <perl_default
+    <perl_on_update
     <omit
     <order
     <nullable
     <identity
     <generated
-    <volatile
+    <fills_on_insert
     +affinity
     <type
     <created
@@ -80,7 +81,17 @@ The column's SQL-level default.
 
 =item perl_default
 
-A Perl-side default value or generator.
+A Perl-side default generator coderef. It is called in list context during
+insert/upsert preparation: no values skip this Column, one value supplies it
+(including C<undef> for SQL NULL), and multiple values are an error.
+
+=item perl_on_update
+
+A Perl-side update-value generator coderef. It is called in list context when
+QuickORM prepares an update and the caller did not supply this Column: no
+values skip it, one value supplies it (including C<undef> for SQL NULL), and
+multiple values are an error. A database-generated Column cannot carry this
+metadata because QuickORM never writes such a Column.
 
 =item omit
 
@@ -104,6 +115,12 @@ True if the column's value is computed by the database (a stored or virtual
 C<GENERATED> column). Generated columns are readable on fetch but are excluded
 from C<INSERT> and C<UPDATE> column lists, and setting one via the row layer
 croaks.
+
+=item fills_on_insert
+
+True when omitting this column from an insert may let the database fill it.
+Identity, generated, and real server-default columns set this automatically;
+an explicit true or false value overrides the derived metadata.
 
 =item affinity
 
@@ -155,9 +172,17 @@ sub init {
     croak "Column must have an order number${debug}" unless $self->{+ORDER};
     croak "'$self->{+AFFINITY}' is not a valid affinity${debug}"
         if $self->{+AFFINITY} && !validate_affinity($self->{+AFFINITY});
+    croak "'perl_default' must be a coderef${debug}"
+        if defined($self->{+PERL_DEFAULT}) && ref($self->{+PERL_DEFAULT}) ne 'CODE';
+    croak "'perl_on_update' must be a coderef${debug}"
+        if defined($self->{+PERL_ON_UPDATE}) && ref($self->{+PERL_ON_UPDATE}) ne 'CODE';
+    croak "A database-generated column cannot have a 'perl_on_update' hook${debug}"
+        if defined($self->{+PERL_ON_UPDATE}) && $self->{+GENERATED};
 
-    $self->{+VOLATILE} //= 1
-        if !exists($self->{+PERL_DEFAULT}) && is_real_sql_default($self->{+SQL_DEFAULT});
+    $self->{+FILLS_ON_INSERT} //= 1
+        if $self->{+IDENTITY}
+        || $self->{+GENERATED}
+        || is_real_sql_default($self->{+SQL_DEFAULT});
 
     $self->{+SQL_TYPE} = ${$self->{+TYPE}}
         if ref($self->{+TYPE}) eq 'SCALAR' && !exists($self->{+SQL_TYPE});
@@ -227,22 +252,6 @@ sub affinity {
         sql_type => $self->{+SQL_TYPE},
     );
 }
-
-=pod
-
-=item $col->mark_volatile
-
-=item $col->clear_volatile
-
-Set or clear the column's volatile flag. Schema introspection marks a column it
-sees a trigger modify; a C<column> or C<table> autofill hook, which receives the
-constructed objects, can clear a mark when it knows better than what
-introspection derived.
-
-=cut
-
-sub mark_volatile  { $_[0]->{+VOLATILE} = 1 }
-sub clear_volatile { $_[0]->{+VOLATILE} = 0; return }
 
 =pod
 

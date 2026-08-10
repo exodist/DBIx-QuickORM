@@ -249,10 +249,12 @@ sub _qorm_structural_upsert {
     my $self   = shift;
     my %params = @_;
 
-    my $data      = delete $params{insert};
-    my $returning = delete $params{returning};
-    my $pk        = delete $params{primary_key};
-    my $changes   = {%$data};
+    my $data            = delete $params{insert};
+    my $returning       = delete $params{returning};
+    my $pk              = delete $params{primary_key};
+    my $conflict_update = delete $params{conflict_update};
+    my $changes         = {%$data};
+    $changes->{$_} = $conflict_update->{$_} for $conflict_update ? keys %$conflict_update : ();
     delete $changes->{$_} for @$pk;
 
     unless (keys %$changes) {

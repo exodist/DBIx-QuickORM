@@ -51,11 +51,17 @@ adapter.
 
 =over 4
 
-=item $envelope = $builder->qorm_upsert(source => $source, insert => \%data, ...)
+=item $envelope = $builder->qorm_upsert(source => $source, insert => \%data, conflict_update => \%changes, ...)
+
+=item $envelope = $builder->qorm_upsert(source => $source, update => \%data, conflict_update => \%changes, ...)
 
 Build an upsert keyed by the source primary key. When the insert contains only
-key fields, the dialect supplies a no-op assignment so RETURNING can still
-produce a row. C<group_by> and C<having> are rejected at operation entry.
+key fields and C<conflict_update> supplies no non-key fields, the dialect
+supplies a no-op assignment so RETURNING can still produce a row. The legacy
+C<update> spelling is an alias for the insert payload. C<conflict_update> adds
+or overrides assignments only in the conflict-update arm; primary-key fields
+are excluded after that overlay. C<group_by> and C<having> are rejected at
+operation entry.
 
 =back
 
@@ -68,9 +74,13 @@ sub qorm_upsert {
     croak "upsert() with a 'group_by' clause is not currently supported" if defined $params{group_by};
     croak "upsert() with a 'having' clause is not currently supported"   if defined $params{having};
 
-    my $data      = delete $params{insert} // delete $params{update};
-    my $returning = delete $params{returning};
+    my $data                = delete $params{insert} // delete $params{update};
+    my $returning           = delete $params{returning};
+    my $has_conflict_update = exists $params{conflict_update};
+    my $conflict_update     = delete $params{conflict_update};
     croak "upsert requires an insert hashref" unless ref($data) eq 'HASH';
+    croak "upsert conflict_update must be a hashref"
+        if $has_conflict_update && ref($conflict_update) ne 'HASH';
     my $source  = $params{source} or croak "No source provided";
     my $dialect = $self->_qorm_require_dialect('upsert');
 
@@ -84,6 +94,7 @@ sub qorm_upsert {
         insert      => $data,
         returning   => $returning,
         primary_key => $pk,
+        ($has_conflict_update ? (conflict_update => $conflict_update) : ()),
         )
         if $dialect->supports_on_conflict
         && $self->can('_qorm_structural_upsert');
@@ -91,6 +102,7 @@ sub qorm_upsert {
     my $envelope = $self->qorm_insert(%params, insert => $data);
 
     my $changes = {%$data};
+    $changes->{$_} = $conflict_update->{$_} for $has_conflict_update ? keys %$conflict_update : ();
     delete $changes->{$_} for @$pk;
 
     my @bind       = @{$envelope->{bind}};
@@ -167,10 +179,11 @@ sub _qorm_upsert_assignment {
 
     unless (literal_write_value($value)) {
         my $bind = {
-            field => $db_field,
-            value => $value,
-            type  => 'field',
-            param => $$next_param,
+            field            => $db_field,
+            value            => $value,
+            type             => 'field',
+            param            => $$next_param,
+            write_assignment => 1,
         };
         $$next_param += 1;
         return ("$column = ?", $bind);

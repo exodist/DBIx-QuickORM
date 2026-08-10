@@ -24,8 +24,10 @@ Reconcile the SQL-type and DateTime contract work from the earlier Experiment
   array dereference. Internal slot reads locally bypass overloading, hash
   dereference still delegates, and a failed array dereference does not inflate.
 - Use one real-SQL-default predicate for introspection and declared Columns.
-  A real declared server default with no Perl default makes a Column volatile;
-  explicit false and `clear_volatile` persist through clone and winning merge.
+  A real declared server default makes a Column `fills_on_insert`; explicit
+  false persists through clone and winning merge. This wording supersedes the
+  original `volatile` contract, which was later removed in favor of direct
+  database write effects.
 - Carry concrete SQL declarations separately from normalized Type and affinity
   metadata through Columns, Sources, Projections, Row conflation, and bind
   deflation. Distinct Row-source materialization checks affinity and known SQL
@@ -49,5 +51,5 @@ Reconcile the SQL-type and DateTime contract work from the earlier Experiment
   their no-argument behavior is unchanged.
 
 The implementation commits apply these decisions to storage metadata,
-DateTime subtype dispatch, declared-default volatility, and producer clause
+DateTime subtype dispatch, declared-default insert filling, and producer clause
 rejection.

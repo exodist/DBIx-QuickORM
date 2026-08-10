@@ -12,6 +12,8 @@ BEGIN {
 
 use DBIx::QuickORM::Dialect::SQLite;
 use DBIx::QuickORM::Schema::Autofill;
+use DBIx::QuickORM::Schema::Table;
+use DBIx::QuickORM::Schema::Table::Column;
 
 {
 
@@ -19,6 +21,22 @@ use DBIx::QuickORM::Schema::Autofill;
 
     sub new     { bless {is_view => $_[1]}, $_[0] }
     sub is_view { $_[0]->{is_view} }
+}
+
+{
+
+    package Local::EventlessTriggerDialect;
+    use parent 'DBIx::QuickORM::Dialect::SQLite';
+
+    sub triggers_for_table { return ({event => '', body => 'CREATE TRIGGER t SOMETHING UNPARSEABLE'}) }
+}
+
+{
+
+    package Local::DeleteTriggerDialect;
+    use parent 'DBIx::QuickORM::Dialect::SQLite';
+
+    sub triggers_for_table { return ({event => 'DELETE', body => 'CREATE TRIGGER t AFTER DELETE ON items BEGIN SELECT 1; END'}) }
 }
 
 my $dbh = DBI->connect(
@@ -45,6 +63,88 @@ subtest specialization => sub {
     ok($dialect->source_write_is_trigger_handled(Local::SQLiteSource->new(1)),  'view write is classified as trigger handled');
     ok(!$dialect->source_write_is_trigger_handled(Local::SQLiteSource->new(0)), 'table write is not classified as trigger handled');
     ok(!$dialect->source_write_is_trigger_handled(undef),                       'missing source is not trigger handled');
+};
+
+subtest trigger_target_catalogs => sub {
+    is(
+        [$dialect->_trigger_target_catalogs(0, 'CREATE TRIGGER t AFTER INSERT ON items BEGIN SELECT 1; END')],
+        [0],
+        'a permanent trigger can only target a permanent relation',
+    );
+    is(
+        [$dialect->_trigger_target_catalogs(1, 'CREATE TRIGGER t AFTER INSERT ON main.items BEGIN SELECT 1; END')],
+        [0],
+        'an explicitly qualified TEMP trigger can target a permanent relation',
+    );
+    is(
+        [$dialect->_trigger_target_catalogs(1, 'CREATE TRIGGER t AFTER INSERT ON temp.items BEGIN SELECT 1; END')],
+        [1],
+        'an explicitly qualified TEMP trigger can target a temporary relation',
+    );
+    is(
+        [$dialect->_trigger_target_catalogs(1, 'CREATE TEMP TRIGGER t AFTER INSERT ON aux.items BEGIN SELECT 1; END')],
+        [],
+        'a TEMP trigger targeting an attached database is outside the main/temp introspection catalogs',
+    );
+    is(
+        [$dialect->_trigger_target_catalogs(1, 'CREATE TRIGGER t AFTER INSERT ON items BEGIN SELECT 1; END')],
+        [0, 1],
+        'an unqualified TEMP-trigger target is conservatively associated with both catalogs',
+    );
+    is(
+        [$dialect->_trigger_metadata('CREATE TRIGGER t INSERT ON main.items BEGIN SELECT 1; END')],
+        ['INSERT', 'main'],
+        'an event without an explicit timing clause and its target catalog are parsed',
+    );
+    is(
+        [$dialect->_trigger_metadata('CREATE TRIGGER t BEFORE UPDATE OF name, value ON temp.items BEGIN SELECT 1; END')],
+        ['UPDATE', 'temp'],
+        'an UPDATE OF event and its target catalog are parsed',
+    );
+    is(
+        [$dialect->_trigger_metadata("CREATE TRIGGER t -- header comment\n INSERT ON main.items BEGIN SELECT 1; END")],
+        ['INSERT', 'main'],
+        'a line comment can separate trigger-header tokens',
+    );
+    is(
+        [$dialect->_trigger_metadata(q{CREATE TRIGGER 'odd trigger' /* block */ AFTER INSERT ON 'odd table' BEGIN SELECT 1; END})],
+        ['INSERT', undef],
+        'comments and SQLite-compatible single-quoted identifiers are parsed',
+    );
+    is(
+        [$dialect->_trigger_target_catalogs(1, q{CREATE TRIGGER 'odd trigger' AFTER INSERT ON 'temp'.'odd table' BEGIN SELECT 1; END})],
+        [1],
+        'a single-quoted temp qualifier identifies the temporary target catalog',
+    );
+    is(
+        [$dialect->_trigger_metadata("CREATE TRIGGER d\x{e9}clencheur AFTER INSERT ON caf\x{e9} BEGIN SELECT 1; END")],
+        ['INSERT', undef],
+        'unquoted non-ASCII trigger and table identifiers are parsed',
+    );
+    is($dialect->_sqlite_identifier_key('MiXeD'),     'mixed',     'ASCII identifier case is folded');
+    is($dialect->_sqlite_identifier_key("CAF\x{c9}"), "caf\x{c9}", 'non-ASCII identifier case remains distinct');
+};
+
+subtest unclassified_triggers_fail_closed => sub {
+    my $column = 'DBIx::QuickORM::Schema::Table::Column';
+
+    my $make_table = sub {
+        DBIx::QuickORM::Schema::Table->new(
+            name        => 'items',
+            columns     => {id => $column->new(name => 'id', order => 1, affinity => 'numeric')},
+            primary_key => ['id'],
+        );
+    };
+
+    my $unclassified = $make_table->();
+    Local::EventlessTriggerDialect->new(dbh => $dbh, db_name => 'main')->_apply_trigger_write_effects({items => $unclassified});
+    ok($unclassified->has_triggers,     'a trigger reported without an event still marks the table');
+    ok($unclassified->mutates_on_write, 'an unclassifiable trigger header makes the table mutating');
+
+    my $delete_only = $make_table->();
+    Local::DeleteTriggerDialect->new(dbh => $dbh, db_name => 'main')->_apply_trigger_write_effects({items => $delete_only});
+    ok(!$delete_only->has_triggers,     'a classified delete trigger does not mark the table');
+    ok(!$delete_only->mutates_on_write, 'a delete-only trigger leaves the table non-mutating');
 };
 
 subtest native_types_and_json => sub {

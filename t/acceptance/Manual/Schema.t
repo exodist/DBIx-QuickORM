@@ -38,7 +38,8 @@ like(
 $empty->load_all;
 is($empty->count('users'), 1, 'load_all adds every remaining initial relation');
 
-# Acceptance contract: DBIx::QuickORM::Manual::Schema / VOLATILE COLUMNS / ASSERTING A TABLE IS VOLATILE-FREE
-is([$con->volatile_free_tables], ['safe_settings'], 'volatile_free_tables reports the safe relation names');
+# Acceptance contract: DBIx::QuickORM::Manual::Schema / DATABASE WRITE EFFECTS
+ok($con->schema->table('users')->column('id')->fills_on_insert, 'an INTEGER identity is recognized as database-filled');
+ok(!$con->schema->table('users')->mutates_on_write,             'insert-only identity generation does not make the Table mutating');
 
 done_testing;

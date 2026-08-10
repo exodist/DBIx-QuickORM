@@ -389,7 +389,7 @@ sub build_tables_from_db {
         my $class = $self->_relation_class_for_type($type);
         $params{autofill}->hook(pre_table => {table => $table, class => \$class});
 
-        $table->{columns} = $self->build_columns_from_db($tname, %params, relation_class => $class, column_rows => ($all_columns->{$tname} // []), generated => ($all_generated->{$tname} // {}));
+        $table->{columns} = $self->build_columns_from_db($tname, %params, relation_class => $class, table_meta => $table, column_rows => ($all_columns->{$tname} // []), generated => ($all_generated->{$tname} // {}));
         $params{autofill}->hook(columns => {columns => $table->{columns}, table => $table});
 
         $table->{indexes} = $self->build_indexes_from_db($tname, %params, constraint_rows => ($all_constraints->{$tname} // []), index_rows => ($all_indexes->{$tname} // []));
@@ -484,8 +484,13 @@ sub build_columns_from_db {
         $col->{identity} = 1
             if $res->{pk} && defined($res->{dflt_value}) && $res->{dflt_value} =~ /nextval/i;
 
-        $col->{generated} = 1  if $generated->{lc $res->{name}};
-        $col->{volatile} //= 1 if $self->column_is_volatile_by_metadata($col, default => $res->{dflt_value}, relation_class => $params{relation_class});
+        $col->{generated} = 1 if $generated->{lc $res->{name}};
+        $self->_apply_column_write_effects(
+            $params{table_meta} // {},
+            $col,
+            default        => $res->{dflt_value},
+            relation_class => $params{relation_class},
+        );
 
         $col->{sql_type} = $res->{type};
         my $type = $res->{type};

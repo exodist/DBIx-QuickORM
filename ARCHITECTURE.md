@@ -53,7 +53,7 @@ The live database is the source of truth for schema metadata. Columns,
 primary keys, unique constraints, indexes, foreign keys, generated columns,
 triggers, and temporary-relation status are introspected from the database.
 Application declarations fill gaps the database cannot express (ORM-facing
-names, type classes, link aliases, `omit`/`volatile` markers) and win where
+names, type classes, link aliases, `omit`/write-effect markers) and win where
 they explicitly conflict, but they never invent a relation or column the
 database does not have.
 
@@ -119,9 +119,9 @@ interchangeable:
 
 | Identifier | Meaning | Validity |
 |---|---|---|
-| **Schema key** | The hash key a declaration is stored under in `Schema->{tables}`. The authoritative ORM name. | Any defined string. Tested by defined-ness, never truthiness. |
-| **`Table->name`** | The Table object's own name attribute. Display, diagnostics, and source-local metadata. | Truthy string. |
-| **`Table->db_name`** | The physical database relation name. What SQL emits. | Truthy string; unique per Schema (§2.3). |
+| **Schema key** | The hash key a declaration is stored under in `Schema->{tables}`. The authoritative ORM name. | Defined, nonempty string. Tested by length, never truthiness. |
+| **`Table->name`** | The Table object's own name attribute. Display, diagnostics, and source-local metadata. | Defined, nonempty string. |
+| **`Table->db_name`** | The physical database relation name. What SQL emits. | Defined, nonempty string; unique per Schema (§2.3). |
 
 ### 2.1 The Schema key is authoritative
 
@@ -240,7 +240,7 @@ Class inventory by layer:
 
 | Layer | Classes |
 |---|---|
-| DSL / build | `DBIx::QuickORM` (exporter + builder engine), `DBIx::QuickORM::Plugin` (build-time plugin base) |
+| DSL / build | `DBIx::QuickORM` (exporter + builder engine), `DBIx::QuickORM::TableDSL` (compile-time standalone-table helper), `DBIx::QuickORM::Plugin` (build-time plugin base) |
 | Definitions | `DBIx::QuickORM::ORM`, `DBIx::QuickORM::DB` |
 | Connection | `DBIx::QuickORM::Connection`, `::Connection::Transaction`, `::Connection::Rows` (row materializer), `::Util::Hooks` |
 | Schema | `DBIx::QuickORM::Schema`, `::Schema::Table`, `::Schema::View`, `::Schema::Table::Column`, `::Schema::Autofill`, `::Link`, `::Util::TableSelector` |
@@ -269,8 +269,10 @@ list is fixed; there is no `@EXPORT_OK`. Import options: `type`
 (`orm`, the default, or `table`), `rename => \%map`, `skip => \%names`,
 `only => \@names`. Two names install outside the filterable list: `builder`
 (always) and `import` (only for `type => 'orm'`). `no DBIx::QuickORM`
-removes exactly the installed names (including renames) and restores
-shadowed globs.
+removes an installed CODE slot only while it is still the exact wrapper owned
+by that import (including renames), preserving every non-CODE slot in the
+glob. A pre-import CODE slot overwritten with the usual Perl redefine warning
+is not captured or restored; a later replacement is not removed.
 
 A `type => 'orm'` package becomes importable: downstream `use My::ORM`
 installs a `qorm` entry point (renameable). Called with no arguments it
@@ -280,6 +282,16 @@ connection. A `type => 'table'` package defines one table in its own row
 class: the frame compiles, the DSL is uninstalled, the package gains a
 `qorm_table` method returning a deep clone of the declaration, and the
 package becomes its own `row_class` (inheriting the configured row base).
+
+`DBIx::QuickORM::TableDSL` is the preferred spelling for that standalone
+table declaration. After `use DBIx::QuickORM type => 'table'`,
+`use DBIx::QuickORM::TableDSL NAME => sub { ... };` invokes the same table
+builder during compilation. Finalization therefore removes the temporary DSL
+before subsequent row methods compile, preventing an imported DSL name from
+remaining as a row method. A custom row base must already be loadable at that
+BEGIN-time boundary; the ordinary runtime `table(...)` form remains available
+for circular class-loading arrangements. Both forms load a row class with
+`require`, so a row base declared in the same file needs its own `%INC` entry.
 
 Build state is a stack of frames. Each frame records its context tag
 (`ORM`, `DB`, `SERVER`, `SCHEMA`, `TABLE`, `COLUMN`, `AUTOFILL`), the class
@@ -354,18 +366,22 @@ metadata reaches a `DB` through the frame copy a nested `db` performs.
   `view` (name+sub, name+class, or class forms; a class-based table croaks
   on a table/view kind mismatch), `link` (two `[table, columns, alias?]`
   nodes).
-- **table scope:** `db_name`, `no_volatile`, `column` / `columns`
+- **table scope:** `db_name`, `mutates_on_write`, `column` / `columns`
   (attribute tokens: type object or class name, scalar-ref raw SQL type,
-  `id`/`identity`, `not_null`, `nullable`, `omit`, `volatile`,
+  `id`/`identity`, `not_null`, `nullable`, `omit`, `fills_on_insert`,
   `sql_default`/`perl_default`, affinity name), `primary_key`
   (redefinition croaks unless `{override => 1}`, which also arms the
   merge-conflict override), `unique` (also records a unique index),
   `index`, `link` (column-scope form infers the local side).
-- **column scope:** `omit`, `volatile`, `identity`, `nullable`, `not_null`
+- **column scope:** `omit`, `fills_on_insert`, `identity`, `nullable`, `not_null`
   (dual-mode: in non-void context these return meta tokens for the inline
   `column NAME => (...)` form), `affinity`, `type`, `default` (scalar-ref =
-  SQL default, coderef = Perl default), `db_name`, `primary_key`, `unique`,
-  `link`.
+  SQL default, coderef = Perl default), `on_update` (coderef or recognized
+  literal-write value normalized to `perl_on_update`), `touch_on_update`
+  (`CURRENT_TIMESTAMP` update-literal sugar), `db_name`, `primary_key`,
+  `unique`, `link`. The update declarations assign normalized callback
+  metadata in void context and return the usual metadata pair/final value in
+  list/scalar context.
 
 A `view` block builds in the same context as a `table` block.
 
@@ -394,8 +410,7 @@ and disconnecting — detection probes run no hooks); `auto_types`;
 `iterator_class`; the four `*_plugins` lists; the three hook lists;
 `only_tables`; `autoload_links`; `debug`; `db_name` (a real-name scalar or an
 exact `[REAL, ALIAS]` pair of defined non-reference nonempty strings, copied
-out of caller storage); `no_volatile` (all tables or a
-list); `dedup`/`cache` (cache without dedup croaks; `cache` defaults to
+out of caller storage); `dedup`/`cache` (cache without dedup croaks; `cache` defaults to
 `dedup`); and `autorow` (false, `1` for a generated namespace, or a
 class-name prefix). Unknown parameters croak.
 
@@ -672,9 +687,9 @@ returns undef.
 class. Connection-level convenience methods (`all`, `one`, `first`, `any`,
 `count`, `iterator`, `iterate`, `by_id`, `by_ids`, `insert`, `update`,
 `delete`, `vivify`, `update_or_insert`, `find_or_insert`, `async`, `aside`,
-`forked`) build a handle and delegate; `find_or_insert` is `one() // insert()`
-and `update_or_insert` delegates to the Handle's `upsert`. Neither of those two
-is a Handle method. `Role::Handle` supplies the shared `any`/`handle` plumbing.
+`forked`) build a handle and delegate. `update_or_insert` delegates to the
+Handle's `upsert`; `find_or_insert` delegates to the Handle method described in
+§11.3. `Role::Handle` supplies the shared `any`/`handle` plumbing.
 
 ## 6. Dialects
 
@@ -690,14 +705,14 @@ dead handle. The `DB` holds the dialect **class**; the Connection holds the
 | Identity | `dialect_name`, `dbi_driver`, `db_version` (and MySQL-branch `db_vendor`). |
 | DSN | `dsn`, database-name and socket field hooks. |
 | Quoting and binds | `identifier_quote_char`, `identifier_name_separator`, `quote_binary_data`. |
-| Feature flags | `supports_returning_insert`/`_update`/`_delete`, `supports_on_conflict`, `supports_writable_views`, `source_write_is_trigger_handled($source)`, `source_affected_count_trustworthy($source)`, `failed_call_ended_transaction_by_rollback(%params)`, `returning_reflects_write($source)`, `supports_type`, `supports_json_operation`, `cas_count_reliable`, `nested_txn_mode`, `default_dbi_attributes`, `datetime_formatter`, `async_supported`, `async_cancel_supported`. |
+| Feature flags | `supports_returning_insert`/`_update`/`_delete`, `supports_on_conflict`, `supports_writable_views`, `source_write_is_trigger_handled($source[, $operation])`, `source_affected_count_trustworthy($source[, $operation])`, `failed_call_ended_transaction_by_rollback(%params)`, `returning_reflects_write($source[, $operation])`, `supports_type`, `supports_json_operation`, `cas_count_reliable`, `nested_txn_mode`, `default_dbi_attributes`, `datetime_formatter`, `async_supported`, `async_cancel_supported`. |
 | JSON rendering | Bind, path, and containment expression builders (consumed by the Internal producer, §10.5). |
 | Upsert | Conflict-clause statement and the no-op assignment form. |
 | Transactions | `start_txn`, `commit_txn`, `rollback_txn`, `reconcile_ended_txn`, `create_savepoint`, `commit_savepoint`, `rollback_savepoint`, `in_txn`. |
 | Async | `async_prepare_args`, `async_ready`, `async_result`, `async_cancel`. |
 | Errors | `error_category`, `db_exception`, `throw_db_exception`, and the single-call boundary `_dbi_call` (§18.3). |
 | Live database | `_assert_database_selection`, specialized by PostgreSQL and the MySQL family. |
-| Introspection | `build_schema_from_db` (full build), `table_catalog_from_db` (relation names plus build facts: at least `{db_name, type, is_temp}`, where `type` is the normalized `'table'`/`'view'` vocabulary), `build_table_subset_from_db` (replays the normal table-construction path over a caller-selected catalog subset — restricted loading never builds a second parallel schema), table/column/key/index builders, `triggers_for_table`, `column_is_volatile_by_metadata`, affinity resolution, `clear_schema_cache` (drops only memoized introspection facts). |
+| Introspection | `build_schema_from_db` (full build), `table_catalog_from_db` (relation names plus build facts: at least `{db_name, type, is_temp}`, where `type` is the normalized `'table'`/`'view'` vocabulary), `build_table_subset_from_db` (replays the normal table-construction path over a caller-selected catalog subset — restricted loading never builds a second parallel schema), table/column/key/index builders, `triggers_for_table`, `column_write_effects_by_metadata`, affinity resolution, `clear_schema_cache` (drops only memoized introspection facts). |
 
 Every dialect's relation catalog speaks one **normalized relation-type
 vocabulary**: each entry's `type` is `'table'` or `'view'`, whatever the engine
@@ -714,14 +729,15 @@ on the view), or false (DuckDB, and the conservative base default). It reports
 only whether the flavor has any path; the database still decides each
 individual view (§7.2).
 
-`source_affected_count_trustworthy` is positive by default. PostgreSQL returns
-false for a visible view carrying an `INSTEAD OF` trigger: the trigger may
-change base rows and then return no row, making the statement report zero.
-PostgreSQL also returns false for views while its trigger catalog has not been
-read on the connection, since a catalog it has not read cannot prove the
-trigger is absent. That covers both a failed catalog query and a session whose
-search path resolves to no schemas, where there is nothing to query (the failed
-query warns once per connection; an empty search path is silent).
+`source_affected_count_trustworthy` is positive by default. For a requested
+operation, PostgreSQL returns false for a visible view carrying a matching
+`INSTEAD OF` trigger: the trigger may change base rows and then return no row,
+making the statement report zero. Omitting the operation asks about any write
+event. PostgreSQL also returns false for views while its trigger catalog has
+not been read on the connection, since a catalog it has not read cannot prove
+the trigger is absent. That covers both a failed catalog query and a session
+whose search path resolves to no schemas, where there is nothing to query (the
+failed query warns once per connection; an empty search path is silent).
 Trigger metadata follows PostgreSQL's search-path visibility, so a hidden
 same-named relation cannot grade the visible source, and trigger timing is
 decoded independently of DBD::Pg's boolean-string mode. The capability affects
@@ -735,9 +751,10 @@ rejected before SQL). §13.1.
 
 A concrete subclass must implement its driver name, version probe, table,
 key, column, and index builders, and its relation catalog; the base raises
-for each. `returning_reflects_write` is false when the source has triggers
-(unless asserted non-volatile), which is what makes a write fall back to a
-follow-up read instead of trusting `RETURNING` (§7.3).
+for each. `returning_reflects_write` is false whenever the source
+`mutates_on_write`, including an explicit assertion used when trigger metadata
+is unavailable, which prevents the write from trusting `RETURNING` as a final
+observation (§7.3).
 
 ### 6.2 Selection
 
@@ -871,16 +888,13 @@ Lookup surface:
   matches, then the shared spelling map, then identity.
 - `remove_table` is metadata-only; callers own source retirement and row
   invalidation (§7.8).
-- Schema-level table-name listings (e.g. `volatile_free_tables`) report
-  authoritative Schema keys, so their output feeds back into Schema lookup.
-
 ### 7.2 Table, View, Column
 
 `Schema::Table` carries `name`/`db_name` (mutually defaulting), a hash of
 `Column` objects keyed by ORM name, `primary_key` (+
 `primary_key_override`), `unique` constraints keyed by sorted column key,
 `indexes`, resolved `links`, `row_class`/autofill info, `is_temp`,
-`no_volatile`, `has_triggers`, and `retired_reason`. Construction validates
+`mutates_on_write`, `has_triggers`, and `retired_reason`. Construction validates
 the column-namespace rules (§2.4) and that primary-key columns exist and
 are not `omit`-marked. `Schema::View` is a `Schema::Table` whose `is_view`
 is true.
@@ -895,27 +909,31 @@ classified error (§18.3) — the ORM never preflights where a path exists, and
 never replaces or wraps that error. The one exception is categorical: a write
 through a View on a flavor whose `supports_writable_views` (§6.1) is false
 croaks before SQL, naming the flavor, because that write can never succeed.
-Write-readback, volatile, and trust rules apply to a view exactly as to a
-table (§7.3, §11.3): an introspected view usually has no primary key, so it is
+Write-readback and trust rules apply to a view exactly as to a table (§7.3,
+§11.3): an introspected view usually has no primary key, so it is
 not cachable, while a declared `primary_key` on a view makes it both cachable
-and writable like any other source. A column a view's trigger changes is as
-volatile as one a table's trigger changes, and an explicit marker on a view
-column survives introspection (§7.3).
+and writable like any other source. A detected insert/update trigger makes the
+whole View `mutates_on_write` unless an explicit false assertion wins (§7.3).
 
 **Trigger-handled writes report nothing about what was stored.** Where the
 flavor's `supports_writable_views` is `'trigger'`, the write a view accepts is
 performed by an `INSTEAD OF` trigger, and the statement's own results describe
 the pseudo-row it was handed: the affected-row count says nothing about the rows
 the trigger stored, and `RETURNING` reflects neither generated identity nor
-trigger-transformed values. `Dialect::source_write_is_trigger_handled($source)`
-(§6.1) reports that as explicit per-flavor metadata, and three rules follow from
-it: `returning_reflects_write` is false regardless of any `no_volatile`
-assertion; a zero affected-row count is reported as `unknown` rather than a
-confirmed loss (§11.4); and an insert must carry a complete declared primary key
-in plain values the completing refresh can use, croaking before SQL when a key
-field is missing or carries literal SQL the database would compute, then
-completing as write-plus-refresh in one internal transaction so a refresh
-failure cannot leave a committed write behind (§11.3).
+trigger-transformed values.
+`Dialect::source_write_is_trigger_handled($source, $operation)` (§6.1) reports
+that as explicit per-flavor and per-write-event metadata. PostgreSQL filters
+its known `INSTEAD OF` triggers to the requested event so an unrelated trigger
+does not distrust a natively handled view write; SQLite classifies every view
+write as trigger-handled because a successful view write necessarily used a
+matching `INSTEAD OF` trigger. Three rules follow: `returning_reflects_write`
+is false regardless of any `mutates_on_write` assertion; a zero affected-row
+count is reported as `unknown` rather than a confirmed loss (§11.4); and an
+insert must carry a complete declared primary key in plain values the
+completing refresh can use, croaking before SQL when a key field is missing or
+carries literal SQL the database would compute, then completing as
+write-plus-refresh in one internal transaction so a refresh failure cannot
+leave a committed write behind (§11.3).
 
 Field lists (`fields_to_fetch`/`fields_to_omit`/`fields_list_all`) are
 ordered by each column's `order` slot so generated SELECT/RETURNING column
@@ -946,14 +964,17 @@ name (§7.8).
 
 `Schema::Table::Column` carries `name`/`db_name` (mutually defaulting),
 `order` (required), `omit`, `nullable`, `identity`, `generated`,
-`volatile`, `affinity`, `type`, `sql_type`, `sql_default`, `perl_default`.
+`fills_on_insert`, `affinity`, `type`, `sql_type`, `sql_default`, `perl_default`,
+`perl_on_update`.
 `sql_type` is the concrete database declaration (for example `BINARY(16)` or
 `timestamp(6)`), independent of the semantic Type handler. A scalar-ref Type
 supplies it unless the direct Column constructor received a `sql_type` key;
 supplying that key with undef records honestly unknown metadata and suppresses
-derivation. The schema DSL drops `meta(sql_type => undef)` as absent before
+derivation. Defined `perl_on_update` metadata must also be a coderef and is
+rejected on a database-generated Column, which QuickORM cannot write. The
+schema DSL drops `meta(sql_type => undef)` as absent before
 Column construction, so a scalar-ref Type still supplies the declaration on
-that path. A column
+that path. Defined `perl_default` metadata must be a coderef. A column
 type is a scalar-ref raw SQL type name or a type class/object satisfying
 `Role::Type` and declaring itself valid as a column type (§14.3). Affinity
 derives lazily from the type and dialect, is cached, and croaks when
@@ -968,57 +989,98 @@ SQLite and DuckDB keep the unstripped declared type, the MySQL family prefers
 (which does not include timestamp precision). Normalized Type and affinity
 lookup metadata remains separate.
 
-### 7.3 Volatile columns
+### 7.3 Database write effects and trusted observations
 
-A column is **volatile** when the database may set or change its stored
-value during a write. `column_is_volatile_by_metadata` flags a generated
-column, an identity/sequence-backed column, a column carrying a real
-server-side `DEFAULT` (a bare `NULL` default is not one), and a column with
-an `ON UPDATE` clause. The explicit `volatile` marker stays available for
-whatever declarative metadata cannot show. A declared Column carrying a real
-`sql_default` and no `perl_default` is likewise volatile by default. Explicit
-`volatile => 0`, including one stored by `clear_volatile`, remains authoritative
-through cloning and as the winning side of a Column merge.
+The metadata records two direct operational effects:
 
-Trigger effects are not statically resolvable in general.
-`_apply_trigger_volatility` best-effort parses each insert/update trigger
-body (`NEW.col = …` / `UPDATE … SET col = …`), flags the columns it can
-see, and otherwise warns once per table. `no_volatile` (DSL marker,
-`quick(no_volatile => …)`, or declared-schema marking) asserts a table
-volatile-free: it suppresses trigger flagging and the warning but not the
-declarative generated/identity detection.
+- Column `fills_on_insert` means an omitted final insert field may receive a
+  database value. Identity, generated, and real server-default columns derive
+  true. A bare `NULL` default is not real.
+- Table `mutates_on_write` means submitted or previously stored
+  non-primary-key values cannot prove the final stored row after a write.
+  Generated columns, database-side `ON UPDATE`, and detected insert/update
+  triggers derive true for the whole Table.
 
-Volatility is decided **where the metadata is read**, never cleaned up
-afterward, so the warning's escape hatch — marking the affected columns
-explicitly — always survives. A view column's **default** is the one metadata
-signal that is not its own: engines report the underlying column's default
-there, and the MySQL family invents one for a `NOT NULL` column that has none,
-so a default seen through a view does not mark it (`is_view`, §6.1). Every other
-signal a view reports is the engine's own report about the view: an `ON UPDATE`
-clause (MySQL reports one through a view; MariaDB drops it), generated/identity
-metadata, its triggers, and any explicit marker all still mark.
+`column_write_effects_by_metadata` is the one classifier for column catalog
+signals and returns only those two effects; no cause flags are persisted.
+Generated sets both, identity/default sets `fills_on_insert` only, and
+database-side `ON UPDATE` sets `mutates_on_write` only. A view column's default
+is ignored because engines may copy or invent an underlying default there.
+User-provided true or false values win over introspection through clone/merge
+and autofill hooks.
 
-At write time volatile columns are **lazy, not eager**: QuickORM does not
-keep a stale in-memory value, but it also does not add volatile columns to
-`RETURNING` — the real value is lazily fetched on next access
-(`auto_refresh` reads the whole row at once). A caller-sent value for a
-non-omitted column on insert is kept. A column both volatile and omitted
-has any sent value dropped after the write. On update, any volatile column
-not read back by a literal-write readback is explicitly cleared from stored
-state (`stored_clear`, §12.2) and lazily re-read.
+Trigger bodies are arbitrary code. QuickORM deliberately does not parse
+assignments or guess individual affected Columns. Every insert/update trigger
+reported by PostgreSQL, the MySQL family, or SQLite records factual
+`has_triggers` metadata and derives Table `mutates_on_write`; dialects retaining
+the base `triggers_for_table` report none. A dialect must classify every event
+its catalog can report, because a trigger reported without a classifiable event
+counts as a write trigger: an unrecognized trigger is uncertainty, not evidence
+that it only deletes or truncates. Trigger lookup uses the physical
+relation identity rather than its ORM name. SQLite classifies the target
+relation's catalog independently from the catalog containing the trigger
+definition because a TEMP trigger may target a permanent Table; an
+unqualified TEMP target that SQLite does not identify precisely is applied to
+both catalogs conservatively. Its comment-aware event parser accepts SQLite's
+valid omitted timing clause as well as explicit `BEFORE`, `AFTER`, and
+`INSTEAD OF` forms, every SQLite-compatible quoted identifier form, and
+non-ASCII characters in unquoted identifiers. A permanent trigger cannot
+affect a same-named shadowing temporary Table. Trigger/Table association folds
+ASCII case as SQLite does while preserving non-ASCII name distinctions.
+Explicit `mutates_on_write => 0` asserts that a known ordinary trigger does not
+alter the written row. It does not erase `has_triggers`. A known PostgreSQL
+`INSTEAD OF` trigger remains trigger-handled for its declared write event under
+that assertion: its `RETURNING` pseudo-row and affected count do not prove the
+stored base row, and insert identity guards still apply to an INSERT trigger.
 
-`RETURNING` is computed before AFTER triggers run on every engine that
-supports it, so `Table::has_triggers` is recorded at introspection and
-`Dialect::returning_reflects_write($source)` returns false for a
-trigger-bearing table (unless asserted volatile-free). Such a write keeps
-`RETURNING` only for the primary key and reads everything else back with a
-follow-up fetch, exactly as on engines without RETURNING.
+Omission for `fills_on_insert` is decided from the final insert payload after
+relationship values, `perl_default`, and generated-field filtering. Key
+existence is authoritative for writable fields: explicit `undef` is supplied
+SQL NULL, while supplied generated fields are removed before SQL. An omitted
+fillable non-primary-key field is published only from trusted `RETURNING` or a
+follow-up `SELECT`; otherwise it remains or becomes absent from stored state.
+Ordinary insert/upsert does not add every fillable field to `RETURNING` or
+force immediate reads. The explicit `insert_and_refresh` and
+`upsert_and_refresh` variants, and a Handle with public `auto_refresh` enabled,
+are the exceptions: they request every source field regardless of the Handle
+projection and complete from trusted `RETURNING`, a synchronous follow-up
+fetch, or deferred materialization. These refresh paths require a primary key;
+a primary-key-free source returns only a detached snapshot and rejects an
+explicit or automatic refresh.
+Primary-key identity acquisition remains separate and a fillable marker never
+clears or relocates a key.
+
+Database triggers and other server-side machinery must not rewrite a primary
+key after insert, upsert, or update unless that exact write path receives the
+final key through a trusted observation. `mutates_on_write` governs
+non-primary-key trust and does not imply a defensive identity lookup. QuickORM
+does not pay for a confirmation query on every such write; violating this
+unsupported-schema restriction may leave a Row associated with the old key
+until a later refresh finds that identity missing and invalidates it.
+
+When `mutates_on_write` is false, a submitted plain value remains trusted only
+when the SQL producer proves the exact sent assignment (`write_assignment =>
+1`) or a trusted database observation returns it. A literal SQL expression is
+always unknown because the expression is not its database result. When
+`mutates_on_write` is true, only a trusted database observation may repopulate
+non-primary-key stored state; without one every such field is explicitly
+cleared from affected cached Rows (`stored_clear`, §12.2), including Row-bound,
+cached bulk, async/forked, CAS, and upsert completion. `omit` remains
+selection-only metadata and has no write-trust effect.
+
+`RETURNING` is computed before AFTER triggers run on every engine that supports
+it. `Dialect::returning_reflects_write($source)` is therefore false whenever
+`mutates_on_write` is true, whether derived or explicitly declared because
+introspection cannot see the database behavior. Explicit false asserts that
+ordinary database behavior does not alter the written row and permits trust.
+It is always false for an INSTEAD-OF-trigger-handled source because that result
+describes a pseudo-row, not the stored base row.
 
 ### 7.4 Introspection and Autofill
 
 `Schema::Autofill` holds the SQL-type→type-class map, per-affinity matcher
-callbacks, the hook pipeline, nested `skip` rules, and `no_volatile`
-assertions. The introspected schema is merged with the declared schema; the
+callbacks, the hook pipeline, and nested `skip` rules. The introspected schema
+is merged with the declared schema; the
 declared side wins on explicit conflict (§7.2).
 
 **Hooks form a pipeline** at fixed points: `tables`, `pre_table`, `table`,
@@ -1048,6 +1110,14 @@ commits a fully validated plan atomically. Rules:
   subclass would mask (`Plugin::Factory->assert_method_growth`, §15.4). The
   remedy is an explicit alias or a naming hook.
 - `P` and `RAW` are reserved and cannot be generated.
+- Lowercase native Row method names are not reserved. Inherited methods such
+  as `touch` and `touch_cas` prevent default same-named accessor generation;
+  the field remains available through `field($name)`, and skipped
+  relationships remain available through the generic link APIs. A same-named
+  accessor supplied by a Row class instead masks the native method. Prefer an
+  explicit `autoname` alias for either confusing interface; a caller may reach
+  the native operation as `$row->DBIx::QuickORM::Row::touch()` or
+  `$row->DBIx::QuickORM::Row::touch_cas($input)`.
 - Row classes derive from the table name (underscore segments,
   `ucfirst(lc)` each) under the autorow base namespace. An existing class
   on disk is loaded and used; only a "not found in `@INC`" failure falls
@@ -1431,8 +1501,8 @@ QuickORM does not own the caller's condition language. A Handle passes
 interpreting them; the producer parses, renders, or rejects them. QuickORM
 owns and passes structurally: the source, mandatory criteria (§10.2),
 limit, offset, distinct, the Projection (SELECT-shaped requests only), and
-operation semantics (insert/update data, `returning` field lists, a count
-identity).
+operation semantics (insert/update data, upsert-only `conflict_update`
+assignments, `returning` field lists, a count identity).
 
 The ORM dispatches operations by name as `qorm_<operation>`: `select`,
 `insert`, `update`, `delete`, `upsert`, `count`. `qorm_where` builds a
@@ -1462,7 +1532,8 @@ The execution envelope is the single return shape:
 Producers return **fresh, exclusively owned** outer, bind, and bind-spec
 containers on every invocation; QuickORM may annotate them during
 execution and does not copy or validate them on the normal path (§10.7).
-Bind positions are unique positive integers. Unknown envelope and bind
+Bind positions are unique positive integers. Bind-array order is not semantic;
+`param` identifies the DBI placeholder position. Unknown envelope and bind
 keys survive transport. The key `sent_value` is reserved for QuickORM's
 post-execution bookkeeping and may not appear in a returned bind.
 Operations may extend the envelope — `count` attaches its result column's
@@ -1473,8 +1544,28 @@ field's type or affinity), `raw` (already database form), `untyped`,
 `limit`, `offset`, or absent (bind as-is). Deflation happens at execution
 time in the Handle — a per-value type object on the bind wins, else the
 column's type, else the value passes through (§14.4). The bind layer
-records the exact value it sent as `sent_value` (which the Row layer
-treats as the stored observation) and appends the dialect's binary bind
+records the exact value it sent as `sent_value`. A producer-supplied
+`write_assignment => 1` says that this bind is the complete plain value
+assigned to its `field`; only such binds become stored observations. Repeated
+marked assignments for one field prove a stored observation only when their
+exact database-format scalar values agree. Differing values or any referential
+repetition are unobserved because a conditional statement may execute either
+assignment. Predicate and expression binds omit the marker even when `field`
+supplies Type/affinity metadata. A custom producer which omits assignment
+provenance does not cause QuickORM to publish application-form input as raw
+state: unproven non-key fields are cleared for lazy readback, while a changed
+or supplied primary key requires an exact marked assignment or a trusted
+database-returned identity.
+The exact marker `guard_observation => 1` identifies the bind for a necessarily-true
+CAS guard equality. A successful CAS uses that bind's database-format
+`sent_value` when retaining the value the WHERE clause proved and when deciding
+whether a typed assignment advances that guard. If a custom producer analyzes
+an ordinary guard without supplying exact bind provenance, QuickORM does not
+re-deflate and invent an observation: it warns conservatively when advancement
+cannot be proved and clears an untouched guarded field for lazy readback. An
+ordinary `undef` equality is itself an exact SQL `IS NULL` observation and
+needs no bind marker.
+The bind layer appends the dialect's binary bind
 argument when the field's affinity is `binary` and the producer supplied
 no explicit `bind_args`.
 
@@ -1514,8 +1605,9 @@ Per-Handle selection precedence:
    advertisement is consulted; conflicting advertisements croak);
 3. the connection default (`Internal` unless configured).
 
-A structured literal embedded in insert/update data may select its owning
-producer only when the Handle would otherwise use the connection default.
+A structured literal embedded in insert/update/conflict-update data may select
+its owning producer only when the Handle would otherwise use the connection
+default.
 `and`/`or` follow the same advertisement rule.
 
 Producers are **connection-owned and query-stateless**. Class names resolve
@@ -1713,38 +1805,134 @@ intentionally partial field list because it constructs and caches nothing.
 ### 11.3 Writes
 
 `insert` / `insert_and_refresh`, `upsert` / `upsert_and_refresh`,
-`update`, `delete`, `cas` (§11.4). Common rules:
+`find_or_insert`, `update`, `touch`, `delete`, `cas`, `touch_cas` (§11.4).
+Common rules:
 
 - Non-writable sources are rejected before SQL, as is a view on a flavor with
   no path for writing to views at all (§7.2). `data_only`, `limit`, `offset`,
   `order_by`, and `distinct` are rejected for writes.
-- Keys naming database-generated columns are silently dropped from INSERT
-  column lists, conflict-update clauses, and UPDATE change sets (the
-  column stays readable); if filtering leaves nothing to write, the
+- Except for `find_or_insert`, which rejects them because they cannot be exact
+  lookup data, keys naming database-generated columns are silently dropped
+  from INSERT column lists, conflict-update clauses, and UPDATE change sets
+  (the column stays readable); if filtering leaves nothing to write, the
   operation croaks.
-- `insert` applies declared `perl_default` values. A non-RETURNING dialect
-  with a multi-column auto-generated primary key croaks, as does an insert
-  through a trigger-handled source (§7.2) whose declared primary key the
-  caller did not supply in full as plain values — a key field carrying
-  literal SQL is rejected by that same pre-SQL croak, because such a write
-  can report back neither a generated nor a computed key.
+- Write-data hashes canonicalize a Table column's physical database spelling
+  to its ORM name before defaults, generated-column filtering, hook
+  precedence, or producer selection. Naming one field under both spellings is
+  rejected before callbacks or SQL in a single multi-field write instead of
+  producing duplicate, order-dependent assignments. Row staging also
+  canonicalizes immediately: successive single-field setters under the ORM
+  and physical spellings address one pending field, with the later proposal
+  winning. Row field access canonicalizes before consulting any view, so a
+  read under either spelling answers from the same slot and stored state stays
+  keyed by ORM names. Pending Row data used by `touch()` or `touch_cas()` therefore
+  crosses the write boundary already ORM-keyed; successful writes clear both
+  accepted spellings of every logical field in the unconditional write payload
+  from pending state. An upsert does not clear pending values for conflict-only
+  hook fields: its portable completion path cannot identify the
+  winning arm, and preserving an unsaved proposal takes precedence over
+  guessing that the conflict assignment ran.
+- `insert` and `upsert` apply declared `perl_default` generators during
+  statement preparation. They run in list context: zero results omit the
+  field, one result supplies it (including `undef` as SQL NULL), and multiple
+  results croak before SQL. Caller fields win by key existence and suppress
+  the relevant callback. Plain results use the ordinary Type pipeline and
+  recognized literal-write results use the literal pipeline, including its
+  immediate readback routing. An initially empty hash is valid when generators
+  produce the final payload; the operation rejects the row only if the final
+  payload is empty. A callback's result may go unused when a conditional write
+  takes another arm, so its side effects prove nothing about execution. A
+  non-RETURNING dialect with a
+  multi-column auto-generated primary key croaks, as does an insert through a
+  trigger-handled source (§7.2) whose declared primary key the caller did not
+  supply in full as plain values.
+- A defined Column `perl_on_update` generator augments ordinary updates, Row
+  saves, CAS SET values, and only the conflict-update arm of upsert. Caller or
+  pending fields suppress it by key existence, including `undef`; a value
+  supplied only by `perl_default` does not suppress the upsert conflict hook.
+  It uses the shared list-result and Type/literal pipeline above. Update and CAS
+  reject an accidentally empty caller change set before hook injection. CAS
+  loss and insert-winning upsert may discard a prepared result, so callback
+  side effects prove nothing about the executed outcome. Upsert carries these
+  values to producers as `conflict_update`; both maintained upsert paths derive
+  the ordinary conflict set, overlay this set, exclude primary keys, and only
+  then choose any no-op fallback. Unobserved stored values for conflict-only
+  fields are cleared because the executed arm is unknown, but same-field
+  pending proposals are preserved. They remain the Row's explicit unsaved
+  view over whatever stored value the winning arm produced.
+- `touch()` is the explicit hook-driven update operation on Row and Handle. A
+  Row touch includes existing pending values; a Handle touch starts empty
+  unless bound to a Row with pending values. The shared update engine injects
+  hooks once and then requires at least one writable value. `touch()` accepts
+  no arguments, while `update({})`, a generated-only update, and Row
+  `update()` without pending data remain errors. Row `save()` remains a no-op
+  without pending data.
+- `touch_cas($input)` is the corresponding explicit pending/hook-driven CAS
+  operation. On a Row or Row-bound Handle, the input is the guard; on a
+  where-bound Handle, it is the Row. The selected CAS RowState supplies pending
+  assignments without materializing a newer transaction frame. Hooks run once,
+  pending keys suppress same-field hooks, and final assignments drive ordinary
+  guard-advance analysis. Exactly one input is required and a post-hook empty
+  assignment set croaks before SQL; `cas($input, {})` remains invalid.
 - Refresh-after-write uses RETURNING when the dialect supports and trusts
   it (§7.3); otherwise a synchronous handle wraps write+refresh in one
   managed internal transaction. A trigger-handled write always takes that
-  second path, even on a RETURNING dialect. Async/aside/forked handles
-  refresh at materialization, outside any shared transaction.
+  second path, even on a RETURNING dialect, unless the source has no primary
+  key: nothing can be read back through a source with no identity, so such a
+  write completes as an ordinary insert with a detached result. Only an
+  explicitly requested refresh through a keyless source is rejected.
+  Async/aside/forked handles
+  refresh at materialization, outside any shared transaction. Explicit
+  `insert_and_refresh`, `upsert_and_refresh`, and public `auto_refresh`
+  complete every source field regardless of the originating Handle
+  projection. Internal readback used only to observe literal assignments may
+  remain targeted to the fields whose computed values are needed.
 - Literal SQL write values are computed by the database; when writing a
   specific Row they are read back (RETURNING when trusted, else refresh)
   so cached state reflects them. Bulk literal updates do not refresh
-  loaded Rows, and a primary-key field is the one place such a value is
-  refused outright: a trigger-handled insert can read nothing back, so it
-  needs a plain key value (above).
+  loaded Rows; the computed field is cleared for lazy readback. A literal
+  primary-key assignment is allowed only when that exact write path receives
+  the computed key through trusted RETURNING and can relocate managed Row
+  identity. Insert/upsert without trusted RETURNING, bulk or deferred update,
+  and CAS therefore reject such assignments before SQL. Synchronous Row-bound
+  update may use one only when trusted update RETURNING is available. A
+  trigger-handled insert still needs a complete plain key value (above).
 - Bulk update/delete that must maintain the row cache runs sync
   (SELECT-then-write inside an internal transaction) and croaks on
   non-sync handles; a forked delete requires a specific row.
-- Upsert computes `stored_clear` for untrusted volatile fields rather than
-  trusting the write's echo (§7.3). Insert/upsert reject unrelated `where`
-  state or mandatory criteria rather than silently discarding them.
+- Insert/upsert compute `stored_clear` for omitted `fills_on_insert` fields,
+  database-computed literal fields, and every unobserved non-primary-key field
+  on a `mutates_on_write` Table rather than trusting the write's echo (§7.3).
+  The clear is applied before constructing an identityless detached result as
+  well as to managed Row state, so a primary-key-free source cannot retain a
+  distrusted submitted value permanently.
+  Insert/upsert reject unrelated `where` state or mandatory criteria rather
+  than silently discarding them.
+
+`find_or_insert($data)` is a synchronous Row-returning operation and requires
+exactly one row-data hashref. Each ordinary value is deflated once before
+lookup, then its frozen database representation becomes mandatory equality
+criteria separate from the selected producer's public query-expression
+grammar. A possible insert receives that same raw snapshot, including for
+mutable blessed typed carriers. Literal SQL values, keys naming
+database-generated columns, and undefined identity values are rejected because
+lookup and insert cannot give them the same meaning. Input keys canonicalize
+to ORM field names before insert-state validation; two spellings resolving to
+one field are rejected rather than collapsed by a producer. Argument and
+value-shape errors are rejected before opening a transaction or running a
+query.
+
+The method rejects async, aside, forked, and `data_only` Handles before lookup
+(an execution-mode Handle may first convert with `sync()`). It runs the exact
+criteria lookup and possible insert inside the mandatory internal managed
+transaction path, nesting as a savepoint where the dialect supports one, as
+its joined logical child where required, or with rejection before SQL when
+that dialect does not support nesting.
+Insert-incompatible source, query, or relationship state is rejected before
+lookup so the operation cannot accept a hit but reject an equivalent miss.
+This narrows but cannot eliminate the find-then-insert race across database
+sessions: a relevant unique constraint is the final authority, and a losing
+insert propagates its database error without an implicit retry.
 
 ### 11.4 Compare-and-set
 
@@ -1777,14 +1965,19 @@ or a `where`; `$input` supplies the other half.
   warning fires when no
   guard column actually receives a differing value (two concurrent writers
   could both "win"). A multi-row win croaks.
-- On a win, stored state advances (a literal change value is read back by
-  refresh — CAS cannot use RETURNING); unrelated pending fields survive.
+- On a win, stored state advances (a non-primary-key literal change value is
+  read back by refresh — CAS cannot use RETURNING); unrelated pending fields
+  survive. A literal primary-key change is rejected before SQL because CAS
+  cannot observe and safely relocate the computed identity.
   On a loss, observed guard fields are invalidated; stale ancestor fields
   are never relabeled as current observations. Real database errors still
   propagate as exceptions.
 - Async/aside CAS results start pending: `ready` polls without blocking
   (but reaps the statement, surfacing real errors); other methods resolve
-  once, blocking if needed. Forked CAS is unsupported.
+  once, blocking if needed. A resolver retains the exact DBI statement and
+  database handles across completion because aside finalization releases them
+  from its public wrapper before affected-row inspection. Forked CAS is
+  unsupported.
 
 ### 11.5 Row-bound identity preflight and snapshots
 
@@ -1898,8 +2091,9 @@ Rules:
   write snapshot; mutating a reference returned from a pending-inflated
   cache does not rewrite it — reassign the field. Mutable inputs are
   snapshotted so later caller mutation cannot alter the promised write.
-- **Stored-clear is explicit.** Distrusted fields (volatile columns after
-  an untrusted write) are forgotten only by an explicit `clear_stored`
+- **Stored-clear is explicit.** Distrusted fields (database-filled or
+  database-computed fields and non-primary-key state after an untrusted
+  mutating write) are forgotten only by an explicit `clear_stored`
   driven by the write path; nothing infers distrust. A per-field clear
   evicts the named inflations, survives commit folds until it reaches the
   lower stored value, is superseded by a later fetched value, and never
@@ -2072,10 +2266,11 @@ the result; an unbound query derives the key from fetched data (no
 complete key → detached snapshot); otherwise the identity is looked up or
 a fresh cell created, the observation applied, and the identity
 registered. Cache hits construct the Handle-requested facade class rather
-than returning an arbitrary earlier facade. `insert`/`update` apply
-confirmed write observations from the recorded `sent_value` bind data
-(never from inflated inputs), clear superseded proposals, apply explicit
-stored-clears, and maintain identity (moving it on rekey).
+than returning an arbitrary earlier facade. `insert`/`update` apply confirmed
+write observations only from `write_assignment`-marked binds whose recorded
+`sent_value` data proves one unambiguous database-format assignment (never
+from inflated inputs), clear superseded proposals, apply explicit stored-clears,
+and maintain identity (moving it on rekey).
 
 **Construction ordering is a contract.** Fresh SELECT, returned-write,
 detached, `vivify`, and clone construction all stage their defining Row
@@ -2161,7 +2356,8 @@ field accessors; `DBIx::QuickORM::Row` sets `track_desync` true.
   `check_sync`.
 - `refresh` re-reads (gone → invalidate + croak); `invalidate` forgets
   cached identity/state as a scoped effect (commit promotes, rollback
-  discards); `delete` (§12.7); `cas` (§11.4); `snapshot` (§12.9);
+  discards); `delete` (§12.7); `touch`; `cas` / `touch_cas` (§11.4);
+  `snapshot` (§12.9);
   `clone` (via `Rows::clone_row` — strips the primary key, applies
   overrides, then `init`); plus primary-key helpers, `handle`, `display`,
   `P`, `RAW`, `row_identity`.
@@ -2369,8 +2565,7 @@ pass-through. The point is that deflation is not idempotent for every type
 already-deflated value skip the column deflator exactly once, and the
 exact sent value — not the wrapper — is recorded back into stored state.
 Raw wrappers are recognized on both typed and untyped fields (§12.3), and
-the write path uses the idempotent constructor so a value can never be
-double-wrapped.
+write paths use an idempotent spelling so a value can never be double-wrapped.
 
 Raw primary-key tuples are validated everywhere by the single shared
 predicate `Util::valid_raw_primary_key` (nonempty tuple of defined plain
@@ -2646,8 +2841,8 @@ transaction completes.
 `forked` runs the query in a child process on its own private connection,
 streaming to the parent over an `Atomic::Pipe->pair(compression =>
 'zstd')` pipe. Message protocol: a `result` envelope first (the driver
-result; for a write, accompanied by `sent_values` — the exact
-post-deflation values the child bound), then one `row` frame per row,
+result; for a write, accompanied by `sent_values` — the exact unambiguous
+post-deflation assignments proven by marked binds), then one `row` frame per row,
 then a terminal `done` or `error`. The whole child body runs under one
 eval; a child failure emits an `error` frame that the parent raises
 (native database exceptions cross as a versioned transport record and are
@@ -2951,3 +3146,50 @@ value was used. The owner ruled that explicit `timetz` must instead prefer the
 formatter's offset-aware `parse_timetz` and `format_timetz` operations. A
 formatter without those operations retains the ordinary time fallback, and
 automatic `timetz` registration remains outside this work.
+
+## Addendum 2026-08-09: limit standalone DSL cleanup ownership
+
+Dynamic DSL cleanup removes only the exact wrapper it installed. It does not
+restore a shadowed glob after user code replaces that wrapper; restoration
+could overwrite a deliberate later definition, while exact removal contains
+the temporary export without claiming ownership of subsequent package state.
+
+## Addendum 2026-08-09: make `find_or_insert` an exact Handle operation
+
+`find_or_insert` is an exact-data Handle operation rather than Connection sugar
+for `one() // insert()`. Its managed transaction preserves one operation
+boundary, and the Handle surface preserves source, relationship, and producer
+context while rejecting inputs that cannot be exact lookup data. It does not
+eliminate the cross-session lookup/insert race: a relevant database unique
+constraint remains final authority, and a losing insert propagates its error
+without an implicit retry.
+
+## Addendum 2026-08-09: replace volatile write metadata
+
+The earlier public Column `volatile` / `no_volatile` metadata combined two
+different database-write effects into one flag. The owner intentionally
+retired that compatibility surface in favor of Column `fills_on_insert` for
+values produced when an insert omits a field, and Table `mutates_on_write` for
+server behavior which may rewrite non-primary-key values during any write.
+
+There are no compatibility aliases. Preserving the old names would keep their
+ambiguous semantics alive and obscure which observation and cache-trust rules
+apply to a given write.
+
+## Addendum 2026-08-09: observe literal primary-key assignments narrowly
+
+Literal primary-key assignments are no longer refused universally. They are
+accepted only when that exact synchronous path receives the computed key
+through trusted `RETURNING` and can publish or relocate the managed Row under
+the observed identity. Bulk, deferred, CAS, and untrusted-returning paths still
+reject them before SQL. There is no compatibility switch because the accepted
+paths now carry the identity evidence the earlier universal rejection lacked.
+
+## Addendum 2026-08-09: require producer write provenance
+
+A field bind's internal `sent_value` is not, by itself, a stored observation.
+SQL producers must mark complete assignments with `write_assignment => 1` and
+exact CAS guards with `guard_observation => 1`; otherwise QuickORM clears
+unproven cached state instead of trusting producer-shaped metadata. This trust
+boundary has no compatibility switch because unmarked metadata cannot prove
+what a custom statement stored.

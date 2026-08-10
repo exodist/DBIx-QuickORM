@@ -29,21 +29,21 @@ orm ud_orm => sub {
     autofill;
     schema ud_schema => sub {
         table docs => sub {
-            column guard => sub { volatile };
+            mutates_on_write;
         };
     };
 };
 
 my $con = orm('ud_orm')->connect;
 
-subtest volatile_conflict_distrusted => sub {
+subtest mutating_conflict_distrusted => sub {
     my $row = $con->handle('docs')->insert({id => 1, name => 'v0', guard => 'old'});
     is($row->field('guard'), 'old', "the retained row starts with the caller-sent guard");
 
     my $upserted = $con->handle('docs')->upsert({id => 1, name => 'v1'});
     ref_is($upserted->row_identity, $row->row_identity, "the upsert reused the retained Row identity");
     is($row->field('name'),  'v1',    "the upsert change landed on the reused row");
-    is($row->field('guard'), 'DB:v1', "the trigger-updated volatile column re-fetches fresh");
+    is($row->field('guard'), 'DB:v1', 'the trigger-updated field re-fetches fresh');
     is(
         $con->dbh->selectrow_arrayref('SELECT guard FROM docs WHERE id = 1')->[0],
         'DB:v1',
@@ -69,7 +69,7 @@ subtest forked_conflict_threads_distrust => sub {
     isa_ok($upserted, ['DBIx::QuickORM::Row::Async'], "the forked upsert returned an asynchronous row");
     is($upserted->field('name'), 'f1', "the forked upsert materialized its conflict result");
     ref_is($upserted->row_identity, $row->row_identity, "materialization reused the retained Row identity");
-    is($row->field('guard'), 'DB:f1', "the asynchronous state path cleared and re-fetched the volatile field");
+    is($row->field('guard'), 'DB:f1', 'the asynchronous state path cleared and re-fetched the field');
 };
 
 done_testing;

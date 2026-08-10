@@ -76,6 +76,20 @@ require DBIx::QuickORM::Dialect::PostgreSQL;
     sub db_version { '9.4.0' }
 }
 
+{
+
+    package Local::PostgreSQLSource;
+
+    sub new {
+        my ($class, %params) = @_;
+        return bless \%params, $class;
+    }
+
+    sub is_view           { $_[0]->{is_view} }
+    sub source_db_moniker { $_[0]->{name} }
+    sub mutates_on_write  { $_[0]->{mutates_on_write} }
+}
+
 my $dbh     = Local::PostgreSQLHandle->new;
 my $sth     = bless {}            => 'Local::PostgreSQLStatement';
 my $dialect = bless {dbh => $dbh} => 'DBIx::QuickORM::Dialect::PostgreSQL';
@@ -127,6 +141,51 @@ subtest selected_database_assertion => sub {
         qr/did not report a selected database/,
         'an undetermined PostgreSQL selection is rejected clearly',
     );
+};
+
+subtest instead_of_trigger_write_trust => sub {
+    my $trigger_dialect = bless {
+        all_triggers => {
+            trigger_view => [{instead_of => 1}],
+            plain_view   => [{instead_of => 0}],
+            mixed_view   => [
+                {event => 'INSERT ', instead_of => 1},
+                {event => 'UPDATE ', instead_of => 0},
+            ],
+        },
+        trigger_catalog_available => 1,
+    } => 'DBIx::QuickORM::Dialect::PostgreSQL';
+
+    my $trigger_view = Local::PostgreSQLSource->new(
+        is_view          => 1,
+        name             => 'trigger_view',
+        mutates_on_write => 0,
+    );
+    ok($trigger_dialect->source_write_is_trigger_handled($trigger_view),    'a known INSTEAD OF trigger handles the view write');
+    ok(!$trigger_dialect->returning_reflects_write($trigger_view),          'its pseudo-RETURNING row remains untrusted despite explicit nonmutation');
+    ok(!$trigger_dialect->source_affected_count_trustworthy($trigger_view), 'its affected count is untrustworthy for the same reason');
+
+    my $plain_view = Local::PostgreSQLSource->new(
+        is_view          => 1,
+        name             => 'plain_view',
+        mutates_on_write => 0,
+    );
+    ok(!$trigger_dialect->source_write_is_trigger_handled($plain_view), 'an ordinary view trigger is not INSTEAD OF handling');
+    ok($trigger_dialect->returning_reflects_write($plain_view),         'explicitly nonmutating ordinary view RETURNING remains trusted');
+
+    my $table = Local::PostgreSQLSource->new(is_view => 0, name => 'trigger_view', mutates_on_write => 0);
+    ok(!$trigger_dialect->source_write_is_trigger_handled($table), 'a table is not trigger-handled by a same-named view entry');
+
+    my $mixed_view = Local::PostgreSQLSource->new(
+        is_view          => 1,
+        name             => 'mixed_view',
+        mutates_on_write => 0,
+    );
+    ok($trigger_dialect->source_write_is_trigger_handled($mixed_view, 'insert'),   'the matching INSTEAD OF INSERT event is trigger-handled');
+    ok(!$trigger_dialect->source_write_is_trigger_handled($mixed_view, 'update'),  'an ordinary UPDATE trigger does not replace native view updates');
+    ok(!$trigger_dialect->returning_reflects_write($mixed_view, 'insert'),         'INSERT pseudo-RETURNING remains untrusted');
+    ok($trigger_dialect->returning_reflects_write($mixed_view, 'update'),          'the unrelated INSERT trigger does not distrust UPDATE RETURNING');
+    ok($trigger_dialect->source_affected_count_trustworthy($mixed_view, 'update'), 'the unrelated INSERT trigger does not degrade UPDATE counts');
 };
 
 subtest native_types_and_json => sub {

@@ -143,6 +143,27 @@ subtest envelope_contract => sub {
     }
 };
 
+subtest write_assignment_provenance => sub {
+    for my $case (@builders) {
+        my $envelope = $case->{builder}->qorm_update(
+            source => $con->handle('items')->source,
+            update => {name => 'changed'},
+            where  => $case->{where}->('id', 1),
+        );
+        my @assignments = grep { $_->{write_assignment} } @{$envelope->{bind}};
+        is(scalar(@assignments),     1,      "$case->{name} marks exactly one complete write assignment");
+        is($assignments[0]->{field}, 'name', "$case->{name} marks the assigned field");
+
+        my @predicates = grep { !exists $_->{write_assignment} } @{$envelope->{bind}};
+        ok(@predicates, "$case->{name} retains the predicate bind");
+        is(
+            scalar(grep { $_->{write_assignment} } @predicates),
+            0,
+            "$case->{name} does not mark a predicate bind as an assignment",
+        );
+    }
+};
+
 subtest fresh_transport_containers => sub {
     for my $case (@builders) {
         my %params = (

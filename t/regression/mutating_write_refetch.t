@@ -9,7 +9,7 @@ do_for_all_dbs {
     my $db = shift;
 
     if (curqdb() eq 'DuckDB') {
-        ok(1, "DuckDB has no triggers; the trigger-owned volatile case does not apply");
+        ok(1, 'DuckDB has no triggers; the trigger-owned mutation case does not apply');
         return;
     }
 
@@ -23,9 +23,10 @@ do_for_all_dbs {
         db 'mydb';
         schema myschema => sub {
             table notes => sub {
+                mutates_on_write;
                 column id    => sub { primary_key; affinity 'numeric' };
                 column token => sub { affinity 'string' };
-                column stamp => sub { affinity 'string'; volatile };
+                column stamp => sub { affinity 'string' };
             };
         };
     };
@@ -34,21 +35,21 @@ do_for_all_dbs {
     my $name = curname();
     my $h    = $con->handle('notes');
 
-    subtest "update distrusts an untouched volatile column ($name)" => sub {
+    subtest "update distrusts untouched non-primary state ($name)" => sub {
         $h->insert({id => 1, token => 'a'});
         my $row = $h->where({id => 1})->one;
-        ok(exists $row->stored_data->{stamp}, "the volatile column was selected into stored data");
+        ok(exists $row->stored_data->{stamp}, 'the database value was selected into stored data');
 
         $h->row($row)->update({token => 'b'});
 
-        ok(!exists $row->stored_data->{stamp}, "the untouched volatile column is removed from stored data");
+        ok(!exists $row->stored_data->{stamp}, 'the untouched field is removed from stored data');
         is($row->field('stamp'), 'DB:b', "the next access lazily re-fetches the trigger-set value");
 
         my $fresh = $con->handle('notes')->where({id => 1})->one;
         is($row->field('stamp'), $fresh->field('stamp'), "the updated row agrees with a fresh fetch");
     };
 
-    subtest "a winning cas distrusts an untouched volatile column ($name)" => sub {
+    subtest "a winning cas distrusts untouched non-primary state ($name)" => sub {
         $h->insert({id => 2, token => 'a'});
         my $row = $h->where({id => 2})->one;
 
@@ -56,18 +57,18 @@ do_for_all_dbs {
         my $warns = warnings { $res = $h->row($row)->cas('token', {token => 'b'}) };
         ok($res, "cas won");
 
-        ok(!exists $row->stored_data->{stamp}, "the untouched volatile column is removed from stored data");
+        ok(!exists $row->stored_data->{stamp}, 'the untouched field is removed from stored data');
         is($row->field('stamp'), 'DB:b', "the next access lazily re-fetches the trigger-set value");
     };
 
-    subtest "a bulk where-bound update clears cached rows' volatile columns ($name)" => sub {
+    subtest "a bulk where-bound update clears cached non-primary state ($name)" => sub {
         $h->insert({id => 3, token => 'a'});
         my $row = $h->where({id => 3})->one;
-        ok(exists $row->stored_data->{stamp}, "the volatile column was selected into stored data");
+        ok(exists $row->stored_data->{stamp}, 'the field was selected into stored data');
 
         $h->where({id => 3})->update({token => 'c'});
 
-        ok(!exists $row->stored_data->{stamp}, "the cached row's volatile column is removed by the bulk cache maintenance");
+        ok(!exists $row->stored_data->{stamp}, 'bulk cache maintenance removes the cached field');
         is($row->field('stamp'), 'DB:c', "the next access lazily re-fetches the trigger-set value");
     };
 
@@ -79,7 +80,7 @@ do_for_all_dbs {
             $con->txn(sub { $h->row($row)->update({token => 'd'}) });
         });
 
-        ok(!exists $row->stored_data->{stamp}, "the volatile column stays cleared after both frames merge down");
+        ok(!exists $row->stored_data->{stamp}, 'the field stays cleared after both frames merge down');
         is($row->field('stamp'), 'DB:d', "the next access lazily re-fetches the trigger-set value");
     };
 

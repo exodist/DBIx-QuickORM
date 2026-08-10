@@ -9,7 +9,7 @@ use Sub::Util qw/set_subname/;
 use List::Util qw/mesh/;
 use Scalar::Util qw/blessed refaddr weaken/;
 use mro ();
-use DBIx::QuickORM::Util qw{debug literal_write_value stringify_safely valid_raw_primary_key warn_safely};
+use DBIx::QuickORM::Util qw{clone_plain_data debug literal_write_value stringify_safely valid_raw_primary_key warn_safely};
 use DBIx::QuickORM::Plugin::Factory      ();
 use DBIx::QuickORM::SQLBuilder::Criteria ();
 use DBIx::QuickORM::Role::SQLBuilder     ();
@@ -285,6 +285,23 @@ fields are dropped, and a field named by either spelling is carried once.
 Return the source's ORM spelling for a field name so either spelling compares
 equal. Unknown names pass through, and an alias-free source costs nothing.
 
+=item $data = $h->_canonical_write_data($operation, $input)
+
+Copy write data under canonical ORM field names. Naming one field under both
+its ORM and physical database spellings croaks instead of leaving duplicate,
+order-dependent assignments for a SQL producer.
+
+=item ($data, $pending_clear) = $h->_canonical_write_data_with_clear($operation, $input)
+
+Canonicalize write data and also return each distinct original, ORM, and
+physical spelling so a successful write can clear matching pending Row
+assignments.
+
+=item ($source, $changes, $pending_clear) = $h->_canonical_update_data($operation, $input)
+
+Canonicalize an update or touch change set, discard generated fields, and
+retain both original and canonical pending spellings for post-write cleanup.
+
 =item $h->_require_writable_source($operation)
 
 Croak when the current source does not support C<$operation>, including a view
@@ -453,6 +470,49 @@ sub _canonical_field_name {
     my $self = shift;
     my ($name) = @_;
     return $self->{+SOURCE}->field_orm_name($name);
+}
+
+sub _canonical_write_data {
+    my $self = shift;
+    my ($operation, $input) = @_;
+
+    my (%data, %spelling);
+    for my $name (sort keys %$input) {
+        my $field = $self->_canonical_field_name($name);
+        if (exists $spelling{$field}) {
+            my $prior = $spelling{$field};
+            croak "$operation() names field '$field' twice, as '$prior' and as '$name'";
+        }
+        $data{$field}     = $input->{$name};
+        $spelling{$field} = $name;
+    }
+
+    return \%data;
+}
+
+sub _canonical_write_data_with_clear {
+    my $self = shift;
+    my ($operation, $input) = @_;
+
+    my @pending_clear = keys %$input;
+    my $data          = $self->_canonical_write_data($operation, $input);
+    push @pending_clear => map { $self->{+SOURCE}->field_db_name($_) } keys %$data;
+    my %pending_clear;
+    @pending_clear = grep { !$pending_clear{$_}++ } @pending_clear, keys %$data;
+    return ($data, \@pending_clear);
+}
+
+sub _canonical_update_data {
+    my $self = shift;
+    my ($operation, $input) = @_;
+
+    croak "No changes for update"                  unless defined($input) || $operation eq 'touch';
+    $input = {}                                    unless defined $input;
+    croak "Changes must be a hashref (got $input)" unless ref($input) eq 'HASH';
+    my $source = $self->{+SOURCE};
+    my ($changes, $pending_clear) = $self->_canonical_write_data_with_clear($operation, $input);
+    $changes = {map { $_ => $changes->{$_} } grep { !$source->field_is_generated($_) } keys %$changes};
+    return ($source, $changes, $pending_clear);
 }
 
 sub _normalize_omit {
@@ -1525,14 +1585,14 @@ They must be called in non-void context; calling one in void context croaks
 
 =item $new_h = $h->no_auto_refresh()
 
-Toggle auto_refresh on and off.
+Toggle C<auto_refresh> on and off.
 
-auto_refresh applies only to insert operations. If true then all row fields
-will be refreshed from the database after the insert is complete. Without
-auto_refresh only the primary key fields are pulled from the database
-post-insert, the rest of the fields in the row are assumed to contain the
-values used for insert. The auto-refresh behavior is desirable if triggers or
-other behaviors might modify the data once it is inserted.
+C<auto_refresh> applies to insert and upsert operations. If true, every source
+field is requested after the write regardless of the Handle's projection.
+Without C<auto_refresh>, QuickORM obtains the Row identity and publishes only
+values proven by exact SQL-assignment provenance or a trusted database
+observation. Database-filled, mutated, literal, conflict-only, or otherwise
+unproven values remain absent until a later read observes them.
 
 =item $new_h = $h->sync()
 
@@ -2508,7 +2568,8 @@ sub is_distinct  { $_[0]->{+DISTINCT}  ? 1 : 0 }
 
 =item $pk_fields = $h->_has_pk
 
-Return the source's primary key field list if it has one, otherwise false.
+Return the source's primary key field list if it has one, otherwise C<undef>
+so a caller may dereference the result with either C<||> or C<//>.
 
 =item $sth = $h->_make_sth($sql, %params)
 
@@ -2544,15 +2605,39 @@ Extract scalar statement and source context without retaining the source.
 Bind parameters, applying type deflation and binary-data quoting per the
 dialect.
 
-=item $values = $h->_deflated_stored_values($sql, $source, \@fields, $relayed)
+=item ($param, $value, @bind_args) = $h->_prepare_bind_item($item, $source)
 
-Return the database-format value each field was written with, using executed
-binds or the optional values relayed by a forked child.
+Prepare one structured bind for DBI. Type deflation is cached in the reserved
+C<sent_value> bookkeeping field so code that needs to inspect the exact value
+and the later DBI bind share one result.
+
+=item ($values, $unknown) = $h->_write_observations($sql, $source, \@fields, $relayed)
+
+Return the exact database-format plain-write observations and the requested
+fields for which the producer supplied no complete assignment provenance.
+
+=item $fields = $h->_write_assignment_fields_from_binds($sql, $source)
+
+Return the ORM field names whose bind specifications claim complete plain
+write assignments, without requiring execution bookkeeping.
+
+=item $h->_assert_plain_primary_key_provenance($operation, $sql, $source, \%changes, \@pk_fields, $database_observed)
+
+Reject a plain primary-key write which cannot supply its exact database-format
+identity through assignment provenance or a trusted database observation.
 
 =item $values = $h->_sent_values_from_binds($sql, $source)
 
-Return the first database-format value bound for each field, keyed by its ORM
-name.
+Return complete plain write assignments keyed by ORM field name. Repeated
+assignments must agree on the exact database-format scalar value; a differing
+or referential repetition is unobserved because a conditional statement may
+execute either assignment. Predicate and expression binds may carry field
+metadata for deflation, but are not write assignments.
+
+=item $values = $h->_sent_guard_values_from_binds($sql, $source)
+
+Return the exact database-format value sent for each explicitly marked CAS
+guard observation, keyed by its ORM field name.
 
 =item $sth = $h->_make_sync_sth($sql, %params)
 
@@ -2588,7 +2673,10 @@ sub _has_pk {
     my $self      = shift;
     my $pk_fields = $self->{+SOURCE}->row_source->primary_key;
     my $has_pk    = $pk_fields && @$pk_fields;
-    return $has_pk ? $pk_fields : 0;
+
+    # undef, not 0: callers dereference this with @{...}, and a defined false
+    # value makes '// []' a symbolic reference instead of an empty list.
+    return $has_pk ? $pk_fields : undef;
 }
 
 # A handle bound to a row whose table has no primary key has no derivable WHERE
@@ -2830,18 +2918,27 @@ sub _do_binds {
     my $self = shift;
     my ($sth, $sql) = @_;
 
-    my $bind      = $sql->{bind};
-    my $source    = $sql->{+SOURCE};
-    my $dialect   = $self->dialect;
-    my $quote_bin = $dialect->quote_binary_data;
+    my $source = $sql->{+SOURCE};
+    for my $item (@{$sql->{bind}}) {
+        $sth->bind_param($self->_prepare_bind_item($item, $source));
+    }
 
-    for my $item (@$bind) {
-        my ($field, $val, $param, $type) = @{$item}{qw/field value param type/};
-        my $bind_source = $item->{qorm_source} // $source;
+    return $sth;
+}
 
-        my @args = @{$item->{bind_args} // []};
-        if (($type // '') eq 'field') {
-            my $affinity      = $bind_source->field_affinity($field, $dialect);
+sub _prepare_bind_item {
+    my $self = shift;
+    my ($item, $source) = @_;
+
+    my ($field, $val, $param, $type) = @{$item}{qw/field value param type/};
+    my $bind_source = $item->{qorm_source} // $source;
+    my $dialect     = $self->dialect;
+    my $quote_bin   = $dialect->quote_binary_data;
+    my @args        = @{$item->{bind_args} // []};
+
+    if (($type // '') eq 'field') {
+        my $affinity = $bind_source->field_affinity($field, $dialect);
+        unless (exists $item->{sent_value}) {
             my %conflate_args = (
                 affinity => $affinity,
                 field    => $field,
@@ -2866,37 +2963,80 @@ sub _do_binds {
                 }
             }
 
-            if (!@args && $quote_bin && $affinity eq 'binary') {
-                @args = ($quote_bin);
-            }
-
             $item->{sent_value} = $val;
         }
-        elsif (($type // '') eq 'raw' && defined $field) {
-            my $affinity =
-                   $bind_source
-                && $bind_source->can('has_field')
-                && $bind_source->has_field($field)
-                ? $bind_source->field_affinity($field, $dialect)
-                : 'string';
-            @args = ($quote_bin) if !@args && $quote_bin && $affinity eq 'binary';
-            $item->{sent_value} = $val;
-        }
-
-        $sth->bind_param($param, $val, @args);
+        $val  = $item->{sent_value};
+        @args = ($quote_bin) if !@args && $quote_bin && $affinity eq 'binary';
+    }
+    elsif (($type // '') eq 'raw' && defined $field) {
+        my $affinity =
+               $bind_source
+            && $bind_source->can('has_field')
+            && $bind_source->has_field($field)
+            ? $bind_source->field_affinity($field, $dialect)
+            : 'string';
+        $item->{sent_value} = $val unless exists $item->{sent_value};
+        $val                = $item->{sent_value};
+        @args               = ($quote_bin) if !@args && $quote_bin && $affinity eq 'binary';
     }
 
-    return $sth;
+    return ($param, $val, @args);
 }
 
-sub _deflated_stored_values {
+sub _write_observations {
     my $self = shift;
     my ($sql, $source, $fields, $relayed) = @_;
 
-    my %wanted = map { $_ => 1 } @$fields;
-    my $values = ref($relayed) eq 'HASH' ? $relayed : $self->_sent_values_from_binds($sql, $source);
+    my %wanted  = map { $_ => 1 } @$fields;
+    my $values  = ref($relayed) eq 'HASH' ? $relayed : $self->_sent_values_from_binds($sql, $source);
+    my %known   = map  { $_ => $values->{$_} } grep { $wanted{$_} } keys %$values;
+    my @unknown = grep { !exists $known{$_} } @$fields;
 
-    return {map { $_ => $values->{$_} } grep { $wanted{$_} } keys %$values};
+    return (\%known, \@unknown);
+}
+
+sub _write_assignment_fields_from_binds {
+    my $self = shift;
+    my ($sql, $source) = @_;
+
+    my $can_translate = $source && $source->can('field_orm_name');
+    my %fields;
+    for my $item (@{$sql->{bind} // []}) {
+        my $type = $item->{type} // '';
+        next unless $item->{write_assignment};
+        next unless $type eq 'field' || $type eq 'raw';
+
+        my $field = $item->{field};
+        next unless defined $field;
+        my $name = $can_translate ? $source->field_orm_name($field) : $field;
+        $fields{$name} = 1;
+    }
+
+    return \%fields;
+}
+
+sub _assert_plain_primary_key_provenance {
+    my $self = shift;
+    my ($operation, $sql, $source, $changes, $pk_fields, $database_observed) = @_;
+    return if $database_observed;
+
+    my %is_pk = map { $_ => 1 } @$pk_fields;
+    for my $item (@{$sql->{bind} // []}) {
+        my $type = $item->{type} // '';
+        next unless $item->{write_assignment};
+        next unless $type eq 'field' || $type eq 'raw';
+        my $field = $item->{field};
+        next unless defined $field;
+        my $name = $source->field_orm_name($field);
+        next unless $is_pk{$name};
+        $self->_prepare_bind_item($item, $source);
+    }
+
+    my $observed = $self->_sent_values_from_binds($sql, $source);
+    my @unproven = grep { exists($changes->{$_}) && !literal_write_value($changes->{$_}) && !exists($observed->{$_}) } @$pk_fields;
+    return unless @unproven;
+
+    croak "Cannot $operation() plain primary-key value(s) lacking complete SQL-builder assignment provenance for " . join(', ' => map { "'$_'" } @unproven);
 }
 
 sub _sent_values_from_binds {
@@ -2904,10 +3044,11 @@ sub _sent_values_from_binds {
     my ($sql, $source) = @_;
 
     my $can_translate = $source && $source->can('field_orm_name');
-    my %values;
+    my (%values, %ambiguous);
 
-    for my $item (@{$sql->{bind} // []}) {
+    for my $item (sort { $a->{param} <=> $b->{param} } @{$sql->{bind} // []}) {
         my $type = $item->{type} // '';
+        next unless $item->{write_assignment};
         next unless $type eq 'field' || $type eq 'raw';
         next unless exists $item->{sent_value};
 
@@ -2916,9 +3057,42 @@ sub _sent_values_from_binds {
 
         my $name = $can_translate ? $source->field_orm_name($field) : $field;
 
-        # UPDATE bind descriptors are ordered with SET values before WHERE
-        # values. Keep the first value for a field so a primary-key update
-        # records the new SET value rather than the old guarded value.
+        next if $ambiguous{$name};
+        unless (exists $values{$name}) {
+            $values{$name} = $item->{sent_value};
+            next;
+        }
+
+        my $prior = $values{$name};
+        my $value = $item->{sent_value};
+        my $same  = !defined($prior) && !defined($value);
+        $same ||= defined($prior) && defined($value) && !ref($prior) && !ref($value) && $prior eq $value;
+        next if $same;
+
+        delete $values{$name};
+        $ambiguous{$name} = 1;
+    }
+
+    return \%values;
+}
+
+sub _sent_guard_values_from_binds {
+    my $self = shift;
+    my ($sql, $source) = @_;
+
+    my $can_translate = $source && $source->can('field_orm_name');
+    my %values;
+
+    for my $item (sort { $a->{param} <=> $b->{param} } @{$sql->{bind} // []}) {
+        my $type = $item->{type} // '';
+        next unless $item->{guard_observation};
+        next unless $type eq 'field' || $type eq 'raw';
+        next unless exists $item->{sent_value};
+
+        my $field = $item->{field};
+        next unless defined $field;
+
+        my $name = $can_translate ? $source->field_orm_name($field) : $field;
         next if exists $values{$name};
         $values{$name} = $item->{sent_value};
     }
@@ -3535,7 +3709,7 @@ sub _operation_sql_builder {
     my ($params) = @_;
 
     my $expression_builder;
-    for my $key (qw/insert update/) {
+    for my $key (qw/insert update conflict_update/) {
         my $data = $params->{$key};
         next unless ref($data) eq 'HASH';
         for my $value (values %$data) {
@@ -3613,6 +3787,31 @@ conflict C<UPDATE SET> clause. The database computes the value and will reject
 an explicit write, so passing one is treated as a no-op rather than an error.
 The generated column is still readable on the returned row.
 
+Write-data keys use canonical ORM field names. A physical database spelling is
+accepted and canonicalized before defaults or update-hook precedence are
+evaluated; naming one field under both spellings is an error.
+
+A Column carrying C<perl_on_update> contributes its generated value only to
+the conflict C<UPDATE SET> arm. It never enters the insert column list. An
+explicit caller field suppresses that hook in both arms, while a value supplied
+only by C<perl_default> remains insert-only and does not suppress it. Hooks run
+before the database reveals which arm wins, so an insert-winning upsert may
+discard their values. Hook-generated literals select the refresh/readback path;
+otherwise an unobserved conflict-only field is cleared from cached stored
+state because the executed arm is unknown. A same-field pending proposal is
+preserved: portable completion cannot identify the arm, and pending user
+intent takes precedence over guessing that the conflict assignment ran.
+
+A literal SQL primary-key value is accepted only when this exact upsert path
+can observe the computed key through trusted C<RETURNING> and publish the Row
+under that identity. Other paths croak before executing SQL.
+
+Database triggers and other server-side machinery must not rewrite a primary
+key after the write unless this exact path receives the final key through a
+trusted observation. QuickORM does not issue a defensive identity lookup; an
+unsupported rewrite can leave the returned Row associated with the old key
+until a later refresh discovers that identity is gone and invalidates it.
+
 =item $row = $h->insert(\%ROW_DATA)
 
 Insert the data into the database and return a proper row object for it.
@@ -3628,18 +3827,63 @@ Keys in C<%ROW_DATA> that name a database-generated column are silently dropped
 from the C<INSERT> column list (see C<upsert> above for rationale). The
 generated column is still readable on the returned row.
 
+Physical database field spellings are canonicalized as described for
+C<upsert>; do not supply both spellings for one field.
+
+A literal SQL primary-key value is accepted only when this exact insert path
+can observe the computed key through trusted C<RETURNING> and publish the Row
+under that identity. Other paths croak before executing SQL.
+
+Database triggers and other server-side machinery must not rewrite a primary
+key after the write unless this exact path receives the final key through a
+trusted observation. QuickORM does not add an identity-confirmation query for
+this unsupported schema behavior.
+
+A write QuickORM would otherwise complete with a refresh — a trigger-handled
+write, or one carrying a literal SQL value — needs an identity to read back
+through. Through a source with no primary key it completes as an ordinary
+insert and returns a detached row instead. A refresh the caller asked for
+directly still croaks through such a source, whether through
+C<insert_and_refresh>, C<upsert_and_refresh>, or a Handle carrying
+C<auto_refresh>.
+
 =item $row = $h->insert_and_refresh(\%ROW_DATA)
 
 Insert the data into the database and return a proper row object. The row will
 be refreshed to contain the actual stored data, including data modified by
-triggers. If the database supports 'returning on insert' then that will be
-used. Otherwise a synchronous handle wraps the insert and fetch in one managed
-internal transaction. An async, aside, or forked handle refreshes when its row
-is materialized, after the insert completes, so those two statements do not
-share a transaction.
+triggers. If the database supports and trusts 'returning on insert' then that
+will be used. Otherwise a synchronous handle wraps the insert and fetch in one
+managed internal transaction. An async, aside, or forked handle refreshes when
+its row is materialized, after the insert completes, so those two statements do
+not share a transaction.
 
 Generated-column keys in C<%ROW_DATA> are dropped per C<insert>; the refreshed
 row's view of the generated column reflects the database-computed value.
+
+=item $row = $h->find_or_insert(\%ROW_DATA)
+
+Return the matching Row, or insert and return one from the same data when no
+row matches. The method accepts exactly one hashref. Every supplied ordinary
+value is an exact typed equality, not public query-expression grammar; a
+hashref or arrayref may therefore be ordinary typed column data. Literal SQL
+values, keys naming database-generated columns, and undefined identity values
+are rejected because lookup and insert cannot give them the same meaning.
+Physical database field names are canonicalized to their ORM names; naming one
+field under both spellings is an error.
+
+The values are deflated once and their database representations are frozen
+before lookup, so a mutable typed value cannot change between lookup and
+insertion. The lookup and possible insert run in one mandatory managed
+transaction. An existing caller transaction gets the dialect's normal nested
+managed boundary: a savepoint where supported, a joined logical child where
+required, or rejection before SQL when nesting is unsupported. Argument and
+value-shape errors are rejected before that boundary opens or any query runs.
+
+This method is synchronous and always returns a Row. It rejects async, aside,
+forked, and C<data_only> Handles before lookup; call C<sync> first to convert an
+execution-mode Handle. A unique constraint remains the final authority when
+another database session wins the race between the lookup and insert. The
+losing insert throws its database error; this method does not retry it.
 
 =back
 
@@ -3647,32 +3891,69 @@ row's view of the generated column reflects the database-computed value.
 
 sub upsert {
     my $self = shift->_row_or_hashref(TARGET() => @_);
-    my $row =
-          $self->{+AUTO_REFRESH} || $self->_write_has_literal
-        ? $self->_insert_and_refresh(upsert => 1)
-        : $self->_insert(upsert => 1);
+    my %supplied;
+    my $data            = $self->_prepare_insert_data(1, \%supplied);
+    my $conflict_update = $self->_prepare_upsert_conflict_update(\%supplied);
+    my $row             = $self->{+AUTO_REFRESH} || $self->_needs_implicit_refresh($data, $conflict_update)
+        ? $self->_insert_and_refresh(
+        upsert                   => 1,
+        refresh_all              => $self->{+AUTO_REFRESH} ? 1 : 0,
+        prepared_data            => $data,
+        prepared_supplied        => \%supplied,
+        prepared_conflict_update => $conflict_update,
+        )
+        : $self->_insert(
+        upsert                   => 1,
+        prepared_data            => $data,
+        prepared_supplied        => \%supplied,
+        prepared_conflict_update => $conflict_update,
+        );
     return $row;
 }
 
 sub upsert_and_refresh {
     my $self = shift->_row_or_hashref(TARGET() => @_);
-    my $row  = $self->_insert_and_refresh(upsert => 1);
+    my $row  = $self->_insert_and_refresh(upsert => 1, refresh_all => 1);
     return $row;
 }
 
 sub insert {
     my $self = shift->_row_or_hashref(TARGET() => @_);
-    my $row =
-          $self->{+AUTO_REFRESH} || $self->_write_has_literal
-        ? $self->_insert_and_refresh()
-        : $self->_insert();
+    my $data = $self->_prepare_insert_data();
+    my $row  = $self->{+AUTO_REFRESH} || $self->_needs_implicit_refresh($data)
+        ? $self->_insert_and_refresh(
+        refresh_all   => $self->{+AUTO_REFRESH} ? 1 : 0,
+        prepared_data => $data,
+        )
+        : $self->_insert(prepared_data => $data);
     return $row;
 }
 
 sub insert_and_refresh {
     my $self = shift->_row_or_hashref(TARGET() => @_);
-    my $row  = $self->_insert_and_refresh();
+    my $row  = $self->_insert_and_refresh(refresh_all => 1);
     return $row;
+}
+
+sub find_or_insert {
+    my $self = shift;
+    croak "find_or_insert() requires exactly one row-data hashref"
+        unless @_ == 1 && ref($_[0]) eq 'HASH';
+    my $input = $_[0];
+
+    croak "find_or_insert() requires a synchronous Handle; call sync() first"
+        unless $self->is_sync;
+    croak "find_or_insert() cannot be used with data_only; it always returns a Row"
+        if $self->is_data_only;
+    croak "find_or_insert() cannot be used with a Row-bound Handle; construct a fresh source Handle"
+        if $self->{+ROW};
+
+    my $data = $self->_canonical_find_or_insert_data($input);
+    $self->_assert_insert_handle_state(undef, $data);
+
+    my ($criteria_data, $insert_data) = $self->_prepare_find_or_insert_data($data);
+    my $lookup = $self->_with_equality_criteria($criteria_data, representation => 'raw');
+    return $self->_internal_txn(sub { $lookup->one // $self->insert($insert_data) });
 }
 
 =pod
@@ -3681,24 +3962,52 @@ sub insert_and_refresh {
 
 =over 4
 
-=item $bool = $h->_write_has_literal
+=item $bool = $h->_write_has_literal(\%prepared_data, ...)
 
 True when the data this handle is about to insert/upsert contains a literal SQL
 write value (a scalar ref or C<[\'sql ?', @binds]>) and the source has a primary
 key. Such writes route through the refresh path so the database-computed value
-replaces the literal in the row's cached state.
+replaces the literal in the row's cached state. The prepared payload lets
+generated defaults participate in this routing without invoking them a second
+time.
 
-=item $bool = $h->_write_is_trigger_handled
+=item $data = $h->_canonical_find_or_insert_data($input)
+
+Copy exact row data under canonical ORM field names before insert-state
+validation. Reject duplicate ORM/database spellings, literal SQL,
+database-generated fields, and undefined identity values before query or
+transaction work.
+
+=item ($criteria_data, $insert_data) = $h->_prepare_find_or_insert_data($data)
+
+Freeze canonical exact row data in its database representation. Return plain
+raw values for mandatory criteria and per-value raw wrappers for insertion,
+preserving C<IS NULL> lookup rendering without a second field-type deflation
+on insert.
+
+=item $bool = $h->_write_is_trigger_handled($operation)
 
 True when the dialect performs a write through this source with an C<INSTEAD OF>
 trigger, so neither the affected-row count nor a C<RETURNING> clause describes
 what was stored.
 
+=item $bool = $h->_needs_implicit_refresh(@data)
+
+True when a write QuickORM decided to complete with a refresh can actually
+perform one. A trigger-handled or literal write cannot describe its own stored
+row, but a source with no primary key has no lookup to refresh through, so such
+a write completes as an ordinary insert with a detached result.
+
 =item $row = $h->_insert_and_refresh(%params)
 
 Insert and then refresh the row, using 'returning on insert' when available or
-a fetch (wrapped in a transaction for sync handles) otherwise. A trigger-handled
-write always takes the fetch path so it stays atomic and reads stored data.
+a fetch (wrapped in a transaction for sync handles) otherwise. An untrusted
+C<RETURNING> path takes the fetch path so it stays atomic and reads stored data.
+
+=item $h->_assert_observable_literal_primary_key($operation, \%data, \@pk_fields, $observable)
+
+Reject a database-computed primary-key assignment before SQL unless this exact
+write path can observe the computed key and relocate managed Row identity.
 
 =item $row = $h->_insert(%params)
 
@@ -3711,75 +4020,177 @@ row, applying per-column defaults and returning-clause handling.
 
 sub _write_has_literal {
     my $self = shift;
+    my @data = @_;
 
     # Routing a literal write through the refresh path only makes sense when the
     # row can be recovered afterward, which needs a primary key.
     return 0 unless $self->_has_pk;
 
-    my $data;
-    if (ref($self->{+TARGET}) eq 'HASH') {
-        $data = $self->{+TARGET};
+    for my $data (@data) {
+        next unless ref($data) eq 'HASH';
+        return 1 if grep { literal_write_value($_) } values %$data;
     }
-    elsif (my $row = $self->{+ROW}) {
-        $data = $row->pending_literal_data;
+    return 0;
+}
+
+sub _canonical_find_or_insert_data {
+    my $self = shift;
+    my ($input) = @_;
+
+    my $source = $self->{+SOURCE};
+    my $copy   = clone_plain_data($input);
+    my %data   = %{$self->_canonical_write_data('find_or_insert', $copy)};
+
+    my @generated = sort grep { $source->field_is_generated($_) } keys %data;
+    croak "find_or_insert() cannot use database-generated field(s): " . join(', ' => map { "'$_'" } @generated)
+        if @generated;
+
+    my @literal = sort grep { literal_write_value($data{$_}) } keys %data;
+    croak "find_or_insert() cannot use literal SQL value(s) for field(s): " . join(', ' => map { "'$_'" } @literal)
+        if @literal;
+
+    # Only a Table has columns to ask. Any other source cannot be written
+    # through at all, and _assert_insert_handle_state says so with the
+    # project's own diagnostic.
+    my @undefined_identity;
+    if ($source->can('column')) {
+        for my $field (keys %data) {
+            next if defined $data{$field};
+            my $column = $source->column($field) or next;
+            push @undefined_identity => $field if $column->identity;
+        }
+    }
+    @undefined_identity = sort @undefined_identity;
+    croak "find_or_insert() cannot use undefined identity field(s): " . join(', ' => map { "'$_'" } @undefined_identity)
+        if @undefined_identity;
+
+    return \%data;
+}
+
+sub _prepare_find_or_insert_data {
+    my $self = shift;
+    my ($data) = @_;
+
+    my $source = $self->{+SOURCE};
+    my (%criteria_data, %insert_data);
+    for my $field (keys %$data) {
+        my $bind = {
+            field => $field,
+            type  => 'field',
+            value => $data->{$field},
+        };
+        $self->_prepare_bind_item($bind, $source);
+        my $value = clone_plain_data($bind->{sent_value});
+
+        # DBI stringifies blessed bind values at execution time. Do that now so
+        # a lookup hook cannot mutate the object before the later insertion.
+        $value                 = "$value" if blessed($value);
+        $criteria_data{$field} = $value;
+        $insert_data{$field}   = $self->RAW($value);
     }
 
-    return 0 unless ref($data) eq 'HASH';
-    return scalar grep { literal_write_value($_) } values %$data;
+    return (\%criteria_data, \%insert_data);
 }
 
 sub _write_is_trigger_handled {
-    my $self    = shift;
-    my $dialect = $self->dialect or return 0;
-    return $dialect->source_write_is_trigger_handled($self->{+SOURCE}) ? 1 : 0;
+    my $self        = shift;
+    my ($operation) = @_;
+    my $dialect     = $self->dialect or return 0;
+    return $dialect->source_write_is_trigger_handled($self->{+SOURCE}, $operation) ? 1 : 0;
+}
+
+sub _needs_implicit_refresh {
+    my $self = shift;
+    my (@data) = @_;
+
+    return 0 unless $self->_write_is_trigger_handled('insert') || $self->_write_has_literal(@data);
+
+    # Nothing here needs a key to write, only to read back. A primary-key-free
+    # source returns a detached snapshot instead, which is what an explicit
+    # refresh through one rejects.
+    return $self->_has_pk ? 1 : 0;
 }
 
 sub _insert_and_refresh {
-    my $self   = shift;
-    my %params = @_;
+    my $self        = shift;
+    my %params      = @_;
+    my $refresh_all = delete $params{refresh_all};
 
     croak "Cannot refresh a row without a primary key" unless $self->_has_pk;
 
-    # A write an INSTEAD OF trigger performs cannot use RETURNING for the stored
-    # row, so it takes the write-then-fetch path even on a RETURNING dialect,
-    # which also keeps the two statements in one transaction.
-    return $self->handle(AUTO_REFRESH() => 1)->_insert(%params)
-        if $self->dialect->supports_returning_insert && !$self->_write_is_trigger_handled;
+    my $refresh_fields = $refresh_all ? [@{$self->{+SOURCE}->fields_list_all}] : undef;
+    my $write_handle   = $refresh_fields
+        ? $self->_clone_private(
+        FIELDS() => $refresh_fields,
+        OMIT()   => undef,
+        )
+        : $self;
+
+    # A write whose RETURNING data cannot describe the final stored row takes
+    # the write-then-fetch path even on a RETURNING dialect. This also keeps the
+    # two synchronous statements in one transaction.
+    my $dialect = $self->dialect;
+    return $write_handle->handle(AUTO_REFRESH() => 1)->_insert(%params)
+        if $dialect->supports_returning_insert
+        && $dialect->returning_reflects_write($self->{+SOURCE}, 'insert');
 
     if ($self->is_sync) {
-        return $self->_internal_txn(
+        return $write_handle->_internal_txn(
             sub {
-                my $row = $self->_insert(%params);
-                $row->refresh;
+                my $row = $write_handle->_insert(%params);
+                $refresh_fields ? $row->_refresh($refresh_fields) : $row->refresh;
                 return $row;
             },
         );
     }
 
-    my $row = $self->_insert(%params);
-    $row->{auto_refresh} = 1;
+    my $row = $write_handle->_insert(%params);
+    $row->{auto_refresh}   = 1;
+    $row->{refresh_fields} = $refresh_fields if $refresh_fields;
     return $row;
 }
 
-sub _source_volatile_columns {
+sub _assert_observable_literal_primary_key {
+    my $self = shift;
+    my ($operation, $data, $pk_fields, $observable) = @_;
+
+    return unless $pk_fields && ref($data) eq 'HASH';
+
+    my @computed = grep { exists($data->{$_}) && literal_write_value($data->{$_}) } @$pk_fields;
+    return unless @computed;
+    return if $observable;
+
+    croak "Cannot $operation() with database-computed primary-key value(s) for " . join(', ' => map { "'$_'" } @computed) . ': this write path cannot observe the computed key and relocate Row identity';
+}
+
+sub _source_fills_on_insert_columns {
     my $self   = shift;
     my $source = $self->{+SOURCE};
     return () unless $source->can('columns');
-    return grep { $_->can('volatile') && $_->volatile } $source->columns;
+    return grep { $_->can('fills_on_insert') && $_->fills_on_insert } $source->columns;
 }
 
-# Columns that are BOTH volatile and omitted. On insert, a caller-sent volatile
-# value is trusted unless the column is also omitted. Updates distrust every
-# volatile field, while CAS additionally uses this subset to deny the raw-guard
-# exception when the database always owns the field.
-sub _omitted_volatile_field_names {
-    my $self = shift;
-    return map { $_->name } grep { $_->omit } $self->_source_volatile_columns;
+sub _source_perl_on_update_columns {
+    my $self   = shift;
+    my $source = $self->{+SOURCE};
+    return () unless $source->can('columns');
+    return grep { $_->can('perl_on_update') && defined($_->perl_on_update) } $source->columns;
 }
 
-sub _volatile_field_names {
-    my $self = shift;
-    return map { $_->name } $self->_source_volatile_columns;
+sub _source_mutates_on_write {
+    my $self   = shift;
+    my $source = $self->{+SOURCE};
+    return 0 unless $source->can('mutates_on_write');
+    return $source->mutates_on_write ? 1 : 0;
+}
+
+sub _non_primary_field_names {
+    my $self   = shift;
+    my $source = $self->{+SOURCE};
+    return () unless $source->can('columns');
+
+    my %is_pk = map { $_ => 1 } @{$self->_has_pk || []};
+    return map { $_->name } grep { !$is_pk{$_->name} } $source->columns;
 }
 
 =pod
@@ -3788,17 +4199,34 @@ sub _volatile_field_names {
 
 =over 4
 
-=item $data = $h->_prepare_insert_data($upsert)
+=item $data = $h->_prepare_insert_data($upsert, \%supplied)
+
+=item $changes = $h->_prepare_upsert_conflict_update(\%supplied)
+
+=item $changes = $h->_apply_perl_on_update_hooks(\%changes, \%supplied)
+
+=item ($present, $value) = $h->_write_generator_result($generator, $label)
 
 =item $data = $h->_relationship_insert_data($input)
 
 =item @fields = $h->_insert_stored_clear(...)
 
-=item @parts = $h->_prepare_insert_sql($data, $upsert)
+=item @parts = $h->_prepare_insert_sql($data, $upsert, $conflict_update)
 
 =item $callback = $h->_insert_fetcher(...)
 
-Prepare insert input, SQL, cache invalidation, and statement result handling.
+=item $callback = $h->_insert_fork_finisher(...)
+
+Prepare insert input, Perl write-generator results, SQL, cache invalidation,
+and statement result handling. A write generator is called in list context;
+zero results skip its field, one result supplies it, and multiple results
+croak.
+
+=item $link_data = $h->_assert_insert_handle_state($upsert, $input)
+
+Reject source, query, and relationship state that cannot be applied
+consistently to an insert. Return the frozen relationship values to add to the
+insert payload, or an empty hashref for an ordinary source Handle.
 
 =item $h->_require_supplied_identity($data, $has_pk, $upsert)
 
@@ -3845,15 +4273,16 @@ sub _relationship_insert_data {
         croak "Cannot insert through '$link_name': source link field '$local' changed after follow()"
             unless $state->compare_field($local, $snapshot, $stored);
         my $raw = $pair->{raw};
-        $out{$target} = defined($raw) ? DBIx::QuickORM::Type::Raw->new($raw) : undef;
+        $out{$target} = defined($raw) ? $self->RAW($raw) : undef;
     }
 
     return \%out;
 }
 
-sub _prepare_insert_data {
-    my $self         = shift;
-    my ($upsert)     = @_;
+sub _assert_insert_handle_state {
+    my $self = shift;
+    my ($upsert, $input) = @_;
+
     my $relationship = $self->{+QORM_RELATIONSHIP_SCOPE};
     croak "Cannot upsert through a relationship Handle; use insert() for a new related row"
         if $upsert && $relationship;
@@ -3868,6 +4297,25 @@ sub _prepare_insert_data {
     croak "Cannot insert rows using a handle with an offset set"   if defined $self->{+OFFSET};
     croak "Cannot insert rows using a handle with an order_by set" if defined $self->{+ORDER_BY};
     croak "Cannot insert rows using a handle with distinct set"    if $self->{+DISTINCT};
+    return $relationship ? $self->_relationship_insert_data($input) : {};
+}
+
+sub _write_generator_result {
+    my $self = shift;
+    my ($generator, $label) = @_;
+
+    croak "$label must be a coderef" unless ref($generator) eq 'CODE';
+    my @results = $generator->();
+    croak "$label returned more than one value" if @results > 1;
+    return unless @results;
+    return (1, $results[0]);
+}
+
+sub _prepare_insert_data {
+    my $self = shift;
+    my ($upsert, $supplied) = @_;
+    my $relationship = $self->{+QORM_RELATIONSHIP_SCOPE};
+    $self->_assert_insert_handle_state($upsert) unless $relationship;
 
     my $data;
     if (defined(my $in = $self->{+TARGET})) {
@@ -3884,18 +4332,22 @@ sub _prepare_insert_data {
 
     $data = {} if !$data && $relationship;
     croak "No data provided to insert" unless $data;
-    croak "Refusing to insert an empty row"
-        unless keys(%$data) || $relationship;
-    $data = {%$data};
+    $data      = $self->_canonical_write_data($upsert ? 'upsert' : 'insert', $data);
+    %$supplied = map { $_ => 1 } keys %$data if $supplied;
 
     my $source    = $self->{+SOURCE};
-    my $link_data = $self->_relationship_insert_data($data);
+    my $link_data = $relationship ? $self->_assert_insert_handle_state($upsert, $data) : {};
     $data->{$_} = $link_data->{$_} for keys %$link_data;
 
     for my $col ($source->columns) {
-        my $def  = $col->perl_default or next;
+        my $def = $col->perl_default;
+        next unless defined $def;
+
         my $name = $col->name;
-        $data->{$name} = $def->() unless exists $data->{$name};
+        next if exists $data->{$name};
+
+        my ($present, $value) = $self->_write_generator_result($def, "perl_default for column '$name'");
+        $data->{$name} = $value if $present;
     }
 
     delete $data->{$_} for grep { $source->field_is_generated($_) } keys %$data;
@@ -3903,20 +4355,56 @@ sub _prepare_insert_data {
     return $data;
 }
 
+sub _apply_perl_on_update_hooks {
+    my $self = shift;
+    my ($changes, $supplied) = @_;
+    $supplied //= $changes;
+
+    for my $column ($self->_source_perl_on_update_columns) {
+        my $name = $column->name;
+        next if exists $supplied->{$name};
+
+        my ($present, $value) = $self->_write_generator_result(
+            $column->perl_on_update,
+            "perl_on_update for column '$name'",
+        );
+        $changes->{$name} = $value if $present;
+    }
+
+    return $changes;
+}
+
+sub _prepare_upsert_conflict_update {
+    my $self       = shift;
+    my ($supplied) = @_;
+    my $changes    = {};
+    return $self->_apply_perl_on_update_hooks($changes, $supplied);
+}
+
 sub _insert_stored_clear {
     my $self = shift;
-    my ($upsert, $data, $has_pk, $ret_trusted, $returning) = @_;
-    return () unless $upsert;
+    my ($data, $has_pk, $ret_trusted, $returning, $conflict_update) = @_;
 
-    my %trusted = map { $_ => 1 } keys %$data;
-    $trusted{$_} = 1 for @{$ret_trusted ? ($returning // []) : []};
-    my %is_pk = map { $_ => 1 } @{$has_pk // []};
-    return grep { !$is_pk{$_} && !$trusted{$_} } $self->_volatile_field_names;
+    my %observed = map { $_ => 1 } @{$ret_trusted ? ($returning // []) : []};
+    my %is_pk    = map { $_ => 1 } @{$has_pk || []};
+    my %clear;
+
+    if ($self->_source_mutates_on_write) {
+        $clear{$_} = 1 for grep { !$observed{$_} } $self->_non_primary_field_names;
+    }
+    $clear{$_->name} = 1
+        for grep { !$is_pk{$_->name} && !exists($data->{$_->name}) && !$observed{$_->name} } $self->_source_fills_on_insert_columns;
+    $clear{$_} = 1
+        for grep { !$is_pk{$_} && !$observed{$_} && literal_write_value($data->{$_}) } keys %$data;
+    $clear{$_} = 1
+        for grep { !$is_pk{$_} && !$observed{$_} && !exists($data->{$_}) } keys %{$conflict_update // {}};
+
+    return sort keys %clear;
 }
 
 sub _prepare_insert_sql {
     my $self = shift;
-    my ($data, $upsert) = @_;
+    my ($data, $upsert, $conflict_update) = @_;
     my $source       = $self->{+SOURCE};
     my $dialect      = $self->dialect;
     my $builder_args = $self->_builder_args(
@@ -3932,24 +4420,41 @@ sub _prepare_insert_sql {
             if grep { !defined $data->{$_} } @$has_pk;
     }
 
-    $builder_args->{insert} = $data;
-    my @omit_volatile   = $self->_omitted_volatile_field_names;
-    my $ret_trusted     = $dialect->returning_reflects_write($source);
-    my $trigger_handled = $self->_write_is_trigger_handled;
+    $builder_args->{insert}          = $data;
+    $builder_args->{conflict_update} = $conflict_update
+        if $upsert && $conflict_update && keys %$conflict_update;
+    my $ret_trusted     = $dialect->returning_reflects_write($source, 'insert');
+    my $trigger_handled = $self->_write_is_trigger_handled('insert');
     $self->_require_supplied_identity($data, $has_pk, $upsert) if $trigger_handled;
+    $self->_assert_observable_literal_primary_key(
+        ($upsert ? 'upsert' : 'insert'),
+        $data,
+        $has_pk,
+        ($has_ret && $ret_trusted && !$trigger_handled),
+    );
 
     if ($has_ret && $has_pk && !$trigger_handled) {
         my %seen;
         $builder_args->{returning} = [
             grep { !$seen{$_}++ } @$has_pk,
-            ($ret_trusted && $self->{+AUTO_REFRESH} ? (@$fields, keys %$data) : ()),
+            ($ret_trusted && $self->{+AUTO_REFRESH} ? (@$fields, keys %$data, keys %{$conflict_update // {}}) : ()),
         ];
     }
 
-    my @stored_clear = $self->_insert_stored_clear($upsert, $data, $has_pk, $ret_trusted, $builder_args->{returning});
-    my $operation    = $upsert ? 'upsert' : 'insert';
+    my $operation = $upsert ? 'upsert' : 'insert';
     my ($sql, $builder) = $self->_build_sql_with_builder($operation, %$builder_args);
-    return ($sql, $builder, $builder_args, $has_pk, $ret_trusted, \@omit_volatile, \@stored_clear);
+    my $assignments       = $self->_write_assignment_fields_from_binds($sql, $source);
+    my %is_pk             = map  { $_ => 1 } @{$has_pk                    || []};
+    my %returned          = map  { $_ => 1 } @{$builder_args->{returning} || []};
+    my @unproven          = grep { !literal_write_value($data->{$_}) && !$assignments->{$_} } keys %$data;
+    my @plain_pk          = grep { defined($data->{$_})              && !literal_write_value($data->{$_}) } @{$has_pk || []};
+    my $database_observed = $ret_trusted && @plain_pk && !grep { !$returned{$_} } @plain_pk;
+    $self->_assert_plain_primary_key_provenance($operation, $sql, $source, $data, \@plain_pk, $database_observed);
+
+    my %stored_clear = map { $_ => 1 } $self->_insert_stored_clear($data, $has_pk, $ret_trusted, $builder_args->{returning}, $conflict_update);
+    $stored_clear{$_} = 1 for grep { !$is_pk{$_} && !($ret_trusted && $returned{$_}) } @unproven;
+    my @stored_clear = sort keys %stored_clear;
+    return ($sql, $builder, $builder_args, $has_pk, $ret_trusted, \@stored_clear);
 }
 
 sub _require_supplied_identity {
@@ -3971,20 +4476,20 @@ sub _require_supplied_identity {
 
 sub _insert_fetcher {
     my $self = shift;
-    my ($data, $builder, $builder_args, $source, $has_pk, $omit_volatile) = @_;
+    my ($data, $builder, $builder_args, $source, $has_pk, $stored_clear) = @_;
     return sub {
         my ($dbh, $sth, $res, $sql) = @_;
-        my $fetched  = {};
-        my $deflated = $self->_deflated_stored_values($sql, $source, [keys %$data]);
+        my $fetched = {};
+        my ($observed, $unknown) = $self->_write_observations($sql, $source, [keys %$data]);
         my $row_data;
 
         if ($builder_args->{returning}) {
             my $db_row = $self->_fetch_dbi($dbh, $sth, $sql, 'fetchrow_hashref');
             $fetched  = $builder->qorm_row_to_orm($self->{+SOURCE}, $db_row);
-            $row_data = {%$data, %$deflated, %$fetched};
+            $row_data = {%$observed, %$fetched};
         }
         elsif ($has_pk) {
-            $row_data = {%$data, %$deflated};
+            $row_data = {%$observed};
             $row_data->{$has_pk->[0]} = $self->_fetch_dbi(
                 $dbh,
                 $dbh,
@@ -3996,34 +4501,77 @@ sub _insert_fetcher {
             ) unless defined $row_data->{$has_pk->[0]};
         }
         else {
-            $row_data = {%$data, %$deflated};
+            $row_data = {%$observed};
         }
 
+        my %is_pk = map { $_ => 1 } @{$has_pk || []};
+        my %clear = map { $_ => 1 } @$stored_clear;
+        $clear{$_}     = 1 for grep { !$is_pk{$_} && !exists($fetched->{$_}) } @$unknown;
+        @$stored_clear = sort keys %clear;
+
         delete @{$row_data}{grep { literal_write_value($row_data->{$_}) } keys %$row_data};
-        delete @{$row_data}{@$omit_volatile};
         my $sent = 0;
         return sub { $sent++ ? () : $row_data };
     };
 }
 
+sub _insert_fork_finisher {
+    my $self = shift;
+    my ($sql, $data, $source, $has_pk, $returning, $stored_clear) = @_;
+
+    my %is_pk    = map { $_ => 1 } @{$has_pk || []};
+    my %returned = map { $_ => 1 } @{$returning // []};
+    return sub {
+        my ($relayed) = @_;
+        my (undef, $unknown) = $self->_write_observations($sql, $source, [keys %$data], $relayed);
+        my %clear = map { $_ => 1 } @$stored_clear;
+        $clear{$_}     = 1 for grep { !$is_pk{$_} && !$returned{$_} } @$unknown;
+        @$stored_clear = sort keys %clear;
+        return;
+    };
+}
+
 sub _insert {
-    my $self   = shift;
-    my %params = @_;
-    my $upsert = $params{upsert};
-    my $data   = $self->_prepare_insert_data($upsert);
-    my ($sql, $builder, $builder_args, $has_pk, $ret_trusted, $omit_volatile, $stored_clear) = $self->_prepare_insert_sql($data, $upsert);
-    my $source        = $self->{+SOURCE};
-    my @pending_clear = keys %$data;
+    my $self            = shift;
+    my %params          = @_;
+    my $upsert          = delete $params{upsert};
+    my $data            = delete $params{prepared_data};
+    my $supplied        = delete $params{prepared_supplied};
+    my $conflict_update = delete $params{prepared_conflict_update};
+    unless (defined $data) {
+        $supplied = {};
+        $data     = $self->_prepare_insert_data($upsert, $supplied);
+    }
+    my $pending_clear;
+    ($data, $pending_clear) = $self->_canonical_write_data_with_clear($upsert ? 'upsert' : 'insert', $data);
+    $conflict_update = $self->_prepare_upsert_conflict_update($supplied)
+        if $upsert && !defined $conflict_update;
+    my ($sql, $builder, $builder_args, $has_pk, $ret_trusted, $stored_clear) = $self->_prepare_insert_sql($data, $upsert, $conflict_update);
+    my $source = $self->{+SOURCE};
     my @row_state_args =
         $self->{+ROW}
         ? (clear_pending => 1)
-        : (pending_clear => \@pending_clear);
+        : (pending_clear => $pending_clear);
+    my @fork_completion = $self->is_forked
+        ? (
+        on_finish => $self->_insert_fork_finisher(
+            $sql,
+            $data,
+            $source,
+            $has_pk,
+            $builder_args->{returning},
+            $stored_clear,
+        ),
+        relay_sent_values => 1,
+        )
+        : ();
     my $sth = $self->_make_sth(
         $sql,
         only_one     => 1,
-        on_ready     => $self->_insert_fetcher($data, $builder, $builder_args, $source, $has_pk, $omit_volatile),
+        on_ready     => $self->_insert_fetcher($data, $builder, $builder_args, $source, $has_pk, $stored_clear),
         row_source   => $source->row_source,
         row_identity => $has_pk ? 1 : 0,
+        @fork_completion,
     );
 
     if ($sth->DOES('DBIx::QuickORM::Role::Async')) {
@@ -4031,7 +4579,7 @@ sub _insert {
             async      => $sth,
             row_class  => $self->_async_row_class($sth),
             row_method => '_row_insert',
-            row_args   => [row => $self->{+ROW}, @row_state_args, (@$stored_clear ? (stored_clear => $stored_clear) : ())],
+            row_args   => [row => $self->{+ROW}, @row_state_args, stored_clear => $stored_clear],
         );
     }
 
@@ -4042,10 +4590,9 @@ sub _insert {
         row       => $self->{+ROW},
         row_class => $self->rows_as,
         @row_state_args,
-        (@$stored_clear ? (stored_clear => $stored_clear) : ()),
+        stored_clear => $stored_clear,
     );
 
-    $row->refresh if blessed($row) && $self->{+AUTO_REFRESH} && $builder_args->{returning} && !$ret_trusted;
     return $row;
 }
 
@@ -4080,11 +4627,35 @@ Keys in C<%CHANGES> that name a database-generated column are silently dropped
 before SQL generation. If filtering leaves no fields to write, C<update>
 croaks with "Changes may not be empty".
 
+A physical database field spelling is canonicalized to its ORM name before
+generated-field filtering or hook precedence. Naming one field under both
+spellings croaks before a hook runs or SQL is built.
+
+A Column C<perl_on_update> generator adds its value unless C<%CHANGES>
+already contains that field, including with C<undef>. It runs in list context:
+no values skip the field, one supplies it including C<undef> for SQL NULL, and
+multiple values croak before SQL. Plain results use the ordinary Type pipeline;
+recognized literal results use the literal pipeline described below. Hooks
+augment a real caller or pending change; C<update({})> remains an error.
+
 A literal SQL change value (a scalar ref like C<\'NOW()'>) is computed by the
 database. When updating a specific row its value is read back so the row's cached
-state reflects it. A bulk update (a where clause, no specific row) writes the
-database correctly but does not refresh already-loaded row objects matching that
-where; refresh them to see the computed value.
+state reflects it. A cached bulk update does not eagerly fetch the result; it
+clears the computed field from affected Row objects so later access reads the
+database. A Table marked C<mutates_on_write> applies that lazy-readback rule to
+all of its non-primary-key fields after any update without a trusted database
+observation. A primary-key literal is accepted only by a synchronous Row-bound
+update with trusted C<RETURNING>, which observes the computed key and relocates
+the Row identity. Bulk, deferred, or untrusted paths reject one before SQL.
+
+=item $h->touch
+
+Run an update whose initial change set is empty, allowing eligible
+C<perl_on_update> generators to supply the values to write. A Row-bound Handle
+also includes that Row's pending changes. C<touch> accepts no arguments and
+croaks before SQL when pending data and hooks together produce no writable
+values. It otherwise has the same source, Row-state, cache, transaction,
+literal-readback, and execution-mode behavior as C<update>.
 
 =item $h->update($row_obj)
 
@@ -4127,6 +4698,10 @@ already holds -- C<cas> warns, because two concurrent writers could then both
 win. On a win the row object is updated in place; on a loss it is left
 unchanged.
 
+Change keys have the same canonicalization and duplicate-spelling rule as
+C<update>. Pending data used by C<touch_cas> is normalized before hook
+precedence as well.
+
 For example, a simple incrementing integer is sufficient:
 
  my $result = $row->cas('version', {version => $row->field('version') + 1});
@@ -4137,7 +4712,8 @@ But on database engines with high resolution timestamps you might use:
 
 A scalar-ref change value like this is emitted as SQL and computed by the
 database; on a win the row is refreshed so its cached C<last_update> reflects the
-stored value.
+stored value. C<cas> cannot use C<RETURNING> without losing its affected-row
+count contract, so a scalar-ref primary-key change is rejected before SQL.
 
 This is the no-throw path: a failed guard is a normal C<lost> result, but real
 database errors still propagate. On an async or aside handle the result comes
@@ -4148,6 +4724,21 @@ Some database engines, and MySQL or MariaDB with the found-rows client flag
 turned off, report the number of rows changed rather than matched. On those, a
 win that sets a column to the value it already holds makes no net change and is
 reported as a loss.
+
+Eligible C<perl_on_update> generators add values to the CAS C<SET> clause but
+never to its guard. They run before the statement, so they also run when the
+guard ultimately loses; their side effects are not evidence of a win. An
+explicit change suppresses the corresponding hook, and an accidentally empty
+caller change set still croaks before hooks are considered.
+
+=item $result = $h->touch_cas($input)
+
+Run compare-and-set with pending Row data and eligible C<perl_on_update>
+values as the assignments. On a Row-bound Handle, C<$input> is the ordinary
+guard; on a where-bound Handle, it is the Row whose pending state supplies the
+initial assignments. C<touch_cas> accepts exactly that one argument and croaks
+before SQL if pending data and hooks together produce no writable assignment.
+Hooks run before the guard outcome is known, exactly as for C<cas>.
 
 =back
 
@@ -4297,7 +4888,11 @@ sub delete {
 
 =over 4
 
-=item $context = $h->_update_context(\%changes)
+=item $context = $h->_update_context(%params)
+
+=item @fields = $h->_write_stored_clear($pk_fields, @literal_fields)
+
+=item $h->_assert_update_handle_state($operation)
 
 =item $callback = $h->_update_row_handler($context)
 
@@ -4314,23 +4909,48 @@ with the statement's scope.
 
 =cut
 
+sub _write_stored_clear {
+    my $self = shift;
+    my ($pk_fields, @literal_fields) = @_;
+    my %is_pk = map { $_ => 1 } @{$pk_fields || []};
+    my %clear;
+    my @mutating = $self->_source_mutates_on_write ? $self->_non_primary_field_names : ();
+
+    $clear{$_} = 1 for @mutating;
+    $clear{$_} = 1 for grep { !$is_pk{$_} } @literal_fields;
+
+    return sort keys %clear;
+}
+
+sub _assert_update_handle_state {
+    my $self = shift;
+    my ($operation) = @_;
+
+    $self->_require_writable_source($operation);
+    croak "$operation() with data_only set is not currently supported"        if $self->{+DATA_ONLY};
+    croak "$operation() with a 'limit' clause is not currently supported"     if defined $self->{+LIMIT};
+    croak "$operation() with an 'offset' clause is not currently supported"   if defined $self->{+OFFSET};
+    croak "$operation() with an 'order_by' clause is not currently supported" if $self->{+ORDER_BY};
+    croak "$operation() with distinct set is not currently supported"         if $self->{+DISTINCT};
+    croak "Cannot $operation a row bound to a handle when its table has no primary key (no WHERE clause can be derived)"
+        if $self->{+ROW} && !$self->_has_pk;
+    $self->_row_identity_snapshot($operation) if $self->{+ROW};
+    return;
+}
+
 sub _update_context {
-    my $self      = shift;
-    my ($changes) = @_;
-    my $con       = $self->{+CONNECTION};
+    my $self   = shift;
+    my %params = @_;
+    my $intent = $params{intent};
+    confess "Unknown private update intent" unless defined($intent) && ($intent eq 'update' || $intent eq 'touch');
+
+    my $changes = $params{changes};
+    my $con     = $self->{+CONNECTION};
     $con->pid_and_async_check;
     my $row_scope = $con->_row_scope_for_query($self);
     weaken($row_scope);
 
-    $self->_require_writable_source('update');
-    croak "update() with data_only set is not currently supported"        if $self->{+DATA_ONLY};
-    croak "update() with a 'limit' clause is not currently supported"     if defined $self->{+LIMIT};
-    croak "update() with an 'offset' clause is not currently supported"   if defined $self->{+OFFSET};
-    croak "update() with an 'order_by' clause is not currently supported" if $self->{+ORDER_BY};
-    croak "update() with distinct set is not currently supported"         if $self->{+DISTINCT};
-    croak "Cannot update a row bound to a handle when its table has no primary key (no WHERE clause can be derived)"
-        if $self->{+ROW} && !$self->_has_pk;
-    $self->_row_identity_snapshot('update') if $self->{+ROW};
+    $self->_assert_update_handle_state($intent);
 
     my $row = $self->{+ROW};
     if ($changes && $row) {
@@ -4341,22 +4961,25 @@ sub _update_context {
         $changes = $row->_pending_write_data;
     }
 
-    croak "No changes for update"                    unless $changes;
-    croak "Changes must be a hashref (got $changes)" unless ref($changes) eq 'HASH';
-    my $source = $self->{+SOURCE};
-    $changes = {map { $_ => $changes->{$_} } grep { !$source->field_is_generated($_) } keys %$changes};
-    croak "Changes may not be empty" unless keys %$changes;
-
+    my ($source, $pending_clear);
+    ($source, $changes, $pending_clear) = $self->_canonical_update_data($intent, $changes);
+    croak "Changes may not be empty" unless keys(%$changes) || $intent eq 'touch';
+    $self->_apply_perl_on_update_hooks($changes);
+    croak "$intent() produced no writable values" unless keys %$changes;
+    ($changes, $pending_clear) = $self->_canonical_write_data_with_clear($intent, $changes);
     my $sync              = $self->is_sync;
     my $dialect           = $self->dialect;
     my $pk_fields         = $self->_has_pk;
     my $builder_args      = $self->_builder_args;
     my $do_cache          = $pk_fields && @$pk_fields && $con->_row_does_cache;
-    my $changes_pk_fields = $pk_fields ? (grep { exists $changes->{$_} } @$pk_fields) : ();
+    my @changed_pk_fields = $pk_fields         ? (grep { exists $changes->{$_} } @$pk_fields) : ();
+    my $changes_pk_fields = @changed_pk_fields ? 1                                            : 0;
     my @literal_fields    = grep { literal_write_value($changes->{$_}) } keys %$changes;
-    my @volatile_names    = $self->_volatile_field_names;
+    my @stored_clear      = $self->_write_stored_clear($pk_fields, @literal_fields);
     my @readback_fields   = @literal_fields;
-    my $db_returning      = @readback_fields && $row && $sync && $pk_fields && @$pk_fields && $dialect->supports_returning_update && $dialect->returning_reflects_write($source);
+    my $db_returning      = @readback_fields && $row && $sync && $pk_fields && @$pk_fields && $dialect->supports_returning_update && $dialect->returning_reflects_write($source, 'update');
+
+    $self->_assert_observable_literal_primary_key($intent, $changes, $pk_fields, $db_returning);
 
     if ($db_returning) {
         my %seen;
@@ -4366,7 +4989,8 @@ sub _update_context {
     my ($sql, $builder) = $self->_build_sql_with_builder(update => %$builder_args, update => $changes);
     my %literal = map  { $_ => 1 } @literal_fields;
     my @plain   = grep { !$literal{$_} } keys %$changes;
-    my $ctx     = {
+    $self->_assert_plain_primary_key_provenance($intent, $sql, $source, $changes, \@changed_pk_fields, $db_returning);
+    my $ctx = {
         builder_args      => $builder_args,
         builder           => $builder,
         changes           => $changes,
@@ -4375,6 +4999,7 @@ sub _update_context {
         db_returning      => $db_returning,
         do_cache          => $do_cache,
         literal_fields    => \@literal_fields,
+        pending_clear     => $pending_clear,
         pk_fields         => $pk_fields,
         plain             => \@plain,
         row               => $row,
@@ -4382,7 +5007,7 @@ sub _update_context {
         source            => $source,
         sql               => $sql,
         sync              => $sync,
-        volatile_names    => \@volatile_names,
+        stored_clear      => \@stored_clear,
     };
     weaken($ctx->{row_scope});
     return $ctx;
@@ -4397,29 +5022,32 @@ sub _update_row_handler {
         my ($old_pk, $new_pk, $fetched);
         if (blessed($row)) {
             $old_pk  = $ctx->{changes_pk_fields} ? [$row->primary_key_value_list] : undef;
-            $fetched = {%{$row->stored_data}, %{$ctx->{changes}}};
+            $fetched = {%{$row->stored_data}};
         }
         else {
             $old_pk  = $ctx->{changes_pk_fields} ? [map { $row->{$_} } @{$ctx->{pk_fields}}] : undef;
-            $fetched = {%$row, %{$ctx->{changes}}};
+            $fetched = {%$row};
         }
 
-        my $deflated = $self->_deflated_stored_values($ctx->{sql}, $ctx->{source}, $ctx->{plain}, $relayed);
-        $fetched->{$_} = $deflated->{$_} for keys %$deflated;
+        my ($observed, $unknown) = $self->_write_observations($ctx->{sql}, $ctx->{source}, $ctx->{plain}, $relayed);
+        $fetched->{$_} = $observed->{$_} for keys %$observed;
         my $got = $db_row ? $ctx->{builder}->qorm_row_to_orm($ctx->{source}, $db_row) : {};
+
+        if ($ctx->{db_returning}) {
+            $fetched->{$_} = $got->{$_} for grep { exists $got->{$_} } @{$ctx->{pk_fields}};
+        }
 
         if (@{$ctx->{literal_fields}}) {
             delete @{$fetched}{@{$ctx->{literal_fields}}};
             $fetched->{$_} = $got->{$_} for grep { exists $got->{$_} } @{$ctx->{literal_fields}};
         }
 
+        my %clear = map { $_ => 1 } @{$ctx->{stored_clear}}, @$unknown;
         my @stored_clear;
-        if (@{$ctx->{volatile_names}}) {
-            my %is_pk = map { $_ => 1 } @{$ctx->{pk_fields} || []};
-            for my $v (@{$ctx->{volatile_names}}) {
-                next if $is_pk{$v};
-                if (exists $got->{$v}) { $fetched->{$v} = $got->{$v} }
-                else                   { delete $fetched->{$v}; push @stored_clear => $v }
+        if (keys %clear) {
+            for my $field (sort keys %clear) {
+                if (exists $got->{$field}) { $fetched->{$field} = $got->{$field} }
+                else                       { delete $fetched->{$field}; push @stored_clear => $field }
             }
         }
 
@@ -4429,7 +5057,7 @@ sub _update_row_handler {
             old_primary_key => $old_pk,
             new_primary_key => $new_pk,
             fetched         => $fetched,
-            pending_clear   => [keys %{$ctx->{changes}}],
+            pending_clear   => $ctx->{pending_clear},
             source          => $ctx->{source},
             (blessed($row) ? (row          => $row)           : ()),
             (@stored_clear ? (stored_clear => \@stored_clear) : ()),
@@ -4534,23 +5162,24 @@ sub _update_cached_sth {
 
 =pod
 
-=head1 PUBLIC METHODS
+=head1 PRIVATE METHODS
 
 =over 4
 
-=item $h->update(...)
+=item $result = $h->_update(%params)
 
-Update the bound or selected rows and publish confirmed values to the
-statement's Row scope.
+Execute the shared update pipeline for an ordinary update or explicit touch.
+The private C<intent> parameter controls only empty-input validation and never
+enters the change data or SQL producer.
 
 =back
 
 =cut
 
-sub update {
-    my $changes;
-    my $self       = shift->_row_or_hashref(sub { $changes = pop; $_[0] }, @_);
-    my $ctx        = $self->_update_context($changes);
+sub _update {
+    my $self       = shift;
+    my %params     = @_;
+    my $ctx        = $self->_update_context(%params);
     my $handle_row = $self->_update_row_handler($ctx);
     my $execute    = sub {
         return $self->_update_without_cache($ctx, $handle_row) unless $ctx->{do_cache};
@@ -4577,62 +5206,150 @@ sub update {
     return $execute->();
 }
 
-sub cas {
+=pod
+
+=head1 PUBLIC METHODS
+
+=over 4
+
+=item $h->update(...)
+
+=item $h->touch
+
+Update or touch the bound or selected rows and publish confirmed values to the
+statement's Row scope.
+
+=back
+
+=cut
+
+sub update {
+    my $changes;
+    my $self = shift->_row_or_hashref(sub { $changes = pop; $_[0] }, @_);
+    return $self->_update(intent => 'update', changes => $changes);
+}
+
+sub touch {
     my $self = shift;
-    my ($input, $changes) = @_;
+    croak "touch() does not accept arguments" if @_;
+    return $self->_update(intent => 'touch');
+}
+
+=pod
+
+=head1 PRIVATE METHODS
+
+=over 4
+
+=item ($changes, $pending_clear) = $h->_cas_changes($intent, $row, $source, $changes, $cas_state)
+
+Select ordinary caller assignments or touch-pending assignments, apply update
+hooks with the appropriate precedence, and enforce the intent's empty-change
+contract. Touch intent also returns every original and canonical pending-field
+spelling to clear after a win.
+
+=item $result = $h->_cas(%params)
+
+Execute the shared compare-and-set pipeline for an ordinary CAS or explicit
+pending/hook-driven CAS touch. The private C<intent> never enters assignment
+data or producer inputs.
+
+=back
+
+=cut
+
+sub _cas_changes {
+    my $self = shift;
+    my ($intent, $row, $source, $changes, $cas_state) = @_;
+
+    my (%clean, %supplied);
+    my $pending_clear;
+    if ($intent eq 'cas') {
+        ($changes, $pending_clear) = $self->_canonical_write_data_with_clear($intent, $changes);
+        %clean    = map { $_ => $changes->{$_} } grep { !$source->field_is_generated($_) } keys %$changes;
+        %supplied = map { $_ => 1 } keys %clean;
+        my %pending_fields;
+        for my $pending_data ($cas_state->pending_raw_data, $cas_state->pending_literal_data) {
+            $pending_fields{$_} = 1 for keys %{$pending_data // {}};
+        }
+        my $canonical_pending = $self->_canonical_write_data($intent, \%pending_fields);
+        $supplied{$_} = 1 for keys %$canonical_pending;
+        croak "cas() changes may not be empty" unless keys %clean;
+    }
+    else {
+        my $pending = $row->_pending_write_data($cas_state);
+        ($pending, $pending_clear) = $self->_canonical_write_data_with_clear($intent, $pending);
+        %clean    = map { $_ => $pending->{$_} } grep { !$source->field_is_generated($_) } keys %$pending;
+        %supplied = map { $_ => 1 } keys %clean;
+    }
+
+    $self->_apply_perl_on_update_hooks(\%clean, \%supplied);
+    croak "$intent() produced no writable assignments" unless keys %clean;
+    return (\%clean, $pending_clear);
+}
+
+sub _cas {
+    my $self   = shift;
+    my %params = @_;
+    my $intent = $params{intent};
+    confess "Unknown private CAS intent"
+        unless defined($intent) && ($intent eq 'cas' || $intent eq 'touch_cas');
+
+    my $input   = $params{input};
+    my $changes = $params{changes};
 
     my $con = $self->{+CONNECTION};
     $con->pid_and_async_check;
 
-    $self->_require_writable_source('cas');
+    $self->_require_writable_source($intent);
 
-    croak "cas() requires a changes hashref" unless ref($changes) eq 'HASH';
-    croak "cas() is not supported with data_only set"                  if $self->{+DATA_ONLY};
-    croak "cas() is not supported with forked handles"                 if $self->is_forked;
-    croak "cas() with a 'limit' clause is not currently supported"     if defined $self->{+LIMIT};
-    croak "cas() with an 'offset' clause is not currently supported"   if defined $self->{+OFFSET};
-    croak "cas() with an 'order_by' clause is not currently supported" if $self->{+ORDER_BY};
-    croak "cas() with distinct set is not currently supported"         if $self->{+DISTINCT};
+    croak "cas() requires a changes hashref"
+        if $intent eq 'cas' && ref($changes) ne 'HASH';
+    croak "$intent() is not supported with data_only set"                  if $self->{+DATA_ONLY};
+    croak "$intent() is not supported with forked handles"                 if $self->is_forked;
+    croak "$intent() with a 'limit' clause is not currently supported"     if defined $self->{+LIMIT};
+    croak "$intent() with an 'offset' clause is not currently supported"   if defined $self->{+OFFSET};
+    croak "$intent() with an 'order_by' clause is not currently supported" if $self->{+ORDER_BY};
+    croak "$intent() with distinct set is not currently supported"         if $self->{+DISTINCT};
 
     my $source    = $self->{+SOURCE};
-    my $pk_fields = $self->_has_pk or croak "cas() requires a source with a primary key";
+    my $pk_fields = $self->_has_pk or croak "$intent() requires a source with a primary key";
 
-    my ($row, $guard_where, $raw_fields) = $self->_cas_inputs($input);
-
-    my %clean = map { $_ => $changes->{$_} } grep { !$source->field_is_generated($_) } keys %$changes;
-    croak "cas() changes may not be empty" unless keys %clean;
+    my ($row, $guard_where, $raw_fields) = $self->_cas_inputs($input, $intent);
+    my $cas_state = $row->_cas_state;
+    my ($clean, $pending_clear) = $self->_cas_changes($intent, $row, $source, $changes, $cas_state);
+    $self->_assert_observable_literal_primary_key($intent, $clean, $pk_fields, 0);
 
     my %sql_params = (
         source => $source,
         where  => $guard_where,
-        update => \%clean,
+        update => $clean,
     );
     my $builder = $self->_operation_sql_builder(\%sql_params);
     my ($criteria, $where, $guard_facts) = $self->_cas_conditions($builder, $row, $guard_where, $raw_fields);
     my @guard_fields = sort keys %$guard_facts;
 
+    my $sql = $self->_cas_build_sql($builder, \%sql_params, $criteria, $where, $guard_facts);
+    $self->_assert_plain_primary_key_provenance($intent, $sql, $source, $clean, $pk_fields, 0);
+
     # CAS only protects against a concurrent writer if at least one guard column
     # is given a value that differs from the one being guarded against; setting a
     # guard to the value it already has lets the same update win for two writers
     # at once, just as omitting the guard from the changes does.
-    carp "cas() changes do not advance any guard column (@guard_fields); concurrent writers could both succeed because the guard value does not change"
-        if @guard_fields && !$self->_cas_guard_advances($row, \%clean, $guard_facts);
-
-    $sql_params{criteria} = $criteria;
-    $sql_params{where}    = $where;
-    my $sql = $self->_build_sql_with_selected_builder($builder, 'update', %sql_params);
+    carp "$intent() changes do not advance any guard column (@guard_fields); concurrent writers could both succeed because the guard value does not change"
+        if @guard_fields && !$self->_cas_guard_advances($row, $clean, $guard_facts, $sql);
 
     $self->_cas_warn_found_rows;
 
-    my $resolver = $self->_cas_resolver($row, \%clean, $pk_fields, $sql, \@guard_fields, $guard_facts);
     my $sth      = $self->_make_sth($sql, no_rows => 1);
+    my $resolver = $self->_cas_resolver($row, $clean, $pk_fields, \@guard_fields, $guard_facts, $sth, $pending_clear);
 
     require DBIx::QuickORM::CAS::Result;
     my $result = DBIx::QuickORM::CAS::Result->new(
         sth      => $sth,
         resolver => $resolver,
         row      => $row,
-        changes  => \%clean,
+        changes  => $clean,
     );
 
     # Resolve synchronous results now so the row update lands before cas()
@@ -4644,17 +5361,51 @@ sub cas {
 
 =pod
 
+=head1 PUBLIC METHODS
+
+=over 4
+
+=item $result = $h->cas($input, \%changes)
+
+=item $result = $h->touch_cas($input)
+
+Run ordinary or pending/hook-driven compare-and-set through the shared CAS
+engine.
+
+=back
+
+=cut
+
+sub cas {
+    my $self = shift;
+    my ($input, $changes) = @_;
+    return $self->_cas(intent => 'cas', input => $input, changes => $changes);
+}
+
+sub touch_cas {
+    my $self = shift;
+    croak "touch_cas() requires exactly one guard or Row input" unless @_ == 1;
+    return $self->_cas(intent => 'touch_cas', input => $_[0]);
+}
+
+=pod
+
 =head1 PRIVATE METHODS
 
 =over 4
 
-=item $result = $h->_cas_for_row($row, $input, \%changes)
+=item $result = $h->_cas_for_row(%params)
 
 Bind a row only for one C<cas> call. Unlike a general row-bound handle, this
 does not materialize current-scope state while deriving an ordinary write
 where clause, so CAS may use its sanctioned closest stored ancestor.
 
-=item ($row, $guard_where, $raw_fields) = $h->_cas_inputs($input)
+=item $sql = $h->_cas_build_sql($builder, \%params, $criteria, $where, \%guard_facts)
+
+Add mandatory identity criteria and maintained-producer guard provenance, then
+build the CAS update envelope.
+
+=item ($row, $guard_where, $raw_fields) = $h->_cas_inputs($input, $operation)
 
 Resolve a C<cas> call's row, hashref guard, and raw-field guard from the
 handle's row-or-where state and the supplied input.
@@ -4666,30 +5417,32 @@ field-list guards. An opaque producer-language guard remains in C<$where>.
 C<$facts> contains only equality values known from a field-list guard or
 proven by the selected producer.
 
-=item $bool = $h->_cas_guard_advances($row, \%changes, \%facts)
+=item $bool = $h->_cas_guard_advances($row, \%changes, \%facts, $sql)
 
 Return true when the changes give at least one guard column a value that differs
 from the one being guarded against, comparing with the field's type/affinity
-comparator. A computed SQL value counts as advancing. Used to decide whether
-C<cas> should warn that its guard never changes.
+comparator after bind deflation. A computed SQL value counts as advancing. Used
+to decide whether C<cas> should warn that its guard never changes.
 
 =item $val = $h->_cas_raw_stored_guard($row, $field)
 
 Return a field-list guard's stored raw value, croaking if the row has not
 fetched that field.
 
-=item $resolver = $h->_cas_resolver($row, \%changes, $pk_fields, $sql, $guard_fields, $guard_facts)
+=item $resolver = $h->_cas_resolver($row, \%changes, $pk_fields, $guard_fields, $guard_facts, $sth, $pending_clear)
 
 Return a coderef that reads the affected-row count from a finished statement
 handle, applying the row update on a win and croaking if more than one row
 matched.
 
-=item $h->_cas_sync_row($row, \%changes, $pk_fields, $sql, $scope, $guard_facts)
+=item $h->_cas_sync_row($row, \%changes, $pk_fields, $sql, $scope, $guard_facts, $pending_clear)
 
 Apply a winning compare-and-set's database-format changes to the row object and
-the cache. Volatile values that the write cannot trust are cleared for lazy
-re-fetch. An untouched guard equality is retained because the winning WHERE
-proved its database value, unless the field is omitted and database-owned.
+the cache. Non-primary-key values that the write cannot trust are cleared for
+lazy re-fetch. An untouched guard equality is retained when the winning WHERE
+proved its exact database-format value. An ordinary guard from a custom
+producer without exact bind provenance is cleared instead of being synthesized
+by another Type invocation.
 
 =item $h->_cas_warn_found_rows
 
@@ -4700,38 +5453,51 @@ found-rows client flag is off), which can turn a no-net-change win into a loss.
 
 =cut
 
-sub _cas_for_row {
+sub _cas_build_sql {
     my $self = shift;
-    my ($row, $input, $changes) = @_;
+    my ($builder, $params, $criteria, $where, $guard_facts) = @_;
+
+    my %sql_params = (%$params, criteria => $criteria, where => $where);
+    my %ordinary   = map { $_ => $guard_facts->{$_} }
+        grep { $guard_facts->{$_}->{representation} eq 'ordinary' } keys %$guard_facts;
+    $sql_params{_qorm_guard_observations} = \%ordinary
+        if keys(%ordinary) && $builder->can('_qorm_mark_guard_equalities');
+    return $self->_build_sql_with_selected_builder($builder, 'update', %sql_params);
+}
+
+sub _cas_for_row {
+    my $self   = shift;
+    my %params = @_;
+    my $row    = $params{row};
     $self->_check_row($row);
     croak "CAS row is from a different source than this handle"
         unless $row->source == $self->{+SOURCE}->row_source;
     croak "The internal CAS handle must not already carry a row or where clause"
         if $self->{+ROW} || $self->{+WHERE};
     local $self->{+ROW} = $row;
-    return $self->cas($input, $changes);
+    return $self->_cas(%params);
 }
 
 sub _cas_inputs {
     my $self = shift;
-    my ($input) = @_;
+    my ($input, $operation) = @_;
+    $operation //= 'cas';
     if (my $row = $self->{+ROW}) {
         my $ref = ref $input;
         return ($row, $input, undef)    if $ref eq 'HASH';
         return ($row, undef,  $input)   if $ref eq 'ARRAY';
         return ($row, undef,  [$input]) if !$ref && defined $input;
-        croak "cas() on a row handle needs a where hashref, a field-name arrayref, or a field name";
+        croak "$operation() on a row handle needs a where hashref, a field-name arrayref, or a field name";
     }
 
     if (my $where = $self->{+WHERE}) {
-        croak "cas() on a where handle needs a row object"
+        croak "$operation() on a where handle needs a row object"
             unless blessed($input) && $input->DOES('DBIx::QuickORM::Role::Row');
-        croak "cas() row is from a different source than the handle"
-            unless $input->source == $self->{+SOURCE}->row_source;
+        $self->_check_row($input);
         return ($input, $where, undef);
     }
 
-    croak "cas() needs a handle with a row or a where clause";
+    croak "$operation() needs a handle with a row or a where clause";
 }
 
 sub _cas_conditions {
@@ -4793,18 +5559,27 @@ sub _cas_conditions {
 
 sub _cas_guard_advances {
     my $self = shift;
-    my ($row, $changes, $facts) = @_;
+    my ($row, $changes, $facts, $sql) = @_;
 
     my $data = $row->_cas_state;
+    $self->_prepare_bind_item($_, $sql->{+SOURCE}) for @{$sql->{bind}};
+    my $sent       = $self->_sent_values_from_binds($sql, $self->{+SOURCE});
+    my $guard_sent = $self->_sent_guard_values_from_binds($sql, $self->{+SOURCE});
+
     for my $field (keys %$facts) {
         next unless exists $changes->{$field};
 
         # A computed value is resolved by the database, so it cannot be proven
         # equal to the guard value. Assume it advances.
         my $new = $changes->{$field};
-        return 1 if ref($new);
+        return 1 if literal_write_value($new);
 
-        my $old = $facts->{$field}->{value};
+        my $fact       = $facts->{$field};
+        my $exact_null = $fact->{representation} eq 'ordinary' && !defined($fact->{value});
+        next if $fact->{representation} ne 'raw' && !$exact_null && !exists($guard_sent->{$field});
+        next unless exists $sent->{$field};
+        my $old = $fact->{representation} eq 'raw' || $exact_null ? $fact->{value} : $guard_sent->{$field};
+        $new = $sent->{$field};
         return 1 unless $data->compare_field($field, {$field => $old}, {$field => $new});
     }
 
@@ -4824,11 +5599,18 @@ sub _cas_raw_stored_guard {
 
 sub _cas_resolver {
     my $self = shift;
-    my ($row, $changes, $pk_fields, $sql, $guard_fields, $guard_facts) = @_;
+    my ($row, $changes, $pk_fields, $guard_fields, $guard_facts, $sth, $pending_clear) = @_;
+
+    # ready() finalizes a no-row aside statement and clears its wrapper's DBI
+    # handles. Retain the exact execution state before callers can poll it so a
+    # later count()/won()/state resolution still inspects that statement.
+    my $scope         = $sth->row_scope;
+    my $dbh           = $sth->dbh;
+    my $dbi_sth       = $sth->sth;
+    my $execution_sql = $sth->sql;
 
     return sub {
         my ($sth) = @_;
-        my $scope = $sth->row_scope;
         $self->{+CONNECTION}->_assert_row_scope($scope, $scope ? $scope->epoch : undef);
 
         # Drivers disagree on where the affected-row count lives. Most report it
@@ -4838,7 +5620,7 @@ sub _cas_resolver {
         # shows up as 1 in exactly one of them, a loss as 0. -1 from both means
         # the driver could not tell us.
         my $exec = $sth->result;
-        my $rows = $self->_fetch_dbi($sth->dbh, $sth->sth, $sth->sql, 'rows');
+        my $rows = $self->_fetch_dbi($dbh, $dbi_sth, $execution_sql, 'rows');
 
         my $count = -1;
         for my $val ((defined($exec) ? 0 + $exec : -1), (defined($rows) ? 0 + $rows : -1)) {
@@ -4847,17 +5629,17 @@ sub _cas_resolver {
         croak "cas() matched more than one row; the guard does not identify a single row" if $count > 1;
 
         if ($count == 1) {
-            $self->_cas_sync_row($row, $changes, $pk_fields, $sql, $sth->row_scope, $guard_facts);
+            $self->_cas_sync_row($row, $changes, $pk_fields, $execution_sql, $scope, $guard_facts, $pending_clear);
         }
         elsif ($count == 0) {
             # Some trigger paths can store rows while the statement reports
             # zero, so that count is not a confirmed loss.
-            my $count_untrustworthy = $self->_write_is_trigger_handled;
-            $count_untrustworthy ||= !$self->dialect->source_affected_count_trustworthy($self->{+SOURCE});
+            my $count_untrustworthy = $self->_write_is_trigger_handled('update');
+            $count_untrustworthy ||= !$self->dialect->source_affected_count_trustworthy($self->{+SOURCE}, 'update');
             return -1 if $count_untrustworthy;
 
             $self->{+CONNECTION}->_row_cas_lost(
-                scope  => $sth->row_scope,
+                scope  => $scope,
                 row    => $row,
                 fields => $guard_fields,
             );
@@ -4869,7 +5651,7 @@ sub _cas_resolver {
 
 sub _cas_sync_row {
     my $self = shift;
-    my ($row, $changes, $pk_fields, $sql, $scope, $guard_facts) = @_;
+    my ($row, $changes, $pk_fields, $sql, $scope, $guard_facts, $pending_clear) = @_;
     $self->{+CONNECTION}->_assert_row_scope($scope, $scope ? $scope->epoch : undef);
 
     # Literal SQL write values are computed by the database. cas() recovers them
@@ -4878,33 +5660,35 @@ sub _cas_sync_row {
     my @literal = grep { literal_write_value($changes->{$_}) } keys %$changes;
 
     my $observed   = $row->_cas_state->stored_data;
-    my $sent       = $self->_sent_values_from_binds($sql, $self->{+SOURCE});
+    my $guard_sent = $self->_sent_guard_values_from_binds($sql, $self->{+SOURCE});
     my $changes_pk = grep { exists $changes->{$_} } @$pk_fields;
     my $fetched    = {map { $_ => $observed->{$_} } grep { exists $observed->{$_} } @$pk_fields};
+    my @unknown_guards;
     for my $field (keys %$guard_facts) {
         my $fact = $guard_facts->{$field};
-        $fetched->{$field} =
-              $fact->{representation} eq 'raw' ? $fact->{value}
-            : exists($sent->{$field})          ? $sent->{$field}
-            :                                    $fact->{value};
+        if ($fact->{representation} eq 'raw' || !defined($fact->{value})) {
+            $fetched->{$field} = $fact->{value};
+        }
+        elsif (exists $guard_sent->{$field}) {
+            $fetched->{$field} = $guard_sent->{$field};
+        }
+        else {
+            push @unknown_guards => $field;
+        }
     }
-    @{$fetched}{keys %$changes} = values %$changes;
-
-    my %literal  = map  { $_ => 1 } @literal;
-    my @plain    = grep { !$literal{$_} } keys %$changes;
-    my $deflated = $self->_deflated_stored_values($sql, $self->{+SOURCE}, \@plain);
-    $fetched->{$_} = $deflated->{$_} for keys %$deflated;
+    my %literal = map  { $_ => 1 } @literal;
+    my @plain   = grep { !$literal{$_} } keys %$changes;
+    my ($write_observed, $unknown_writes) = $self->_write_observations($sql, $self->{+SOURCE}, \@plain);
+    $fetched->{$_} = $write_observed->{$_} for keys %$write_observed;
 
     delete @{$fetched}{@literal} if @literal;
 
-    my %is_pk = map { $_ => 1 } @$pk_fields;
-    my %omit  = map { $_ => 1 } $self->_omitted_volatile_field_names;
-    my @stored_clear;
-    for my $field ($self->_volatile_field_names) {
-        next if $is_pk{$field};
-        next if !$omit{$field} && exists($guard_facts->{$field}) && !exists($changes->{$field});
+    my %stored_clear = map { $_ => 1 } $self->_write_stored_clear($pk_fields, @literal);
+    $stored_clear{$_} = 1 for grep { !exists $changes->{$_} } @unknown_guards;
+    $stored_clear{$_} = 1 for @$unknown_writes;
+    my @stored_clear = sort keys %stored_clear;
+    for my $field (@stored_clear) {
         delete $fetched->{$field};
-        push @stored_clear => $field;
     }
 
     my $old_pk = $changes_pk ? [map { $observed->{$_} } @$pk_fields] : undef;
@@ -4915,7 +5699,7 @@ sub _cas_sync_row {
         old_primary_key => $old_pk,
         new_primary_key => $new_pk,
         fetched         => $fetched,
-        pending_clear   => [keys %$changes],
+        pending_clear   => $pending_clear // [keys %$changes],
         source          => $self->{+SOURCE},
         row             => $row,
         (@stored_clear ? (stored_clear => \@stored_clear) : ()),

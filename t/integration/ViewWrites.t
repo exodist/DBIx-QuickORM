@@ -100,8 +100,8 @@ sub trigger_view_dbh { DBI->connect($trigger_dsn, '', '', {RaiseError => 1, Prin
         BEGIN INSERT INTO parts (id, name) VALUES (NEW.id, 'hidden-' || NEW.name); END
     });
 
-    # A trigger body the best-effort volatility parser cannot resolve, so the
-    # column's volatility has to come from an explicit marker.
+    # A trigger body whose effects are opaque; Table-level trigger detection
+    # deliberately does not parse assignments.
     $dbh->do('CREATE VIEW unparsed_view AS SELECT id, name FROM parts');
     $dbh->do(q{
         CREATE TRIGGER unparsed_view_update INSTEAD OF UPDATE ON unparsed_view
@@ -128,34 +128,26 @@ orm trigger_view_orm => sub {
             column name => sub { affinity 'string' };
         };
         table generated_view => sub {
-            # Its insert-only trigger is unresolvable, and its volatility is not
-            # what these subtests are about.
-            no_volatile;
+            mutates_on_write(0);
             column id   => sub { primary_key; affinity 'numeric' };
             column name => sub { affinity 'string' };
         };
         table filtered_view => sub {
-            no_volatile;
+            mutates_on_write(0);
             column id   => sub { primary_key; affinity 'numeric' };
             column name => sub { affinity 'string' };
         };
     };
 };
 
-orm volatile_view_orm => sub {
+orm mutation_view_orm => sub {
     db 'trigger_view_db';
     autofill sub {
         autoskip table => 'generated_view';
-        autohook post_column => sub {
-            my %args = @_;
-            my $col  = $args{column};
-            $col->{volatile} = 1
-                if $args{table_name} eq 'unparsed_view' && ($col->{name} // '') eq 'name';
-            return $col;
-        };
     };
-    schema volatile_view_schema => sub {
+    schema mutation_view_schema => sub {
         table unparsed_view => sub {
+            mutates_on_write;
             column id   => sub { primary_key; affinity 'numeric' };
             column name => sub { affinity 'string' };
         };
@@ -276,7 +268,8 @@ subtest a_supplied_key_trigger_view_insert_returns_stored_data => sub {
     );
 
     my $plain = $con->handle('keyed_view')->insert({id => 12, name => 'plain'});
-    is($plain->field('id'), 12, 'a plain insert through the view returns a Row with its identity');
+    is($plain->field('id'),   12,      'a plain insert through the view returns a Row with its identity');
+    is($plain->field('name'), 'PLAIN', 'a plain trigger-handled insert refreshes the value the trigger stored');
     is(
         trigger_view_dbh()->selectrow_array('SELECT name FROM parts WHERE id = 12'),
         'PLAIN',
@@ -307,22 +300,19 @@ subtest a_trigger_view_refresh_failure_rolls_the_write_back => sub {
     my $before = $con->handle('parts')->count;
 
     like(
-        dies { $con->handle('filtered_view')->insert_and_refresh({id => 21, name => 'x'}) },
+        dies { $con->handle('filtered_view')->insert({id => 21, name => 'x'}) },
         qr/Cannot refresh: this row no longer exists in the database/,
-        'the insert reports the failure of the refresh that completes it',
+        'an ordinary trigger-handled insert reports the failure of its completing refresh',
     );
     is($con->handle('parts')->count, $before, 'and the write it could not confirm was rolled back');
 };
 
-subtest an_explicit_volatile_marker_survives_view_construction => sub {
+subtest a_mutating_trigger_view_clears_submitted_state => sub {
     my $con;
-    my $warnings = warnings { $con = orm('volatile_view_orm')->connect };
-    ok(
-        scalar(grep { m/unparsed_view/ } @$warnings),
-        'the unresolvable trigger still warns that a column may hold a stale value',
-    );
+    my $warnings = warnings { $con = orm('mutation_view_orm')->connect };
+    is($warnings, [], 'opaque trigger bodies need no assignment-parser warning');
 
-    ok($con->source('unparsed_view')->column('name')->volatile, 'the explicit volatile marker survived view construction');
+    ok($con->source('unparsed_view')->mutates_on_write, 'the explicit Table mutation marker survived view construction');
 
     my $row = $con->handle('unparsed_view')->one({id => 3});
     $row->update({name => 'mixed'});
@@ -384,6 +374,7 @@ subtest live_postgresql_writes_a_simple_view => sub {
         $dbh->do('CREATE VIEW widget_view AS SELECT id, name FROM widgets');
         $dbh->do('CREATE VIEW cas_null_view AS SELECT id, name FROM widgets');
         $dbh->do('CREATE VIEW cas_new_view AS SELECT id, name FROM widgets');
+        $dbh->do('CREATE VIEW generated_insert_view AS SELECT id, name FROM widgets');
         $dbh->do('CREATE VIEW statement_view AS SELECT id, name FROM widgets');
         $dbh->do(q{
             CREATE FUNCTION cas_null_update() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -403,6 +394,15 @@ subtest live_postgresql_writes_a_simple_view => sub {
         });
         $dbh->do('CREATE TRIGGER cas_null_update INSTEAD OF UPDATE ON cas_null_view FOR EACH ROW EXECUTE FUNCTION cas_null_update()');
         $dbh->do('CREATE TRIGGER cas_new_update INSTEAD OF UPDATE ON cas_new_view FOR EACH ROW EXECUTE FUNCTION cas_new_update()');
+        $dbh->do(q{
+            CREATE FUNCTION generated_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                INSERT INTO widgets (name) VALUES (upper(NEW.name));
+                RETURN NEW;
+            END
+            $$
+        });
+        $dbh->do('CREATE TRIGGER generated_insert INSTEAD OF INSERT ON generated_insert_view FOR EACH ROW EXECUTE FUNCTION generated_insert()');
         $dbh->do(q{
             CREATE FUNCTION statement_view_update() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN
@@ -447,8 +447,10 @@ subtest live_postgresql_writes_a_simple_view => sub {
                     sub {
                         my %args  = @_;
                         my $table = $args{table};
+                        my $name  = $table->{name} // '';
                         $table->{primary_key} = ['id']
-                            if ($table->{name} // '') =~ m/^(?:cas_(?:null|new)_view|shadow_view|statement_view)$/;
+                            if $name =~ m/^(?:cas_(?:null|new)_view|generated_insert_view|shadow_view|statement_view)$/;
+                        $table->{mutates_on_write} = 0 if $name eq 'generated_insert_view';
                         return $table;
                     },
                 ],
@@ -458,6 +460,21 @@ subtest live_postgresql_writes_a_simple_view => sub {
     my $con = $orm->connection;
 
     ok($con->source('widget_view')->is_view, "the view was introspected as a view");
+
+    my $generated_insert = $con->source('generated_insert_view');
+    ok(!$generated_insert->mutates_on_write,                              'the generated-key view carries the explicit nonmutation assertion');
+    ok($con->dialect->source_write_is_trigger_handled($generated_insert), 'its known INSTEAD OF trigger still classifies the write as trigger handled');
+    ok(!$con->dialect->returning_reflects_write($generated_insert),       'the INSTEAD OF pseudo-row is never trusted as final stored state');
+
+    my $before_generated_insert = $con->handle('widgets')->count;
+    my $generated_insert_error  = dies { $con->handle($generated_insert)->insert({name => 'generated'}) };
+    like(
+        $generated_insert_error,
+        qr/Cannot insert\(\) through a view without a complete primary key.*Provide plain values for 'id'/s,
+        'an INSTEAD OF trigger that generates the base identity is rejected before PostgreSQL RETURNING can publish its pseudo-key',
+    );
+    isnt(ref($generated_insert_error), 'DBIx::QuickORM::Exception::DB', 'the generated-key view insert failed before SQL');
+    is($con->handle('widgets')->count, $before_generated_insert, 'the rejected PostgreSQL view insert wrote nothing');
 
     ok(lives { $con->handle('widget_view')->where({id => 1})->update({name => 'written through the view'}) }, "PostgreSQL accepted an update through the view")
         or note $@;
@@ -619,9 +636,9 @@ subtest live_mysql_marks_an_on_update_column_through_a_view => sub {
 
     my $con  = $orm->connection;
     my $view = $con->source('stamp_view');
-    ok($con->source('stamps')->column('ts')->volatile, "the base table's on-update column is volatile");
-    ok($view->column('ts')->volatile,                  "and so is the view column the engine reports the clause for");
-    ok(!$view->column('id')->volatile,                 "while the default the view invented for the auto-increment key marks nothing");
+    ok($con->source('stamps')->mutates_on_write, "the base table's on-update column makes its Table mutating");
+    ok($view->mutates_on_write,                  'the view reports the same database-side on-update behavior');
+    ok(!$view->column('id')->fills_on_insert,    'the default invented through the view does not imply insert filling');
 
     my $row    = $con->handle('stamp_view')->one({id => 1});
     my $before = $row->field('ts');

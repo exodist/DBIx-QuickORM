@@ -9,12 +9,12 @@ use Carp qw/croak confess/;
 $Carp::Internal{(__PACKAGE__)}++;
 
 use Sub::Util qw/set_subname/;
-use Scalar::Util qw/blessed/;
+use Scalar::Util qw/blessed refaddr/;
 use Role::Tiny ();
 
 use DBIx::QuickORM::Schema::Autofill();
 
-use DBIx::QuickORM::Util qw/load_class load_class_for_method find_modules normalize_bool/;
+use DBIx::QuickORM::Util qw/load_class load_class_for_method find_modules literal_write_value normalize_bool/;
 use DBIx::QuickORM::Util::Hooks qw/normalize_hook_list/;
 use DBIx::QuickORM::Util::TableSelector qw/normalize_table_selector/;
 use DBIx::QuickORM::Util::Type qw/assert_column_type/;
@@ -76,7 +76,7 @@ my @EXPORT = qw{
      row_class
      tables
      table
-      no_volatile
+      mutates_on_write
      view
       db_name
       column
@@ -84,10 +84,12 @@ my @EXPORT = qw{
        nullable
        not_null
        identity
-       volatile
+       fills_on_insert
        affinity
        type
        default
+       on_update
+       touch_on_update
       columns
       primary_key
       unique
@@ -148,7 +150,7 @@ sub import {
         next if $seen{$name}++;
         no strict 'refs';
         *{"${caller}\::${name}"} = $export{$sym};
-        $INSTALLED_NAMES{$caller}{$name} = 1;
+        $INSTALLED_NAMES{$caller}{$name} = $export{$sym};
     }
 }
 
@@ -177,12 +179,11 @@ sub unimport_from {
 
     my $stash = do { no strict 'refs'; \%{"$caller\::"} };
 
-    # Remove exactly the names that were installed for this caller, which may
-    # differ from the default export names when a 'rename' was used at import.
-    my @items = $INSTALLED_NAMES{$caller} ? keys %{$INSTALLED_NAMES{$caller}} : (@EXPORT, 'builder');
+    my $installed = delete $INSTALLED_NAMES{$caller} or return;
 
-    for my $item (@items) {
+    for my $item (keys %$installed) {
         next unless exists $stash->{$item} && defined(*{$stash->{$item}}{CODE});
+        next unless refaddr(*{$stash->{$item}}{CODE}) == refaddr($installed->{$item});
 
         my $glob = delete $stash->{$item};
 
@@ -232,18 +233,14 @@ sub quick {
     my ($only_tables_set, $only_tables)       = (exists($params{only_tables}), delete($params{only_tables}));
     my ($autoload_links_set, $autoload_links) = (exists($params{autoload_links}), delete($params{autoload_links}));
     my ($debug_set, $debug)                   = (exists($params{debug}), delete($params{debug}));
-    my $autorow = delete $params{autorow};            # 0 = off (default), 1 = generated namespace, or a class-name prefix
+    my $autorow = delete $params{autorow};    # 0 = off (default), 1 = generated namespace, or a class-name prefix
     my ($dedup_set, $cache_set) = (exists $params{dedup}, exists $params{cache});
-    my $dedup       = delete $params{dedup};
-    my $cache       = delete $params{cache};
-    my $no_volatile = delete $params{no_volatile};    # 1 = every table, or an arrayref of table names
+    my $dedup = delete $params{dedup};
+    my $cache = delete $params{cache};
 
     $class->_validate_quick_args(\%params, $creds, $connect, $types);
 
     ($dedup, $cache, $debug) = $class->_quick_runtime_flags($dedup_set, $dedup, $cache_set, $cache, $debug_set, $debug);
-
-    croak "'no_volatile' must be a true scalar (every table) or an arrayref of table names"
-        if defined($no_volatile) && ref($no_volatile) && ref($no_volatile) ne 'ARRAY';
 
     my ($real_db_name,  $db_alias)         = $class->_quick_database_names($db_name_set, $db_name_spec);
     my ($dialect_class, $detected_db_name) = $class->_quick_detect($dialect, $creds, $connect);
@@ -263,7 +260,6 @@ sub quick {
     my ($type_map, $affinities) = $class->_quick_types($types);
 
     my %autofill_args = (types => $type_map, affinities => $affinities, hooks => {}, skip => {});
-    $autofill_args{no_volatile} = $no_volatile if defined $no_volatile;
     if ($autorow) {
         my $base = "$autorow" eq '1' ? $class->_generate_autorow_base : $autorow;
         $autofill_args{hooks}{post_table} = [$class->_autorow_hook($base, undef, (caller)[1])];
@@ -1455,10 +1451,10 @@ sub column {
                 elsif ($arg eq 'omit') {
                     $meta->{omit} = 1;
                 }
-                elsif ($arg eq 'volatile') {
-                    $meta->{volatile} = 1;
+                elsif ($arg eq 'fills_on_insert') {
+                    $meta->{fills_on_insert} = 1;
                 }
-                elsif ($arg eq 'sql_default' || $arg eq 'perl_default') {
+                elsif ($arg eq 'sql_default' || $arg eq 'perl_default' || $arg eq 'perl_on_update') {
                     $meta->{$arg} = shift @$extra;
                 }
                 elsif (validate_affinity($arg)) {
@@ -1550,11 +1546,11 @@ sub type {
     $self->_record_frame_scalar_type($top);
 }
 
-sub omit     { defined(wantarray) ? (($_[1] // 1) ? 'omit'     : ())         : ($_[0]->_in_builder('column')->{meta}->{omit}     = $_[1] // 1) }
-sub volatile { defined(wantarray) ? (($_[1] // 1) ? 'volatile' : ())         : ($_[0]->_in_builder('column')->{meta}->{volatile} = $_[1] // 1) }
-sub identity { defined(wantarray) ? (($_[1] // 1) ? 'identity' : ())         : ($_[0]->_in_builder('column')->{meta}->{identity} = $_[1] // 1) }
-sub nullable { defined(wantarray) ? (($_[1] // 1) ? 'nullable' : 'not_null') : ($_[0]->_in_builder('column')->{meta}->{nullable} = $_[1] // 1) }
-sub not_null { defined(wantarray) ? (($_[1] // 1) ? 'not_null' : 'nullable') : ($_[0]->_in_builder('column')->{meta}->{nullable} = ($_[1] // 1) ? 0 : 1) }
+sub omit            { defined(wantarray) ? (($_[1] // 1) ? 'omit'            : ())         : ($_[0]->_in_builder('column')->{meta}->{omit}            = $_[1] // 1) }
+sub fills_on_insert { defined(wantarray) ? (($_[1] // 1) ? 'fills_on_insert' : ())         : ($_[0]->_in_builder('column')->{meta}->{fills_on_insert} = $_[1] // 1) }
+sub identity        { defined(wantarray) ? (($_[1] // 1) ? 'identity'        : ())         : ($_[0]->_in_builder('column')->{meta}->{identity}        = $_[1] // 1) }
+sub nullable        { defined(wantarray) ? (($_[1] // 1) ? 'nullable'        : 'not_null') : ($_[0]->_in_builder('column')->{meta}->{nullable}        = $_[1] // 1) }
+sub not_null        { defined(wantarray) ? (($_[1] // 1) ? 'not_null' : 'nullable') : ($_[0]->_in_builder('column')->{meta}->{nullable} = ($_[1] // 1) ? 0 : 1) }
 
 sub default {
     my $self = shift;
@@ -1571,6 +1567,34 @@ sub default {
 
     my $top = $self->_in_builder('column');
     $top->{meta}->{$key} = $val;
+}
+
+sub on_update {
+    my $self = shift;
+    croak 'on_update requires exactly one coderef or literal-write value' unless @_ == 1;
+    my ($value) = @_;
+
+    my $callback;
+    if (ref($value) eq 'CODE') {
+        $callback = $value;
+    }
+    elsif (literal_write_value($value)) {
+        $callback = sub { return $value };
+    }
+    else {
+        croak 'on_update requires a coderef or recognized literal-write value';
+    }
+
+    return (perl_on_update => $callback) if defined wantarray;
+
+    my $top = $self->_in_builder('column');
+    $top->{meta}->{perl_on_update} = $callback;
+}
+
+sub touch_on_update {
+    my $self = shift;
+    croak 'touch_on_update does not accept arguments' if @_;
+    return $self->on_update(\'CURRENT_TIMESTAMP');
 }
 
 sub _in_builder {
@@ -1610,11 +1634,11 @@ sub row_class {
     $top->{meta}->{row_class} = $class;
 }
 
-sub no_volatile {
+sub mutates_on_write {
     my $self = shift;
 
     my $top = $self->_in_builder(qw{table});
-    return $top->{meta}->{no_volatile} = (@_ ? ($_[0] ? 1 : 0) : 1);
+    return $top->{meta}->{mutates_on_write} = (@_ ? ($_[0] ? 1 : 0) : 1);
 }
 
 sub primary_key {
@@ -1932,7 +1956,7 @@ sub _build_parse_args {
             else                                 { $name = $arg }
         }
         elsif ($ref eq 'CODE') {
-            if (@extra && $extra[-1] eq 'perl_default') {
+            if (@extra && ($extra[-1] eq 'perl_default' || $extra[-1] eq 'perl_on_update')) {
                 push @extra => $arg;
             }
             else {
@@ -2696,7 +2720,8 @@ This means it is not possible to load top-level packages as table classes,
 which is a feature, not a bug.
 
 Can be nested under C<schema>. Can contain C<column>, C<columns>,
-C<primary_key>, C<unique>, C<index>, C<db_name>, C<row_class>, and C<link>.
+C<primary_key>, C<unique>, C<index>, C<db_name>, C<row_class>,
+C<mutates_on_write>, and C<link>.
 
 =item C<< view $NAME => sub { ... } >>
 
@@ -2756,10 +2781,15 @@ In a table class:
     package My::ORM::Table::Foo;
     use DBIx::QuickORM type => 'table';
 
-    table foo => sub {
+    use DBIx::QuickORM::TableDSL foo => sub {
         # Sets the base class (@ISA) for this table class to 'My::Row::Class'
         row_class '+My::Row::Class';
     };
+
+The C<TableDSL> form is preferred because it completes the declaration and
+removes the DSL during compilation, before later row methods are declared. Its
+custom row class must already be loadable. The ordinary C<table(...)> form is
+still available when circular loading requires runtime finalization.
 
 Can be nested under C<table> or C<schema>.
 
@@ -2822,9 +2852,10 @@ Another simple way to do everything above:
 
     column foo => ('not_null', 'identity', \'BIGINT');
 
-Can be nested under C<table>. Can contain C<omit>, C<nullable>, C<not_null>,
-C<identity>, C<affinity>, C<type>, C<default>, C<primary_key>, C<unique>,
-C<link>, and C<db_name>.
+Can be nested under C<table>. Can contain C<omit>, C<fills_on_insert>,
+C<nullable>, C<not_null>, C<identity>, C<affinity>, C<type>, C<default>,
+C<on_update>, C<touch_on_update>, C<primary_key>, C<unique>, C<link>, and
+C<db_name>.
 
 =item C<omit>
 
@@ -2843,46 +2874,33 @@ specification without a builder.
 
 Can be nested under C<column>.
 
-=item C<volatile>
+=item C<fills_on_insert>
 
-Marks a column as B<volatile>. A volatile column is one whose stored value the
-database may set or change during a write, so the value the caller sent cannot be
-trusted as the in-memory truth. Common sources are generated columns, identity or
-sequence-backed columns, server-side defaults, C<ON UPDATE> clauses, and triggers.
+=item C<fills_on_insert(1)>
 
-    column updated_at => sub {
+=item C<fills_on_insert(0)>
+
+Declares whether omitting this column from an insert may let the database fill
+it. QuickORM derives true for identity, generated, and real server-default
+columns; an explicit true or false declaration wins over that metadata.
+
+    column created_at => sub {
         affinity 'string';
-        volatile;
+        fills_on_insert;
     };
 
-After a write QuickORM does not keep a stale in-memory value for a volatile
-column the database owns. Instead of trusting the sent value it lazily fetches
-the real stored value the next time the column is read:
+An omitted fillable non-primary-key field is not synthesized from caller data.
+It is published only when trusted C<RETURNING> or a follow-up read observes the
+database value; otherwise it remains absent and is fetched lazily on access.
+An explicit C<undef> for a writable field is supplied SQL NULL, not an
+omission; supplied generated fields are removed before SQL. Lazy or explicit
+refresh requires a primary key. C<omit> controls selection only and does not
+change this write-state rule.
 
-=over 4
+In a non-void context the function returns the string C<fills_on_insert> when
+enabled, for use in a column specification without a builder.
 
-=item When you explicitly send a value for a non-omitted column on an insert, that value is kept (a server default does not override a value you provided).
-
-=item When the database fills a column you did not send (a generated or defaulted column), that column is dropped and lazily re-fetched on the next read.
-
-=item When a column is both volatile and omitted, its sent value is cleared and lazily re-fetched on the next read.
-
-=item When the write is an update, every volatile column is lazily re-fetched, because an C<ON UPDATE> clause or a trigger may have changed it.
-
-=item When you call C<auto_refresh> (or C<insert_and_refresh>), the whole row is read back from the database immediately instead of lazily.
-
-=back
-
-QuickORM auto-marks the columns it can detect as volatile during introspection
-(generated, identity or sequence-backed, server-default, and on-update columns,
-plus columns a trigger is seen to set). A declared real server default also
-marks a column volatile when no Perl default was declared. Use this marker for
-anything auto-detection cannot see.
-
-In a non-void context it returns the string C<volatile> for use in a column
-specification without a builder.
-
-    column updated_at => ('string', 'volatile');
+    column created_at => ('string', 'fills_on_insert');
 
 Can be nested under C<column>.
 
@@ -3009,7 +3027,15 @@ When given a scalar reference it declares the database-side default for the
 column.
 
 When given a coderef it will be used as a default value generator for the
-column whenever DBIx::QuickORM C<INSERT>s a new row.
+column whenever DBIx::QuickORM prepares an insert or upsert. The callback is
+called in list context. Returning no values skips the field so a database
+default may apply; exactly one value supplies the field, including C<undef>
+for SQL NULL; returning multiple values is an error before SQL. An explicit
+caller field, including C<undef>, suppresses the callback.
+
+Generators run while the statement is prepared. For a conditional write their
+return value may not ultimately be used by the database, so callback side
+effects do not prove that a particular write arm ran.
 
 In void context it will apply the default to the column being defined, or will
 throw an exception if no column is being built.
@@ -3028,6 +3054,40 @@ In the above cases they return:
     (sql_default => "NOW()")
     (perl_default => sub { 123 })
 
+Can be nested under C<column>.
+
+=item C<< on_update sub { ... } >>
+
+=item C<< on_update \'SQL EXPRESSION' >>
+
+=item C<< on_update [\'SQL ?', @binds] >>
+
+Declare a C<perl_on_update> value generator for this Column. QuickORM uses it
+when preparing C<update>, C<cas>, and an upsert's conflict-update arm, unless
+the caller explicitly supplied the field (including C<undef>). A callback is
+called in list context: no values skip the field, one supplies it including
+C<undef> for SQL NULL, and multiple values are an error before SQL.
+
+A recognized literal-write value may be supplied directly and is normalized
+to the same callback metadata. Scalar refs and scalar-ref-led arrays use the
+ordinary literal SQL pipeline; a producer-owned structured literal is also
+accepted and retains its exact producer-ownership checks. Other references are
+data, not SQL, and require a callback.
+
+Hooks run while a statement is prepared. An upsert may insert instead of
+updating and CAS may lose its guard, so a callback's result may not be used by
+the database and its side effects do not prove that an update occurred.
+
+In void context this assigns the callback to the active Column. In list
+context it returns C<(perl_on_update =E<gt> $callback)>; scalar context yields
+the callback. Can be nested under C<column>.
+
+=item C<touch_on_update>
+
+Exact sugar for C<< on_update \'CURRENT_TIMESTAMP' >>. This asks the database
+clock for a value whenever the update hook is eligible; the returned timestamp
+format, time zone, and precision belong to the database. It follows the same
+void/list/scalar context behavior as C<on_update> and accepts no arguments.
 Can be nested under C<column>.
 
 =item C<columns(@names)>
@@ -3087,26 +3147,31 @@ The options hashref works under a column builder too:
         primary_key({override => 1});
     };
 
-=item C<no_volatile>
+=item C<mutates_on_write>
 
-=item C<no_volatile(1)>
+=item C<mutates_on_write(1)>
 
-=item C<no_volatile(0)>
+=item C<mutates_on_write(0)>
 
-Marks a whole table as B<volatile-free>: an explicit assertion that none of its
-columns are volatile (see C<volatile> under C<column>). Use it to opt a table
-out of the conservative trigger handling and to silence the per-table warning
-QuickORM emits when it finds a trigger whose column effects it cannot resolve.
+Declares whether submitted or previously stored non-primary-key values can be
+trusted after a write. QuickORM derives true for generated columns,
+database-side C<ON UPDATE> behavior, and detected insert/update triggers. An
+explicit true or false declaration wins; false is the assertion to use when a
+known trigger does not alter the written row.
 
     table events => sub {
-        no_volatile;
+        mutates_on_write;
         column id => sub { primary_key; affinity 'numeric' };
         ...
     };
 
-The same assertion can be made for one or more tables from the C<quick>
-interface with C<< no_volatile => [ 'events', ... ] >> (or C<< no_volatile => 1 >>
-for every table). Can be nested under C<table>.
+When true, only trusted C<RETURNING> or a follow-up read may publish
+non-primary-key stored values after a write. Without that observation QuickORM
+clears them from cached Row state so later access reads the database. When
+false, a submitted plain value remains trusted only when the SQL producer
+marks its complete assignment provenance or a trusted database observation
+returns it; database-computed literal SQL is still unknown until observed. Can
+be nested under C<table>.
 
 =item C<unique>
 

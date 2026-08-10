@@ -266,7 +266,10 @@ Each statement operation receives named semantic inputs. Common inputs are
 C<source>, opaque C<where> and C<order_by> values, mandatory C<criteria>,
 C<fields>, C<limit>, C<offset>, and C<distinct>. Write operations
 also receive structural C<insert>, C<update>, or C<returning> data as
-applicable. A producer should reject any input it cannot implement.
+applicable. C<qorm_upsert> additionally receives C<conflict_update> when the
+conflict arm must assign values the insert arm does not, such as
+C<perl_on_update> hook results; a producer that ignores it silently drops those
+assignments. A producer should reject any input it cannot implement.
 
 C<qorm_and> and C<qorm_or> compose values in the producer's own language.
 C<qorm_where> renders a standalone condition when the producer supports that
@@ -306,14 +309,31 @@ C<qorm_envelope>:
     }
 
 C<statement>, C<bind>, and C<source> are required. C<statement> is a defined
-plain scalar. C<bind> is an arrayref of hashrefs, each with a positive integer
-C<param>. C<bind_args>, when present, is an arrayref.
+plain scalar. C<bind> is an arrayref of hashrefs, each with a unique positive
+integer C<param>. Bind-array order is not semantic; C<param> identifies the DBI
+placeholder position. C<bind_args>, when present, is an arrayref.
 
 QuickORM currently uses C<type =E<gt> 'field'> for values which need the
 source field's type and affinity, C<'raw'> for already-deflated values, and
 C<'untyped'> for values with no field semantics. Pagination binds use
 C<'limit'> and C<'offset'>. Extension keys are preserved at both envelope and
-bind level.
+bind level. C<< write_assignment => 1 >> marks a bind whose complete plain
+value is assigned to its C<field>. Predicate binds and binds embedded in SQL
+expressions omit it even when C<field> supplies their Type and affinity.
+Repeated marked assignments for one field are a stored observation only when
+their exact database-format scalar values agree; differing values or any
+referential repetition are unobserved because a conditional statement may
+execute either assignment. When a custom producer omits this marker, QuickORM
+clears the unproven non-key field for lazy readback instead of treating
+application-form input as raw stored data. A supplied or changed primary key
+must have assignment provenance or a trusted database-returned identity.
+C<< guard_observation => 1 >> marks the exact bind for a necessarily-true CAS
+guard equality. QuickORM uses the resulting database-format C<sent_value> to
+retain the value proved by a successful compare-and-set. A custom producer
+which analyzes a guard but omits this provenance gets conservative behavior:
+QuickORM does not synthesize a raw observation by invoking the field Type
+again, and an untouched guarded field is cleared for lazy readback. An ordinary
+C<undef> equality is an exact SQL C<IS NULL> observation and needs no bind.
 
 A producer must return a fresh, exclusively owned envelope hash, bind array,
 and bind-spec hashes for every operation invocation. QuickORM may add
@@ -329,7 +349,7 @@ C<qorm_validate_envelope> method always performs that validation and is useful
 for producer tests and conformance tools. It rejects tied containers and
 non-plain structural values rather than invoking application magic.
 
-Handle binds values in C<param> order using the structured metadata.
+Handle binds values by C<param> using the structured metadata.
 
 =head2 Result names
 

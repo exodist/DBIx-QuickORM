@@ -25,7 +25,7 @@ DBIx::QuickORM::Role::Row - Role defining the common row interface.
 Shared behavior for row objects. Consumers provide the low-level state and
 field accessors (storage state, desync tracking, the various field views);
 this role builds the higher-level operations on top of them: insert / save /
-delete, primary-key helpers, field metadata lookups, and link traversal
+touch / delete, primary-key helpers, field metadata lookups, and link traversal
 (C<follow>, C<obtain>, C<insert_related>, C<siblings>).
 
 =head1 SYNOPSIS
@@ -244,6 +244,17 @@ Insert a not-yet-stored row that has pending data; croaks otherwise.
 Write pending changes for a stored row. Checks the primary key and sync
 state first; a no-op when there is nothing pending.
 
+=item $row = $row->touch
+
+Write existing pending changes plus eligible C<perl_on_update> values. With no
+pending changes, the update hooks alone supply the write. Croaks before SQL if
+there are no values to write or if any arguments are provided.
+
+A Row class accessor named C<touch> masks this native method and is likely to
+be confusing. Prefer to alias a same-named field or relationship accessor with
+an C<autoname> hook. If the accessor must keep its name, call the native
+operation as C<< $row->DBIx::QuickORM::Row::touch() >>.
+
 =item $row->delete
 
 Delete the row from storage (requires a primary key). Like the other write
@@ -288,6 +299,20 @@ sub save {
 
     $self->connection->_new_handle($self->source)->update($self);
 
+    return $self;
+}
+
+sub touch {
+    my $self = shift;
+    croak "touch() does not accept arguments" if @_;
+    $self->_assert_mutable;
+
+    $self->check_pk;
+    $self->check_sync;
+
+    croak "This row is not in the database yet" unless $self->is_stored;
+
+    $self->connection->_new_handle($self->source)->row($self)->touch;
     return $self;
 }
 

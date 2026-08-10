@@ -31,19 +31,21 @@ orm casvol_orm => sub {
     db 'casvol_db';
     schema casvol_schema => sub {
         table docs => sub {
+            mutates_on_write;
             column id    => sub { primary_key; affinity 'numeric' };
             column token => sub { affinity 'string' };
-            column body  => sub { affinity 'string'; volatile; omit };
+            column body  => sub { affinity 'string'; omit };
         };
         table notes => sub {
             column id    => sub { primary_key; affinity 'numeric' };
             column token => sub { affinity 'string' };
-            column label => sub { affinity 'string'; volatile };
+            column label => sub { affinity 'string' };
         };
         table stamps => sub {
+            mutates_on_write;
             column id    => sub { primary_key; affinity 'numeric' };
             column token => sub { affinity 'string' };
-            column label => sub { affinity 'string'; volatile };
+            column label => sub { affinity 'string' };
         };
     };
 };
@@ -57,10 +59,10 @@ sub db_body {
     return $value;
 }
 
-subtest cas_win_drops_untrusted_volatile => sub {
+subtest cas_win_drops_untrusted_mutating_state => sub {
     $h->insert({id => 1, token => 'a'});
     my $row = $h->where({id => 1})->one;
-    ok(!exists $row->stored_data->{body}, "omit volatile column starts absent from stored data");
+    ok(!exists $row->stored_data->{body}, 'the omitted field starts absent from stored data');
 
     my $res = $h->row($row)->cas('token', {token => 'b', body => 'SENT'});
     ok($res, "cas won");
@@ -82,12 +84,12 @@ subtest cas_matches_update => sub {
     my $upd_row = $h->where({id => 3})->one;
     $con->handle('docs')->row($upd_row)->update({token => 'c', body => 'SENT'});
 
-    is($cas_row->field('body'), 'DB:c',                  "cas resolves the volatile column to the database value");
-    is($upd_row->field('body'), 'DB:c',                  "update resolves the volatile column to the database value");
-    is($cas_row->field('body'), $upd_row->field('body'), "cas and update agree on volatile handling");
+    is($cas_row->field('body'), 'DB:c',                  'cas resolves the field to the database value');
+    is($upd_row->field('body'), 'DB:c',                  'update resolves the field to the database value');
+    is($cas_row->field('body'), $upd_row->field('body'), 'cas and update agree on Table mutation handling');
 };
 
-subtest cas_win_distrusts_sent_volatile => sub {
+subtest cas_win_distrusts_sent_plain_value_on_mutating_table => sub {
     my $sh = $con->handle('stamps');
     $sh->insert({id => 1, token => 'a', label => 'start'});
     my $row = $sh->where({id => 1})->one;
@@ -95,14 +97,14 @@ subtest cas_win_distrusts_sent_volatile => sub {
     my $res = $sh->row($row)->cas('label', {token => 'b', label => 'CALLER'});
     ok($res, "cas won");
 
-    ok(!exists($row->stored_data->{label}), "the caller-supplied volatile value is not trusted as stored state");
-    is($row->field('label'), 'DB:b', "the trigger-computed volatile value is fetched after the cas win");
+    ok(!exists($row->stored_data->{label}), 'the caller-supplied value is not trusted as stored state');
+    is($row->field('label'), 'DB:b', 'the trigger-computed value is fetched after the cas win');
 
     my ($db_label) = $con->dbh->selectrow_array("SELECT label FROM stamps WHERE id = ?", undef, 1);
     is($db_label, 'DB:b', "the refreshed value matches the database");
 };
 
-subtest cas_raw_guard_keeps_proven_value => sub {
+subtest cas_raw_guard_keeps_value_on_nonmutating_table => sub {
     my $nh = $con->handle('notes');
     $nh->insert({id => 2, token => 'a', label => 'guarded'});
     my $row = $nh->where({id => 2})->one;
@@ -110,10 +112,10 @@ subtest cas_raw_guard_keeps_proven_value => sub {
     my $res;
     my $warns = warnings { $res = $nh->row($row)->cas('label', {token => 'b'}) };
     ok($res, "cas won");
-    is($row->stored_data->{label}, 'guarded', "the untouched raw volatile guard remains stored");
+    is($row->stored_data->{label}, 'guarded', 'the untouched raw guard remains stored');
 };
 
-subtest cas_raw_guard_distrusts_omitted_volatile => sub {
+subtest cas_raw_guard_is_distrusted_on_mutating_table => sub {
     $h->insert({id => 4, token => 'a', body => 'seed'});
     my $row = $h->where({id => 4})->one;
     is($row->field('body'), 'seed', "the omitted guard field was fetched into stored data");
@@ -121,8 +123,8 @@ subtest cas_raw_guard_distrusts_omitted_volatile => sub {
     my $res;
     my $warns = warnings { $res = $h->row($row)->cas('body', {token => 'd'}) };
     ok($res,                               "cas won");
-    ok(!exists($row->stored_data->{body}), "an omitted volatile raw guard is still distrusted after the win");
-    is($row->field('body'), 'DB:d', "the omitted volatile guard lazily fetches its database-owned result");
+    ok(!exists($row->stored_data->{body}), 'the raw guard is still distrusted after the win');
+    is($row->field('body'), 'DB:d', 'the guard lazily fetches its database-owned result');
 };
 
 done_testing;

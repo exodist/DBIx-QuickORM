@@ -125,6 +125,81 @@ subtest envelope_validation => sub {
         qr/reserved 'sent_value'/,
         'producer envelopes cannot claim the executor-owned sent-value field',
     );
+    ok(
+        lives {
+            $builder->qorm_validate_envelope({
+                statement => 'UPDATE x SET name = ?',
+                bind      => [{param => 1, field => 'name', type => 'field', write_assignment => 1}],
+                source    => 'x',
+            });
+        },
+        'a complete plain field assignment may identify itself explicitly',
+    );
+    like(
+        dies {
+            $builder->qorm_validate_envelope({
+                statement => 'UPDATE x SET name = ?',
+                bind      => [{param => 1, field => 'name', type => 'field', write_assignment => 0}],
+                source    => 'x',
+            });
+        },
+        qr/'write_assignment' must be exactly 1/,
+        'the write-assignment marker has one unambiguous true value',
+    );
+    like(
+        dies {
+            $builder->qorm_validate_envelope({
+                statement => 'UPDATE x SET name = ?',
+                bind      => [{param => 1, type => 'field', write_assignment => 1}],
+                source    => 'x',
+            });
+        },
+        qr/with 'write_assignment' needs a field bind/,
+        'a write assignment must identify its field',
+    );
+    like(
+        dies {
+            $builder->qorm_validate_envelope({
+                statement => 'UPDATE x SET name = ?',
+                bind      => [{param => 1, field => 'name', type => 'untyped', write_assignment => 1}],
+                source    => 'x',
+            });
+        },
+        qr/with 'write_assignment' needs a field bind/,
+        'an untyped expression bind cannot claim write-assignment provenance',
+    );
+    ok(
+        lives {
+            $builder->qorm_validate_envelope({
+                statement => 'UPDATE x SET name = ? WHERE id = ?',
+                bind      => [{param => 1}, {param => 2, field => 'id', type => 'field', guard_observation => 1}],
+                source    => 'x',
+            });
+        },
+        'an exact field predicate may identify itself as a guard observation',
+    );
+    like(
+        dies {
+            $builder->qorm_validate_envelope({
+                statement => 'UPDATE x SET name = ? WHERE id = ?',
+                bind      => [{param => 1}, {param => 2, field => 'id', type => 'field', guard_observation => 0}],
+                source    => 'x',
+            });
+        },
+        qr/'guard_observation' must be exactly 1/,
+        'the guard-observation marker has one unambiguous true value',
+    );
+    like(
+        dies {
+            $builder->qorm_validate_envelope({
+                statement => 'UPDATE x SET name = ? WHERE id = ?',
+                bind      => [{param => 1}, {param => 2, type => 'untyped', guard_observation => 1}],
+                source    => 'x',
+            });
+        },
+        qr/with 'guard_observation' needs a field bind/,
+        'an untyped predicate cannot claim guard-observation provenance',
+    );
 
     my $opaque    = {shared => 1};
     my $bind_args = [4];
@@ -177,7 +252,6 @@ subtest immutable_criteria => sub {
         qr/ordinary.*raw/,
         'unknown representation is rejected',
     );
-
     is(
         DBIx::QuickORM::SQLBuilder::Criteria->from_hash({a => 1, b => 2}, fields => [qw/b a/])->equalities,
         [
@@ -208,12 +282,14 @@ subtest immutable_bind_markers => sub {
     my $value     = {nested => [1]};
     my $bind_args = [4];
     my $criterion = DBIx::QuickORM::SQLBuilder::CriterionBind->new(
-        value          => $value,
-        representation => 'raw',
-        bind_args      => $bind_args,
+        value             => $value,
+        representation    => 'raw',
+        bind_args         => $bind_args,
+        guard_observation => 1,
     );
     ref_is($criterion->value,     $value,     'private criterion marker retains its trusted value');
     ref_is($criterion->bind_args, $bind_args, 'private criterion marker retains its trusted bind arguments');
+    is($criterion->guard_observation, 1, 'private criterion marker retains guard-observation provenance');
 
     my $spec     = {value => {nested => [1]}, bind_args => [4]};
     my $embedded = DBIx::QuickORM::SQLBuilder::EmbeddedBind->new($spec);

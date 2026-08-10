@@ -39,10 +39,11 @@ and method calls croak.
 Construction requires an C<async> handle implementing
 L<DBIx::QuickORM::Role::Async> and the exact eventual ordinary Row or JoinRow
 C<row_class>. Optional C<auto_refresh> refreshes the row once materialized;
-C<row_method> (default C<_row_select>) and C<row_args> control how the
-connection builds the row. The default materializer requires the corresponding
-native Row or JoinRow representation; a custom materializer may use another
-class implementing the matching role.
+the private C<refresh_fields> value may replace that refresh's normal
+projection. C<row_method> (default C<_row_select>) and C<row_args> control how
+the connection builds the row. The default materializer requires the
+corresponding native Row or JoinRow representation; a custom materializer may
+use another class implementing the matching role.
 
 =head1 SYNOPSIS
 
@@ -299,7 +300,10 @@ sub row {
         @identity_snapshot,
     );
 
-    $row->refresh if $auto_refresh;
+    if ($auto_refresh) {
+        my $fields = $self->{refresh_fields};
+        $fields ? $row->_refresh($fields) : $row->refresh;
+    }
 
     return $row;
 }

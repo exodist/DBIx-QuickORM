@@ -1,4 +1,4 @@
-# Test origin: human
+# Test origin: mixed
 use Test2::V0 -target => 'DBIx::QuickORM', '!meta', '!pass';
 use DBIx::QuickORM;
 
@@ -24,10 +24,10 @@ subtest formatter => sub {
         litbnd => [\'x + ?', 7],    # literal SQL with a bind
     });
 
-    is($out->{plain}, {-value => 5},          "plain scalar wrapped as bind value");
-    is($out->{nul},   {-value => undef},      "undef wrapped as bind value");
-    is($out->{op},    {-value => {'>' => 5}}, "operator-looking hashref stays a bound value (injection guard)");
-    is($out->{arr},   {-value => [1, 2, 3]},  "plain arrayref stays a bound value (injection guard)");
+    is($out->{plain}->{'-value'}->spec->{value}, 5,          "plain scalar wrapped as bind value");
+    is($out->{nul}->{'-value'}->spec->{value},   undef,      "undef wrapped as bind value");
+    is($out->{op}->{'-value'}->spec->{value},    {'>' => 5}, "operator-looking hashref stays a bound value (injection guard)");
+    is($out->{arr}->{'-value'}->spec->{value},   [1, 2, 3],  "plain arrayref stays a bound value (injection guard)");
 
     is(ref($out->{lit}), 'SCALAR', "scalar-ref literal passed through");
     is(${$out->{lit}},   'NOW()',  "scalar-ref literal text preserved");
@@ -52,6 +52,7 @@ do_for_all_dbs {
         autofill sub { autotype 'UUID' };
         schema myschema => sub {
             table widgets => sub {
+                column n => sub { omit };
                 # perl_default returning a scalar-ref: a set-on-create literal.
                 column stamp => sub {
                     default sub { \'10 + 5' }
@@ -64,7 +65,7 @@ do_for_all_dbs {
     note "dialect: " . $con->dialect->dialect_name;
     my $h = $con->handle('widgets');
 
-    my $fresh  = sub { my ($id, $f)    = @_; $con->handle('widgets', where => {widget_id => $id})->data_only->one->{$f} };
+    my $fresh  = sub { my ($id, $f)    = @_; $con->handle('widgets', where => {widget_id => $id})->fields([$f])->data_only->one->{$f} };
     my $no_ref = sub { my ($v,  $name) = @_; ok(!ref($v), "$name is not a ref") or diag("got ref: " . ref($v)); };
 
     # insert with a scalar-ref literal
@@ -104,7 +105,8 @@ do_for_all_dbs {
     my $c   = $con->insert(widgets => {n => 5, ver => 1});
     my $cid = $c->field('widget_id');
     my $win = $con->handle($c)->cas(['ver'], {ver => \'ver + 1', n => \'7 * 6'});
-    ok($win, "cas win");
+    ok($win,                          "cas win");
+    ok(!exists($c->stored_data->{n}), 'cas clears an omitted literal result before its partial refresh');
     is($c->field('n'),   42, "cas win: cached n = 42 (computed literal)");
     is($c->field('ver'), 2,  "cas win: cached ver advanced to 2");
     $no_ref->($c->field('n'), "cas cached n");
@@ -119,6 +121,53 @@ do_for_all_dbs {
 
     # nothing ever surfaces a stringified scalar ref
     unlike("" . $r->field('n'), qr/SCALAR\(0x/, "value never stringifies to a SCALAR ref");
+
+# Test origin: AI
+    # A cached bulk update cannot treat the submitted expression as its result.
+    my $bulk    = $h->insert({n => 30, ver => 0});
+    my $bulk_id = $bulk->field('widget_id');
+    $h->where({widget_id => $bulk_id})->update({n => \'n + 1'});
+    ok(!exists $bulk->stored_data->{n}, 'a cached bulk literal result is cleared until observed');
+    is($bulk->field('n'), 31, 'later access observes the database-computed bulk value');
+
+    if ($con->dialect->async_supported) {
+        my $async    = $h->insert({n => 40, ver => 0});
+        my $async_id = $async->field('widget_id');
+        my $sth      = $h->row($async)->async->update({n => \'n + 2'});
+        $sth->result;
+
+        ok(!exists $async->stored_data->{n}, 'async completion clears the unobserved literal result');
+        is($async->field('n'),       42, 'later access observes the async database-computed value');
+        is($fresh->($async_id, 'n'), 42, 'async literal update reached the database');
+    }
+};
+
+# Test origin: AI
+subtest formatter_write_assignment_provenance => sub {
+    require DBIx::QuickORM::SQLBuilder::SQLAbstractPlus;
+    my $builder = DBIx::QuickORM::SQLBuilder::SQLAbstractPlus->new;
+    my %plain   = (
+        plain => 5,
+        nul   => undef,
+        op    => {'>' => 5},
+        arr   => [1, 2, 3],
+    );
+    my $out = $builder->_format_insert_and_update_data(\%plain);
+
+    for my $field (qw/plain nul op arr/) {
+        my $marker = $out->{$field}->{'-value'};
+        isa_ok($marker, ['DBIx::QuickORM::SQLBuilder::EmbeddedBind'], "$field is protected by a trusted value marker");
+        is(
+            $marker->spec,
+            {
+                field            => $field,
+                value            => $plain{$field},
+                type             => 'field',
+                write_assignment => 1,
+            },
+            "$field remains bound data with complete assignment provenance",
+        );
+    }
 };
 
 done_testing;
