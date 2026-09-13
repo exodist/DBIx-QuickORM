@@ -1,8 +1,0 @@
-CREATE TABLE notes (
-    id    INTEGER PRIMARY KEY,
-    token VARCHAR(64) NOT NULL,
-    stamp VARCHAR(80)
-);
-
-CREATE TRIGGER notes_bu BEFORE UPDATE ON notes
-FOR EACH ROW SET NEW.stamp = CONCAT('DB:', NEW.token);
