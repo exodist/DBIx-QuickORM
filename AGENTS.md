@@ -9,7 +9,7 @@ authoritative for project-specific rules and design.
 - Default location: `~/projects/Agents`
 - This project's location: as declared in `AGENTS_OVERRIDE.md` under "Agents
   repository location", when that section is present.
-- Last synced: 287d42e3e6f9054c9d2df6d6884eba0014ce4a83 (2026-08-15)
+- Last synced: 7b453ab47791b86613d34e7bdcd3f0e861159bc2 (2026-09-22)
 
 Use the declared location when there is one, otherwise the default. If no
 checkout is there, **stop and ask the user** whether to clone it and where.
@@ -103,3 +103,12 @@ project also requires:
 No project-specific implementation architecture has been adopted for the
 rewrite. The shared Perl conventions apply, but they do not answer design,
 API, storage, backend, or dependency questions for this project.
+
+---
+
+## Complexity auditor
+
+The rewrite is a from-scratch foundations effort. Treat all rewrite
+implementation work as work the worktree rule covers for
+`~/projects/Agents/skills/complexity-audit/SKILL.md`, and run the auditor for
+it, whether or not that work uses a worktree.
