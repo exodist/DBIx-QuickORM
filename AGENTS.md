@@ -47,10 +47,10 @@ declarations and explicit shared-rule overrides when present.
 
 ## What this project is
 
-`DBIx::QuickORM` is a ground-up ORM rewrite. Its implementation architecture,
-public API, and dependency policy have not been defined yet; the owner will
-add the rewrite design separately. Do not infer a contract from an earlier
-implementation or begin implementation without that design.
+`DBIx::QuickORM` is a ground-up ORM rewrite, currently building its MVP.
+`ARCHITECTURE.md` holds the design; `PLAN.md` holds the build order, open
+decisions, and the possible post-MVP list. Do not implement an open decision
+or a post-MVP item without the owner's ruling.
 
 CPAN distribution name: `DBIx-QuickORM`
 
@@ -58,12 +58,14 @@ CPAN distribution name: `DBIx-QuickORM`
 
 ## Canonical sources of truth
 
-1. **`AGENTS_OVERRIDE.md`** — this project's declarations and overrides.
-2. **This file** — project context and conventions.
+1. **`ARCHITECTURE.md`** — the design. Highest project-specific authority.
+2. **`RULINGS.md`** — the owner's recorded rulings.
+3. **`AGENTS_OVERRIDE.md`** — this project's declarations and overrides.
+4. **This file** — project context and conventions.
 
-There is no implementation contract yet. When the owner commits the rewrite
-design, add it here as the highest project-specific source of truth. Then stop
-and flag any apparent conflict instead of silently following older material.
+`PLAN.md` is a working document: it tracks progress and open decisions, and
+defines no behavior. When documents conflict, stop and flag the conflict
+instead of silently following one.
 
 ---
 
@@ -81,10 +83,11 @@ compatibility contract.
 ~/projects/Agents/bin/agent-test-lock -- prove --timer -Ilib -j16 -r t/
 ```
 
-The source and test trees do not exist yet. Use the shared testing policy when
-the rewrite adds them. This database project also opts into
-`~/projects/Agents/DATABASES.md`; project architecture will decide supported
-backends and dependency classification.
+The source and test trees do not exist yet. This database project opts into
+`~/projects/Agents/DATABASES.md`. Test databases come from `DBIx::QuickDB`;
+developer installs under `~/dbs` are discovered by the test helper
+(`ARCHITECTURE.md`, section 12). Record the matrix concurrency knob and the
+measured memory cap here once the suite exists.
 
 ---
 
@@ -95,14 +98,6 @@ project also requires:
 
 - Once `lib/` and `t/` exist, run the strict test-layout command recorded in
   `AGENTS_OVERRIDE.md`.
-
----
-
-## Architecture status
-
-No project-specific implementation architecture has been adopted for the
-rewrite. The shared Perl conventions apply, but they do not answer design,
-API, storage, backend, or dependency questions for this project.
 
 ---
 
