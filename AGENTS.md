@@ -89,6 +89,26 @@ developer installs under `~/dbs` are discovered by the test helper
 (`ARCHITECTURE.md`, section 12). Record the matrix concurrency knob and the
 measured memory cap here once the suite exists.
 
+### BSD smoker failures: check SysV semaphores first
+
+A CPAN Testers failure from OpenBSD or NetBSD where PostgreSQL does not start
+(`initdb` or the server dies with "could not create semaphores", often "No
+space left on device") is almost always the OS's System V semaphore limits,
+not a bug here or in DBIx::QuickDB. PostgreSQL, including every throwaway server QuickDB starts,
+takes SysV semaphores, and those systems' defaults are tiny (NetBSD: semmni
+10, semmns 60): one server can exhaust them, and parallel tests always will.
+Do not debug the code for these reports.
+
+The fix is on the smoker's side:
+
+- OpenBSD: `sysctl kern.seminfo.semmni=256 kern.seminfo.semmns=2048`
+- NetBSD: `sysctl -w kern.ipc.semmni=256 kern.ipc.semmns=2048 kern.ipc.semmnu=256`
+
+(add the same lines to `/etc/sysctl.conf` to keep them). The owner's Perl
+test lab (`~/systems/lab/README.md`, `sys-lab run openbsd|netbsd`) has these
+raised, so it will not reproduce such a failure; to confirm one, lower them on
+a `--keep` copy and rerun.
+
 ---
 
 ## Project-specific pre-review gates
