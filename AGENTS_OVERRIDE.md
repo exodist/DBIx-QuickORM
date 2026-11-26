@@ -4,8 +4,8 @@ This project's answers to the choices the universal agent rules deliberately
 leave open, plus every deliberate departure from them.
 
 Universal rules live in `~/projects/Agents` (see `AGENTS.md` for the clone
-URL). Every project-local document already takes priority over shared rules;
-this file keeps declarations and explicit overrides easy to find.
+URL). Every project-local document already takes priority over shared rules.
+This file keeps declarations and explicit overrides easy to find.
 
 ## Declarations
 
@@ -25,15 +25,15 @@ for the rewrite.
 
 > **Enabling pragma: not applicable**
 
-Reason: signatures are incompatible with the declared Perl floor; use ordinary
+Reason: signatures are incompatible with the declared Perl floor. Use ordinary
 `@_` argument handling.
 
 ### POD placement
 
 > **Layout: split**
 
-`NAME`, `DESCRIPTION`, and `SYNOPSIS` live near the top; export and method POD
-lives immediately above the relevant callable; tail sections live below
+`NAME`, `DESCRIPTION`, and `SYNOPSIS` live near the top. Export and method POD
+lives immediately above the relevant callable. Tail sections live below
 `__END__`.
 
 Reason: retain the owner-approved project convention of keeping callable
@@ -68,6 +68,6 @@ Reason: `.perltidyrc` is an exact copy of
 ## Overrides
 
 Every deliberate departure from a universal rule, with its reason. A rule
-quietly ignored in the code is a bug; a rule overridden here is a decision.
+quietly ignored in the code is a bug. A rule overridden here is a decision.
 
 None.

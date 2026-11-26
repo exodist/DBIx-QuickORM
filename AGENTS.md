@@ -9,7 +9,7 @@ authoritative for project-specific rules and design.
 - Default location: `~/projects/Agents`
 - This project's location: as declared in `AGENTS_OVERRIDE.md` under "Agents
   repository location", when that section is present.
-- Last synced: 7b453ab47791b86613d34e7bdcd3f0e861159bc2 (2026-09-22)
+- Last synced: 23c0f9e12b83cd94efa11a957e018646fab40efe (2026-11-26)
 
 Use the declared location when there is one, otherwise the default. If no
 checkout is there, **stop and ask the user** whether to clone it and where.
@@ -48,11 +48,14 @@ declarations and explicit shared-rule overrides when present.
 ## What this project is
 
 `DBIx::QuickORM` is a ground-up ORM rewrite, currently building its MVP.
-`ARCHITECTURE.md` holds the design; `PLAN.md` holds the build order, open
+`ARCHITECTURE.md` holds the design. `PLAN.md` holds the build order, open
 decisions, and the possible post-MVP list. Do not implement an open decision
 or a post-MVP item without the owner's ruling.
 
 CPAN distribution name: `DBIx-QuickORM`
+
+This project follows IPX (`~/projects/Agents/IPX.md`): read it before adding a
+module or moving logic between modules.
 
 ---
 
@@ -72,22 +75,39 @@ instead of silently following one.
 ## Reference trees
 
 Earlier experimental implementations live in the repository-root `old*/`
-directories. They are prior art only; none defines the rewrite's behavior or
-compatibility contract.
+directories, and the first MVP attempt lives in `worktrees/mvp` (branch `mvp`).
+They are prior art only. None defines the rewrite's behavior or compatibility
+contract.
 
 ---
 
 ## Testing
 
 ```
-~/projects/Agents/bin/agent-test-lock -- prove --timer -Ilib -j16 -r t/
+~/projects/Agents/bin/agent-test-lock --memory-max 32G -- prove --timer -Ilib -It/lib -j16 -r t/
 ```
 
-The source and test trees do not exist yet. This database project opts into
-`~/projects/Agents/DATABASES.md`. Test databases come from `DBIx::QuickDB`;
-developer installs under `~/dbs` are discovered by the test helper
-(`ARCHITECTURE.md`, section 12). Record the matrix concurrency knob and the
-measured memory cap here once the suite exists.
+This database project opts into `~/projects/Agents/DATABASES.md`. Database
+tests run through `t/lib/DBIx/QuickORM/Test.pm`, which starts every set
+(`ARCHITECTURE.md`, section 14) from `DBIx::QuickDB`, each in its own child.
+
+- **Concurrency knob:** `QORM_TEST_CONCURRENCY` (default 4) caps the database
+  children one test file runs at once, so `-j16` means up to 64 servers.
+  `QORM_TEST_SETS` (comma-separated set names or families) narrows the sets
+  while iterating.
+- **Memory cap:** 16 matrix files at `-j16` with the default concurrency (29
+  sets each, 64 servers at once) peaked at 22.7G (2026-11-21), hence
+  `--memory-max 32G`. Re-measure when the suite grows heavier per set.
+
+### Documentation examples
+
+Every code block in the POD of a user-facing module or Manual page has a copy
+in an acceptance test that runs it on PostgreSQL: `t/acceptance/examples/`
+for modules, the Manual pages' own mirrors under `t/acceptance/Manual/`.
+`t/acceptance/Examples.t` fails when a covered module has a block with no
+copy. Change the copy whenever the example changes. Add a module to that
+test's `@COVERED` list when it gains examples (`RULINGS.md`, "Documentation
+examples are copied into tests").
 
 ### BSD smoker failures: check SysV semaphores first
 
@@ -106,7 +126,7 @@ The fix is on the smoker's side:
 
 (add the same lines to `/etc/sysctl.conf` to keep them). The owner's Perl
 test lab (`~/systems/lab/README.md`, `sys-lab run openbsd|netbsd`) has these
-raised, so it will not reproduce such a failure; to confirm one, lower them on
+raised, so it will not reproduce such a failure. To confirm one, lower them on
 a `--keep` copy and rerun.
 
 ---
