@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "4c99f17d11b4e56f316b7f5d4bdf2271487bb547",
+         "lines" : [
+            [
+               659,
+               663
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Handle.pm"
+      }
+   ],
+   "detail" : "row_class($class) undoes the hashref half and cache undoes the cache half, each through the setting it already owns. Void context still croaks: the outer _modify runs in the caller's context.",
+   "kind" : "note",
+   "sentence" : "bare sets the same two settings as data_only and no_cache, so it adds no new handle state.",
+   "time" : 1795859848
+}

@@ -1,0 +1,12 @@
+{
+   "anchors" : [
+      {
+         "blob" : "df9b85f5700476fc0c93f4694d14883990112b2e",
+         "path" : "lib/DBIx/QuickORM/Manual/Values.pm"
+      }
+   ],
+   "detail" : "They call DateTime->new without use DateTime. Their acceptance copies hid it, because t/acceptance/Manual/Keys.t and Values.t load DateTime outside the copied blocks. The examples now say use DateTime, in the POD and in the test copies.",
+   "kind" : "test-revealed",
+   "sentence" : "The Keys and Values Manual examples only worked because the ORM used to load DateTime.",
+   "time" : 1795862407
+}

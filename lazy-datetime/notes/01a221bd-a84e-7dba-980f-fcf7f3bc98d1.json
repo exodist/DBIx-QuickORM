@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "fc3b76db9075d2ca5fc5fc2d0f03c5fbf778b435",
+         "lines" : [
+            [
+               75,
+               80
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Type/DateTime/Lazy.pm"
+      }
+   ],
+   "detail" : "On master, building a DBIx::QuickORM::Type::DateTime::Lazy directly with a builder calling DateTime->new worked without use DateTime, because Lazy loaded it. Now the builder must. A one-line require DateTime before calling the builder would restore that. It was dropped on the complexity auditor's advice: Lazy's documented contract only says the builder returns a DateTime, and the ORM's own builder loads DateTime through _load_datetime. Owner decides whether to keep the require.",
+   "kind" : "deviation",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Owner ruled A, fixed in 06feee17: Lazy requires DateTime before the builder runs.",
+      "time" : 1795885436
+   },
+   "sentence" : "Lazy no longer loads DateTime, so a hand-built Lazy whose builder calls DateTime->new must load DateTime itself.",
+   "time" : 1795862407
+}

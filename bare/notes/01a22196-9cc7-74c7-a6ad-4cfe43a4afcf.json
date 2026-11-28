@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "4c99f17d11b4e56f316b7f5d4bdf2271487bb547",
+         "lines" : [
+            [
+               294,
+               296
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Handle.pm"
+      }
+   ],
+   "detail" : "The owner asked for clearer docs. The lookup table's ingest returns the canonical hash, and data_only hands it out as is, so changing one changes the cached row for every holder. The examples test and Handles.t data_only_caches assert the hashref is canonical and is the exact cache copy. bare's hashrefs are fresh from the fetch, though the handle's other reads share them, which its POD says.",
+   "kind" : "assumption",
+   "sentence" : "The data_only docs now warn that its table hashrefs are the row cache's own copies.",
+   "time" : 1795859848
+}

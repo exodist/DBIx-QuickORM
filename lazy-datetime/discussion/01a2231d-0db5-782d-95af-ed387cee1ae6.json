@@ -1,0 +1,12 @@
+{
+   "anchor" : {
+      "note" : "01a221bd-a84e-7dba-980f-fcf7f3bc98d1"
+   },
+   "archived" : {
+      "by" : "Claude",
+      "time" : 1795885436
+   },
+   "author" : "Claude",
+   "body" : "Owner ruled A: Lazy loads DateTime just before the builder first runs, keeping the caller's $@. Done in 06feee17 with a fresh-process test.",
+   "time" : 1795885436
+}
