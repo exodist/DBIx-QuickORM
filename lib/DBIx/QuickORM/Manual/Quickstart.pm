@@ -363,7 +363,12 @@ the copy. Earlier row objects keep their fields, but are no longer canonical:
     $first->refresh;    # reads the row again, prefs included
     $first->update({name => 'Alice S.'});
 
-It takes two reads of the same row with different fields, so it is rare. See
+With C<auto_omit>, C<omit>, or C<default_fields> this is common. A row
+holding an omitted field, because a write read it back or the row read it,
+stops being canonical when a default listing reads it again. Insert a row with
+its JSON, list the table, then update that row, and the update croaks. Refresh the row, write it with
+C<cas_update>, or select the field in the listing with C<fields>. Without
+omitted fields it takes two reads of one row with different C<fields>. See
 L<DBIx::QuickORM::Manual::Caching/"FIELDS LEFT OUT OF A SELECT">. A row's
 C<canon_status> says why it is not canonical, and which call made it so
 (L<DBIx::QuickORM::Manual::Caching/"WHY A ROW IS NOT CANONICAL">).

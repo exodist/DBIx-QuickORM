@@ -149,8 +149,16 @@ field, so its data replaces the canonical copy:
     $full->update({name => 'Ann F'});
 
 C<$full> keeps the fields it read, but the row was fetched again elsewhere, so
-its data may be stale. C<cas_update> writes it safely without a refresh. This
-takes two reads of one row with different fields, so it is rare.
+its data may be stale. C<cas_update> writes it safely without a refresh.
+
+With C<auto_omit>, C<omit>, or C<default_fields> this is common. A row
+holding an omitted field, because a write read it back or the row read it,
+stops being canonical when a default listing reads the same row again. Insert
+a row with its JSON, list the table, then update that row, and the update
+croaks. The same happens to a row that read its JSON before the listing.
+Refresh the row, write it with C<cas_update>, or select the field in the
+listing with C<fields>. Without omitted fields it takes two reads of one row
+with different C<fields>.
 
 C<cas_update> croaks on a field the row does not hold: read an omitted field
 first, or select it with C<fields>, to compare it.

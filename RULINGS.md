@@ -122,7 +122,16 @@ owner kept it: "I suspect it will be very rare, documenting and giving it a
 good error message (no longer canonical, use refresh, the row data was
 fetched in code somewhere else leaving it stale here) should be sufficient."
 
-Revisit if: the croak shows up in common code paths rather than rare ones.
+Follow-up, the same day: the review of master showed the croak in common
+sequences once `auto_omit` is on (insert a row with its JSON, list the table,
+then update the row, or read the JSON, list, then update). The owner kept the
+rule and had the Quickstart and Caching pages say so plainly, with the fixes
+(refresh, `cas_update`, or select the field with `fields`), instead of calling
+it rare. Rejected: writes reading back only the default fields (it removes
+only the first sequence and gives up reading back what was just written), and
+dropping omitted fields from the canonical copy in place (ruled out before).
+
+Revisit if: the croak keeps biting code that does not omit fields.
 
 ## 2026-11-28 — data_only keeps the row cache, bare skips it
 
