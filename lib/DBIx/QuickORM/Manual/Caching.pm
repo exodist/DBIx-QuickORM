@@ -155,6 +155,32 @@ takes two reads of one row with different fields, so it is rare.
 C<cas_update> croaks on a field the row does not hold: read an omitted field
 first, or select it with C<fields>, to compare it.
 
+=head1 WHY A ROW IS NOT CANONICAL
+
+A row's C<canon_status> (or the ORM's) says why its data is not the canonical
+copy, and which call made it so, without writing:
+
+    my $full = $orm->find(users => $id);
+    my $slim = $orm->handle('users')->fields(['name'])->where({id => $id})->only;
+
+    my $why = $full->canon_status;
+    # {cause => 'replaced', by => ['main', 'app.pl', 2, 'DBIx::QuickORM::Handle::only']}
+
+    eval { $full->update({name => 'Ann F'}) };
+    # $@: The row data for 'users' is no longer canonical: the row was fetched or
+    # written again elsewhere in the code, leaving this copy stale. Last replaced by
+    # DBIx::QuickORM::Handle::only call in app.pl at line 2. Refresh the row ...
+
+It is undef for a canonical row. The causes are C<replaced>,
+C<cache_cleared>, C<txn>, C<deleted>, C<not_in_db>, and C<not_cached>
+(L<DBIx::QuickORM/"The row cache"> lists what each means). The croak for
+writing such a row names the same cause and call, as above.
+
+The call is the outermost public method that made the change: a row's
+C<refresh> rather than the C<refresh_row> it calls. It is left out when it is
+not known, such as for a row whose missing field was fetched through
+C<field>, or a whole table cleared (given then as the last clear).
+
 =head1 HOW LONG ROWS ARE HELD
 
 By default a copy is held only while your code holds a row object (or its

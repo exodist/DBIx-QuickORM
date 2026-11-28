@@ -116,14 +116,21 @@ do_for_all_dbs {
 
         my $copy = $orm->refresh_row('people', {id => 1});
         $orm->update_row('people', $copy, {name => 'other'});
+        my $line = __LINE__ - 1;    # the call above
         ok(!$row->is_canon, "A write elsewhere leaves the row stale");
-        for my $err (dies { $row->update({name => 'x'}) }, dies { $row->delete }, dies { $orm->update_row(people => {%{$row->row_data}}, {name => 'x'}) }) {
+        my $file = __FILE__;
+        for my $err (dies { $row->update({name => 'x'}) }, dies { $row->delete }) {
             like(
                 $err,
-                qr/is no longer canonical: the row was likely fetched again elsewhere in the code, leaving this copy stale. Refresh the row \(\$row->refresh\), update it with cas_update\(\), which writes only while the database still holds what the row read, or pass enforce_canon => 0/,
-                "Updating it, deleting it, or update_row with its row data croaks with the one message naming the ways out",
+                qr/is no longer canonical: the row was fetched or written again elsewhere in the code, leaving this copy stale\. Last replaced by DBIx::QuickORM::update_row call in \Q$file\E at line $line\. Refresh the row \(\$row->refresh\), update it with cas_update\(\), which writes only while the database still holds what the row read, or pass enforce_canon => 0/,
+                "Updating it or deleting it croaks naming the write that replaced it, and the ways out",
             );
         }
+        like(
+            dies { $orm->update_row(people => {%{$row->row_data}}, {name => 'x'}) },
+            qr/is no longer canonical: the row cache holds no copy of it \(it was read around the cache, its transaction rolled back, or the cache was cleared\)\./,
+            "A copy of the row data was never the cached copy",
+        );
         ok($row->update({name => 'x'}, enforce_canon => 0), "unless told otherwise");
 
         $row->refresh;

@@ -286,8 +286,10 @@ sub update {
     croak "update() always returns the row; use the ORM's update_row() for row data" if exists $params{data};
 
     $self->_require_in_db('update');
-    my $table = $self->_require_pk('update');
-    my $orm   = $self->orm;
+    my $table  = $self->_require_pk('update');
+    my $orm    = $self->orm;
+    my $lookup = $orm->connection->lookup;
+    local $lookup->{caller} = $lookup->{caller} // [caller(0)];
     return $orm->update_row($table, $self, $orm->connection->deflate($table, $changes), %params, raw => 1);
 }
 
@@ -333,8 +335,10 @@ sub cas_update {
     croak "cas_update() takes only the 'cas' option" if grep { $_ ne 'cas' } keys %params;
 
     $self->_require_in_db('cas_update');
-    my $table = $self->_require_pk('cas_update');
-    my $orm   = $self->orm;
+    my $table  = $self->_require_pk('cas_update');
+    my $orm    = $self->orm;
+    my $lookup = $orm->connection->lookup;
+    local $lookup->{caller} = $lookup->{caller} // [caller(0)];
     croak "cas_update() needs a field to compare (an empty list would write unconditionally)" if ref($params{cas}) eq 'ARRAY' && !@{$params{cas}};
     my $cas = $params{cas} // [keys %$changes];
     return $orm->update_row($table, $self, $orm->connection->deflate($table, $changes), cas => $cas, enforce_canon => 0, raw => 1);
@@ -362,7 +366,9 @@ sub delete {
     my $self = shift;
     my (%params) = @_;
     $self->_require_in_db('delete');
-    my $table = $self->_require_pk('delete');
+    my $table  = $self->_require_pk('delete');
+    my $lookup = $self->orm->connection->lookup;
+    local $lookup->{caller} = $lookup->{caller} // [caller(0)];
     return $self->orm->connection->delete_row($table, $self->row_data, %params, raw => 1);
 }
 
@@ -388,7 +394,9 @@ sub refresh {
     croak "refresh() takes no arguments" if @_;
 
     $self->_require_in_db('refresh');
-    my $table = $self->_require_pk('refresh');
+    my $table  = $self->_require_pk('refresh');
+    my $lookup = $self->orm->connection->lookup;
+    local $lookup->{caller} = $lookup->{caller} // [caller(0)];
     return $self->orm->refresh_row($table, $self, cache => 0, raw => 1) // croak "The row is no longer in the table '$table'";
 }
 
@@ -411,6 +419,28 @@ sub is_canon {
     return 0 unless $self->is_in_db;
     my $table = $self->_require_pk('is_canon');
     return $self->orm->connection->is_canon($table, $self->row_data);
+}
+
+=over 4
+
+=item $status = $row->canon_status
+
+Undef while the row is canonical. Otherwise a hashref saying why not: its
+C<cause>, and the call behind it (C<by>, or C<last_clear>) when known. This is
+the ORM's C<canon_status> for the row, which lists the causes.
+
+    my $why = $row->canon_status;    # {cause => 'replaced', by => [$pkg, $file, $line, $sub]}
+
+Croaks for a row with no table, and as C<is_canon> does for a row in the
+database without a usable primary key.
+
+=back
+
+=cut
+
+sub canon_status {
+    my $self = shift;
+    return $self->orm->canon_status($self->_require_table('canon_status'), $self);
 }
 
 =over 4
@@ -474,6 +504,8 @@ sub insert {
     croak "insert() takes no arguments" if @_;
     my $table = $self->_require_table('insert');
     croak "Cannot insert a row that is already in the database (table '$table')" if $self->is_in_db;
+    my $lookup = $self->orm->connection->lookup;
+    local $lookup->{caller} = $lookup->{caller} // [caller(0)];
     $self->set_row_data($self->orm->insert($table => $self->row_data, data => 1, raw => 1));
     return $self;
 }
@@ -531,7 +563,7 @@ sub follow_fk {
     my ($other, %params) = @_;
     my $table = $self->table;
     croak "Cannot follow a foreign key from a row with no table" unless defined $table;
-    return $self->orm->_follow_fk([caller], $table, $self, $other, %params);
+    return $self->orm->_follow_fk([caller(0)], $table, $self, $other, %params);
 }
 
 =pod
@@ -558,14 +590,14 @@ sub insert_fk {
     my $self  = shift;
     my $table = $self->table;
     croak "Cannot insert rows linked to a row with no table" unless defined $table;
-    return $self->orm->_insert_fk([caller], insert => $table, $self, @_);
+    return $self->orm->_insert_fk([caller(0)], insert => $table, $self, @_);
 }
 
 sub insert_many_fk {
     my $self  = shift;
     my $table = $self->table;
     croak "Cannot insert rows linked to a row with no table" unless defined $table;
-    return $self->orm->_insert_fk([caller], insert_many => $table, $self, @_);
+    return $self->orm->_insert_fk([caller(0)], insert_many => $table, $self, @_);
 }
 
 =pod
@@ -676,6 +708,12 @@ sub _fetch_missing {
     $self->_require_in_db('fetch missing fields of');
 
     $self->_require_pk('fetch missing fields of');
+
+    # The reader that called this is the public call, one frame up. When it was called through another reader of
+    # this role (field() through inflated_field()), that frame is ours, so none is recorded.
+    my @frame  = caller(1);
+    my $lookup = $self->orm->connection->lookup;
+    local $lookup->{caller} = $lookup->{caller} // ($frame[0] eq __PACKAGE__ ? undef : \@frame);
 
     # A row that is not canon reads around the row cache and keeps its own data.
     unless ($self->is_canon) {

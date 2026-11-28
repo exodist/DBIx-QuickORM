@@ -109,6 +109,21 @@ do_for_pg {
         ok($user->is_canon, "and canonical again after refresh");
     }
 
+    # canon_status
+    {
+        my $id = $bob->field('id');
+
+        my $one = $orm->find(users => $id);
+        my $two = $orm->handle('users')->fields(['name'])->where({id => $id})->only;
+
+        my $why = $orm->canon_status(users => $one);
+        # {cause => 'replaced', by => ['main', 'app.pl', 2, 'DBIx::QuickORM::Handle::only']}
+
+        is($why->{cause},                     'replaced',                     "canon_status gives the cause");
+        is($why->{by}->[3],                   'DBIx::QuickORM::Handle::only', "and the call");
+        is($orm->canon_status(users => $two), undef,                          "undef for the canonical copy");
+    }
+
     # CRUD operations
     {
         # a row object

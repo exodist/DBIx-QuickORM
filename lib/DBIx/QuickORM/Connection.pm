@@ -259,6 +259,23 @@ sub is_canon {
 
 =over 4
 
+=item $status = $conn->canon_status($table, $row_or_data)
+
+The lookup table's C<canon_status> for the row data (or a row object's
+C<row_data>): undef while canonical, otherwise why not.
+
+=back
+
+=cut
+
+sub canon_status {
+    my $self = shift;
+    my ($table, $data) = @_;
+    return $self->lookup->canon_status($table, $self->_row_data($data));
+}
+
+=over 4
+
 =item $data = $conn->insert($table, \%fields, raw => $bool, as_given => $bool, void => $bool)
 
 Inserts one row and returns its new row data, now the lookup table's entry.
@@ -519,7 +536,7 @@ sub update_row {
     }
 
     my $lookup = $self->lookup;
-    $lookup->forget($table, $self->_plain($pk));
+    $lookup->forget($table, $self->_plain($pk), 'replaced');
     $lookup->carry_inserted($data, $new);
     return $lookup->store($table, $new);
 }
@@ -1384,8 +1401,8 @@ sub _check_datetime_parsers {
 =item $conn->_enforce_canon($table, \%data, $flag)
 
 Croaks unless the data is canon, when C<$flag> (or its default) says to check.
-The message says the row is no longer canonical, most likely because the row
-was fetched again elsewhere, and how to go on.
+The message gives the cause from C<canon_status>, the call behind it when
+known, and how to go on.
 
 =back
 
@@ -1398,8 +1415,39 @@ sub _enforce_canon {
     my $lookup = $self->lookup;
     $flag //= $lookup->in_txn ? 1 : $self->{+ENFORCE_CANON};
     return unless $flag;
-    return if $lookup->is_canon($table, $data);
-    confess "The row data for '$table' is no longer canonical: the row was likely fetched again elsewhere in the code, leaving this copy stale. Refresh the row (\$row->refresh), update it with cas_update(), which writes only while the database still holds what the row read, or pass enforce_canon => 0";
+    my $status = $lookup->canon_status($table, $data) or return;
+    confess "The row data for '$table' is no longer canonical: " . $self->_canon_reason($status) . " Refresh the row (\$row->refresh), update it with cas_update(), which writes only while the database still holds what the row read, or pass enforce_canon => 0";
+}
+
+=pod
+
+=over 4
+
+=item $text = $conn->_canon_reason(\%status)
+
+The cause in a C<canon_status> result as sentences for an error message, with
+the call behind it when known.
+
+=back
+
+=cut
+
+my %CANON_REASON = (
+    replaced      => ['the row was fetched or written again elsewhere in the code, leaving this copy stale.', 'Last replaced by'],
+    cache_cleared => ['its cached copy was cleared.',                                                         'Last cleared by'],
+    deleted       => ['the row was deleted.',                                                                 'Deleted by'],
+    not_in_db     => ['the row is not in the database.'],
+    txn           => ['it was read before the open transaction began, and rows from before a transaction are not canonical in it.'],
+    not_cached    => ['the row cache holds no copy of it (it was read around the cache, its transaction rolled back, or the cache was cleared).', 'Last cache clear:'],
+);
+
+sub _canon_reason {
+    my $self = shift;
+    my ($status) = @_;
+    my ($text, $lead) = @{$CANON_REASON{$status->{cause}} // ["the cause is '$status->{cause}'."]};
+    my $frame = $status->{by} // $status->{last_clear};
+    return $text unless $lead && $frame;
+    return "$text $lead $frame->[3] call in $frame->[1] at line $frame->[2].";
 }
 
 =pod

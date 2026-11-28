@@ -6,6 +6,7 @@
     - A read that lacks a field the canonical copy of a row holds now replaces that copy, so earlier row objects stop being canonical and must be refreshed before a write.
     - Where the database has RETURNING, a write reads back the fields it set, and an update or refresh also the fields the row held.
     - A cas on a field the row has not read says to read it first or select it with fields.
+    - New canon_status on the ORM and on rows says why row data is not the canonical copy and which call made it so, as the croak for writing such a row now does too.
 
 0.000031  2026-11-28 00:11:54-08:00 America/Los_Angeles
     - Manual pages with a SQL schema highlight their Perl examples as Perl again on MetaCPAN.

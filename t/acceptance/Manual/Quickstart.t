@@ -331,7 +331,7 @@ SQL
             dies {
                 $orm->txn(sub { $post->update({views => 5}) })
             },
-            qr/is no longer canonical: the row was likely fetched again elsewhere/,
+            qr/is no longer canonical: it was read before the open transaction began/,
             "a plain update of a row read before the transaction croaks there"
         );
         is($views->(), 2, "leaving the row alone");

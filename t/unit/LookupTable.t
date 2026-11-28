@@ -616,4 +616,72 @@ subtest copy_row_state => sub {
     is($LT->row_state($copy), undef, "and that mark rolls back too");
 };
 
+subtest canon_status => sub {
+    my $LT  = 'DBIx::QuickORM::LookupTable';
+    my $lt  = lookup(retain => 1);
+    my $one = ['main', 'one.pl', 1, 'DBIx::QuickORM::find'];
+    my $two = ['main', 'two.pl', 2, 'DBIx::QuickORM::Handle::all'];
+
+    my $old = $lt->ingest(users => {id => 1, name => 'a'});
+    is($lt->canon_status(users => $old), undef, "Canon data has no status");
+
+    {
+        local $lt->{caller} = $two;
+        $lt->ingest(users => {id => 1, name => 'b'});
+    }
+    is($lt->canon_status(users => $old), {cause => 'replaced', by => $two}, "An ingest of changed data notes the old hash with the caller slot");
+    is($lt->{caller},                    undef,                             "The slot clears with its scope");
+
+    my $wide = $lt->lookup(users => {id => 1});
+    $lt->ingest(users => {id => 1});
+    is($lt->canon_status(users => $wide), {cause => 'replaced'}, "So does an ingest of fewer fields, with no caller when the slot is empty");
+
+    my $held = $lt->lookup(users => {id => 1});
+    { local $lt->{caller} = $one; $lt->store(users => {id => 1, name => 'c'}) }
+    is($lt->canon_status(users => $held), {cause => 'replaced', by => $one}, "A store over an entry notes it");
+
+    my $kept = $lt->lookup(users => {id => 1});
+    { local $lt->{caller} = $one; $lt->forget(users => {id => 1}) }
+    is($lt->canon_status(users => $kept), {cause => 'cache_cleared', by => $one}, "Clearing one key notes its entry");
+
+    my $row = $lt->store(users => {id => 2});
+    { local $lt->{caller} = $two; $lt->clear('users') }
+    is($lt->canon_status(users => $row), {cause => 'not_cached', last_clear => $two}, "Clearing a table walks no entries, and is given as the last clear");
+    { local $lt->{caller} = $one; $lt->clear }
+    is($lt->canon_status(users => $row), {cause => 'not_cached', last_clear => $one}, "Clearing everything replaces the per-table records");
+    is($lt->canon_status(users => {id => 3}), {cause => 'not_cached', last_clear => $one}, "Data never cached gives the same, which it cannot tell apart");
+    is(lookup()->canon_status(users => {id => 3}), {cause => 'not_cached'}, "With no clear there is no last_clear");
+    $lt->clear('users');
+    is($lt->canon_status(users => $row), {cause => 'not_cached'}, "A table clear with no caller is the last clear for its table, hiding the earlier clear of everything");
+
+    my $cause = $lt->store(users => {id => 8});
+    { local $lt->{caller} = $two; $lt->forget(users => {id => 8}, 'replaced') }
+    is($lt->canon_status(users => $cause), {cause => 'replaced', by => $two}, "A keyed forget notes the cause it is given");
+
+    my $gone = $lt->store(users => {id => 4});
+    { local $lt->{caller} = $two; $lt->gone(users => {id => 4}) }
+    is($lt->canon_status(users => $gone), {cause => 'deleted', by => $two}, "A row found gone is deleted, naming the call that marked it");
+
+    my $new = {id => 5};
+    $LT->mark_vivified($new);
+    is($lt->canon_status(users => $new), {cause => 'not_in_db'}, "A vivified hash is not in the database");
+
+    my $before = $lt->store(users => {id => 6});
+    $lt->begin_root;
+    is($lt->canon_status(users => $before), {cause => 'txn'}, "Inside a transaction, the outside entry is not canon");
+    my $marked = $lt->store(users => {id => 7});
+    { local $lt->{caller} = $one; $lt->mark_deleted($marked) }
+    $lt->rollback_level;
+    is($lt->canon_status(users => $before), undef, "and is again after it");
+    is($lt->row_state($marked),             undef, "A rollback unmarks a delete, and its caller goes with it");
+
+    $lt->begin_root;
+    my $root = $lt->store(users => {id => 9});
+    $lt->push_level;
+    { local $lt->{caller} = $one; $lt->clear(users => {id => 9}) }
+    is($lt->canon_status(users => $root), {cause => 'cache_cleared', by => $one}, "Clearing a key in a savepoint notes the enclosing level's hash its mark hides");
+    $lt->rollback_level;
+    $lt->rollback_level;
+};
+
 done_testing;

@@ -18,6 +18,39 @@ See `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-11-28 — Who made row data stop being canonical, canon_status
+
+**Ruling: the public APIs that may write or replace canonical row data record
+their caller in a slot on the lookup table, set as
+`local $lookup->{caller} = $lookup->{caller} // [caller(0)]`, so the outermost
+such call is the one kept. When a hash stops being canonical, the lookup
+table notes the cause and that caller on the old hash. `$orm->canon_status(
+$table, $row_or_data)` is a primitive reporting it, and `$row->canon_status`
+delegates to it. The non-canonical croak names the cause, and "Last replaced
+by SUB call in FILE at line LINE" when the caller is known.**
+
+The owner's design: "any public API that may result in row data being written
+sets it to their caller, then it clears when they go away, nested calls do not
+change it cause the outermost 'might change it' call is the one we care about"
+(likened to `Test2::API::Context`). "It is not worth it to walk the call stack
+from the point where the hash is replaced, and if something fails to write the
+tag then the error message can just omit the 'Last refreshed by SUBNAME call in
+FILE at line LINE' part of the error message." On the helper: "Can we do A and
+B, with A delegating to B treating the functionality as another primitive?"
+(A the row method, B the ORM method).
+
+Notes are written only when a hash stops being canonical, never on an ordinary
+ingest: a fieldhash write measured 0.84 µs, about 27% of a cached fetch of
+many rows. Clearing a whole table or the whole cache records its caller once
+instead of walking the entries, reported as the last clear rather than as the
+cause. A rollback records nothing, and a field fetched through `field()`
+records no caller, since its frame is the row role's own wrapper: the
+complexity auditor flagged a per-entry rollback pass and a file-based frame
+search as more machinery than the diagnostic is worth, and both were dropped.
+
+Revisit if: a common decanonization path keeps reporting `not_cached` or no
+caller, so the message does not help in practice.
+
 ## 2026-11-28 — auto_omit replaces leaving JSON out by default
 
 **Ruling: nothing is left out of default selects unless asked. `auto_omit =>

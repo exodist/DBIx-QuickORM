@@ -155,6 +155,28 @@ do_for_pg {
         $ann->refresh;
     }
 
+    # WHY A ROW IS NOT CANONICAL
+    {
+        my $line = __LINE__ + 3;    # the line of the narrower read below
+
+        my $full = $orm->find(users => $id);
+        my $slim = $orm->handle('users')->fields(['name'])->where({id => $id})->only;
+
+        my $why = $full->canon_status;
+        # {cause => 'replaced', by => ['main', 'app.pl', 2, 'DBIx::QuickORM::Handle::only']}
+
+        eval { $full->update({name => 'Ann F'}) };
+        # $@: The row data for 'users' is no longer canonical: the row was fetched or
+        # written again elsewhere in the code, leaving this copy stale. Last replaced by
+        # DBIx::QuickORM::Handle::only call in app.pl at line 2. Refresh the row ...
+        my $err = $@;
+
+        is($why,                {cause => 'replaced', by => array { item 'main'; item __FILE__; item $line; item 'DBIx::QuickORM::Handle::only'; etc }}, "canon_status names the cause and the call");
+        is($slim->canon_status, undef,                                                                                                                   "and is undef for the canonical row");
+        like($err, qr/Last replaced by DBIx::QuickORM::Handle::only call in \Q${\__FILE__}\E at line $line\./, "the croak names them too");
+        $ann->refresh;
+    }
+
     # HOW LONG ROWS ARE HELD
     # the row object is gone at once
     my $tmp_id = $orm->insert(users => {name => 'Tmp'})->field('id');

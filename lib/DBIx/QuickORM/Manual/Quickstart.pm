@@ -364,7 +364,9 @@ the copy. Earlier row objects keep their fields, but are no longer canonical:
     $first->update({name => 'Alice S.'});
 
 It takes two reads of the same row with different fields, so it is rare. See
-L<DBIx::QuickORM::Manual::Caching/"FIELDS LEFT OUT OF A SELECT">.
+L<DBIx::QuickORM::Manual::Caching/"FIELDS LEFT OUT OF A SELECT">. A row's
+C<canon_status> says why it is not canonical, and which call made it so
+(L<DBIx::QuickORM::Manual::Caching/"WHY A ROW IS NOT CANONICAL">).
 
 =head1 ASYNC, ASIDE, AND FORKED QUERIES
 
