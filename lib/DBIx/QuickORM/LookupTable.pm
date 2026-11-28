@@ -493,6 +493,7 @@ sub ingest {
     for my $field (keys %$data) {
         if (exists $canon->{$field}) {
             next unless $self->differ($canon->{$field}, $data->{$field});
+            $self->carry_inserted($canon, $data);    # the same row, so a mark that it was inserted carries over
             return $self->_store($table, $data, $key, $canon);
         }
         push @new => $field;
