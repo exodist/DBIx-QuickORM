@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "6c9f41cb4492d5a663b00b1658d716b0289f37e1",
+         "lines" : [
+            [
+               23,
+               60
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Manual/Optimizations.pm"
+      }
+   ],
+   "detail" : "Operation times are each player's median of five pass medians, startup times the median of five fresh processes. Ranges span SQLite, PostgreSQL and MariaDB. Software versions are left out per the owner (no version numbers), the date and commit identify the run.",
+   "kind" : "note",
+   "sentence" : "Every figure comes from results/2026-11-28-compare (the new side, commit 8da440cf), and three review rounds recomputed each one from data.json.",
+   "time" : 1795907285
+}

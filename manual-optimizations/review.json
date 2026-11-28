@@ -1,0 +1,5 @@
+{
+   "base" : "master",
+   "head" : "manual-optimizations",
+   "title" : "Manual::Optimizations: what is fast, what is slow, and the alternatives"
+}

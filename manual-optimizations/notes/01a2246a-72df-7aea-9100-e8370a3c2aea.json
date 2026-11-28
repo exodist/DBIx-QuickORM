@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "6c9f41cb4492d5a663b00b1658d716b0289f37e1",
+         "lines" : [
+            [
+               233,
+               233
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Manual/Optimizations.pm"
+      }
+   ],
+   "detail" : "agent_scripts/bench/BenchLib.pm says 'About 8 KB of JSON per document', but the seed builds 5,991 to 6,234 bytes. This page says about 6 KB. The 2026-11-28-compare REPORT.md, page and BenchLib comment on master still say 8 KB (outside this branch).",
+   "kind" : "test-revealed",
+   "sentence" : "The benchmark's documents are about 6 KB of JSON, not the 8 KB its own comment and the merged comparison report and page say.",
+   "time" : 1795907285
+}

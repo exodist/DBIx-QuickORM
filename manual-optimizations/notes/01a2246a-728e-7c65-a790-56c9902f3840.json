@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "6c9f41cb4492d5a663b00b1658d716b0289f37e1",
+         "lines" : [
+            [
+               323,
+               328
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Manual/Optimizations.pm"
+      }
+   ],
+   "detail" : "bare on a grouped handle returns hashrefs (checked in the test). That it saves the per-group row objects is inferred, not timed. The page calls it not measured here.",
+   "kind" : "assumption",
+   "sentence" : "The bare-on-group_by suggestion for aggregates is not measured, and the page says so.",
+   "time" : 1795907285
+}

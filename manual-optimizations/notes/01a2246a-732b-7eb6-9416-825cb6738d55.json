@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "6c9f41cb4492d5a663b00b1658d716b0289f37e1",
+         "lines" : [
+            [
+               271,
+               280
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Manual/Optimizations.pm"
+      }
+   ],
+   "detail" : "Checked on master 8db063e1 with SQLite and auto_omit: the update croaks, canon_status says replaced by Handle::all, and naming the field in fields keeps the row canonical.",
+   "kind" : "note",
+   "sentence" : "The canonical-copy caveat follows the owner's ruling: not called rare, with the insert, list, update example and its three fixes.",
+   "time" : 1795907285
+}
