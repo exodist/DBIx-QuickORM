@@ -318,6 +318,10 @@ option but C<cas>, on an empty C<cas> list (an unconditional write), when the
 row is not in the database, when it has no usable primary key, or when it does
 not hold a field it compares.
 
+A field left out of the row's select (C<omit> or C<default_fields>) must be
+read first (C<< $row->field('prefs') >>), or selected
+with C<fields>, before C<cas_update> compares it.
+
 =back
 
 =cut

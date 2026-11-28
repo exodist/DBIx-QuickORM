@@ -331,6 +331,29 @@ before a transaction:
 
 See L<DBIx::QuickORM::Manual::Caching> for which rows are canonical.
 
+=head1 LEAVING FIELDS OUT
+
+C<omit> and C<default_fields> choose the fields a table's queries select by
+default, and a handle's C<fields> selects a subset. A row fetches a field left
+out the first time it reads it (L<DBIx::QuickORM/"PUBLIC METHODS">).
+
+A read of a row that lacks a field the ORM's copy of that row holds replaces
+the copy. Earlier row objects keep their fields, but are no longer canonical:
+
+    my $first  = $orm->find(users => $id);    # every field, prefs included
+    my $second = $orm->handle('users')->fields(['name'])->where({id => $id})->only;    # the same row, without prefs
+
+    my $canon = $first->is_canon;    # false: the second read replaced the ORM's copy
+
+    # true: the write croaks, and $@ says the row data is no longer canonical
+    my $refused = !eval { $first->update({name => 'Alice S.'}); 1 };
+
+    $first->refresh;    # reads the row again, prefs included
+    $first->update({name => 'Alice S.'});
+
+It takes two reads of the same row with different fields, so it is rare. See
+L<DBIx::QuickORM::Manual::Caching/"FIELDS LEFT OUT OF A SELECT">.
+
 =head1 ASYNC, ASIDE, AND FORKED QUERIES
 
     my $later = $orm->handle('posts')->async->iter;    # starts the query and returns at once

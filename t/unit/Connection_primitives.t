@@ -71,8 +71,17 @@ subtest default_fields => sub {
     is($conn->_default_fields('things'), ['id', 'name', 'other'], "or every field");
 
     my $row = $orm->insert(trimmed => {id => 1, a => 'x', b => 'y'});
-    is($row, {id => 1, a => 'x'}, "RETURNING lists the default fields");
-    is($orm->refresh_row('trimmed', {id => 1}, fields => ['b'], cache => 0), {id => 1, a => 'x', b => 'y'}, "fields reads others, ingested into the canon hash");
+    is($row, {id => 1, a => 'x', b => 'y'}, "RETURNING lists the default fields and the written ones");
+    my $two = $orm->insert(trimmed => {id => 2, a => 'z'});
+    is($two, {id => 2, a => 'z'}, "and no field the write left alone");
+
+    my $more = $orm->refresh_row('trimmed', {id => 2}, fields => ['a', 'b'], cache => 0);
+    ref_is($more, $two, "A read of every field the canon hash holds, and more, adds to it");
+    is($two, {id => 2, a => 'z', b => undef}, "with the new field");
+
+    my $less = $orm->refresh_row('trimmed', {id => 2}, fields => ['b'], cache => 0);
+    is($less, {id => 2, b => undef}, "A read lacking a field the canon hash holds replaces it");
+    ok(!$orm->is_canon(trimmed => $two), "leaving the old hash, with its fields, not canon");
 };
 
 subtest enforce_canon_defaults => sub {
@@ -80,12 +89,12 @@ subtest enforce_canon_defaults => sub {
     my $row = $orm->insert(things => {id => 1, name => 'a'});
 
     ok($orm->update_row('things', {id => 1}, {name => 'b'}), "With the ORM's enforce_canon off, stale row data is accepted outside a transaction");
-    like(dies { $orm->update_row('things', {id => 1}, {name => 'c'}, enforce_canon => 1) }, qr/^The row data for 'things' is not canon/, "enforce_canon => 1 overrides it");
+    like(dies { $orm->update_row('things', {id => 1}, {name => 'c'}, enforce_canon => 1) }, qr/^The row data for 'things' is no longer canonical/, "enforce_canon => 1 overrides it");
 
     my $txn = $orm->txn;
-    like(dies { $orm->update_row('things', {id => 1}, {name => 'c'}) }, qr/^The row data for 'things' is not canon/, "Inside a transaction the default is to enforce");
+    like(dies { $orm->update_row('things', {id => 1}, {name => 'c'}) }, qr/^The row data for 'things' is no longer canonical/, "Inside a transaction the default is to enforce");
     ok($orm->update_row('things', {id => 1}, {name => 'c'}, enforce_canon => 0), "enforce_canon => 0 still bypasses it");
-    like(dies { $orm->delete_row('things', {id => 1}) }, qr/^The row data for 'things' is not canon/, "delete_row too");
+    like(dies { $orm->delete_row('things', {id => 1}) }, qr/^The row data for 'things' is no longer canonical/, "delete_row too");
     $txn->rollback;
 };
 

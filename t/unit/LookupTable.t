@@ -99,9 +99,14 @@ subtest ingest => sub {
     ref_is($lt->ingest(users => $first), $first, "No entry stores the given hash");
     ref_is($lt->ingest(users => $first), $first, "Ingesting canon returns it");
 
-    my $got = $lt->ingest(users => {id => '1', email => 'b@x', age => undef});
+    my $got = $lt->ingest(users => {id => '1', name => 'bob', email => 'b@x', age => undef});
     ref_is($got, $first, "No difference keeps the canon hash");
     is($first, {id => 1, name => 'bob', age => undef, email => 'b@x'}, "New fields added in place");
+
+    my $fewer = {id => 1, name => 'bob'};
+    ref_is($lt->ingest(users => $fewer), $fewer, "A read lacking a field the entry holds replaces it, even unchanged");
+    ok(!$lt->is_canon(users => $first), "the old hash keeps its fields but is no longer canon");
+    is($first, {id => 1, name => 'bob', age => undef, email => 'b@x'}, "and is left as it was");
 
     my $new = {id => 1, name => 'robert'};
     ref_is($lt->ingest(users => $new), $new, "A difference replaces the entry");
@@ -320,7 +325,7 @@ subtest verified_reuse => sub {
     ok($lt->is_canon(users => $pre), "The reused row is canon after commit");
 
     $lt->begin_root;
-    $lt->ingest(users => {id => 1, name => 'a'});
+    $lt->ingest(users => {id => 1, name => 'a', age => 5});
     $lt->rollback_level;
     ok($lt->is_canon(users => $pre), "and after a rollback");
 

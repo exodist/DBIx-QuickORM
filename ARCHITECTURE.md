@@ -436,7 +436,8 @@ The lookup table is a stack of levels, and `$stack[-1]` is the top.
   it clears (section 6.5).
 - **Verified reuse:** when a read inside a transaction ingests a key the
   transaction does not hold yet, and the outside level holds that key with no
-  difference on the fields both contain, the outside hash is reused (and newly
+  difference on the fields both contain and no field the read lacks, the
+  outside hash is reused (and newly
   fetched fields added to it in place) instead of a new hash. That data has
   just been verified inside the transaction, so a pre-transaction row object
   holding that hash is canon again. Nothing is removed from the outside level.
@@ -478,11 +479,15 @@ whatever else it asks for, so every ingested row can be keyed.
 
 - **Reads** (fetch, refresh, query results) compare the new data with the
   canon hash on the fields both contain:
-  - no difference: keep the canon hash and add any newly fetched fields to it
-    in place.
-  - any difference: replace it with a new hash holding only the newly fetched
-    fields (the primary key is always among them), so every holder of the old
-    hash stops being canon and knows to drop caches built on it.
+  - no difference, and the read holds every field the canon hash holds: keep
+    the canon hash and add any newly fetched fields to it in place.
+  - any difference, or a field the canon hash holds that the read lacks:
+    replace it with a new hash holding only the newly fetched fields (the
+    primary key is always among them), so every holder of the old hash stops
+    being canon and knows to drop caches built on it. A read that lacks a
+    field cannot vouch for it, so it never leaves a held value marked canon
+    unverified (`RULINGS.md`, "A read lacking fields the canon hash holds
+    replaces it"). The holders keep their fields, and refresh before writing.
 - **Writes** through the ORM always replace the canon hash, with no "did
   anything change" check.
 - Fields added in place inside a savepoint stay visible to the parent after
@@ -823,10 +828,12 @@ runs a Handle's bulk `UPDATE` or `DELETE`. `mark_deleted => 1` (and, without
 ### 8.2 After a write
 
 - Written rows come back through `RETURNING` the table's field list
-  (`default_fields`, or every field) where the backend supports it for that
-  statement: SQLite, PostgreSQL, and DuckDB for all statements, MariaDB for
-  INSERT and DELETE, and MySQL never. That is the same statement, so the new
-  canon hash is a full, fresh row.
+  (`default_fields`, or every field) plus any field the statement wrote, and
+  for an update any field the row held, where the backend supports it for
+  that statement: SQLite, PostgreSQL, and DuckDB for all statements, MariaDB
+  for INSERT and DELETE, and MySQL never. That is the same statement, so the
+  new canon hash is a fresh row. `refresh` (a `refresh_row` with no `fields`)
+  likewise reads the default fields plus those the row holds.
 - Without `RETURNING`, the new hash holds only the primary key. Every other
   field is "not fetched" and loads on demand.
 - Sent values are never copied into row data: defaults, generated columns,
@@ -1111,7 +1118,8 @@ my @data = $h->data_only->all;          # row_class(undef)
   conditions. Like a new `where`, they return a handle without the cached
   query.
 - `fields(\@names)` selects a subset, and the primary key is always added.
-  Rows from a subset are ingested like any other (section 6.4).
+  Rows from a subset are ingested like any other (section 6.4), so a subset
+  lacking fields the canon hash holds replaces it.
 - Aggregation is plain modifiers, not a separate method or source (section
   10.8).
 

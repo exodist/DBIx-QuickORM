@@ -121,7 +121,7 @@ do_for_all_dbs {
 
         like(
             dies { $orm->update_row('widgets', $w, {note => 'n2'}) },
-            qr/^The row data for 'widgets' is not canon/,
+            qr/^The row data for 'widgets' is no longer canonical/,
             "Stale row data croaks by default"
         );
         my $again = $orm->update_row('widgets', {id => $w->{id}}, {note => 'n2'}, enforce_canon => 0);
@@ -180,7 +180,7 @@ do_for_all_dbs {
 
     subtest delete_row => sub {
         my $p = $orm->insert(plain => {id => 10, val => 'v'});
-        like(dies { $orm->delete_row('plain', {id => 10}) }, qr/^The row data for 'plain' is not canon/, "Deleting with stale row data croaks");
+        like(dies { $orm->delete_row('plain', {id => 10}) }, qr/^The row data for 'plain' is no longer canonical/, "Deleting with stale row data croaks");
         is($orm->delete_row('plain', $p),                             1,     "Deletes one row");
         is($orm->refresh_row('plain', {id => 10}, db => 0),           undef, "and removes it from the lookup table");
         is($orm->refresh_row('plain', {id => 10}),                    undef, "and from the database");
@@ -206,9 +206,12 @@ do_for_all_dbs {
         $orm->clear_cache;
         my $part = $orm->refresh_row('widgets', {id => 100}, fields => ['name']);
         is($part, {id => 100, name => 'given'}, "fields reads only those fields and the primary key");
-        my $more = $orm->refresh_row('widgets', {id => 100}, fields => ['qty']);
+        my $more = $orm->refresh_row('widgets', {id => 100}, fields => ['name', 'qty']);
         ref_is($more, $part, "Asking for a field the cache lacks reads it, and an unchanged row keeps its hash");
         is($more, {id => 100, name => 'given', qty => 7}, "with the field added");
+        my $less = $orm->refresh_row('widgets', {id => 100}, fields => ['qty'], cache => 0);
+        is($less, {id => 100, qty => 7}, "A read lacking a field the cache holds replaces its hash");
+        ok(!$orm->is_canon(widgets => $more), "so the fuller hash is no longer canon");
 
         is($orm->refresh_row('widgets', {id => 99999}, db => 0), undef, "db => 0 with nothing cached returns undef");
         like(dies { $orm->refresh_row('plain', {id => 20}, cache => 0, db => 0) }, qr/^refresh_row\(\) needs 'cache' or 'db' to be true/, "Both false croaks");
@@ -223,8 +226,10 @@ do_for_all_dbs {
         ok(!$orm->is_canon(plain => $raw->[0]), "as fetched, not ingested");
         my ($first) = @{($plain->results($orm, $raw, 1))[0]};
         ok($orm->is_canon(plain => $first), "The table source's results ingests them");
-        my ($second) = @{($plain->results($orm, $conn->select($plain, "SELECT id FROM plain WHERE id = ?", [[id => 20]]), 1))[0]};
+        my ($second) = @{($plain->results($orm, $conn->select($plain, "SELECT id, val FROM plain WHERE id = ?", [[id => 20]]), 1))[0]};
         ref_is($second, $first, "An unchanged row keeps its canon hash");
+        my ($third) = @{($plain->results($orm, $conn->select($plain, "SELECT id FROM plain WHERE id = ?", [[id => 20]]), 1))[0]};
+        ref_is_not($third, $first, "A read of fewer fields replaces it");
 
         my $query = DBIx::QuickORM::Source::Query->new(sql => 'SELECT id FROM plain WHERE id = ?', binds => [20]);
         my $rows  = $conn->select($query, $query->query_sql);
@@ -373,7 +378,7 @@ do_for_all_dbs {
         is($wr->field('qty'), 7, "A missing field is fetched by primary key");
         ok(!$wr->is_canon, "and the row stays not canon: the fetch skips the row cache");
 
-        like(dies { $row->update({val => ['c']}) }, qr/^The row data for 'plain' is not canon/, "A copy follows enforce_canon on update");
+        like(dies { $row->update({val => ['c']}) }, qr/^The row data for 'plain' is no longer canonical/, "A copy follows enforce_canon on update");
         ok($row->update({val => ['c']}, enforce_canon => 0), "and updates with enforce_canon => 0");
 
         my $n = $orm->insert(nopk => {msg => 'ag'}, as_given => 1);

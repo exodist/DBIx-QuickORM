@@ -110,7 +110,8 @@ When another process has changed the row:
 C<find> and C<refresh_row> return the canonical copy when it has every field
 asked for. C<where> only builds a handle: its first read runs the query, and
 later reads and every C<iter> reuse its rows until C<clear>. A query's rows
-keep the canonical copy when the data matches and replace it when it does not.
+keep the canonical copy when the data matches and they hold every field it
+holds, and replace it otherwise (L</"FIELDS LEFT OUT OF A SELECT">).
 
 C<< $row->refresh >> always reads the database.
 
@@ -123,6 +124,36 @@ C<bare> is C<no_cache> with hashrefs for rows.
 
     # find is a CRUD operation and reads the canonical copy first, but cache => 0 forces a read
     my $read = $apart->find($id, cache => 0);
+
+=head1 FIELDS LEFT OUT OF A SELECT
+
+C<omit>, C<default_fields>, and a handle's C<fields> leave fields out of a
+select. A row fetches a missing field the first time it reads
+it, with one query (so in a loop, select the fields up front). Where the
+database has C<RETURNING>, a write reads back the default fields, the fields
+written, and for an update the fields the row held. C<refresh> reads the
+fields the row holds too.
+
+A read that lacks a field the canonical copy holds cannot vouch for that
+field, so its data replaces the canonical copy:
+
+    my $full = $orm->find(users => $id);                                             # every field
+    my $slim = $orm->handle('users')->fields(['name'])->where({id => $id})->only;    # the same row, fewer fields
+
+    my $canon = $full->is_canon;    # false: $slim's read replaced the canonical copy
+
+    # true: the write croaks, and $@ says the row data is no longer canonical
+    my $refused = !eval { $full->update({name => 'Ann F'}); 1 };
+
+    $full->refresh;    # canonical again, prefs included
+    $full->update({name => 'Ann F'});
+
+C<$full> keeps the fields it read, but the row was fetched again elsewhere, so
+its data may be stale. C<cas_update> writes it safely without a refresh. This
+takes two reads of one row with different fields, so it is rare.
+
+C<cas_update> croaks on a field the row does not hold: read an omitted field
+first, or select it with C<fields>, to compare it.
 
 =head1 HOW LONG ROWS ARE HELD
 

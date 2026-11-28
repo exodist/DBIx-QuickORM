@@ -2,6 +2,9 @@
     - Fetching rows and reading their fields is faster, about 1.2x for a fetch of many rows and 1.35x with no_cache.
     - The DateTime type loads DateTime and its formatters on its first parse or format, so building an ORM with the default settings no longer loads them (about 60 ms).
     - New handle modifier bare: plain hashrefs that skip the row cache, the same as data_only plus no_cache.
+    - A read that lacks a field the canonical copy of a row holds now replaces that copy, so earlier row objects stop being canonical and must be refreshed before a write.
+    - Where the database has RETURNING, a write reads back the fields it set, and an update or refresh also the fields the row held.
+    - A cas on a field the row has not read says to read it first or select it with fields.
 
 0.000031  2026-11-28 00:11:54-08:00 America/Los_Angeles
     - Manual pages with a SQL schema highlight their Perl examples as Perl again on MetaCPAN.
