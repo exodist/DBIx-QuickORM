@@ -1904,7 +1904,7 @@ sub _follow_fk {
     if (my @missing = grep { !exists $data->{$_} } sort keys %$link) {
         my $lookup = $conn->lookup;
         local $lookup->{caller} = $lookup->{caller} // $frame;    # the read can replace the row's canonical copy
-        $data = $conn->refresh_row($table, $data, fields => \@missing) or _croak_at($frame, "Cannot follow the foreign key: the row is no longer in the table '$table'");
+        $data = $conn->refresh_row($table, $data, fields => $self->_with_held($table, $data, @missing)) or _croak_at($frame, "Cannot follow the foreign key: the row is no longer in the table '$table'");
     }
 
     return $self->_fk_handle($other, {map { ($link->{$_} => $data->{$_}) } keys %$link});
@@ -1958,7 +1958,7 @@ sub _insert_fk {
     _croak_at($frame, "$name() needs row data (a hashref) or a row object") unless ref($data) eq 'HASH';
     _croak_at($frame, "Cannot insert rows linked to a '$table' row that is not in the database") if DBIx::QuickORM::LookupTable->row_state($data);
     if (my @missing = grep { !exists $data->{$_} } sort keys %$link) {
-        $data = $conn->refresh_row($table, $data, fields => \@missing) or _croak_at($frame, "Cannot insert linked rows: the row is no longer in the table '$table'");
+        $data = $conn->refresh_row($table, $data, fields => $self->_with_held($table, $data, @missing)) or _croak_at($frame, "Cannot insert linked rows: the row is no longer in the table '$table'");
     }
     my %values = map { ($link->{$_} => $data->{$_}) } keys %$link;
     if (my @null = sort grep { !defined $values{$_} } keys %values) {
@@ -2115,6 +2115,27 @@ sub _table_fields {
 
     $self->connection unless $self->{+CONNECTION}->pid == $$;
     return $self->{+TABLE_FIELDS}->{$table} //= $self->db_map->table($table)->{fields};
+}
+
+=pod
+
+=over 4
+
+=item \@fields = $orm->_with_held($table, \%data, @missing)
+
+The fields the row data holds, then C<@missing>: what to read so that a read
+of missing fields holds everything the row already had, and so cannot
+replace its canonical copy with a narrower one.
+
+=back
+
+=cut
+
+sub _with_held {
+    my $self = shift;
+    my ($table, $data, @missing) = @_;
+    my $fields = $self->_table_fields($table);
+    return [(sort grep { $fields->{$_} } keys %$data), @missing];
 }
 
 =pod

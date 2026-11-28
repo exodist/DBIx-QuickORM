@@ -7,6 +7,7 @@
     - Where the database has RETURNING, a write reads back the fields it set, and an update or refresh also the fields the row held.
     - A cas on a field the row has not read says to read it first or select it with fields.
     - Inside a transaction, a re-read that finds a just-inserted row changed keeps the row marked inserted, so after a rollback it is not in the database.
+    - follow_fk and insert_fk reading a link field the row lacks read the row's other fields too, so the row stays canonical when those are unchanged.
     - New canon_status on the ORM and on rows says why row data is not the canonical copy and which call made it so, as the croak for writing such a row now does too.
 
 0.000031  2026-11-28 00:11:54-08:00 America/Los_Angeles
