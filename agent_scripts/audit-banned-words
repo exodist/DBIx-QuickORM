@@ -6,6 +6,7 @@ use warnings;
 #
 #   backstop     -> fallback (fires when the primary path fails)
 #                   or safeguard (a protective limit)
+#   gap(s)       -> caveat / limitation / missing case
 #   iff          -> "if and only if", or reword to "only when" / "only if"
 #   kwarg(s)     -> "named argument(s)" / "key/value argument"
 #   load-bearing -> name the actual constraint
@@ -26,6 +27,8 @@ use Getopt::Long qw/GetOptions/;
 
 my %BANNED = (
     backstop       => 'use "fallback" (fires when the primary path fails) or "safeguard" (a protective limit)',
+    gap            => 'name it: "caveat", "limitation", or "missing case"',
+    gaps           => 'name them: "caveats", "limitations", or "missing cases"',
     iff            => 'write "if and only if", or reword to "only when" / "only if"',
     kwarg          => 'write "named argument" or "key/value argument"',
     kwargs         => 'write "named arguments" or "key/value arguments"',
