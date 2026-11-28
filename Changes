@@ -9,6 +9,7 @@
     - Inside a transaction, a re-read that finds a just-inserted row changed keeps the row marked inserted, so after a rollback it is not in the database.
     - follow_fk and insert_fk reading a link field the row lacks read the row's other fields too, so the row stays canonical when those are unchanged.
     - New canon_status on the ORM and on rows says why row data is not the canonical copy and which call made it so, as the croak for writing such a row now does too.
+    - New manual page DBIx::QuickORM::Manual::Optimizations: what is fast, what is slow, and the faster forms, with timings next to DBIx::Class.
 
 0.000031  2026-11-28 00:11:54-08:00 America/Los_Angeles
     - Manual pages with a SQL schema highlight their Perl examples as Perl again on MetaCPAN.
