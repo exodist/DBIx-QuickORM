@@ -56,7 +56,7 @@ run of the query. A modifier's new handle starts without it.
 
 Running the query fetches every row at once, ingests the rows of a table with
 a primary key into the lookup table (see L<DBIx::QuickORM>) unless the handle
-is C<no_cache>, and hands them out through an iterator
+is C<no_cache> (or C<bare>), and hands them out through an iterator
 (L<DBIx::QuickORM::Iterator>).
 
 The SQL comes from the ORM's C<sql_builder>, whose documentation describes the
@@ -121,6 +121,9 @@ objects (see L</Computed columns>).
 
     my @data = $orm->handle('users')->data_only->all;
     my $name = $data[0]->{name};
+
+    # hashrefs the row cache never sees
+    my @bare = $orm->handle('users')->bare->all;
 
 =head2 Query with your own SQL
 
@@ -288,6 +291,10 @@ CRUD operations' C<< data => 1 >> gives. A row object given to C<update_row> or
 C<refresh_row> is still returned as itself. Pass C<< data => 1 >> for its row
 data.
 
+Table rows still go through the lookup table. For a table with a primary key
+each hashref is the cache's own copy, so never change it. Use C<bare> for
+hashrefs the cache never sees.
+
 It takes no argument. C<row_class($class)> undoes it.
 
 =item $h2 = $h->no_cache
@@ -304,6 +311,17 @@ canonical row.
 
 Undoes C<no_cache>: reads go through the lookup table again and their rows are
 canonical. It takes no argument.
+
+=item $h2 = $h->bare
+
+Shorthand for C<data_only> and C<no_cache> together: rows come back as
+hashrefs, as fetched, and the lookup table never sees them. Changing one
+changes nothing the ORM holds, though the handle's other reads hand out the
+same hashref.
+
+They are not canonical, so writing with them croaks under the default
+C<enforce_canon>. It takes no argument. C<row_class($class)> brings back row
+objects, and C<cache> brings back the lookup table.
 
 =item $h2 = $h->where_builders(\@builders)
 
@@ -636,6 +654,12 @@ sub cache {
     my $self = shift;
     croak "cache() takes no arguments" if @_;
     return $self->_modify(cache => NO_CACHE(), 0);
+}
+
+sub bare {
+    my $self = shift;
+    croak "bare() takes no arguments" if @_;
+    return $self->_modify(bare => ROW_CLASS(), undef)->_modify(bare => NO_CACHE(), 1);
 }
 
 sub where_builders {

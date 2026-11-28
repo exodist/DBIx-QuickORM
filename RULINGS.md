@@ -48,6 +48,22 @@ value (`clear_cache`, `clear_cache($table)`, `clear_cache($table => $pk)`).
 Revisit if: building the options hash shows up as a measured cost on a hot
 path.
 
+## 2026-11-28 — data_only keeps the row cache, bare skips it
+
+**Ruling: `data_only` does not imply `no_cache`. Its table rows are still
+ingested, and each hashref is the lookup table's own copy. The handle
+modifier `bare` is `data_only` plus `no_cache`, for hashrefs the cache never
+sees.**
+
+A benchmark showed `data_only` reads slower than `no_cache` row objects (2.6
+against 1.5 µs a row on 1000 rows), since ingest is most of the cost. The
+owner kept `data_only` as it is ("Data_only does NOT imply no_cache, keep it
+that way, but document it more clearly") and asked for a modifier doing both,
+choosing the name `bare` over `plain`, `detached`, and `raw_rows`.
+
+Revisit if: callers keep reaching for `data_only` as the fast path and the
+documentation does not steer them to `bare`.
+
 ## 2026-11-27 — via: follow a key the map does not know
 
 **Ruling: everywhere `link` is taken, `via => {our_field => their_field}`
