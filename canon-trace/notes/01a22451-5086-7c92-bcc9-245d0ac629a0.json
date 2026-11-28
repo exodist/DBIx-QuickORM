@@ -1,0 +1,17 @@
+{
+   "anchors" : [
+      {
+         "blob" : "53a5bcc1e4798d1884ad45a7afee91a995eef4b5",
+         "path" : "lib/DBIx/QuickORM/LookupTable.pm"
+      }
+   ],
+   "detail" : "Review cycle 3 asked that the handle reader's frame also cover row construction. Covering it means setting the slot on every read again, which review cycle 1 and the complexity auditor removed (a frame and a connection access per next(), and a forked child reconnecting on a collected handle). A row class whose init makes ORM reads that replace cached rows seemed speculative, so the limit is documented (LookupTable POD, ARCHITECTURE 6.8) instead. Owner decides whether to cover it.",
+   "kind" : "deviation",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Owner ruled A: documented limit, no change.",
+      "time" : 1795907187
+   },
+   "sentence" : "Building row objects after a read runs outside the reader's frame, so a row class's init making ORM calls is recorded as itself.",
+   "time" : 1795905638
+}

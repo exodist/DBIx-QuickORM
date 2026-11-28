@@ -1,0 +1,12 @@
+{
+   "anchors" : [
+      {
+         "blob" : "2d340ba0012b33f76ebb328381c0c0593ab65453",
+         "path" : "lib/DBIx/QuickORM/Handle.pm"
+      }
+   ],
+   "detail" : "Review cycle 1 and the complexity auditor both found that setting the slot in every reader made a forked child's read of a collected handle reconnect, and cost a frame per next(). Readers now go through _read: _iter passes the reader's frame to _send only when it builds the iterator, and the slot is set around a pending collection only.",
+   "kind" : "self-review",
+   "sentence" : "Handle readers capture a frame only where rows are taken in, so collected reads touch neither the connection nor the slot.",
+   "time" : 1795905161
+}

@@ -1,0 +1,12 @@
+{
+   "anchors" : [
+      {
+         "blob" : "044555551bbeadecd5ef0e1cf761f13d55ed3ab9",
+         "path" : "lib/DBIx/QuickORM/LookupTable.pm"
+      }
+   ],
+   "detail" : "Tags are written only at decanonization, and whole-table or whole-cache clears walk no entries. So an untagged hash with no canonical copy is reported as not_cached, with last_clear when a clear of its table or of everything was recorded, whether it was a no_cache/bare read, a rolled-back write, or a cleared row. Telling them apart would need a per-row write on ingest or a walk on clear, both ruled too costly (0.84 us fieldhash write, auditor flags).",
+   "kind" : "assumption",
+   "sentence" : "not_cached cannot tell a hash read around the cache from one whose table was cleared.",
+   "time" : 1795904560
+}

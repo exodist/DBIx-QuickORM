@@ -1,0 +1,12 @@
+{
+   "anchors" : [
+      {
+         "blob" : "044555551bbeadecd5ef0e1cf761f13d55ed3ab9",
+         "path" : "lib/DBIx/QuickORM/LookupTable.pm"
+      }
+   ],
+   "detail" : "A savepoint rollback can make a replaced hash canonical again. canon_status checks canonicity first, so the stale note is only read if the hash later stops being canonical through a path that writes no note (a whole-table clear). Removing notes on re-canonization would need a fieldhash access on every store or a rollback scan. Documented in LookupTable POD and ARCHITECTURE 6.8.",
+   "kind" : "assumption",
+   "sentence" : "A note is not removed when a hash becomes canonical again.",
+   "time" : 1795904560
+}

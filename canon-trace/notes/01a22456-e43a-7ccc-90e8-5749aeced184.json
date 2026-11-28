@@ -1,0 +1,12 @@
+{
+   "anchors" : [
+      {
+         "blob" : "ecea1937e012885d4fc0a9ad339c3b05b988ae65",
+         "path" : "lib/DBIx/QuickORM.pm"
+      }
+   ],
+   "detail" : "Fixes the earlier pre-existing note: the narrower read replaced the row's canonical copy. They read held plus missing, as a row's own fetch of missing fields does, so an unchanged row's copy just gains the field. t/acceptance/LinkFieldRead.t fails on all 31 sets without the fix. DuckDB skips the final write there because DuckDB refuses updates to rows another table's foreign key references.",
+   "kind" : "note",
+   "sentence" : "follow_fk and insert_fk now read the row's held fields with a missing link field.",
+   "time" : 1795906004
+}

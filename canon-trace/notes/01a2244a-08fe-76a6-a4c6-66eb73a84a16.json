@@ -1,0 +1,12 @@
+{
+   "anchors" : [
+      {
+         "blob" : "d3a9ff17f908911ae94bea3ef921e519c3e14f8a",
+         "path" : "lib/DBIx/QuickORM/LookupTable.pm"
+      }
+   ],
+   "detail" : "update_row passes 'replaced' instead of re-noting entries after the fact (auditor flag). A keyed clear in a savepoint hides the enclosing level's hash, so the hash _find returns is noted, not only the top level's (review cycle 1).",
+   "kind" : "note",
+   "sentence" : "Keyed forget and clear take an optional cause, and note the hash canonical at any level.",
+   "time" : 1795905161
+}

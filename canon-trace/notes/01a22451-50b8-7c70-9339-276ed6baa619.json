@@ -1,0 +1,12 @@
+{
+   "anchors" : [
+      {
+         "blob" : "a1acbd4a07c00b3b17919a83ff56b797dce185e7",
+         "path" : "lib/DBIx/QuickORM.pm"
+      }
+   ],
+   "detail" : "Not changed here. Since the replace-on-missing-fields rule (auto-omit), _follow_fk and _insert_fk refresh only the missing link fields, a narrower read than the cached copy when that copy holds more, so it replaces the copy and a row object passed in keeps the old hash and stops being canonical. canon_status now names follow_fk or insert_fk as the cause.",
+   "kind" : "note",
+   "sentence" : "Pre-existing: follow_fk and insert_fk reading missing link fields can make the given row object itself non-canonical.",
+   "time" : 1795905638
+}

@@ -1,0 +1,12 @@
+{
+   "anchors" : [
+      {
+         "blob" : "d043d2a473b2f22f2c85bd028c6f02d14a1456b0",
+         "path" : "lib/DBIx/QuickORM/Role/Row.pm"
+      }
+   ],
+   "detail" : "field(), fields() and raw_field() reach the fetch through inflated_field(), inflated_fields() or raw_fields(). _fetch_missing records [caller(1)] only when that reader was not called from the Row role itself, so the clause is omitted for the wrappers instead of naming Role/Row.pm. The auditor flagged a file-based frame search, and setting the slot on the hot field() path would double a field read's cost.",
+   "kind" : "deviation",
+   "sentence" : "A missing field fetched through field() records no caller.",
+   "time" : 1795904560
+}

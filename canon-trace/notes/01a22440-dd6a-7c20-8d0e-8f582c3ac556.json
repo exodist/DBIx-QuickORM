@@ -1,0 +1,12 @@
+{
+   "anchors" : [
+      {
+         "blob" : "c22e9b2463b3049cbb7a6e2997f9950da334bf32",
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "update_row forgets the old key (which notes the entries cache_cleared) then stores the new data. It looks the old entries up first (and the outside entry inside a transaction) and notes them replaced afterwards, so a row stale after an update elsewhere says replaced by that write.",
+   "kind" : "note",
+   "sentence" : "update_row notes the old entries replaced after its forget then store.",
+   "time" : 1795904560
+}
