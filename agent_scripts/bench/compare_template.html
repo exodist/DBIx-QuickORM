@@ -1,0 +1,305 @@
+<title>QuickORM Benchmarks</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --line: #dde1e7;
+  --grid: #eceef2;
+  --ink: #12161c;
+  --ink-2: #4a5260;
+  --ink-3: #6e7684;
+  --qorm: #2a78d6;
+  --qorm-old: #a9c9ee;
+  --dbic: #eb6834;
+  --dbi: #1baf7a;
+  --slower: #c4314b;
+  --neutral: #e6e8ec;
+  --focus: #2a78d6;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #12151a; --surface: #1a1e24; --line: #2d333c; --grid: #232830;
+    --ink: #eef1f5; --ink-2: #b4bcc8; --ink-3: #8a93a1;
+    --qorm: #3987e5; --qorm-old: #2a4a72; --dbic: #d95926; --dbi: #199e70; --slower: #d9536a;
+    --neutral: #262b33; --focus: #6aa6ee;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #12151a; --surface: #1a1e24; --line: #2d333c; --grid: #232830;
+  --ink: #eef1f5; --ink-2: #b4bcc8; --ink-3: #8a93a1;
+  --qorm: #3987e5; --qorm-old: #2a4a72; --dbic: #d95926; --dbi: #199e70; --slower: #d9536a;
+  --neutral: #262b33; --focus: #6aa6ee;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.55 var(--sans); }
+.wrap { max-width: 1040px; margin: 0 auto; padding: 32px 20px 64px; display: grid; gap: 40px; }
+h1, h2, h3 { text-wrap: balance; margin: 0; line-height: 1.2; }
+h1 { font-size: 30px; font-weight: 600; letter-spacing: -0.01em; }
+h2 { font-size: 20px; font-weight: 600; }
+h3 { font-size: 15px; font-weight: 600; font-family: var(--mono); }
+p { margin: 0; max-width: 68ch; }
+.muted { color: var(--ink-2); }
+.small { font-size: 13px; color: var(--ink-3); }
+.num, .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+header { display: grid; gap: 12px; }
+.meta { font-family: var(--mono); font-size: 12.5px; color: var(--ink-3); display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13.5px; color: var(--ink-2); }
+.legend span { display: inline-flex; align-items: center; gap: 8px; }
+.sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+section { display: grid; gap: 16px; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { padding: 7px 10px; text-align: left; border-bottom: 1px solid var(--grid); }
+th { font-weight: 500; color: var(--ink-2); font-size: 12.5px; text-transform: uppercase; letter-spacing: 0.04em; }
+td.num, th.num { text-align: right; }
+.matrix td.cell { text-align: center; font-family: var(--mono); font-variant-numeric: tabular-nums; font-weight: 500; border: 2px solid var(--surface); border-radius: 6px; min-width: 92px; cursor: default; }
+.matrix td.label { font-family: var(--mono); font-size: 13px; }
+.matrix td.label .small { display: block; font-family: var(--sans); }
+.scale { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--ink-3); flex-wrap: wrap; }
+.scale .bar { height: 10px; width: 180px; max-width: 100%; border-radius: 5px; }
+.findings { display: grid; gap: 14px; }
+.finding { display: grid; gap: 4px; }
+.finding b { font-weight: 600; }
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.tabs button { font: 500 13.5px var(--sans); padding: 7px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); cursor: pointer; }
+.tabs button[aria-selected="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.tabs button:focus-visible, .matrix td.cell:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); gap: 16px; }
+.card { display: grid; gap: 10px; align-content: start; }
+.card .what { font-size: 13px; color: var(--ink-2); }
+.bars { display: grid; gap: 4px; }
+.group { display: grid; gap: 2px; padding-bottom: 4px; }
+.row { display: grid; grid-template-columns: 150px 1fr; align-items: center; gap: 10px; font-size: 12.5px; }
+.row .name { font-family: var(--mono); color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row.old .name { color: var(--ink-3); padding-left: 12px; }
+.track { position: relative; height: 18px; }
+.row.old .track { height: 14px; }
+.track .fill { position: absolute; left: 0; top: 2px; height: 14px; border-radius: 0 4px 4px 0; }
+.row.old .track .fill { top: 2px; height: 10px; }
+.track .val { position: absolute; top: 0; font-family: var(--mono); font-size: 12px; color: var(--ink); white-space: nowrap; line-height: 18px; }
+.row.old .track .val { line-height: 14px; font-size: 11.5px; color: var(--ink-3); }
+.track:hover .fill { filter: brightness(1.08); }
+.boot td.num { white-space: nowrap; }
+.boot .arrow { color: var(--ink-3); padding: 0 4px; }
+.boot .gain { color: var(--qorm); font-weight: 500; }
+.tip { position: fixed; z-index: 5; pointer-events: none; background: var(--ink); color: var(--surface); font: 12.5px/1.45 var(--mono); padding: 8px 10px; border-radius: 6px; max-width: 300px; }
+details { border-top: 1px solid var(--line); padding-top: 12px; }
+summary { cursor: pointer; color: var(--ink-2); font-size: 14px; }
+pre { font: 12.5px/1.5 var(--mono); color: var(--ink-2); white-space: pre-wrap; margin: 0; }
+ul { margin: 0; padding-left: 20px; max-width: 68ch; display: grid; gap: 6px; }
+@media (max-width: 560px) { .row { grid-template-columns: 112px 1fr; } h1 { font-size: 25px; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>QuickORM Benchmarks</h1>
+    <p class="muted" id="intro"></p>
+    <div class="meta" id="meta"></div>
+    <div class="legend">
+      <span><i class="sw" style="background:var(--qorm)"></i>QuickORM now (master)</span>
+      <span><i class="sw" style="background:var(--qorm-old)"></i>QuickORM 0.000031</span>
+      <span><i class="sw" style="background:var(--dbic)"></i>DBIx::Class 0.082844</span>
+      <span><i class="sw" style="background:var(--dbi)"></i>raw DBI (the floor)</span>
+    </div>
+  </header>
+
+  <section aria-labelledby="h-find">
+    <h2 id="h-find">What changed</h2>
+    <div class="findings" id="findings">/*FINDINGS*/</div>
+  </section>
+
+  <section aria-labelledby="h-speedup">
+    <h2 id="h-speedup">QuickORM now against 0.000031</h2>
+    <p class="muted">Old time divided by new time for QuickORM's main player in each scenario. Above 1.00 it is faster now (blue), below 1.00 slower (red). DBIx::Class's unchanged times moved up to 18% in this run, so treat small changes as noise. Hover or focus a cell for the times.</p>
+    <div class="scale"><span>2x slower</span><span class="bar" style="background:linear-gradient(90deg, var(--slower), var(--neutral), var(--qorm))"></span><span>2x faster</span></div>
+    <div class="panel scroll"><table class="matrix" id="speedup"></table></div>
+  </section>
+
+  <section aria-labelledby="h-glance">
+    <h2 id="h-glance">QuickORM now against DBIx::Class</h2>
+    <p class="muted">DBIx::Class time divided by QuickORM time. Above 1.00 QuickORM is faster (blue), below 1.00 DBIx::Class is faster (orange).</p>
+    <div class="scale"><span>DBIx::Class 4x faster</span><span class="bar" style="background:linear-gradient(90deg, var(--dbic), var(--neutral), var(--qorm))"></span><span>QuickORM 4x faster</span></div>
+    <div class="panel scroll"><table class="matrix" id="matrix"></table></div>
+  </section>
+
+  <section aria-labelledby="h-boot">
+    <h2 id="h-boot">Startup</h2>
+    <p class="muted">Wall time of a fresh process that loads the code, builds the ORM or schema, finds one row and reads a date and a JSON value. Median of 5 runs after a warmup, in milliseconds, at 10, 100 and 1000 tables. DBIx::Class and DBI do not change between the two, so they ran once.</p>
+    <div class="tabs" role="tablist" id="boot-tabs"></div>
+    <div class="panel scroll"><table class="boot" id="boot"></table></div>
+  </section>
+
+  <section aria-labelledby="h-detail">
+    <h2 id="h-detail">Every scenario</h2>
+    <p class="muted">Time per operation, the median of five passes. Each QuickORM player shows its time now, with 0.000031 underneath where it had that player. Each chart has its own scale, starting at zero.</p>
+    <div class="tabs" role="tablist" id="tabs"></div>
+    <div class="cards" id="cards"></div>
+  </section>
+
+  <section aria-labelledby="h-method">
+    <h2 id="h-method">How it was measured</h2>
+    <div id="method">/*METHOD*/</div>
+    <details><summary>Full tables (every player, every database, old and new)</summary><div class="scroll" id="tables"></div></details>
+    <details><summary>Environment</summary><pre id="env"></pre></details>
+  </section>
+</div>
+<div class="tip" id="tip" hidden></div>
+
+<script>
+const DATA = /*DATA*/;
+const DBS = [["sqlite", "SQLite"], ["pg", "PostgreSQL"], ["mariadb", "MariaDB"]];
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+function fmt(s) {
+  if (s >= 1) return s.toFixed(2) + " s";
+  if (s >= 1e-3) return (s * 1e3).toFixed(2) + " ms";
+  return (s * 1e6).toFixed(2) + " µs";
+}
+function colorFor(impl) {
+  if (impl.startsWith("qorm")) return "var(--qorm)";
+  if (impl.startsWith("dbic")) return "var(--dbic)";
+  return "var(--dbi)";
+}
+const tip = $("#tip");
+function showTip(e, html) {
+  tip.innerHTML = html; tip.hidden = false;
+  const r = e.target.getBoundingClientRect();
+  const x = Math.min((e.clientX || r.left) + 14, window.innerWidth - tip.offsetWidth - 8);
+  const y = Math.min((e.clientY || r.bottom) + 14, window.innerHeight - tip.offsetHeight - 8);
+  tip.style.left = Math.max(8, x) + "px"; tip.style.top = Math.max(8, y) + "px";
+}
+const hideTip = () => { tip.hidden = true; };
+function bindTips(sel) {
+  for (const el of document.querySelectorAll(sel)) {
+    const h = (e) => showTip(e, esc(el.dataset.tip).replace(/\n/g, "<br>"));
+    el.addEventListener("mousemove", h); el.addEventListener("focus", h);
+    el.addEventListener("mouseleave", hideTip); el.addEventListener("blur", hideTip);
+  }
+}
+
+const ver = (k) => (DATA.env.match(new RegExp(k + ": (\\S+)")) || [])[1] || "";
+$("#intro").textContent = "Common ORM operations and startup timed on SQLite, PostgreSQL and MariaDB: QuickORM's master today against its 0.000031 release, with DBIx::Class and raw DBI alongside. Every player in a scenario returns a check value the others must match.";
+$("#meta").innerHTML = [
+  ...DBS.map(([k, n]) => esc(DATA.dbs[k] || n)),
+  "0.000031 " + esc(ver("old")), "master " + esc(ver("new")),
+  esc(ver("started").slice(0, 10)),
+].filter(Boolean).map((t) => `<span>${t}</span>`).join("");
+$("#env").textContent = DATA.env;
+
+function mainImpl(sc) { return sc.impls.qorm ? "qorm" : sc.impls.qorm_void ? "qorm_void" : null; }
+function heat(r, up, down, span) {
+  const t = Math.max(-1, Math.min(1, Math.log2(r) / span));
+  return `color-mix(in oklab, ${t >= 0 ? up : down} ${Math.round(Math.abs(t) * 62)}%, var(--neutral))`;
+}
+function matrix(id, pick, up, down, span, label) {
+  let m = `<thead><tr><th>Scenario</th>${DBS.map(([, n]) => `<th class="num">${n}</th>`).join("")}</tr></thead><tbody>`;
+  for (const sc of DATA.scenarios) {
+    if (!DBS.some(([k]) => pick(sc, k))) continue;
+    m += `<tr><td class="label">${esc(sc.name)}<span class="small">${esc(sc.what)}</span></td>`;
+    for (const [k, n] of DBS) {
+      const p = pick(sc, k);
+      m += p ? `<td class="cell" tabindex="0" style="background:${heat(p.r, up, down, span)}" data-tip="${esc(`${sc.name} on ${n}\n${label(p)}\nratio ${p.r.toFixed(2)}`)}">${p.r.toFixed(2)}</td>` : `<td class="cell">-</td>`;
+    }
+    m += `</tr>`;
+  }
+  $(id).innerHTML = m + `</tbody>`;
+}
+matrix("#speedup", (sc, db) => {
+  const i = mainImpl(sc); const v = i && (sc.impls[i] || {})[db];
+  return v && v.old && v.new ? {o: v.old.per_op, n: v.new.per_op, r: v.old.per_op / v.new.per_op} : null;
+}, "var(--qorm)", "var(--slower)", 1, (p) => `0.000031 ${fmt(p.o)}\nnow ${fmt(p.n)}`);
+matrix("#matrix", (sc, db) => {
+  const i = mainImpl(sc); const q = i && ((sc.impls[i] || {})[db] || {}).new;
+  const d = ((sc.impls.dbic || sc.impls.dbic_void || {})[db] || {}).new;
+  return q && d ? {q: q.per_op, d: d.per_op, r: d.per_op / q.per_op} : null;
+}, "var(--qorm)", "var(--dbic)", 2, (p) => `QuickORM ${fmt(p.q)}\nDBIx::Class ${fmt(p.d)}`);
+bindTips(".matrix td.cell[data-tip]");
+
+// Startup tables, one database at a time.
+const BOOT = [["dbi", "raw DBI"], ["qorm_scan_raw", "QuickORM scan, autotype off"], ["qorm_scan", "QuickORM scan"], ["qorm_classes", "QuickORM classes"],
+  ["dbic_plain", "DBIx::Class, no inflation"], ["dbic_inflate", "DBIx::Class, inflating"], ["dbic_loader", "Schema::Loader"]];
+const ms = (s) => (s * 1e3 >= 1000 ? (s).toFixed(1) + " s" : Math.round(s * 1e3) + "");
+function renderBoot(db) {
+  for (const b of document.querySelectorAll("#boot-tabs button")) b.setAttribute("aria-selected", b.dataset.db === db ? "true" : "false");
+  const B = (DATA.boot || {})[db] || {};
+  const sizes = Object.keys(B).map(Number).sort((a, b) => a - b);
+  let h = `<thead><tr><th>Config</th>${sizes.map((n) => `<th class="num">${n} tables</th>`).join("")}</tr></thead><tbody>`;
+  for (const [c, name] of BOOT) {
+    if (!sizes.some((n) => (B[n] || {})[c])) continue;
+    h += `<tr><td>${esc(name)}<span class="small mono" style="display:block">${c}</span></td>`;
+    for (const n of sizes) {
+      const x = (B[n] || {})[c] || {};
+      if (x.old && x.new) {
+        const g = x.old.wall / x.new.wall;
+        h += `<td class="num">${ms(x.old.wall)}<span class="arrow">→</span>${ms(x.new.wall)} <span class="${g >= 1.05 ? "gain" : "small"}">${g.toFixed(2)}x</span></td>`;
+      } else {
+        const v = x.new || x.old;
+        h += `<td class="num">${v ? ms(v.wall) : ""}</td>`;
+      }
+    }
+    h += `</tr>`;
+  }
+  $("#boot").innerHTML = h + `</tbody>`;
+}
+$("#boot-tabs").innerHTML = DBS.map(([k, n]) => `<button role="tab" data-db="${k}">${n}</button>`).join("");
+for (const b of document.querySelectorAll("#boot-tabs button")) b.addEventListener("click", () => renderBoot(b.dataset.db));
+renderBoot("sqlite");
+
+// Per-database detail charts.
+function bar(cls, name, v, max, color, tipText) {
+  const w = (v / max) * 100, inside = w > 70, label = fmt(v);
+  return `<div class="row ${cls}"><span class="name" title="${esc(name)}">${esc(name)}</span><div class="track" data-tip="${esc(tipText)}">`
+    + `<span class="fill" style="width:${Math.max(w, 0.6)}%;background:${color}"></span>`
+    + `<span class="val" style="${inside ? `right:${100 - w}%;padding-right:6px;color:var(--surface)` : `left:calc(${w}% + 6px)`}">${label}</span></div></div>`;
+}
+function renderDb(db) {
+  for (const b of document.querySelectorAll("#tabs button")) b.setAttribute("aria-selected", b.dataset.db === db ? "true" : "false");
+  let html = "";
+  for (const sc of DATA.scenarios) {
+    const rows = sc.order.filter((i) => sc.impls[i] && sc.impls[i][db]).map((i) => [i, sc.impls[i][db]]);
+    if (!rows.length) continue;
+    const max = Math.max(...rows.flatMap(([i, v]) => [v.new && v.new.per_op, i.startsWith("qorm") && v.old && v.old.per_op].filter(Boolean)));
+    html += `<div class="panel card"><h3>${esc(sc.name)}</h3><div class="what">${esc(sc.what)}</div><div class="bars">`;
+    for (const [impl, v] of rows) {
+      const isQ = impl.startsWith("qorm");
+      html += `<div class="group">`;
+      if (v.new) html += bar("", impl, v.new.per_op, max, colorFor(impl), `${impl}, now\n${fmt(v.new.per_op)} per op\npass spread ${(v.new.spread * 100).toFixed(0)}%`);
+      if (isQ && v.old) html += bar("old", "0.000031", v.old.per_op, max, "var(--qorm-old)", `${impl}, 0.000031\n${fmt(v.old.per_op)} per op\npass spread ${(v.old.spread * 100).toFixed(0)}%`);
+      html += `</div>`;
+    }
+    html += `</div></div>`;
+  }
+  $("#cards").innerHTML = html;
+  bindTips(".track[data-tip]");
+  try { localStorage.setItem("bench-db", db); } catch (e) {}
+}
+$("#tabs").innerHTML = DBS.map(([k, n]) => `<button role="tab" data-db="${k}" id="tab-${k}">${n}</button>`).join("");
+for (const b of document.querySelectorAll("#tabs button")) b.addEventListener("click", () => renderDb(b.dataset.db));
+let start = (location.hash || "").slice(1);
+if (!DBS.some(([k]) => k === start)) { try { start = localStorage.getItem("bench-db") || "sqlite"; } catch (e) { start = "sqlite"; } }
+renderDb(DBS.some(([k]) => k === start) ? start : "sqlite");
+
+// Full tables.
+let t = "";
+for (const [k, n] of DBS) {
+  t += `<h3 style="margin:16px 0 6px">${n}</h3><table><thead><tr><th>Scenario</th><th>Player</th><th class="num">0.000031</th><th class="num">Now</th><th class="num">Speedup</th><th class="num">Spread now</th></tr></thead><tbody>`;
+  for (const sc of DATA.scenarios) {
+    for (const i of sc.order) {
+      const v = (sc.impls[i] || {})[k]; if (!v) continue;
+      const g = v.old && v.new ? (v.old.per_op / v.new.per_op).toFixed(2) + "x" : "";
+      t += `<tr><td class="mono">${esc(sc.name)}</td><td class="mono">${esc(i)}</td><td class="num">${v.old ? fmt(v.old.per_op) : ""}</td><td class="num">${v.new ? fmt(v.new.per_op) : ""}</td><td class="num">${g}</td><td class="num">${v.new ? (v.new.spread * 100).toFixed(0) + "%" : ""}</td></tr>`;
+    }
+  }
+  t += `</tbody></table>`;
+}
+$("#tables").innerHTML = t;
+</script>

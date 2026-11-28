@@ -1,0 +1,44 @@
+#!/bin/sh
+# Agent Note: dev-only. Benchmarks two QuickORM checkouts against each other with this harness: the operation
+# benchmark (bench.pl) interleaved per pass and database, alternating which checkout goes first, then the startup
+# benchmark (boot/boot.pl). DBIx::Class and DBI do not depend on the checkout, so the startup run times them once,
+# with the new checkout.
+# Usage: agent_scripts/bench/compare_run OUTDIR OLD_CHECKOUT NEW_CHECKOUT [ITERS] [PASSES]
+set -e
+out=${1:?usage: compare_run OUTDIR OLD NEW [ITERS] [PASSES]}
+old=$(cd "${2:?old checkout}" && pwd)
+new=$(cd "${3:?new checkout}" && pwd)
+iters=${4:-9}
+passes=${5:-5}
+here=$(cd "$(dirname "$0")" && pwd)
+mkdir -p "$out/old" "$out/new" "$out/boot-old" "$out/boot-new"
+out=$(cd "$out" && pwd)
+{
+    echo "started: $(date -Iseconds)"
+    echo "host: $(cat /proc/sys/kernel/hostname), $(nproc) cpus, $(sed -n 's/^model name\s*: //p' /proc/cpuinfo | head -1)"
+    echo "perl: $(perl -e 'print $^V')"
+    perl -e 'for (qw/DBI DBD::SQLite DBD::Pg DBD::MariaDB DBIx::Class SQL::Abstract/) { my $v = eval "require $_; \$${_}::VERSION"; print "$_ $v\n" }'
+    echo "old: $(git -C "$old" rev-parse --short HEAD)"
+    echo "new: $(git -C "$new" rev-parse --short HEAD)"
+} > "$out/env.txt"
+
+note() { echo "$* $(date -Iseconds) load $(cut -d' ' -f1-3 /proc/loadavg)" >> "$out/progress.txt"; }
+
+for pass in $(seq 1 "$passes"); do
+    if [ $((pass % 2)) -eq 1 ]; then order="old new"; else order="new old"; fi
+    for db in sqlite pg mariadb; do
+        for ver in $order; do
+            if [ "$ver" = old ]; then dir=$old; else dir=$new; fi
+            note "pass $pass $db $ver"
+            (cd "$dir" && perl -Ilib "$here/bench.pl" --db "$db" --iters "$iters" --pass "$pass" > "$out/$ver/pass$pass-$db.jsonl" 2> "$out/$ver/pass$pass-$db.err")
+        done
+    done
+done
+
+for db in sqlite pg mariadb; do
+    note "boot $db new"
+    (cd "$new" && perl -Ilib "$here/boot/boot.pl" --db "$db" --sizes 10,100,1000 --runs 5 > "$out/boot-new/$db.jsonl" 2> "$out/boot-new/$db.err")
+    note "boot $db old"
+    (cd "$old" && perl -Ilib "$here/boot/boot.pl" --db "$db" --sizes 10,100,1000 --runs 5 --only qorm_scan,qorm_scan_raw,qorm_classes > "$out/boot-old/$db.jsonl" 2> "$out/boot-old/$db.err")
+done
+echo "finished: $(date -Iseconds)" >> "$out/env.txt"

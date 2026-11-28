@@ -22,7 +22,14 @@ my $ctx  = context($DB);
 my $mk   = $ctx->{dbh_sub};
 
 # One connection per player, so no player shares statement handles or session state with another.
-my $orm    = DBIx::QuickORM->new(connect => $mk, types => {users => {prefs => 'JSON'}, docs => {body => 'JSON'}});
+my $orm = DBIx::QuickORM->new(connect => $mk, types => {users => {prefs => 'JSON'}, docs => {body => 'JSON'}});
+
+# The opt-in to leave JSON out of default selects, and the bare modifier, where the QuickORM under test has them.
+# Older releases lack both, so those players are left out there.
+my $orm_ao = DBIx::QuickORM->can('auto_omit')    ? DBIx::QuickORM->new(connect => $mk, types => {users => {prefs => 'JSON'}, docs => {body => 'JSON'}}, auto_omit => {types => ['JSON']}) : undef;
+my $BARE   = DBIx::QuickORM::Handle->can('bare') ? 1                                                                                                                                      : 0;
+sub if_ao   { $orm_ao ? @_ : () }
+sub if_bare { $BARE   ? @_ : () }
 my $schema = BenchDBIC->connect($mk, {auto_savepoint => 1, quote_names => 1});
 my $dbh    = $mk->();
 my $rs_u   = $schema->resultset('User');
@@ -91,6 +98,13 @@ my @SCENARIOS = (
                     sum0 map { $_->{views} } $orm->handle('posts')->where({id => {'<=' => 1000}})->data_only->all;
                 }
             },
+            if_bare(
+                qorm_bare => {
+                    code => sub {
+                        sum0 map { $_->{views} } $orm->handle('posts')->where({id => {'<=' => 1000}})->bare->all;
+                    }
+                }
+            ),
             qorm_no_cache => {
                 code => sub {
                     sum0 map { $_->field('views') } $orm->handle('posts')->where({id => {'<=' => 1000}})->no_cache->all;
@@ -420,7 +434,7 @@ my @SCENARIOS = (
     },
     {
         name   => 'inflate_datetime',
-        what   => 'fetch 1000 users and read created as a DateTime (year); _raw reads the stored text',
+        what   => 'fetch 1000 users and read created as a DateTime (year). _raw reads the stored text',
         ops    => 1000,
         expect => 'years',
         impl   => [
@@ -453,7 +467,7 @@ my @SCENARIOS = (
     },
     {
         name   => 'inflate_json',
-        what   => 'fetch 1000 users and read a key from the JSON prefs; _raw reads the stored text',
+        what   => 'fetch 1000 users and read a key from the JSON prefs. _raw reads the stored text',
         ops    => 1000,
         expect => 'json',
         impl   => [
@@ -472,6 +486,13 @@ my @SCENARIOS = (
                     sum0 map { $_->raw_field('prefs') =~ m/"n":\s*(\d+)/ ? $1 : 0 } $orm->handle('users')->all;
                 }
             },
+            if_ao(
+                qorm_auto_omit => {
+                    code => sub {
+                        sum0 map { $_->field('prefs')->{n} } $orm_ao->handle('users')->all;
+                    }
+                }
+            ),
             dbic => {
                 code => sub {
                     sum0 map { $_->prefs->{n} } $rs_u->search->all;
@@ -491,7 +512,7 @@ my @SCENARIOS = (
     },
     {
         name   => 'users_skip_json',
-        what   => 'fetch 1000 users and read name only; the JSON prefs is never read',
+        what   => 'fetch 1000 users and read name only. The JSON prefs is never read',
         ops    => 1000,
         expect => 1000,
         impl   => [
@@ -500,6 +521,13 @@ my @SCENARIOS = (
                     scalar grep { defined $_->field('name') } $orm->handle('users')->all;
                 }
             },
+            if_ao(
+                qorm_auto_omit => {
+                    code => sub {
+                        scalar grep { defined $_->field('name') } $orm_ao->handle('users')->all;
+                    }
+                }
+            ),
             dbic => {
                 code => sub {
                     scalar grep { defined $_->name } $rs_u->search->all;
@@ -528,6 +556,13 @@ my @SCENARIOS = (
                     scalar grep { defined $_->field('title') } $orm->handle('docs')->all;
                 }
             },
+            if_ao(
+                qorm_auto_omit => {
+                    code => sub {
+                        scalar grep { defined $_->field('title') } $orm_ao->handle('docs')->all;
+                    }
+                }
+            ),
             dbic => {
                 code => sub {
                     scalar grep { defined $_->title } $rs_d->search->all;
@@ -547,7 +582,7 @@ my @SCENARIOS = (
     },
     {
         name   => 'docs_read_json',
-        what   => 'fetch 1000 documents and read a value from each JSON body; _fields asks for the body up front',
+        what   => 'fetch 1000 documents and read a value from each JSON body. _fields asks for the body up front',
         ops    => 1000,
         expect => 'docs',
         impl   => [
@@ -561,6 +596,18 @@ my @SCENARIOS = (
                     sum0 map { $_->field('body')->{id} } $orm->handle('docs')->fields([qw/id title body/])->all;
                 }
             },
+            if_ao(
+                qorm_auto_omit => {
+                    code => sub {
+                        sum0 map { $_->field('body')->{id} } $orm_ao->handle('docs')->all;
+                    }
+                },
+                qorm_auto_omit_fields => {
+                    code => sub {
+                        sum0 map { $_->field('body')->{id} } $orm_ao->handle('docs')->fields([qw/id title body/])->all;
+                    }
+                }
+            ),
             dbic => {
                 code => sub {
                     sum0 map { $_->body->{id} } $rs_d->search->all;
@@ -598,7 +645,7 @@ my @SCENARIOS = (
     },
     {
         name   => 'startup',
-        what   => 'construct a fresh ORM or schema and run one find; QuickORM scans the live schema, DBIx::Class clones already-compiled Result classes (not like for like)',
+        what   => 'construct a fresh ORM or schema and run one find. QuickORM scans the live schema, DBIx::Class clones already-compiled Result classes (not like for like)',
         ops    => 1,
         expect => 1,
         impl   => [
