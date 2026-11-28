@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "76f9083c805fb6c7256580cc80885259fe0ea61b",
+         "lines" : [
+            [
+               1402,
+               1402
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "Worded from the owner's request (no longer canonical, use refresh, the row data was fetched in code somewhere else leaving it stale here), without semicolons. Tests that matched 'is not canon' now match 'is no longer canonical'. The message also fires for no_cache rows and rows read before a transaction, where 'likely fetched again elsewhere' is not the cause, hence 'likely'.",
+   "kind" : "note",
+   "sentence" : "The non-canonical croak now says the row was likely fetched again elsewhere, and names refresh, cas_update, and enforce_canon => 0.",
+   "time" : 1795901921
+}

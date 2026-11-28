@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "fbc1793ca910a0e34202a5cd982589a07773dcd0",
+         "lines" : [
+            [
+               2453,
+               2471
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      }
+   ],
+   "detail" : "A named ORM type is loaded with require_type and matches a field whose orm_type isa it, so a JSON subclass is left out under types => ['JSON']. Database type names go through the dialect's _base_type and compare with the field record's type: lowercased, sizes and array markers stripped, so 'VARCHAR(20)' names varchar and 'bytea' also matches bytea[] arrays. MariaDB reports JSON columns as longtext, so db_types => ['json'] does not catch them there (types => ['JSON'] with a JSON type does).",
+   "kind" : "assumption",
+   "sentence" : "ORM types match by isa (subclasses too), database types by the map's base type.",
+   "time" : 1795901914
+}

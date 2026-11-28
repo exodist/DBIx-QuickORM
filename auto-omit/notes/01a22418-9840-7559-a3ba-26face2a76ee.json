@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "76f9083c805fb6c7256580cc80885259fe0ea61b",
+         "lines" : [
+            [
+               498,
+               498
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "The owner ruled each of these on the json-omit branch, and they apply to omit and default_fields as well, so they were kept when auto_omit replaced that plan. They also reduce non-canonical churn under the replace rule: an update or refresh of a row that read an omitted field comes back holding it, so it stays the fuller copy. RULINGS.md records them under the auto_omit entry.",
+   "kind" : "note",
+   "sentence" : "Carried from the json-omit branch: writes read back written fields, and updates and refresh read back the fields the row held.",
+   "time" : 1795901921
+}

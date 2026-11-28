@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "47f558c482513054d0665e81aeccc9634d395273",
+         "lines" : [
+            [
+               390,
+               395
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/LookupTable.pm"
+      }
+   ],
+   "detail" : "Review cycle 1 found that inside a transaction, a narrower read of a just-inserted row replaced the hash without the insert mark, so after a rollback the new row object still said is_in_db. carry_inserted fixes it, with a regression test in t/acceptance/Rows.t (narrower_read_in_txn) that fails without it. The existing difference-replace path in ingest has no carry either, which was already true on master and was left alone (a re-read of a row inserted in the same transaction rarely differs).",
+   "kind" : "self-review",
+   "sentence" : "The replace path carries a row's inserted-in-this-transaction mark to the new hash.",
+   "time" : 1795901914
+}
