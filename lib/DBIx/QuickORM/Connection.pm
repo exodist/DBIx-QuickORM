@@ -1654,13 +1654,23 @@ sub _fetch {
 
     my @names = @{$sth->{NAME}};
     $dialect->text_from_db(@names);
-    my @text = grep { (($fields->{$names[$_]} // {})->{affinity} // '') ne 'binary' } 0 .. $#names;
+
+    # Most dialects keep the base text_from_db, which does nothing, so their rows skip the call.
+    my $decodes = $dialect->can('text_from_db') != \&DBIx::QuickORM::Dialect::text_from_db;
+    my @text    = $decodes ? grep { (($fields->{$names[$_]} // {})->{affinity} // '') ne 'binary' } 0 .. $#names : ();
 
     my @rows;
     while (my $row = $sth->fetchrow_arrayref) {
-        my @values = @$row;
-        $dialect->text_from_db(@values[@text]);
-        push @rows => {map { $names[$_] => $values[$_] } 0 .. $#names};
+        my %row;
+        if (@text) {
+            my @values = @$row;
+            $dialect->text_from_db(@values[@text]);
+            @row{@names} = @values;
+        }
+        else {
+            @row{@names} = @$row;
+        }
+        push @rows => \%row;
     }
 
     return \@rows;

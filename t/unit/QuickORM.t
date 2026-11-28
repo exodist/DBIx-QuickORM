@@ -247,6 +247,22 @@ subtest in_memory_fork => sub {
     is($?, 0, "A forked child cannot reconnect to an in-memory database, and croaks instead of opening an empty one");
 };
 
+subtest field_read_after_fork => sub {
+    skip_all "fork is emulated with threads on Windows" if $Config{d_pseudofork};
+    my $dbh = dbh();
+    $dbh->do("CREATE TABLE users (id INTEGER PRIMARY KEY)");
+    my $orm = DBIx::QuickORM->new(connect => sub { $dbh });
+    my $row = $orm->insert(users => {id => 1});
+    $row->field('id');
+    my $pid = fork // die "Could not fork: $!";
+    unless ($pid) {
+        my $err = (dies { $row->field('id') }) // '';
+        POSIX::_exit($err =~ m/^This ORM's database cannot be opened by a second connection/ ? 0 : 1);
+    }
+    waitpid($pid, 0);
+    is($?, 0, "A forked child's first field read goes through the connection, though the parent read the field before forking");
+};
+
 subtest no_cycle => sub {
     my $dbh = dbh();
     $dbh->do("CREATE TABLE users (id INTEGER PRIMARY KEY)");
