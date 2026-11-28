@@ -74,10 +74,11 @@ instead of silently following one.
 
 ## Reference trees
 
-Earlier experimental implementations live in the repository-root `old*/`
-directories, and the first MVP attempt lives in `worktrees/mvp` (branch `mvp`).
-They are prior art only. None defines the rewrite's behavior or compatibility
-contract.
+Earlier experimental implementations (`old/`, `old1/`, `old2/`, `old3/`) and
+the first MVP attempt (`mvp/`) live outside this repository, in the sibling
+archive `~/projects/exodist/DBIx-QuickORM-archive/`. Its `README.md` says what
+each part is. They are prior art only. None defines the rewrite's behavior or
+compatibility contract.
 
 ---
 

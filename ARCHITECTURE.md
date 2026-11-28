@@ -11,7 +11,8 @@ under "Possible post-MVP". Recorded rulings, with their evidence, live in
 
 This design restarts the MVP from the owner's simplified notes (`RULINGS.md`,
 "The MVP restarts from the simplified `mvp2` design"). The `old*/` trees and
-the first MVP (`worktrees/mvp`, branch `mvp`) are prior art only. Code and
+the first MVP (`mvp/`), both now in the archive beside this repository
+(`AGENTS.md`, "Reference trees"), are prior art only. Code and
 facts from them are brought in piece by piece where this document asks for
 them. None defines behavior here.
 
@@ -352,7 +353,7 @@ holds no database knowledge.
 - Partial and expression unique indexes are excluded: they do not make the
   columns unique across all rows.
 - The old3 tree has foreign-key and unique-key scan queries for every backend,
-  and the first MVP has the rest.
+  and the first MVP has the rest (both in the archive).
 
 ### 5.3 Building the ORM's map
 

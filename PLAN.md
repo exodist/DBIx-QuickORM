@@ -13,7 +13,7 @@ Done on `mvp2`: milestones 1-12.
 
 Each milestone runs on every backend before the next starts (`RULINGS.md`,
 "Every backend from the first cut"). The complexity auditor runs throughout
-(`AGENTS.md`). Code ported from the first MVP (`worktrees/mvp`) or old3 is
+(`AGENTS.md`). Code ported from the first MVP or old3 (both in the archive, `AGENTS.md`) is
 adapted to this design, not copied wholesale.
 
 1. **Scaffold.** `lib/DBIx/QuickORM.pm` with POD, `dist.ini` prerequisites,
