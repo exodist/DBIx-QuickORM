@@ -42,6 +42,8 @@ The examples use PostgreSQL and this schema:
 
 =head1 ASYNC
 
+=for highlighter language=perl
+
     my $it = $orm->handle('posts')
         ->order_by('id')
         ->async

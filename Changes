@@ -1,4 +1,5 @@
 {{$NEXT}}
+    - Manual pages with a SQL schema highlight their Perl examples as Perl again on MetaCPAN.
 
 0.000030  2026-11-27 23:50:48-08:00 America/Los_Angeles
     - Complete rewrite, not compatible with earlier releases. Start with DBIx::QuickORM::Manual and its Quickstart.

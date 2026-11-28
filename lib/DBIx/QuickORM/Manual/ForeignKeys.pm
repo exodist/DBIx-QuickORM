@@ -52,6 +52,8 @@ C<posts.user_id> and C<users.referred_by> both reference C<users.id>.
 
 =head1 FOLLOWING A KEY
 
+=for highlighter language=perl
+
     my $post = $orm->handle('posts')->where({id => $post_id})->only;
 
     # the user posts.user_id points at

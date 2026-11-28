@@ -42,6 +42,8 @@ The examples use PostgreSQL and this schema:
 
 =head1 INSERTING MANY ROWS
 
+=for highlighter language=perl
+
     my $users = $orm->insert_many(users => [{name => 'Ann'}, {name => 'Bob'}]);    # an arrayref of rows
     my $id    = $users->[0]->field('id');                                          # whole rows, canonical
 

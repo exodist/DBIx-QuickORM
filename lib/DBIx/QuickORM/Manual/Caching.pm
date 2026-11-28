@@ -46,6 +46,8 @@ The examples use PostgreSQL and this schema:
 
 =head1 ONE COPY PER ROW
 
+=for highlighter language=perl
+
     my $one = $orm->find(users => $id);
     my $two = $orm->handle('users')->where({id => $id})->only;
 

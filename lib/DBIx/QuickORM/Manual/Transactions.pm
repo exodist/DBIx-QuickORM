@@ -41,6 +41,8 @@ The examples use PostgreSQL and this schema:
 
 =head1 BLOCK FORM
 
+=for highlighter language=perl
+
     $orm->txn(sub {
         my $ann = $orm->insert(users => {name => 'Ann'});
         $orm->insert(posts => {

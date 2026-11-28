@@ -165,6 +165,8 @@ DBIx::Class, in three files (C<load_namespaces> finds Result classes on
 disk, but packages in one file register nothing).
 F<lib/My/Schema/Result/User.pm>:
 
+=for highlighter language=perl
+
     package My::Schema::Result::User;
     use base 'DBIx::Class::Core';
 

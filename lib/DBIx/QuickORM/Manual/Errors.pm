@@ -44,6 +44,8 @@ The examples use PostgreSQL and this schema:
 
 =head1 CATCHING A DATABASE ERROR
 
+=for highlighter language=perl
+
     use Scalar::Util qw/blessed/;
 
     my $ann = $orm->insert(users => {

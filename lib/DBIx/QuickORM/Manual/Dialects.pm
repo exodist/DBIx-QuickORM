@@ -81,6 +81,8 @@ The examples use PostgreSQL and this schema:
 
 =head1 ASKING THE DIALECT
 
+=for highlighter language=perl
+
     my $dialect = $orm->connection->dialect;
 
     # 'PostgreSQL', 'MySQL', 'MariaDB', 'SQLite', or 'DuckDB'

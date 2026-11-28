@@ -44,6 +44,8 @@ The examples use PostgreSQL and this schema:
 
 =head1 ONE TABLE
 
+=for highlighter language=perl
+
     package My::User;
     use parent 'DBIx::QuickORM::Row';
 

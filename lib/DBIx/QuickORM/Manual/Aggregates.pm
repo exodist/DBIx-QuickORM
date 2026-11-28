@@ -43,6 +43,8 @@ The examples use PostgreSQL and this schema:
 
 =head1 COUNTING
 
+=for highlighter language=perl
+
     my $total = $orm->handle('posts')->count;                                   # SELECT COUNT(*)
     my $alice = $orm->handle('posts')->where({user_id => $alice_id})->count;    # with its WHERE
 
