@@ -145,7 +145,7 @@ See L</CREATE, READ, UPDATE, DELETE>.
 
 See L</CREATE, READ, UPDATE, DELETE>.
 
-=item HashRefInflator: C<data_only>
+=item HashRefInflator: C<data_only> (or C<bare>)
 
 L<DBIx::QuickORM::Manual::RowClasses/HASHREFS>. See L</PLAIN HASHREFS>.
 
@@ -469,6 +469,9 @@ DBIx::QuickORM:
 
     my @data  = $orm->handle('posts')->data_only->all;    # row_class(undef)
     my $title = $data[0]->{title};
+
+These hashrefs are the row cache's own copies. C<bare> gives hashrefs the
+cache never sees, like HashRefInflator's.
 
 For every query of a table, C<< row_classes => {posts => undef} >> when
 constructing the ORM. For every table, C<< row_class => undef >>

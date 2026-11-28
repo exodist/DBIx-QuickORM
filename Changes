@@ -1,6 +1,7 @@
 {{$NEXT}}
     - Fetching rows and reading their fields is faster, about 1.2x for a fetch of many rows and 1.35x with no_cache.
     - The DateTime type loads DateTime and its formatters on its first parse or format, so building an ORM with the default settings no longer loads them (about 60 ms).
+    - New handle modifier bare: plain hashrefs that skip the row cache, the same as data_only plus no_cache.
 
 0.000031  2026-11-28 00:11:54-08:00 America/Los_Angeles
     - Manual pages with a SQL schema highlight their Perl examples as Perl again on MetaCPAN.

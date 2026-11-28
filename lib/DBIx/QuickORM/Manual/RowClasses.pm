@@ -210,7 +210,9 @@ what it returns. The hashref you passed is stale after that
 (L<DBIx::QuickORM::Manual::Caching>). The ORM's CRUD operations take a hashref
 wherever a row is expected.
 
-C<data_only> is short for C<row_class(undef)>.
+C<data_only> is short for C<row_class(undef)>. Table rows still go through the
+row cache. C<bare> is C<data_only> plus C<no_cache>: hashrefs the row cache
+never sees. It reads a table with a primary key faster than C<data_only>.
 C<< row_classes => {posts => undef} >> gives one table hashrefs.
 
 =head1 ROWS NOT IN THE DATABASE

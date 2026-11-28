@@ -1051,9 +1051,9 @@ my @data = $h->data_only->all;          # row_class(undef)
 - A handle's settings are immutable: every modifier returns a clone, and a
   clone never carries the original's query. A modifier that would return a
   clone (one setting it, or `async`, `aside`, `forked` and their `maybe_`
-  forms, `data_only`, `no_cache`, `cache`) croaks in void context, since the
-  clone would be lost. One that takes a value returns its setting when called
-  without one.
+  forms, `data_only`, `no_cache`, `cache`, `bare`) croaks in void context,
+  since the clone would be lost. One that takes a value returns its setting
+  when called without one.
 - A handle is stateless until its query is sent. Then the results are cached
   on it until `clear`. The first read (`first`, `last`, `all`, `only`,
   `ready`, `next`, `reset`, or `iter`) sends the query once, into a query
@@ -1089,13 +1089,18 @@ my @data = $h->data_only->all;          # row_class(undef)
   (`RULINGS.md`).
 - The MVP modifiers are exactly `where`, `and`, `or`, `order_by`, `limit`,
   `offset`, `fields`, `row_class`, `data_only`, `group_by`, `having`,
-  `no_cache`, `cache`, `where_builders` (section 10.4), the joins (section
-  10.7), and the background modes (section 12), plus `count`. `distinct` is post-MVP.
+  `no_cache`, `cache`, `bare`, `where_builders` (section 10.4), the joins
+  (section 10.7), and the background modes (section 12), plus `count`.
+  `distinct` is post-MVP.
 - `data_only` is `row_class(undef)`: it takes no argument, and
-  `row_class($class)` undoes it. It is the handle form of `data => 1`.
+  `row_class($class)` undoes it. It is the handle form of `data => 1`. It
+  does not imply `no_cache`: table rows are still ingested, and each hashref
+  is the lookup table's own copy (`RULINGS.md`).
 - `no_cache`: reads skip ingest, so nothing held changes. Its rows, objects or
   hashrefs, are not canonical. Writing with them croaks under `enforce_canon`.
   `cache` undoes it: reads are ingested again.
+- `bare` is `data_only` plus `no_cache`, setting the same two settings, so
+  `row_class($class)` and `cache` each undo their half.
 - `count` ignores `order_by`, `limit`, and `offset`: it counts all rows
   matching the `where`.
 - `where` replaces the handle's condition, including one `follow_fk` set.

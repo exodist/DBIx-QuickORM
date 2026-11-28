@@ -116,6 +116,7 @@ C<< $row->refresh >> always reads the database.
 
 A C<no_cache> handle's queries skip the row cache: their rows are not
 canonical, and the row cache does not change. C<cache> undoes it on a handle.
+C<bare> is C<no_cache> with hashrefs for rows.
 
     my $apart = $orm->handle('users')->no_cache;
     my @rows  = $apart->all;    # not canonical, and the row cache does not change
