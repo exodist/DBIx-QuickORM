@@ -127,8 +127,8 @@ C<bare> is C<no_cache> with hashrefs for rows.
 
 =head1 FIELDS LEFT OUT OF A SELECT
 
-C<omit>, C<default_fields>, and a handle's C<fields> leave fields out of a
-select. A row fetches a missing field the first time it reads
+C<omit>, C<default_fields>, C<auto_omit>, and a handle's C<fields> leave
+fields out of a select. A row fetches a missing field the first time it reads
 it, with one query (so in a loop, select the fields up front). Where the
 database has C<RETURNING>, a write reads back the default fields, the fields
 written, and for an update the fields the row held. C<refresh> reads the

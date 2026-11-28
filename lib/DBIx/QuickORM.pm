@@ -32,6 +32,7 @@ use Object::HashBase qw{
     <row_class_name
     <omit
     <default_fields
+    <auto_omit
     <types
     <autotype
     <append_autotype
@@ -248,6 +249,27 @@ field, unless a given C<db_map> sets its default fields.
 
 Croaks when both name the same table, when C<omit> names a primary key field,
 or when no field is left.
+
+=item auto_omit => {types => \@types, db_types => \@db_types}
+
+Leaves fields of these types out of default selects, on every table C<omit>
+and C<default_fields> do not name. Nothing is left out unless asked. For
+example, C<< auto_omit => {types => ['JSON'], db_types => ['bytea']} >>.
+
+C<types> names ORM types as C<types> does (C<JSON>, C<+My::Type>), matching a
+field whose C<orm_type> is that class or a subclass. Each is loaded, and one
+that cannot be croaks. C<db_types> names database types, matched against the
+field's base type (C<type> in L<DBIx::QuickORM::Map>): lowercased, without
+sizes or array markers, so C<bytea> also matches C<bytea[]>.
+
+A field left out is fetched the first time a row reads it (see
+L<DBIx::QuickORM::Manual::Caching/"FIELDS LEFT OUT OF A SELECT">).
+
+Primary, unique, and foreign key fields are never left out, and neither is any
+field of a table without a primary key, which a row could not fetch later. A
+given C<db_map> keeps the default fields it carries, including ones an
+earlier C<auto_omit> set. Name a table in C<omit> or C<default_fields> to
+change it. In a table class, a bare C<omit;> selects every field again.
 
 =item row_classes => {table => $class_or_undef}
 
@@ -1380,6 +1402,8 @@ hashrefs.
 
 =item \@types = $orm->append_autotype
 
+=item \%auto_omit = $orm->auto_omit
+
 =item \%fks = $orm->fks
 
 The arguments as given to C<new>, or undef. See C<new> for what each does.
@@ -1660,6 +1684,13 @@ my %SHAPES = (
     retain_cache   => ['a boolean',             sub { !ref($_[0]) }],
     enforce_canon  => ['a boolean',             sub { !ref($_[0]) }],
     time_zone      => ['a time zone name',      $STR],
+
+    auto_omit => [
+        'undef, or a hashref of types => [type names] and db_types => [type names]',
+        sub {
+            !defined($_[0]) || (ref($_[0]) eq 'HASH' && !grep { !m/^(?:types|db_types)\z/ } keys %{$_[0]}) && !grep { !$STR_LIST->($_) } values %{$_[0]};
+        }
+    ],
 
     like_aggregates => [
         'an arrayref of function names',
@@ -2388,7 +2419,7 @@ sub _apply_fks {
 =item $orm->_apply_default_fields($map)
 
 Applies C<omit> and C<default_fields>, setting each named table's default
-fields, with the croaks C<new> lists.
+fields, with the croaks C<new> lists, then C<auto_omit> on the other tables.
 
 =back
 
@@ -2417,6 +2448,32 @@ sub _apply_default_fields {
     for my $table (sort keys %$fields) {
         $self->_check_fields($map, DEFAULT_FIELDS(), $table, @{$fields->{$table}});
         $self->_set_default_fields($map, DEFAULT_FIELDS(), $table, @{$fields->{$table}}, @{$map->pk($table) // []});
+    }
+
+    my $auto    = $self->{+AUTO_OMIT} or return;
+    my @classes = map { $self->require_type($_, 'auto_omit') } @{$auto->{types} // []};
+    my $dialect = $self->{+CONNECTION}->dialect;
+    my %db      = map { (($dialect->_base_type($_))[0] => 1) } @{$auto->{db_types} // []};
+
+    for my $table (sort grep { !exists($omit->{$_}) && !exists($fields->{$_}) } keys %{$map->tables}) {
+        my $t = $map->table($table);
+        next if $t->{default_fields};     # a given db_map's own
+        next unless @{$t->{pk} // []};    # a field left out could never be fetched for a row without a key
+
+        my %key = map { $_ => 1 } @{$t->{pk}}, map { @$_ } @{$t->{unique} // []};
+        for my $links (values %{$t->{fk} // {}}) {
+            $key{$_} = 1 for map { keys %$_ } @$links;
+        }
+
+        my @out = grep {
+            my $field = $t->{fields}->{$_};
+            my $type  = $field->{orm_type};
+            !$key{$_} && ($db{$field->{type} // ''} || ($type && grep { $type->isa($_) } @classes));
+        } keys %{$t->{fields}};
+        next unless @out;
+
+        my %out = map { $_ => 1 } @out;
+        $self->_set_default_fields($map, AUTO_OMIT(), $table, grep { !$out{$_} } keys %{$t->{fields}});
     }
 }
 

@@ -333,9 +333,21 @@ See L<DBIx::QuickORM::Manual::Caching> for which rows are canonical.
 
 =head1 LEAVING FIELDS OUT
 
-C<omit> and C<default_fields> choose the fields a table's queries select by
-default, and a handle's C<fields> selects a subset. A row fetches a field left
-out the first time it reads it (L<DBIx::QuickORM/"PUBLIC METHODS">).
+C<auto_omit> leaves fields of the types you name out of default selects. A
+row fetches such a field the first time it reads it. Nothing is left out
+unless you ask:
+
+    my $lean = DBIx::QuickORM->new(
+        connect   => sub { DBI->connect($dsn, $user, $pass, {RaiseError => 1}) },
+        auto_omit => {types => ['JSON']},    # or db_types => ['json'], by database type
+    );
+
+    my $lean_alice = $lean->find(users => $id);    # prefs is not fetched
+    my $her_prefs  = $lean_alice->field('prefs');   # fetched now
+
+In a loop over many rows, select such fields up front with a handle's
+C<fields>. C<omit> and C<default_fields> choose a table's fields by name
+instead (L<DBIx::QuickORM/"PUBLIC METHODS">).
 
 A read of a row that lacks a field the ORM's copy of that row holds replaces
 the copy. Earlier row objects keep their fields, but are no longer canonical:

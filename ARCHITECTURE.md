@@ -163,6 +163,7 @@ DBIx::QuickORM->new(
     row_class_name  => sub { ... },    # table in, class name part out (section 5.3)
     omit            => {table => \@fields},
     default_fields  => {table => \@fields},
+    auto_omit       => {types => [...], db_types => [...]},   # default none (section 5.3, step 4)
     types           => {table => {field => $type_or_undef | {class => ..., format => sub {...}, generate => $mode}}},
     type_options    => {TypeName => {format => sub {...}, generate => $mode}},   # every field of a type (sections 7.4, 8.2)
     autotype        => [...],          # default [UUID, JSON, DateTime], undef or [] = off
@@ -379,7 +380,13 @@ applies, in order:
    becomes all fields minus the omitted ones, and `default_fields` gets the
    primary key fields added. The list is deduplicated and sorted. Croaks: both
    given for one table, a primary key field in `omit`, or nothing left. A
-   table with neither selects every mapped field by name.
+   table with neither selects every mapped field by name. Then
+   **`auto_omit`**, on each table neither names that has a primary key and no
+   `default_fields` from a given map: its fields whose `orm_type` is (or
+   inherits from) a named ORM type, or whose base `type` is a named database
+   type, are left out, except primary, unique, and foreign key fields. Nothing
+   is left out by default (`RULINGS.md`, "auto_omit replaces leaving JSON out
+   by default").
 5. **`row_classes`** into each table's `row_class`.
 6. **`row_namespace`** for each table still without a `row_class`: the class
    is the namespace plus the table name with each `_`-separated part
@@ -1533,6 +1540,7 @@ my $orm = My::ORM->new(dbh => $dbh);
   The import croaks when the package already has a sub where a keyword would
   land.
 - **`orm` keywords:** `row_class`, `autotype`, `append_autotype`,
+  `auto_omit` (a list of `types => [...]`, `db_types => [...]`),
   `retain_cache`, `tables` (namespace or list of table classes), and
   `override(...)`, which takes any `new` argument except the connection forms.
 - **`table` keywords:** `name` (required, since package names never decide
