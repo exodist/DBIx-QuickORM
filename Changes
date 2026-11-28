@@ -1,4 +1,5 @@
 {{$NEXT}}
+    - Fetching rows and reading their fields is faster, about 1.2x for a fetch of many rows and 1.35x with no_cache.
 
 0.000031  2026-11-28 00:11:54-08:00 America/Los_Angeles
     - Manual pages with a SQL schema highlight their Perl examples as Perl again on MetaCPAN.

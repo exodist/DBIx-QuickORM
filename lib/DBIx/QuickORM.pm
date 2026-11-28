@@ -43,6 +43,7 @@ use Object::HashBase qw{
     <like_aggregates
     <type_options
     +table_sources
+    +table_fields
     <where_builders
     +fast_bless
 };
@@ -1956,6 +1957,31 @@ sub _table_source {
     my $self = shift;
     my ($table) = @_;
     return $self->{+TABLE_SOURCES}->{$table // ''} //= DBIx::QuickORM::Source::Table->new(table => $table, db_map => $self->db_map);
+}
+
+=pod
+
+=over 4
+
+=item \%fields = $orm->_table_fields($table)
+
+The table's field records from the map, kept after the first call. Rows read
+them on every field read, and this skips the walk through C<connection>. The
+map does not change after the ORM is built.
+
+In a forked child it goes through C<connection> first, so the child
+reconnects (or croaks) as before, whatever the parent read.
+
+=back
+
+=cut
+
+sub _table_fields {
+    my $self = shift;
+    my ($table) = @_;
+
+    $self->connection unless $self->{+CONNECTION}->pid == $$;
+    return $self->{+TABLE_FIELDS}->{$table} //= $self->db_map->table($table)->{fields};
 }
 
 =pod

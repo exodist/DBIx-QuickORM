@@ -181,7 +181,7 @@ sub inflated_field {
     my $table = $self->table;
     return $self->row_data->{$name} unless defined $table;
 
-    my $field = $self->orm->db_map->table($table)->{fields}->{$name};
+    my $field = $self->orm->_table_fields($table)->{$name};
     $self->_fetch_missing($name) unless $field && exists $self->row_data->{$name};
     return $self->_inflated_value($name, $field);
 }
@@ -193,7 +193,7 @@ sub inflated_fields {
     my $table = $self->table;
     return @{$self->row_data}{@names} unless defined $table;
 
-    my $fields = $self->orm->db_map->table($table)->{fields};
+    my $fields = $self->orm->_table_fields($table);
     my $data   = $self->row_data;
     $self->_fetch_missing(@names) if grep { !$fields->{$_} || !exists $data->{$_} } @names;
     return map                            { $self->_inflated_value($_, $fields->{$_}) } @names;
@@ -222,10 +222,17 @@ sub raw_field {
     return ($self->raw_fields($name))[0];
 }
 
+# Like inflated_fields, it calls _fetch_missing (which croaks for an unknown field) only when a field is unknown or missing.
 sub raw_fields {
     my $self  = shift;
     my @names = ref($_[0]) eq 'ARRAY' ? @{$_[0]} : @_;
-    $self->_fetch_missing(@names) if defined $self->table;
+
+    my $table = $self->table;
+    if (defined $table) {
+        my $fields = $self->orm->_table_fields($table);
+        my $data   = $self->row_data;
+        $self->_fetch_missing(@names) if grep { !$fields->{$_} || !exists $data->{$_} } @names;
+    }
     return @{$self->row_data}{@names};
 }
 
@@ -654,7 +661,7 @@ sub _fetch_missing {
     my (@names) = @_;
 
     my $table  = $self->table;
-    my $fields = $self->orm->db_map->table($table)->{fields};
+    my $fields = $self->orm->_table_fields($table);
     for my $name (@names) {
         croak "The table '$table' has no field '$name'" unless $fields->{$name};
     }

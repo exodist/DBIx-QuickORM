@@ -79,8 +79,19 @@ subtest accessors => sub {
     is([$row->inflated_fields(['tags', 'v'])], [['a', 'b'], 'x'], "given as an arrayref too");
     is([$row->fields(qw/tags v/)],             [['a', 'b'], 'x'], "fields gives the inflated form");
 
-    like(dies { $row->raw_field('nope') },      qr/^The table 't' has no field 'nope'/, "raw_field croaks for an unknown field");
-    like(dies { $row->inflated_field('nope') }, qr/^The table 't' has no field 'nope'/, "so does inflated_field");
+    like(dies { $row->raw_field('nope') },           qr/^The table 't' has no field 'nope'/, "raw_field croaks for an unknown field");
+    like(dies { $row->inflated_field('nope') },      qr/^The table 't' has no field 'nope'/, "so does inflated_field");
+    like(dies { $row->raw_fields(qw/v nope/) },      qr/^The table 't' has no field 'nope'/, "so does raw_fields, beside a present field");
+    like(dies { $row->inflated_fields(qw/v nope/) }, qr/^The table 't' has no field 'nope'/, "and inflated_fields");
+
+    ref_is($orm->_table_fields('t'), $orm->db_map->table('t')->{fields}, "The ORM gives rows the map's field records");
+    {
+        my $maps = 0;
+        my $mock = mock 'DBIx::QuickORM' => (around => [db_map => sub { my $orig = shift; $maps++; $orig->(@_) }]);
+        $row->field('v');
+        $row->raw_field('v');
+        is($maps, 0, "and keeps them, so reading a present field does not go back to the map");
+    }
 
     my $fetches = 0;
     my $mock    = mock 'DBIx::QuickORM::Connection' => (around => [refresh_row => sub { my $orig = shift; $fetches++; $orig->(@_) }]);
@@ -91,6 +102,14 @@ subtest accessors => sub {
         my @got  = $half->$method(qw/tags v doc/);
         is($got[1],  'x', "$method fetches missing fields");
         is($fetches, 1,   "$method fetches all of them with one query");
+    }
+    for my $method (qw/raw_field inflated_field/) {
+        $fetches = 0;
+        my $half = My::Row->new(orm => $orm, table => 't', row_data => {id => 1});
+        is($half->$method('v'), 'x', "$method fetches a missing field");
+        is($fetches,            1,   "with one query");
+        $half->$method('v');
+        is($fetches, 1, "and reads it from the row data after that");
     }
 
     my $loose = My::Row->new(orm => $orm, table => undef, row_data => {a => 'raw', b => [1]});
