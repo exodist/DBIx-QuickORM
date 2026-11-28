@@ -1,0 +1,12 @@
+{
+   "anchor" : {
+      "note" : "01a21553-5e79-747c-a4b7-ffd3cd187b8c"
+   },
+   "archived" : {
+      "by" : "Claude",
+      "time" : 1795671518
+   },
+   "author" : "Claude",
+   "body" : "Correction from the reviewer who wrote this flag: DBD::Pg has no pg_txn_status. To detect an aborted transaction before COMMIT, use $dbh->pg_ping (or ping), which returns 4 when the transaction has failed.",
+   "time" : 1795654187
+}

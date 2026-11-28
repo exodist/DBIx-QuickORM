@@ -1,0 +1,16 @@
+{
+   "anchor" : {
+      "blob" : "bd903c9532e56d91f3ba6a3b8059f918d2d8804b",
+      "lines" : [
+         [
+            100,
+            100
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM/Manual/Background.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "All read methods and iterators from a handle share the same response, the query is not sent multiple times. Different iterators will have different internal state, but will use the same response from the DB, and return row objects that wrap the same row data hashes. (or do they all return the same exact row instances?)",
+   "kind" : "comment",
+   "time" : 1795842064
+}

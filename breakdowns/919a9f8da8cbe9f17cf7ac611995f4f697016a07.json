@@ -1,0 +1,22 @@
+[
+   {
+      "first_line" : "sub fake_dbh {",
+      "lines" : [
+         [
+            9,
+            18
+         ]
+      ],
+      "name" : "fake_dbh"
+   },
+   {
+      "first_line" : "subtest binary_bind_attrs => sub {",
+      "lines" : [
+         [
+            44,
+            48
+         ]
+      ],
+      "name" : "binary_bind_attrs"
+   }
+]

@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "e0007e2dd4dc501cd2f3fafe47657b54e264941b",
+         "lines" : [
+            [
+               1382,
+               1390
+            ]
+         ],
+         "path" : "ARCHITECTURE.md"
+      }
+   ],
+   "detail" : "Section 12 says aside runs on a second handle and that aside and forked fail only where no second connection can be shared (in-memory SQLite, DuckDB). Handle.pm 1140 refuses every mode but forked when the dialect lacks supports_async, and the aside helper runs an async select on the second connection. So on a file SQLite database, handle->aside croaks \"The SQLite dialect has no async queries, so aside() cannot run\" and can_aside is 0, while forked works; DuckDB croaks for no async rather than for its file lock. Manual/Background.pm states the real rule (aside on PostgreSQL and MySQL/MariaDB only), so the design doc is the stale side. Check that section 12 names async support as a requirement of aside.",
+   "kind" : "deviation",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Resolved in 2761b65b: ARCHITECTURE states the real aside rule.",
+      "time" : 1795669680
+   },
+   "sentence" : "ARCHITECTURE says aside needs only a second connection, but the code also requires async support, so aside croaks on file SQLite where forked works.",
+   "time" : 1795654525
+}

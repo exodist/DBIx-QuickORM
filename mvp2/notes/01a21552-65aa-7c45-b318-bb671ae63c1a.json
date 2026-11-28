@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "05cb1890b37d8274fb7209eacf60673a2e7201f5",
+         "lines" : [
+            [
+               1061,
+               1063
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Handle.pm"
+      }
+   ],
+   "detail" : "An empty or absent where means every row when fetching, but _combine_where treats it as \"no condition\" and simply takes the new one, for or as well as and. So $orm->handle(\"users\")->count is 3 while $orm->handle(\"users\")->or({name=>\"n1\"})->count is 1 (checked on SQLite; where({}) behaves the same). ARCHITECTURE.md 10.4 even says the builder's combine_where makes an empty side of or match every row, yet the handle never lets that happen. It is documented (Handle POD line 227), so this is a choice, but a reviewer should confirm that \"every row OR x\" meaning \"x\" is intended, since code that builds conditions incrementally from a base handle will get the opposite of what the logic says.",
+   "kind" : "note",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Settled by the owner, fixed in b804ab7a: and() and or() on a handle with no where croak, pointing to where().",
+      "time" : 1795671518
+   },
+   "sentence" : "or() on a handle with no where narrows it to the new condition, though the handle matched every row before.",
+   "time" : 1795654051
+}

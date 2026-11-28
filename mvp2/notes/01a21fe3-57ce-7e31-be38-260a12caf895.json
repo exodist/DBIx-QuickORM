@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "53ccfa08f366c91beab278486d78364ca302e28d",
+         "lines" : [
+            [
+               1823,
+               1824
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      }
+   ],
+   "detail" : "Without raw() the values would be deflated a second time by the child field types. follow_fk passes the same values straight into a where; here they go through insert deflation, so the marker matters (a UUID or timestamp key, for example).",
+   "kind" : "note",
+   "sentence" : "insert_fk sends the parent's link values wrapped in raw(), since row data is already in database form.",
+   "time" : 1795831322
+}

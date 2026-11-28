@@ -1,0 +1,146 @@
+[
+   {
+      "doc_lines" : [
+         [
+            7,
+            14
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            15,
+            20
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            21,
+            52
+         ]
+      ],
+      "name" : "SCHEMA"
+   },
+   {
+      "doc_lines" : [
+         [
+            53,
+            62
+         ]
+      ],
+      "name" : "FOLLOWING A KEY"
+   },
+   {
+      "doc_lines" : [
+         [
+            63,
+            74
+         ]
+      ],
+      "name" : "SINGLE AND MULTI"
+   },
+   {
+      "doc_lines" : [
+         [
+            75,
+            91
+         ]
+      ],
+      "name" : "DIRECTION WITH LINK"
+   },
+   {
+      "doc_lines" : [
+         [
+            92,
+            100
+         ]
+      ],
+      "name" : "NULL LINKS"
+   },
+   {
+      "doc_lines" : [
+         [
+            101,
+            115
+         ]
+      ],
+      "name" : "NARROWING AND JOINING"
+   },
+   {
+      "doc_lines" : [
+         [
+            116,
+            137
+         ]
+      ],
+      "name" : "KEYS THE MAP DOES NOT KNOW"
+   },
+   {
+      "doc_lines" : [
+         [
+            138,
+            158
+         ]
+      ],
+      "name" : "INSERTING LINKED ROWS"
+   },
+   {
+      "doc_lines" : [
+         [
+            159,
+            174
+         ]
+      ],
+      "name" : "WITHOUT ROW OBJECTS"
+   },
+   {
+      "doc_lines" : [
+         [
+            175,
+            199
+         ]
+      ],
+      "name" : "FROM AGGREGATE AND JOIN ROWS"
+   },
+   {
+      "doc_lines" : [
+         [
+            205,
+            209
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            210,
+            217
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            218,
+            225
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            226,
+            235
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

@@ -1,0 +1,12 @@
+{
+   "anchors" : [
+      {
+         "blob" : "54b19dc961024c74e10ab6903fae081496a64ce0",
+         "path" : "t/acceptance/InsertFK.t"
+      }
+   ],
+   "detail" : "The test first expected the link field in the returned row data; MySQL gives only the primary key there. The test now reads the row back. Behavior inherited from insert, unchanged.",
+   "kind" : "self-review",
+   "sentence" : "insert_fk with data => 1 on MySQL returns only the key, as insert does without RETURNING.",
+   "time" : 1795831322
+}

@@ -1,0 +1,16 @@
+{
+   "anchor" : {
+      "blob" : "bfba5dd7711415db90bb46c144f4528cb899a6f6",
+      "lines" : [
+         [
+            994,
+            994
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Why is this empty =head2 section here?",
+   "kind" : "comment",
+   "time" : 1795844449
+}

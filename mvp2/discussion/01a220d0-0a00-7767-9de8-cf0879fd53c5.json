@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done in 6f2239e3: PUBLIC METHODS now opens by saying a row has every method of DBIx::QuickORM::Role::Row, which documents them, lists them all by name, and says this class adds one, fast_bless. I listed rather than copied the docs, so there is one place to keep them current.",
+   "parent" : "01a220c7-9cd6-73e0-a3ae-be52408b054b",
+   "time" : 1795846834
+}

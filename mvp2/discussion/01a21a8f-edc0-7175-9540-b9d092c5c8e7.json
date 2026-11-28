@@ -1,0 +1,6 @@
+{
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Even if we do call it in other places, new() can just accept caller => [...],  do my $caller = delete $self->{caller} //= [caller]; allowing it as a construction arg, but not keeping it as object state.",
+   "parent" : "01a21a8d-b617-7e16-b60b-b01904e74f80",
+   "time" : 1795741969
+}

@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done in 6f2239e3: INSERTING MANY ROWS now says, before the return value, that in void context insert_many only inserts. It builds no rows, returns nothing, and sends no RETURNING, so it works on every database without a full key. There is an example. The one-line void example under JUST THE COUNT moved up here, so it is not shown twice.",
+   "parent" : "01a220b6-9643-7c6c-9c27-b8a8eeae1083",
+   "time" : 1795846834
+}

@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done in eee8ea5e, from Codex and Gemini drafts. The PostgreSQL item is now two short paragraphs: the json caveat (no = operator, so compare-and-swap fails on a json column, unlike jsonb), then the PgBouncer advice (the ORM reuses prepared statements, so turn off server-side prepares behind a transaction-mode pooler, with where to set it). The other items are full sentences now. No facts changed.",
+   "parent" : "01a220be-2e64-7278-9d80-b35d086e0e96",
+   "time" : 1795846834
+}

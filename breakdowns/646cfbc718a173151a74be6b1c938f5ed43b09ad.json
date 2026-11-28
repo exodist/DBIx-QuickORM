@@ -1,0 +1,128 @@
+[
+   {
+      "doc_lines" : [
+         [
+            7,
+            14
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            15,
+            22
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            23,
+            44
+         ]
+      ],
+      "name" : "SCHEMA"
+   },
+   {
+      "doc_lines" : [
+         [
+            45,
+            92
+         ]
+      ],
+      "name" : "ONE TABLE"
+   },
+   {
+      "doc_lines" : [
+         [
+            93,
+            118
+         ]
+      ],
+      "name" : "EVERY TABLE"
+   },
+   {
+      "doc_lines" : [
+         [
+            119,
+            178
+         ]
+      ],
+      "name" : "A CLASS PER TABLE, BY NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            179,
+            213
+         ]
+      ],
+      "name" : "HASHREFS"
+   },
+   {
+      "doc_lines" : [
+         [
+            214,
+            238
+         ]
+      ],
+      "name" : "ROWS NOT IN THE DATABASE"
+   },
+   {
+      "doc_lines" : [
+         [
+            239,
+            287
+         ]
+      ],
+      "name" : "THE ROLE"
+   },
+   {
+      "doc_lines" : [
+         [
+            288,
+            323
+         ]
+      ],
+      "name" : "WHICH CLASS"
+   },
+   {
+      "doc_lines" : [
+         [
+            329,
+            333
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            334,
+            341
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            342,
+            349
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            350,
+            359
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

@@ -1,0 +1,16 @@
+{
+   "anchor" : {
+      "blob" : "06a5be4c24077e61fcb8233ffbcf7ee7da4765bf",
+      "lines" : [
+         [
+            20,
+            20
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM/Manual/DBIC.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Instead of referencing the schema in the other file, duplicate it in this document in a =head SCHEMA section. This duplication is ok so that we do not need to refer to another doc to understand this one. Do this for all manuals that reference the Quickstart schema. It is also OK if the schemas drift betwen manual pages as needed for representing concepts, they do not need ot be kept in sync.",
+   "kind" : "comment",
+   "time" : 1795828641
+}

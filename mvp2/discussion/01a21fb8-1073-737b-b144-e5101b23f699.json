@@ -1,0 +1,11 @@
+{
+   "anchor" : {
+      "blob" : "1bfd0ca428ff765d11ad9f2c2b7418117b415a7b",
+      "block" : "ITERATING",
+      "path" : "lib/DBIx/QuickORM/Manual/Quickstart.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Add link to iterator class at end",
+   "kind" : "comment",
+   "time" : 1795828486
+}

@@ -1,0 +1,72 @@
+[
+   {
+      "first_line" : "sub row_data { $_[0]->{data} }",
+      "lines" : [
+         [
+            13,
+            13
+         ]
+      ],
+      "name" : "row_data"
+   },
+   {
+      "first_line" : "sub dbh { DBI->connect('dbi:SQLite::memory:', '', '', {RaiseError => 1, @_}) }",
+      "lines" : [
+         [
+            16,
+            16
+         ]
+      ],
+      "name" : "dbh"
+   },
+   {
+      "first_line" : "subtest handle_checks => sub {",
+      "lines" : [
+         [
+            18,
+            36
+         ]
+      ],
+      "name" : "handle_checks"
+   },
+   {
+      "first_line" : "subtest scan => sub {",
+      "lines" : [
+         [
+            38,
+            47
+         ]
+      ],
+      "name" : "scan"
+   },
+   {
+      "first_line" : "subtest lookup => sub {",
+      "lines" : [
+         [
+            49,
+            66
+         ]
+      ],
+      "name" : "lookup"
+   },
+   {
+      "first_line" : "subtest no_namespace => sub {",
+      "lines" : [
+         [
+            68,
+            71
+         ]
+      ],
+      "name" : "no_namespace"
+   },
+   {
+      "first_line" : "subtest release_in_child => sub {",
+      "lines" : [
+         [
+            73,
+            89
+         ]
+      ],
+      "name" : "release_in_child"
+   }
+]

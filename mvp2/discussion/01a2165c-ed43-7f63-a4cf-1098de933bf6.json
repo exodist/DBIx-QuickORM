@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done in 8026e779: a statement that fails while a transaction is open marks it failed; every later statement but a rollback croaks, and committing it rolls back and croaks. Rolling back a savepoint clears the mark, so a nested txn recovers. Same on every backend; tested on all of them.",
+   "parent" : "01a2162c-1dc3-7198-a841-fac4c9663517",
+   "time" : 1795671518
+}

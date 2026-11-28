@@ -1,0 +1,146 @@
+[
+   {
+      "doc_lines" : [
+         [
+            7,
+            14
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            15,
+            58
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            59,
+            79
+         ]
+      ],
+      "name" : "ASKING THE DIALECT"
+   },
+   {
+      "doc_lines" : [
+         [
+            80,
+            135
+         ]
+      ],
+      "name" : "RETURNING"
+   },
+   {
+      "doc_lines" : [
+         [
+            136,
+            167
+         ]
+      ],
+      "name" : "TRANSACTIONS"
+   },
+   {
+      "doc_lines" : [
+         [
+            168,
+            189
+         ]
+      ],
+      "name" : "BACKGROUND QUERIES AND FORKING"
+   },
+   {
+      "doc_lines" : [
+         [
+            190,
+            236
+         ]
+      ],
+      "name" : "TIME ZONES"
+   },
+   {
+      "doc_lines" : [
+         [
+            237,
+            268
+         ]
+      ],
+      "name" : "JSON"
+   },
+   {
+      "doc_lines" : [
+         [
+            269,
+            291
+         ]
+      ],
+      "name" : "ERRORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            292,
+            305
+         ]
+      ],
+      "name" : "SQL YOU WRITE"
+   },
+   {
+      "doc_lines" : [
+         [
+            306,
+            311
+         ]
+      ],
+      "name" : "BULK INSERTS"
+   },
+   {
+      "doc_lines" : [
+         [
+            312,
+            318
+         ]
+      ],
+      "name" : "DUCKDB"
+   },
+   {
+      "doc_lines" : [
+         [
+            324,
+            328
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            329,
+            336
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            337,
+            344
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            345,
+            354
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

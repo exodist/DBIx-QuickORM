@@ -1,0 +1,42 @@
+[
+   {
+      "first_line" : "subtest source => sub {",
+      "lines" : [
+         [
+            21,
+            38
+         ]
+      ],
+      "name" : "source"
+   },
+   {
+      "first_line" : "subtest select_fields => sub {",
+      "lines" : [
+         [
+            40,
+            49
+         ]
+      ],
+      "name" : "select_fields"
+   },
+   {
+      "first_line" : "subtest croaks => sub {",
+      "lines" : [
+         [
+            51,
+            58
+         ]
+      ],
+      "name" : "croaks"
+   },
+   {
+      "first_line" : "subtest results => sub {",
+      "lines" : [
+         [
+            60,
+            84
+         ]
+      ],
+      "name" : "results"
+   }
+]

@@ -1,0 +1,122 @@
+[
+   {
+      "first_line" : "## 1. MVP scope",
+      "lines" : [
+         [
+            16,
+            35
+         ]
+      ],
+      "name" : "1. MVP scope"
+   },
+   {
+      "first_line" : "## 2. Toolchain and dependencies",
+      "lines" : [
+         [
+            37,
+            65
+         ]
+      ],
+      "name" : "2. Toolchain and dependencies"
+   },
+   {
+      "first_line" : "## 3. Modules",
+      "lines" : [
+         [
+            67,
+            92
+         ]
+      ],
+      "name" : "3. Modules"
+   },
+   {
+      "first_line" : "## 4. Construction and connection",
+      "lines" : [
+         [
+            94,
+            181
+         ]
+      ],
+      "name" : "4. Construction and connection"
+   },
+   {
+      "first_line" : "## 5. The map",
+      "lines" : [
+         [
+            183,
+            232
+         ]
+      ],
+      "name" : "5. The map"
+   },
+   {
+      "first_line" : "## 6. Handles",
+      "lines" : [
+         [
+            234,
+            313
+         ]
+      ],
+      "name" : "6. Handles"
+   },
+   {
+      "first_line" : "## 7. Rows",
+      "lines" : [
+         [
+            315,
+            400
+         ]
+      ],
+      "name" : "7. Rows"
+   },
+   {
+      "first_line" : "## 8. Transactions",
+      "lines" : [
+         [
+            402,
+            505
+         ]
+      ],
+      "name" : "8. Transactions"
+   },
+   {
+      "first_line" : "## 9. Types",
+      "lines" : [
+         [
+            507,
+            529
+         ]
+      ],
+      "name" : "9. Types"
+   },
+   {
+      "first_line" : "## 10. Row identity",
+      "lines" : [
+         [
+            531,
+            574
+         ]
+      ],
+      "name" : "10. Row identity"
+   },
+   {
+      "first_line" : "## 11. Async, aside, and forked: design constraints",
+      "lines" : [
+         [
+            576,
+            593
+         ]
+      ],
+      "name" : "11. Async, aside, and forked: design constraints"
+   },
+   {
+      "first_line" : "## 12. Testing",
+      "lines" : [
+         [
+            595,
+            613
+         ]
+      ],
+      "name" : "12. Testing"
+   }
+]

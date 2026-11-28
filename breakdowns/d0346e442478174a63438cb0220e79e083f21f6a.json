@@ -1,0 +1,157 @@
+[
+   {
+      "doc_lines" : [
+         [
+            15,
+            22
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            23,
+            59
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            60,
+            91
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            92,
+            117
+         ]
+      ],
+      "name" : "ATTRIBUTES"
+   },
+   {
+      "doc_lines" : [
+         [
+            118,
+            121
+         ],
+         [
+            132,
+            132
+         ],
+         [
+            138,
+            145
+         ],
+         [
+            150,
+            153
+         ],
+         [
+            157,
+            160
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            122,
+            131
+         ]
+      ],
+      "first_line" : "sub commit   { $_[0]->{+CONNECTION}->commit_txn($_[0]) }",
+      "lines" : [
+         [
+            147,
+            147
+         ]
+      ],
+      "name" : "commit"
+   },
+   {
+      "doc_lines" : [
+         [
+            133,
+            137
+         ]
+      ],
+      "first_line" : "sub rollback { $_[0]->{+CONNECTION}->rollback_txn($_[0]) }",
+      "lines" : [
+         [
+            148,
+            148
+         ]
+      ],
+      "name" : "rollback"
+   },
+   {
+      "doc_lines" : [
+         [
+            154,
+            156
+         ]
+      ],
+      "first_line" : "sub opened_at { \"$_[0]->{+CALLER}->[1] line $_[0]->{+CALLER}->[2]\" }",
+      "lines" : [
+         [
+            162,
+            162
+         ]
+      ],
+      "name" : "opened_at"
+   },
+   {
+      "first_line" : "sub DESTROY {",
+      "lines" : [
+         [
+            164,
+            182
+         ]
+      ],
+      "name" : "DESTROY"
+   },
+   {
+      "doc_lines" : [
+         [
+            188,
+            192
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            193,
+            200
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            201,
+            208
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            209,
+            218
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

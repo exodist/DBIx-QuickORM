@@ -1,0 +1,32 @@
+[
+   {
+      "first_line" : "sub label { my $self = shift; $self->table . ' #' . $self->field('id') }",
+      "lines" : [
+         [
+            37,
+            49
+         ]
+      ],
+      "name" : "My::App::Row->label"
+   },
+   {
+      "first_line" : "sub name { $_[0]->field('name') }",
+      "lines" : [
+         [
+            57,
+            57
+         ]
+      ],
+      "name" : "My::App::Users->name"
+   },
+   {
+      "first_line" : "sub type { $_[0]->field('type') }",
+      "lines" : [
+         [
+            79,
+            79
+         ]
+      ],
+      "name" : "My::App::Events->type"
+   }
+]

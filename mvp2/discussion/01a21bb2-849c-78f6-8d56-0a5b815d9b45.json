@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done in ad708df3 as you described: new takes caller => [...], deleted before init and not kept on the object.",
+   "parent" : "01a21a8f-edc0-7175-9540-b9d092c5c8e7",
+   "time" : 1795761013
+}

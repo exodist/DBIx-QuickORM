@@ -1,0 +1,52 @@
+[
+   {
+      "first_line" : "sub default_targets {",
+      "lines" : [
+         [
+            76,
+            78
+         ]
+      ],
+      "name" : "default_targets"
+   },
+   {
+      "first_line" : "sub wanted_file {",
+      "lines" : [
+         [
+            80,
+            87
+         ]
+      ],
+      "name" : "wanted_file"
+   },
+   {
+      "first_line" : "sub is_skipped_path {",
+      "lines" : [
+         [
+            89,
+            94
+         ]
+      ],
+      "name" : "is_skipped_path"
+   },
+   {
+      "first_line" : "sub is_exempt_file {",
+      "lines" : [
+         [
+            99,
+            108
+         ]
+      ],
+      "name" : "is_exempt_file"
+   },
+   {
+      "first_line" : "sub scan_file {",
+      "lines" : [
+         [
+            110,
+            130
+         ]
+      ],
+      "name" : "scan_file"
+   }
+]

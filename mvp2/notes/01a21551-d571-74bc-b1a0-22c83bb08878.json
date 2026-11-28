@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "9aa5f65f40fdcac76b8203fca2b694099bffd80c",
+         "lines" : [
+            [
+               210,
+               219
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Type/UUID.pm"
+      }
+   ],
+   "detail" : "The 2026-11-23 ruling (RULINGS.md ~line 597) names the forms canonical_key_value unifies: lowercase, upper case, and 16 bytes. The 32-hex form goes beyond it. is_inflated (line 85) is false for 32 hex, so _deflate_value sends it as given, and deflate would croak on it for a binary field anyway. Verified on SQLite with \"uuid CHAR(36) PRIMARY KEY\": after inserting 0190a6e8-1d2c-7c3b-9f00-123456789abc, find(t => \"0190a6e81d2c7c3b9f00123456789abc\") returns the held row, while the same call with cache => 0 returns nothing. On a binary column, inserting that form stores 32 ASCII bytes, which inflate then misreads (see the inflate flag). Check: either drop the length-32 branch, or have is_inflated/deflate convert 32 hex to the hyphenated form (or bytes) so the database sees what the cache keys.",
+   "kind" : "note",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Resolved in 4d031e8b: 32-hex-digit UUIDs are no longer a key form, so cache and database agree.",
+      "time" : 1795669680
+   },
+   "sentence" : "canonical_key_value treats 32 hex digits as a UUID key form, but nothing converts that form for the database, so whether find succeeds depends on the cache.",
+   "time" : 1795654014
+}

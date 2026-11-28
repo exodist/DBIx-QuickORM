@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done in eee8ea5e: one SQL block. I did the same for Values, which had the same unexplained second block. ForeignKeys, DBIC, and Quickstart keep their audit_log note, since it says why that table is different.",
+   "parent" : "01a220c0-46af-7e6a-9e7e-86e5d5a11908",
+   "time" : 1795846834
+}

@@ -1,0 +1,155 @@
+[
+   {
+      "doc_lines" : [
+         [
+            7,
+            14
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            15,
+            56
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            57,
+            78
+         ]
+      ],
+      "name" : "SCHEMA"
+   },
+   {
+      "doc_lines" : [
+         [
+            79,
+            100
+         ]
+      ],
+      "name" : "ASKING THE DIALECT"
+   },
+   {
+      "doc_lines" : [
+         [
+            101,
+            156
+         ]
+      ],
+      "name" : "RETURNING"
+   },
+   {
+      "doc_lines" : [
+         [
+            157,
+            188
+         ]
+      ],
+      "name" : "TRANSACTIONS"
+   },
+   {
+      "doc_lines" : [
+         [
+            189,
+            210
+         ]
+      ],
+      "name" : "BACKGROUND QUERIES AND FORKING"
+   },
+   {
+      "doc_lines" : [
+         [
+            211,
+            257
+         ]
+      ],
+      "name" : "TIME ZONES"
+   },
+   {
+      "doc_lines" : [
+         [
+            258,
+            289
+         ]
+      ],
+      "name" : "JSON"
+   },
+   {
+      "doc_lines" : [
+         [
+            290,
+            312
+         ]
+      ],
+      "name" : "ERRORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            313,
+            330
+         ]
+      ],
+      "name" : "SQL YOU WRITE"
+   },
+   {
+      "doc_lines" : [
+         [
+            331,
+            336
+         ]
+      ],
+      "name" : "BULK INSERTS"
+   },
+   {
+      "doc_lines" : [
+         [
+            337,
+            343
+         ]
+      ],
+      "name" : "DUCKDB"
+   },
+   {
+      "doc_lines" : [
+         [
+            349,
+            353
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            354,
+            361
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            362,
+            369
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            370,
+            379
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

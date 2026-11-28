@@ -1,0 +1,415 @@
+[
+   {
+      "doc_lines" : [
+         [
+            9,
+            16
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            17,
+            22
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            23,
+            26
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            27,
+            30
+         ],
+         [
+            34,
+            34
+         ],
+         [
+            38,
+            38
+         ],
+         [
+            42,
+            42
+         ],
+         [
+            46,
+            46
+         ],
+         [
+            54,
+            54
+         ],
+         [
+            65,
+            68
+         ],
+         [
+            79,
+            82
+         ],
+         [
+            86,
+            89
+         ],
+         [
+            96,
+            99
+         ],
+         [
+            108,
+            111
+         ],
+         [
+            120,
+            123
+         ],
+         [
+            129,
+            132
+         ],
+         [
+            145,
+            148
+         ],
+         [
+            173,
+            176
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            35,
+            37
+         ]
+      ],
+      "first_line" : "sub supports_isolation  { 1 }",
+      "lines" : [
+         [
+            70,
+            70
+         ]
+      ],
+      "name" : "supports_isolation"
+   },
+   {
+      "doc_lines" : [
+         [
+            39,
+            41
+         ]
+      ],
+      "first_line" : "sub begin_sql           { $_[1] ? (\"BEGIN ISOLATION LEVEL $_[1]\") : ('BEGIN') }",
+      "lines" : [
+         [
+            71,
+            71
+         ]
+      ],
+      "name" : "begin_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            31,
+            33
+         ]
+      ],
+      "first_line" : "sub bind_limit          { 65535 }",
+      "lines" : [
+         [
+            72,
+            72
+         ]
+      ],
+      "name" : "bind_limit"
+   },
+   {
+      "doc_lines" : [
+         [
+            43,
+            45
+         ]
+      ],
+      "first_line" : "sub supports_async      { 1 }",
+      "lines" : [
+         [
+            73,
+            73
+         ]
+      ],
+      "name" : "supports_async"
+   },
+   {
+      "doc_lines" : [
+         [
+            47,
+            53
+         ]
+      ],
+      "first_line" : "sub async_prepare_attrs { {pg_async => DBD::Pg::PG_ASYNC()} }",
+      "lines" : [
+         [
+            74,
+            74
+         ]
+      ],
+      "name" : "async_prepare_attrs"
+   },
+   {
+      "doc_lines" : [
+         [
+            55,
+            64
+         ]
+      ],
+      "first_line" : "sub async_ready         { $_[1]->pg_ready }",
+      "lines" : [
+         [
+            75,
+            75
+         ]
+      ],
+      "name" : "async_ready"
+   },
+   {
+      "doc_lines" : [
+         [
+            57,
+            64
+         ]
+      ],
+      "first_line" : "sub async_result        { $_[1]->pg_result }",
+      "lines" : [
+         [
+            76,
+            76
+         ]
+      ],
+      "name" : "async_result"
+   },
+   {
+      "doc_lines" : [
+         [
+            59,
+            64
+         ]
+      ],
+      "first_line" : "sub cancel_async        { $_[1]->pg_cancel }",
+      "lines" : [
+         [
+            77,
+            77
+         ]
+      ],
+      "name" : "cancel_async"
+   },
+   {
+      "doc_lines" : [
+         [
+            83,
+            85
+         ]
+      ],
+      "first_line" : "sub binary_bind_attrs {",
+      "lines" : [
+         [
+            91,
+            94
+         ]
+      ],
+      "name" : "binary_bind_attrs"
+   },
+   {
+      "doc_lines" : [
+         [
+            100,
+            107
+         ]
+      ],
+      "first_line" : "sub release_inherited {",
+      "lines" : [
+         [
+            113,
+            118
+         ]
+      ],
+      "name" : "release_inherited"
+   },
+   {
+      "doc_lines" : [
+         [
+            124,
+            128
+         ]
+      ],
+      "first_line" : "sub init_session {",
+      "lines" : [
+         [
+            134,
+            143
+         ]
+      ],
+      "name" : "init_session"
+   },
+   {
+      "doc_lines" : [
+         [
+            149,
+            172
+         ]
+      ],
+      "first_line" : "sub tables_sql {",
+      "lines" : [
+         [
+            182,
+            189
+         ]
+      ],
+      "name" : "tables_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            151,
+            172
+         ]
+      ],
+      "first_line" : "sub fields_sql {",
+      "lines" : [
+         [
+            192,
+            212
+         ]
+      ],
+      "name" : "fields_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            153,
+            172
+         ]
+      ],
+      "first_line" : "sub pk_sql {",
+      "lines" : [
+         [
+            214,
+            225
+         ]
+      ],
+      "name" : "pk_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            155,
+            172
+         ]
+      ],
+      "first_line" : "sub unique_sql {",
+      "lines" : [
+         [
+            228,
+            244
+         ]
+      ],
+      "name" : "unique_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            157,
+            172
+         ]
+      ],
+      "first_line" : "sub fk_sql {",
+      "lines" : [
+         [
+            246,
+            259
+         ]
+      ],
+      "name" : "fk_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            261,
+            264
+         ],
+         [
+            268,
+            271
+         ]
+      ],
+      "name" : "PRIVATE METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            265,
+            267
+         ]
+      ],
+      "first_line" : "sub _server_version { $_[1]->{pg_server_version} }",
+      "lines" : [
+         [
+            273,
+            273
+         ]
+      ],
+      "name" : "_server_version"
+   },
+   {
+      "doc_lines" : [
+         [
+            279,
+            283
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            284,
+            291
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            292,
+            299
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            300,
+            309
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

@@ -1,0 +1,62 @@
+[
+   {
+      "first_line" : "sub matches { my ($class, $name, $field, $dialect) = @_; $name eq 'email' }",
+      "lines" : [
+         [
+            21,
+            21
+         ]
+      ],
+      "name" : "My::Type::Email->matches"
+   },
+   {
+      "first_line" : "sub inflate { my ($class, $raw,   $field, $conn) = @_; $raw }",
+      "lines" : [
+         [
+            23,
+            23
+         ]
+      ],
+      "name" : "My::Type::Email->inflate"
+   },
+   {
+      "first_line" : "sub deflate { my ($class, $value, $field, $conn) = @_; lc $value }",
+      "lines" : [
+         [
+            24,
+            24
+         ]
+      ],
+      "name" : "My::Type::Email->deflate"
+   },
+   {
+      "first_line" : "sub canonical_key_value { my ($class, $value, $field, $conn) = @_; lc $value }",
+      "lines" : [
+         [
+            27,
+            27
+         ]
+      ],
+      "name" : "My::Type::Email->canonical_key_value"
+   },
+   {
+      "first_line" : "sub is_inflated                     { 1 }    # deflate every plain value sent",
+      "lines" : [
+         [
+            29,
+            29
+         ]
+      ],
+      "name" : "My::Type::Email->is_inflated"
+   },
+   {
+      "first_line" : "sub inflated_is_immutable_for_cache { 1 }    # plain strings: nothing to copy",
+      "lines" : [
+         [
+            30,
+            30
+         ]
+      ],
+      "name" : "My::Type::Email->inflated_is_immutable_for_cache"
+   }
+]

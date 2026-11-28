@@ -1,0 +1,30 @@
+[
+   {
+      "doc_lines" : [
+         [
+            5,
+            12
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            13,
+            18
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "first_line" : "sub deflate { uc ${$_[1]} }",
+      "lines" : [
+         [
+            20,
+            20
+         ]
+      ],
+      "name" : "deflate"
+   }
+]

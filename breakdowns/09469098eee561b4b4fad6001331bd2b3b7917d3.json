@@ -1,0 +1,101 @@
+[
+   {
+      "doc_lines" : [
+         [
+            7,
+            14
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            15,
+            20
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            21,
+            42
+         ]
+      ],
+      "name" : "SCHEMA"
+   },
+   {
+      "doc_lines" : [
+         [
+            43,
+            71
+         ]
+      ],
+      "name" : "INSERTING MANY ROWS"
+   },
+   {
+      "doc_lines" : [
+         [
+            72,
+            83
+         ]
+      ],
+      "name" : "JUST THE COUNT"
+   },
+   {
+      "doc_lines" : [
+         [
+            84,
+            108
+         ]
+      ],
+      "name" : "ALL OR NOTHING"
+   },
+   {
+      "doc_lines" : [
+         [
+            109,
+            140
+         ]
+      ],
+      "name" : "WITHOUT RETURNING (MySQL)"
+   },
+   {
+      "doc_lines" : [
+         [
+            146,
+            150
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            151,
+            158
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            159,
+            166
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            167,
+            176
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

@@ -1,0 +1,112 @@
+[
+   {
+      "doc_lines" : [
+         [
+            16,
+            23
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            24,
+            29
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            30,
+            35
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            36,
+            56
+         ]
+      ],
+      "name" : "ATTRIBUTES"
+   },
+   {
+      "doc_lines" : [
+         [
+            57,
+            154
+         ]
+      ],
+      "name" : "USING ROWS"
+   },
+   {
+      "doc_lines" : [
+         [
+            155,
+            158
+         ],
+         [
+            168,
+            171
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            159,
+            167
+         ]
+      ],
+      "first_line" : "sub fast_bless {",
+      "lines" : [
+         [
+            173,
+            181
+         ]
+      ],
+      "name" : "fast_bless"
+   },
+   {
+      "doc_lines" : [
+         [
+            187,
+            191
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            192,
+            199
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            200,
+            207
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            208,
+            217
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

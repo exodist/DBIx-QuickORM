@@ -1,0 +1,11 @@
+{
+   "anchor" : {
+      "blob" : "a1a1557d36e2795d19f60eac96b8aa7a94035c71",
+      "block" : "SCHEMA",
+      "path" : "lib/DBIx/QuickORM/Manual/Keys.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "\"and these tables\" does not need to be a new section since there is no extra context about them. There were some other docs with a third secgtion, but it had useful distinction like \"no fk defined, but it works\" or similar. This has no such reason so no real need to list the second group of tables seperately.",
+   "kind" : "comment",
+   "time" : 1795845801
+}

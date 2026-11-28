@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "53ccfa08f366c91beab278486d78364ca302e28d",
+         "lines" : [
+            [
+               1810,
+               1810
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      }
+   ],
+   "detail" : "The walk said the ORM form takes a hashref unchecked. Row state is kept on the data hash itself, so one check covers both forms for free (vivify returns row data when there is no row class). No query is made; RULINGS was worded to match.",
+   "kind" : "deviation",
+   "sentence" : "The not-in-database check reads the row state of hashrefs too, not only row objects.",
+   "time" : 1795831322
+}

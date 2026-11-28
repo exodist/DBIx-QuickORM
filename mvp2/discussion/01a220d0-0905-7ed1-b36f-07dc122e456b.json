@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done in eee8ea5e, from Codex and Gemini drafts (they agreed closely). It now reads: you can define your ORM in a Perl package, the orm and table blocks collect the arguments you would otherwise pass to new, and a row block sets a row class's parent or applies a role. A second paragraph says the ORM reads the columns from the database, so a table needs its own class only to adjust the scan or give its rows methods.",
+   "parent" : "01a220ba-217f-710a-963e-fb51bb62aa04",
+   "time" : 1795846834
+}

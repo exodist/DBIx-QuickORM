@@ -1,0 +1,175 @@
+[
+   {
+      "doc_lines" : [
+         [
+            13,
+            20
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            21,
+            33
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            34,
+            49
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            50,
+            53
+         ],
+         [
+            97,
+            100
+         ],
+         [
+            133,
+            134
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            54,
+            96
+         ]
+      ],
+      "first_line" : "sub new {",
+      "lines" : [
+         [
+            113,
+            131
+         ]
+      ],
+      "name" : "new"
+   },
+   {
+      "doc_lines" : [
+         [
+            135,
+            138
+         ],
+         [
+            142,
+            145
+         ],
+         [
+            167,
+            170
+         ],
+         [
+            175,
+            178
+         ],
+         [
+            207,
+            210
+         ],
+         [
+            218,
+            221
+         ]
+      ],
+      "name" : "PRIVATE METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            139,
+            141
+         ]
+      ],
+      "first_line" : "sub _table_args {",
+      "lines" : [
+         [
+            147,
+            165
+         ]
+      ],
+      "name" : "_table_args"
+   },
+   {
+      "doc_lines" : [
+         [
+            171,
+            174
+         ]
+      ],
+      "first_line" : "sub _table_classes {",
+      "lines" : [
+         [
+            180,
+            205
+         ]
+      ],
+      "name" : "_table_classes"
+   },
+   {
+      "doc_lines" : [
+         [
+            211,
+            217
+         ]
+      ],
+      "first_line" : "sub _merge {",
+      "lines" : [
+         [
+            223,
+            252
+         ]
+      ],
+      "name" : "_merge"
+   },
+   {
+      "doc_lines" : [
+         [
+            258,
+            262
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            263,
+            270
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            271,
+            278
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            279,
+            288
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

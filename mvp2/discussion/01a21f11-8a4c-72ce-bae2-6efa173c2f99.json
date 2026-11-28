@@ -1,0 +1,11 @@
+{
+   "anchor" : {
+      "blob" : "d31132c552fb746b4735f7bc44b3638a100192c1",
+      "block" : "DESCRIPTION",
+      "path" : "lib/DBIx/QuickORM/Manual.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "This description is garbage. Try something like \"This is the documentation hub, several subsystems or capabilities of the ORM are deserving of their own manual page as putting it together from individual module docs would be tedius. There is also a quickstart guide for anyone who wants the quickest possible introduction to using the ORM and many of its advanced features, all building off a simple initial example.",
+   "kind" : "comment",
+   "time" : 1795817572
+}

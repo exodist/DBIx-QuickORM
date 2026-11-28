@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done in 76777677: the paragraph now follows your wording (fixing scan mistakes, omitting fields by default, field types for inflation, foreign keys the database does not mark), pointing to new under Constructor and to the DSL. A link straight to new does not resolve, since it is an item rather than a heading.",
+   "parent" : "01a218e2-e5ed-7c8e-a55f-dbbbc4741f52",
+   "time" : 1795748488
+}

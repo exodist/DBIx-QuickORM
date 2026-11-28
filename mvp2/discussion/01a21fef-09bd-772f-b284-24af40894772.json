@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "count => 1 asked for the number of rows inserted instead of the rows. The example didn't need it, so 1cb45f22 removes it. The call now runs in void context, commented 'void context: nothing read back', which is how populate is usually called. The text says insert_many returns an arrayref of rows otherwise, or the count with count => 1.",
+   "parent" : "01a21fc3-29ce-763e-b21c-d6de10cdf6ae",
+   "time" : 1795832089
+}

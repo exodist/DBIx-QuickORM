@@ -1,0 +1,52 @@
+[
+   {
+      "first_line" : "sub agg_row {",
+      "lines" : [
+         [
+            19,
+            22
+         ]
+      ],
+      "name" : "agg_row"
+   },
+   {
+      "first_line" : "subtest construction => sub {",
+      "lines" : [
+         [
+            24,
+            34
+         ]
+      ],
+      "name" : "construction"
+   },
+   {
+      "first_line" : "subtest fields => sub {",
+      "lines" : [
+         [
+            36,
+            54
+         ]
+      ],
+      "name" : "fields"
+   },
+   {
+      "first_line" : "subtest follow_fk => sub {",
+      "lines" : [
+         [
+            56,
+            89
+         ]
+      ],
+      "name" : "follow_fk"
+   },
+   {
+      "first_line" : "subtest no_pk => sub {",
+      "lines" : [
+         [
+            91,
+            95
+         ]
+      ],
+      "name" : "no_pk"
+   }
+]

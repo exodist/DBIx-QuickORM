@@ -1,0 +1,16 @@
+{
+   "anchor" : {
+      "blob" : "25ca456e996b8c23d0c4f6e3d14527ed9bc98632",
+      "lines" : [
+         [
+            300,
+            300
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Can't this logic just be put in new()? The extra call to new_from seems to add no value, unless we call new_from in other places?",
+   "kind" : "comment",
+   "time" : 1795741824
+}

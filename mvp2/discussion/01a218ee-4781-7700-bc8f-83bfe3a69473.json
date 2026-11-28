@@ -1,0 +1,16 @@
+{
+   "anchor" : {
+      "blob" : "25ca456e996b8c23d0c4f6e3d14527ed9bc98632",
+      "lines" : [
+         [
+            979,
+            979
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Show $row->follow_fk(...) example as well for equivalent form",
+   "kind" : "comment",
+   "time" : 1795714598
+}

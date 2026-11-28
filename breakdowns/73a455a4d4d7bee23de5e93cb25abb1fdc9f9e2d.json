@@ -1,0 +1,40 @@
+[
+   {
+      "doc_lines" : [
+         [
+            5,
+            12
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            13,
+            17
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "first_line" : "sub base_types          { qw/integer int varchar/ }",
+      "lines" : [
+         [
+            19,
+            19
+         ]
+      ],
+      "name" : "base_types"
+   },
+   {
+      "first_line" : "sub canonical_key_value { $_[1] }",
+      "lines" : [
+         [
+            20,
+            20
+         ]
+      ],
+      "name" : "canonical_key_value"
+   }
+]

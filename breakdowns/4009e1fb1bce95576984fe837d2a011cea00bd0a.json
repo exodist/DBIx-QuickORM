@@ -1,0 +1,22 @@
+[
+   {
+      "first_line" : "## Declarations",
+      "lines" : [
+         [
+            10,
+            66
+         ]
+      ],
+      "name" : "Declarations"
+   },
+   {
+      "first_line" : "## Overrides",
+      "lines" : [
+         [
+            68,
+            73
+         ]
+      ],
+      "name" : "Overrides"
+   }
+]

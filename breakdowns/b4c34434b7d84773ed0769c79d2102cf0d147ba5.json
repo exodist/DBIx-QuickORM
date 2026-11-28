@@ -1,0 +1,32 @@
+[
+   {
+      "first_line" : "sub lazy {",
+      "lines" : [
+         [
+            12,
+            15
+         ]
+      ],
+      "name" : "lazy"
+   },
+   {
+      "first_line" : "subtest string => sub {",
+      "lines" : [
+         [
+            36,
+            47
+         ]
+      ],
+      "name" : "string"
+   },
+   {
+      "first_line" : "subtest compare => sub {",
+      "lines" : [
+         [
+            49,
+            75
+         ]
+      ],
+      "name" : "compare"
+   }
+]

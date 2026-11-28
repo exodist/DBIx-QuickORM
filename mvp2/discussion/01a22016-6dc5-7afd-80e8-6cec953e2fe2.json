@@ -1,0 +1,16 @@
+{
+   "anchor" : {
+      "blob" : "dcffa441c00713cad199ec0fcd16189e849c0fda",
+      "lines" : [
+         [
+            105,
+            105
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM/Manual/Aggregates.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Can we make this easier, we know 'posts' and its spec from fields, can we allow `{posts => {'>' => 1}}` in PostgreSQL, except our code notices we are on postgresql and replaces 'posts' with `COUNT('*')` by reading the spec for posts from fields and turning it into its sql form?  It seems like we have everything we need to do it, we just do not because some databases do it for us.",
+   "kind" : "comment",
+   "time" : 1795834670
+}

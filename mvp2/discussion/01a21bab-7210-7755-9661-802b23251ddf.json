@@ -1,0 +1,16 @@
+{
+   "anchor" : {
+      "blob" : "3d22013f72f6472be9604e9b1acc197e5706401d",
+      "lines" : [
+         [
+            657,
+            657
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Is there also raw(val) to wrap a value as raw withot marking all raw? If not we should add it and mention it here, in quickstart and we need a manual page for inflation, deflation, marking raw, and other meta-value stuff",
+   "kind" : "comment",
+   "time" : 1795760550
+}

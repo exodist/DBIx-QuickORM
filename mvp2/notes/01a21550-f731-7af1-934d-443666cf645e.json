@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "6ed712e25282de3514c35e4cbc47d41c6d055909",
+         "lines" : [
+            [
+               1,
+               96
+            ]
+         ],
+         "path" : "Changes"
+      }
+   ],
+   "detail" : "The single {{$NEXT}} section mixes entries for behavior added and then reverted inside the unreleased rewrite: line 72 says insert_many returns rows \"with returning => 1\" while line 8 says the returning option is removed (no returning option exists in lib/); line 3 says \"new_iter is gone\" and line 5 that \"$h->next and $h->reset work again\", though neither existed in any release a user had. A CPAN user reading this sees a removed option advertised and changes against nothing. Check whether the section should be collapsed to describe the rewrite as built.",
+   "kind" : "note",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Resolved in fa1a4f5d: the first-release Changes entry is rewritten as user-facing notes.",
+      "time" : 1795669680
+   },
+   "sentence" : "The Changes entry for the first release of the rewrite reads as a development log and lists an option that no longer exists.",
+   "time" : 1795653957
+}

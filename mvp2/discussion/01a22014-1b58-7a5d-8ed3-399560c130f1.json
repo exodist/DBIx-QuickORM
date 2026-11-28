@@ -1,0 +1,16 @@
+{
+   "anchor" : {
+      "blob" : "dcffa441c00713cad199ec0fcd16189e849c0fda",
+      "lines" : [
+         [
+            93,
+            93
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM/Manual/Aggregates.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "this semicolon seperated statement is not natural in human language all the time, write this more naturally.",
+   "kind" : "comment",
+   "time" : 1795834518
+}

@@ -1,0 +1,11 @@
+{
+   "anchor" : {
+      "blob" : "3d22013f72f6472be9604e9b1acc197e5706401d",
+      "block" : "WHERE TO START",
+      "path" : "lib/DBIx/QuickORM.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Replace \"DBIx::QuickORM::Manual is the manual's index, listing the topic pages.\" With \"See DBIx::QuickORM::Manual for additional resources\"",
+   "kind" : "comment",
+   "time" : 1795759676
+}

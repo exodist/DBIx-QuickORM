@@ -1,0 +1,11 @@
+{
+   "anchor" : {
+      "blob" : "bd903c9532e56d91f3ba6a3b8059f918d2d8804b",
+      "block" : "ASIDE",
+      "path" : "lib/DBIx/QuickORM/Manual/Background.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "This could use some brief description like \"This is just like async, except it runs on a second connection. It cannot be used inside a transaction, though you can start it, then start and complete a transaction on the main connection, then read the results from the aside after the transaction is complete.",
+   "kind" : "comment",
+   "time" : 1795841949
+}

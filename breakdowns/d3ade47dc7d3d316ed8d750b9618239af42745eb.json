@@ -1,0 +1,128 @@
+[
+   {
+      "doc_lines" : [
+         [
+            7,
+            14
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            15,
+            25
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            26,
+            50
+         ]
+      ],
+      "name" : "SCHEMA"
+   },
+   {
+      "doc_lines" : [
+         [
+            51,
+            77
+         ]
+      ],
+      "name" : "DEFLATION"
+   },
+   {
+      "doc_lines" : [
+         [
+            78,
+            90
+         ]
+      ],
+      "name" : "INFLATION"
+   },
+   {
+      "doc_lines" : [
+         [
+            91,
+            132
+         ]
+      ],
+      "name" : "SQL"
+   },
+   {
+      "doc_lines" : [
+         [
+            133,
+            156
+         ]
+      ],
+      "name" : "RAW"
+   },
+   {
+      "doc_lines" : [
+         [
+            157,
+            179
+         ]
+      ],
+      "name" : "INFLATED"
+   },
+   {
+      "doc_lines" : [
+         [
+            180,
+            193
+         ]
+      ],
+      "name" : "BINARY"
+   },
+   {
+      "doc_lines" : [
+         [
+            194,
+            223
+         ]
+      ],
+      "name" : "WHICH ONE"
+   },
+   {
+      "doc_lines" : [
+         [
+            229,
+            233
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            234,
+            241
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            242,
+            249
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            250,
+            259
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

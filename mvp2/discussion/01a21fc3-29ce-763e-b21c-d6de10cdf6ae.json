@@ -1,0 +1,11 @@
+{
+   "anchor" : {
+      "blob" : "06a5be4c24077e61fcb8233ffbcf7ee7da4765bf",
+      "block" : "BULK WRITES",
+      "path" : "lib/DBIx/QuickORM/Manual/DBIC.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "what is 'count => 1' for here? it is not clear, do we need it? If so maybe add a comment explaining it?",
+   "kind" : "comment",
+   "time" : 1795829213
+}

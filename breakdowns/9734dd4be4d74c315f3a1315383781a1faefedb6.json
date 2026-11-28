@@ -1,0 +1,155 @@
+[
+   {
+      "doc_lines" : [
+         [
+            7,
+            14
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            15,
+            44
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            45,
+            80
+         ]
+      ],
+      "name" : "CONNECTING"
+   },
+   {
+      "doc_lines" : [
+         [
+            81,
+            139
+         ]
+      ],
+      "name" : "CREATE, READ, UPDATE, DELETE, FIND"
+   },
+   {
+      "doc_lines" : [
+         [
+            140,
+            170
+         ]
+      ],
+      "name" : "HANDLES"
+   },
+   {
+      "doc_lines" : [
+         [
+            171,
+            195
+         ]
+      ],
+      "name" : "ITERATING"
+   },
+   {
+      "doc_lines" : [
+         [
+            196,
+            234
+         ]
+      ],
+      "name" : "JOINS"
+   },
+   {
+      "doc_lines" : [
+         [
+            235,
+            255
+         ]
+      ],
+      "name" : "AGGREGATES"
+   },
+   {
+      "doc_lines" : [
+         [
+            256,
+            293
+         ]
+      ],
+      "name" : "TRANSACTIONS"
+   },
+   {
+      "doc_lines" : [
+         [
+            294,
+            320
+         ]
+      ],
+      "name" : "COMPARE-AND-SWAP"
+   },
+   {
+      "doc_lines" : [
+         [
+            321,
+            342
+         ]
+      ],
+      "name" : "ASYNC, ASIDE, AND FORKED QUERIES"
+   },
+   {
+      "doc_lines" : [
+         [
+            343,
+            402
+         ]
+      ],
+      "name" : "DEFINING THE ORM IN PACKAGES"
+   },
+   {
+      "doc_lines" : [
+         [
+            403,
+            418
+         ]
+      ],
+      "name" : "FORKING"
+   },
+   {
+      "doc_lines" : [
+         [
+            424,
+            428
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            429,
+            436
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            437,
+            444
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            445,
+            454
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

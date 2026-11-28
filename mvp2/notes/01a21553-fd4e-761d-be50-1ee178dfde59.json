@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "5d81fe1f4aff53648d8f048d9713547c1d953af3",
+         "lines" : [
+            [
+               1677,
+               1682
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "InnoDB rolls back the entire transaction on a deadlock (1213), not just the statement or savepoint. The savepoint block then fails to roll back (\"SAVEPOINT qorm_txn_2 does not exist\"), so _run_block warns and calls _abandon, which drops only the savepoint level. The root stays on the stack and the root lookup level stays, but the server is now in autocommit mode. Reproduced on mariadb-11.8 and mysql-8.4: a root txn, an inner $conn->txn(sub {...}) that deadlocks against a second session, the error caught, then an INSERT of row 99, then the root block dies. Row 99 is still in the table after the root \"rolled back\". The same happens if a caught deadlock comes from insert_many (its own savepoint inside a transaction) or from find_or_insert in QuickORM.pm, which catches the insert error and finds again, so the root keeps going on a phantom transaction and the retry never fires. ARCHITECTURE section 8 says failed levels are dropped \"so later transactions are not savepoints inside a phantom one\"; here the phantom is the root. Check whether a refused savepoint rollback (or a deadlock error on the MySQL family) should mark the root transaction as doomed: further statements croak, commit rolls back and rethrows, and the original retriable error reaches the root.",
+   "kind" : "note",
+   "resolved" : {
+      "color" : "red",
+      "reason" : "Fixed in 8026e779: after a failed statement (a deadlock included) nothing but a rollback is sent, so no write can autocommit after the server ended the transaction.",
+      "time" : 1795671518
+   },
+   "sentence" : "On MySQL and MariaDB, a deadlock inside a savepoint ends the whole server transaction, but the Connection keeps the root open, so later writes autocommit and the root rollback undoes nothing.",
+   "time" : 1795654155
+}

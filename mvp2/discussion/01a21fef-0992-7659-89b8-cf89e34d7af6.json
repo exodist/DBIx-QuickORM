@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done in 1cb45f22: the schema has an audit_log table whose user_id has no constraint. The example gives the key to new with fks, inserts an entry, and follows the key both ways. The DBIx::Class side is one sentence (it declares every relationship the same way, with belongs_to and has_many), not another Result class; say if you want that written out.",
+   "parent" : "01a21fbd-bfaf-7f3a-be60-62fa3b2a96ae",
+   "time" : 1795832088
+}

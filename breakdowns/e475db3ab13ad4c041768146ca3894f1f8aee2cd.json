@@ -1,0 +1,32 @@
+[
+   {
+      "first_line" : "## Build order",
+      "lines" : [
+         [
+            10,
+            39
+         ]
+      ],
+      "name" : "Build order"
+   },
+   {
+      "first_line" : "## Open decisions",
+      "lines" : [
+         [
+            41,
+            47
+         ]
+      ],
+      "name" : "Open decisions"
+   },
+   {
+      "first_line" : "## Possible post-MVP",
+      "lines" : [
+         [
+            49,
+            78
+         ]
+      ],
+      "name" : "Possible post-MVP"
+   }
+]

@@ -1,0 +1,16 @@
+{
+   "anchor" : {
+      "blob" : "d31132c552fb746b4735f7bc44b3638a100192c1",
+      "lines" : [
+         [
+            26,
+            26
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM/Manual.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Reword: The quickstart introduces the fundamentals with a simple example, then expands into advanced capabilities from there.",
+   "kind" : "comment",
+   "time" : 1795817641
+}

@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done, per your ruling B (measured first: MySQL and MariaDB compute a repeated aggregate twice, 10 to 30 percent slower, while PostgreSQL merges identical aggregates). 11b0f466 makes having({posts => ...}) work on every database. MySQL and MariaDB get the name, so the server computes it once; elsewhere the SQL builder writes the column's SQL and binds in its place. c7a968d5 puts an sql() column in parentheses there and renames the dialect method to having_uses_alias. The HAVING section now leads with the named form and says it works everywhere. Handle, Dialects, and ARCHITECTURE say the same. One correction to what I told you: SQLite and DuckDB do accept the alias; only PostgreSQL rejects it. They still get the substitution because SQLite lets a same-named table column win over the alias. Say if you want DuckDB to send the name instead.",
+   "parent" : "01a22016-6dc5-7afd-80e8-6cec953e2fe2",
+   "time" : 1795839856
+}

@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "84e6bcc5066493425f1dad25e463840221e3c70c",
+         "lines" : [
+            [
+               708,
+               710
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Manual/DBIC.pm"
+      }
+   ],
+   "detail" : "SQLite enforces foreign keys only after PRAGMA foreign_keys=ON, and Dialect/SQLite.pm init_session (70-76) sets only sqlite_string_mode and sqlite_extended_result_codes; nothing in lib/ mentions foreign_keys. Reproduced on in-memory SQLite: posts.user_id REFERENCES users(id), insert a user and a post, $user->delete returns 1, the post remains, and a join of posts to users returns no rows, while the scanned fk still drives follow_fk and join. With the pragma on, the same delete croaks as foreign_key_violation. Neither this page nor the SQLite section of Manual/Dialects mentions it. Check whether the SQLite dialect should turn the pragma on at session setup, or the Manual should state the SQLite exception.",
+   "kind" : "note",
+   "resolved" : {
+      "color" : "red",
+      "reason" : "Fixed in 902878bc (owner chose b): every SQLite connection gets PRAGMA foreign_keys = ON, so the Manual's claim holds.",
+      "time" : 1795671518
+   },
+   "sentence" : "The Manual says deleting a referenced row croaks with the database foreign key error, but on SQLite the ORM never enables foreign keys, so the delete succeeds and leaves orphans.",
+   "time" : 1795654433
+}

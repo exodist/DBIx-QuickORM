@@ -1,0 +1,427 @@
+[
+   {
+      "doc_lines" : [
+         [
+            21,
+            28
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            29,
+            62
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            63,
+            73
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            74,
+            81
+         ],
+         [
+            111,
+            114
+         ],
+         [
+            192,
+            195
+         ],
+         [
+            199,
+            202
+         ],
+         [
+            211,
+            214
+         ],
+         [
+            219,
+            222
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            82,
+            110
+         ]
+      ],
+      "first_line" : "sub select {",
+      "lines" : [
+         [
+            123,
+            143
+         ]
+      ],
+      "name" : "select"
+   },
+   {
+      "doc_lines" : [
+         [
+            84,
+            110
+         ]
+      ],
+      "first_line" : "sub count {",
+      "lines" : [
+         [
+            145,
+            150
+         ]
+      ],
+      "name" : "count"
+   },
+   {
+      "doc_lines" : [
+         [
+            86,
+            110
+         ]
+      ],
+      "first_line" : "sub update {",
+      "lines" : [
+         [
+            152,
+            168
+         ]
+      ],
+      "name" : "update"
+   },
+   {
+      "doc_lines" : [
+         [
+            88,
+            110
+         ]
+      ],
+      "first_line" : "sub delete {",
+      "lines" : [
+         [
+            170,
+            175
+         ]
+      ],
+      "name" : "delete"
+   },
+   {
+      "doc_lines" : [
+         [
+            90,
+            110
+         ]
+      ],
+      "first_line" : "sub combine_where {",
+      "lines" : [
+         [
+            177,
+            190
+         ]
+      ],
+      "name" : "combine_where"
+   },
+   {
+      "doc_lines" : [
+         [
+            196,
+            198
+         ]
+      ],
+      "first_line" : "sub sqla {",
+      "lines" : [
+         [
+            204,
+            209
+         ]
+      ],
+      "name" : "sqla"
+   },
+   {
+      "doc_lines" : [
+         [
+            215,
+            218
+         ]
+      ],
+      "first_line" : "sub convert_where {",
+      "lines" : [
+         [
+            224,
+            238
+         ]
+      ],
+      "name" : "convert_where"
+   },
+   {
+      "doc_lines" : [
+         [
+            240,
+            243
+         ],
+         [
+            247,
+            250
+         ],
+         [
+            259,
+            262
+         ],
+         [
+            267,
+            270
+         ],
+         [
+            290,
+            293
+         ],
+         [
+            300,
+            303
+         ],
+         [
+            321,
+            324
+         ],
+         [
+            331,
+            334
+         ],
+         [
+            357,
+            360
+         ],
+         [
+            364,
+            367
+         ],
+         [
+            375,
+            378
+         ],
+         [
+            382,
+            385
+         ],
+         [
+            395,
+            398
+         ],
+         [
+            402,
+            405
+         ],
+         [
+            414,
+            417
+         ],
+         [
+            421,
+            424
+         ],
+         [
+            428,
+            431
+         ],
+         [
+            437,
+            440
+         ]
+      ],
+      "name" : "PRIVATE METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            244,
+            246
+         ]
+      ],
+      "first_line" : "sub _check {",
+      "lines" : [
+         [
+            252,
+            257
+         ]
+      ],
+      "name" : "_check"
+   },
+   {
+      "doc_lines" : [
+         [
+            263,
+            266
+         ]
+      ],
+      "first_line" : "sub _from {",
+      "lines" : [
+         [
+            272,
+            288
+         ]
+      ],
+      "name" : "_from"
+   },
+   {
+      "doc_lines" : [
+         [
+            294,
+            299
+         ]
+      ],
+      "first_line" : "sub _where_clause {",
+      "lines" : [
+         [
+            307,
+            319
+         ]
+      ],
+      "name" : "_where_clause"
+   },
+   {
+      "doc_lines" : [
+         [
+            325,
+            330
+         ]
+      ],
+      "first_line" : "sub _fields {",
+      "lines" : [
+         [
+            336,
+            355
+         ]
+      ],
+      "name" : "_fields"
+   },
+   {
+      "doc_lines" : [
+         [
+            361,
+            363
+         ]
+      ],
+      "first_line" : "sub _name {",
+      "lines" : [
+         [
+            369,
+            373
+         ]
+      ],
+      "name" : "_name"
+   },
+   {
+      "doc_lines" : [
+         [
+            379,
+            381
+         ]
+      ],
+      "first_line" : "sub _count_arg {",
+      "lines" : [
+         [
+            387,
+            393
+         ]
+      ],
+      "name" : "_count_arg"
+   },
+   {
+      "doc_lines" : [
+         [
+            399,
+            401
+         ]
+      ],
+      "first_line" : "sub _value {",
+      "lines" : [
+         [
+            407,
+            412
+         ]
+      ],
+      "name" : "_value"
+   },
+   {
+      "doc_lines" : [
+         [
+            418,
+            420
+         ]
+      ],
+      "first_line" : "sub _is_sql { blessed($_[1]) && $_[1]->isa('DBIx::QuickORM::Value') && $_[1]->kind eq 'sql' ? 1 : 0 }",
+      "lines" : [
+         [
+            426,
+            426
+         ]
+      ],
+      "name" : "_is_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            432,
+            436
+         ]
+      ],
+      "first_line" : "sub _group {",
+      "lines" : [
+         [
+            442,
+            450
+         ]
+      ],
+      "name" : "_group"
+   },
+   {
+      "doc_lines" : [
+         [
+            456,
+            460
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            461,
+            468
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            469,
+            476
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            477,
+            486
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

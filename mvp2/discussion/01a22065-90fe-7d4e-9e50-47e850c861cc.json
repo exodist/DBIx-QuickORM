@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done in 11b0f466: GROUPING now ends with group_by('user_id', 'title'), commented 'Several fields: pass them all. One row per user and title.' Its test copy runs.",
+   "parent" : "01a2200e-1968-719f-87e5-86c03d17fea1",
+   "time" : 1795839856
+}

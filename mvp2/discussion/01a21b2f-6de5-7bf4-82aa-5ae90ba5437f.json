@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done in 25c72245, per your ruling: set_enforce_canon and set_datetime_parsers on the ORM and the Connection (the parsers are checked as new checks them, in one place on the Connection). The other settings stay fixed at construction, and the docs say so. Recorded in RULINGS in 4d3b010b.",
+   "parent" : "01a21900-b88c-78ea-b6d0-a4f7e2a23728",
+   "time" : 1795752422
+}

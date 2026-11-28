@@ -1,0 +1,16 @@
+{
+   "anchor" : {
+      "blob" : "06a5be4c24077e61fcb8233ffbcf7ee7da4765bf",
+      "lines" : [
+         [
+            17,
+            17
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM/Manual/DBIC.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Reword: A mapping of DBIx::Class concepts to equivalent DBIx::QuickORM ones.",
+   "kind" : "comment",
+   "time" : 1795828557
+}

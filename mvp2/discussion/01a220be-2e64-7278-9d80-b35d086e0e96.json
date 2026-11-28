@@ -1,0 +1,11 @@
+{
+   "anchor" : {
+      "blob" : "cc054537452bf937c5d2ef89582bf5941fa39d51",
+      "block" : "DESCRIPTION",
+      "path" : "lib/DBIx/QuickORM/Manual/Dialects.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "This also needs help, the postgresql section in particular is hard to read, ask codex/gpt and gemini for assistance rewording it.",
+   "kind" : "comment",
+   "time" : 1795845664
+}

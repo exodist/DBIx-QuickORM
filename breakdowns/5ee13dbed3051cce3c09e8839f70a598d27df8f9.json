@@ -1,0 +1,196 @@
+[
+   {
+      "doc_lines" : [
+         [
+            18,
+            25
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            26,
+            35
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            36,
+            62
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            63,
+            69
+         ],
+         [
+            76,
+            76
+         ],
+         [
+            84,
+            84
+         ],
+         [
+            88,
+            91
+         ],
+         [
+            97,
+            100
+         ],
+         [
+            114,
+            117
+         ]
+      ],
+      "name" : "EXPORTS"
+   },
+   {
+      "doc_lines" : [
+         [
+            70,
+            75
+         ]
+      ],
+      "first_line" : "sub raw      { __PACKAGE__->_mark(raw      => @_) }",
+      "lines" : [
+         [
+            93,
+            93
+         ]
+      ],
+      "name" : "raw"
+   },
+   {
+      "doc_lines" : [
+         [
+            77,
+            83
+         ]
+      ],
+      "first_line" : "sub inflated { __PACKAGE__->_mark(inflated => @_) }",
+      "lines" : [
+         [
+            94,
+            94
+         ]
+      ],
+      "name" : "inflated"
+   },
+   {
+      "doc_lines" : [
+         [
+            85,
+            87
+         ]
+      ],
+      "first_line" : "sub binary   { __PACKAGE__->_mark(binary   => @_) }",
+      "lines" : [
+         [
+            95,
+            95
+         ]
+      ],
+      "name" : "binary"
+   },
+   {
+      "doc_lines" : [
+         [
+            101,
+            113
+         ]
+      ],
+      "first_line" : "sub sql {",
+      "lines" : [
+         [
+            119,
+            123
+         ]
+      ],
+      "name" : "sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            125,
+            142
+         ]
+      ],
+      "name" : "ATTRIBUTES"
+   },
+   {
+      "doc_lines" : [
+         [
+            143,
+            146
+         ],
+         [
+            150,
+            153
+         ]
+      ],
+      "name" : "PRIVATE METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            147,
+            149
+         ]
+      ],
+      "first_line" : "sub _mark {",
+      "lines" : [
+         [
+            155,
+            160
+         ]
+      ],
+      "name" : "_mark"
+   },
+   {
+      "doc_lines" : [
+         [
+            166,
+            170
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            171,
+            178
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            179,
+            186
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            187,
+            196
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

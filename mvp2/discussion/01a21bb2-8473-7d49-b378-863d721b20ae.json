@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "raw(value) already exists, as do inflated(), binary() and sql() (DBIx::QuickORM::Value), and DBIx::QuickORM::Manual::Values is the page for them. 1aa7a253 makes them findable: an example here, a raw() example in the Quickstart, and a short INFLATION section added to Manual::Values (reading values back), so that page now covers inflation, deflation, and the markers.",
+   "parent" : "01a21bab-7210-7755-9661-802b23251ddf",
+   "time" : 1795761013
+}

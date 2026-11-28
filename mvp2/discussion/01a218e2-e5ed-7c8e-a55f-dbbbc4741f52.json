@@ -1,0 +1,16 @@
+{
+   "anchor" : {
+      "blob" : "25ca456e996b8c23d0c4f6e3d14527ed9bc98632",
+      "lines" : [
+         [
+            68,
+            68
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "reword along these lines: When the scan makes mistakes, or you need to add custom behavior such as omitting fields by default, specifying a fields data type for inflation, custom foreign keys notmarked in the database, etc, it is easy to do so. See ->new(), or the easy to use DSL(link) for details.",
+   "kind" : "comment",
+   "time" : 1795713852
+}

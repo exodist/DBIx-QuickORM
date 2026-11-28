@@ -1,0 +1,16 @@
+{
+   "anchor" : {
+      "blob" : "841e7b13d3fdbd03b2da031658db7e7cef073895",
+      "lines" : [
+         [
+            455,
+            455
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Move this to be right under enforce_canon",
+   "kind" : "comment",
+   "time" : 1795763176
+}

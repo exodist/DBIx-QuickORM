@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "a92d3b4d3a3e7c86fa388daf998502e4c6e2ec05",
+         "lines" : [
+            [
+               2183,
+               2190
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      }
+   ],
+   "detail" : "A table gets ${ns}::Name if that class already has new or its module file exists; load_row_class then only checks that new exists. ARCHITECTURE 11.1 allows duck typing, so nothing confirms the class does DBIx::QuickORM::Role::Row or even accepts row_data/orm/table. With row_namespace => \"MyApp\" and tables named config, session, user, or cache, an existing MyApp::Config (an app module with new) silently becomes the row class, and the failure, or a wrong object, shows up only when the first row is built. The reviewer may want a DOES/can(row_data) check for namespace-derived classes only (explicit row_classes stay duck-typed), or a warning when the derived class lacks row_data/set_row_data.",
+   "kind" : "note",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Settled by the owner, fixed in c6d062c0: a row_namespace class must do the row role, or new croaks.",
+      "time" : 1795671518
+   },
+   "sentence" : "row_namespace adopts any loaded or loadable module whose name matches a table as its row class, with no check that it is a row class.",
+   "time" : 1795653993
+}

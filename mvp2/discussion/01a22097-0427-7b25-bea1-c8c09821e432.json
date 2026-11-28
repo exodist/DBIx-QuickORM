@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done in 2edd3c04: ASIDE now opens by saying aside is like async but runs on a second connection, so the ORM's own connection stays free. It cannot be used inside a transaction. You can start it, run a whole transaction on the main connection, then read its rows once the transaction is done, with a link to AND TRANSACTIONS for the details.",
+   "parent" : "01a22085-8070-75bf-aca8-f89b78f5b71a",
+   "time" : 1795843097
+}

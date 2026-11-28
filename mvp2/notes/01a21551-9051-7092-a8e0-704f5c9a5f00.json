@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "8721a54cd9b517db1e160f5fa450d1e3b0aae8c1",
+         "lines" : [
+            [
+               291,
+               298
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Type/DateTime.pm"
+      }
+   ],
+   "detail" : "Role/Type.pm lines 37-41 say \"Any key may be missing; a hand-written record may have only some of them.\" DateTime::_kind compares $field->{type} with eq and m//, and UUID::inflate_is_identity, inflate, deflate and matches compare $field->{affinity} with eq/ne, all under use warnings. Handle::_column builds exactly such a record for {sql => sql(...), type => ...} without db_type or like, and Manual/Aggregates documents type => DateTime on an sql() column (it adds db_type there, but nothing requires it). Verified on SQLite: $orm->handle(\"t\")->fields({x => {sql => sql(\"MAX(created)\"), type => \"DateTime\"}, y => {sql => sql(\"MAX(u)\"), type => \"UUID\"}})->only warns \"Use of uninitialized value in string ne at Type/UUID.pm line 152\" and three warnings at Type/DateTime.pm lines 295-296. The DateTime one then silently picks the \"timestamp\" kind (floating), so on a timestamptz expression the zone handling differs from the column it came from. Check: guard with // \"\" (UUID lines 113-114, 133, 152, 173; DateTime 294) or require db_type/like when a type is given on an sql/agg column, and test a typed sql() column without facts.",
+   "kind" : "deviation",
+   "resolved" : {
+      "color" : "red",
+      "reason" : "Resolved in 4e06bb2f: the types read missing field-record keys without warnings.",
+      "time" : 1795669680
+   },
+   "sentence" : "The built-in types read field keys the role says may be missing, so a typed sql() column with no db_type emits uninitialized-value warnings.",
+   "time" : 1795653996
+}

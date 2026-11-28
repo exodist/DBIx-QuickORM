@@ -1,0 +1,152 @@
+[
+   {
+      "first_line" : "sub new    { my ($class, $cents) = @_; lock_hashref(bless {cents => $cents}, $class) }",
+      "lines" : [
+         [
+            44,
+            44
+         ]
+      ],
+      "name" : "My::Money->new"
+   },
+   {
+      "first_line" : "sub cents  { $_[0]->{cents} }",
+      "lines" : [
+         [
+            45,
+            45
+         ]
+      ],
+      "name" : "My::Money->cents"
+   },
+   {
+      "first_line" : "sub amount { sprintf '%.2f', $_[0]->cents / 100 }    # '12.50', and -1 cent is '-0.01'",
+      "lines" : [
+         [
+            46,
+            46
+         ]
+      ],
+      "name" : "My::Money->amount"
+   },
+   {
+      "first_line" : "sub plus   { my ($self, $other) = @_; My::Money->new($self->cents + $other->cents) }",
+      "lines" : [
+         [
+            47,
+            47
+         ]
+      ],
+      "name" : "My::Money->plus"
+   },
+   {
+      "first_line" : "sub base_types { 'cents' }",
+      "lines" : [
+         [
+            53,
+            53
+         ]
+      ],
+      "name" : "My::Type::Money->base_types"
+   },
+   {
+      "first_line" : "sub matches {",
+      "lines" : [
+         [
+            55,
+            58
+         ]
+      ],
+      "name" : "My::Type::Money->matches"
+   },
+   {
+      "first_line" : "sub inflate { my ($class, $raw, $field, $conn) = @_; My::Money->new($raw) }",
+      "lines" : [
+         [
+            60,
+            60
+         ]
+      ],
+      "name" : "My::Type::Money->inflate"
+   },
+   {
+      "first_line" : "sub deflate {",
+      "lines" : [
+         [
+            62,
+            65
+         ]
+      ],
+      "name" : "My::Type::Money->deflate"
+   },
+   {
+      "first_line" : "sub is_inflated { my ($class, $value) = @_; $value =~ m/\\./ ? 1 : 0 }",
+      "lines" : [
+         [
+            67,
+            67
+         ]
+      ],
+      "name" : "My::Type::Money->is_inflated"
+   },
+   {
+      "first_line" : "sub inflated_is_immutable_for_cache { 1 }",
+      "lines" : [
+         [
+            69,
+            69
+         ]
+      ],
+      "name" : "My::Type::Money->inflated_is_immutable_for_cache"
+   },
+   {
+      "first_line" : "sub canonical_key_value {",
+      "lines" : [
+         [
+            71,
+            74
+         ]
+      ],
+      "name" : "My::Type::Money->canonical_key_value"
+   },
+   {
+      "first_line" : "sub matches {",
+      "lines" : [
+         [
+            137,
+            140
+         ]
+      ],
+      "name" : "My::Type::Tags->matches"
+   },
+   {
+      "first_line" : "sub inflate { my ($class, $raw, $field, $conn) = @_; [split /,/, $raw] }",
+      "lines" : [
+         [
+            142,
+            142
+         ]
+      ],
+      "name" : "My::Type::Tags->inflate"
+   },
+   {
+      "first_line" : "sub deflate {",
+      "lines" : [
+         [
+            144,
+            147
+         ]
+      ],
+      "name" : "My::Type::Tags->deflate"
+   },
+   {
+      "first_line" : "sub clone_inflated { my ($class, $value) = @_; [@$value] }",
+      "lines" : [
+         [
+            150,
+            150
+         ]
+      ],
+      "name" : "My::Type::Tags->clone_inflated"
+   }
+]

@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done in 3cd62a3f: it now says to change rows only through the ORM's methods, and that editing a row's data hash directly leaves the row cache and change tracking stale.",
+   "parent" : "01a21a95-60be-7239-b5bf-e3b50c499669",
+   "time" : 1795748488
+}

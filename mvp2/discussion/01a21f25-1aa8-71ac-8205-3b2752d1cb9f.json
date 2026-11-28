@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done in a8ef0d91: set_enforce_canon now sits right under enforce_canon (and set_datetime_parsers right after datetime_parsers), in the code and in the POD; no behavior change.",
+   "parent" : "01a21bd3-82de-79c3-b6f1-f579650b6594",
+   "time" : 1795818855
+}

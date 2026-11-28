@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done in 1cb45f22: every concept map item now ends with a link to the section that shows it in code. Two items had no such section, so I added LITERAL SQL (sql() in an insert and an update, beside DBIx::Class's scalar refs) and DEPLOYING (your own SQL, then the ORM scans it, beside deploy). I also added a new item, create_related, mapped to insert_fk.",
+   "parent" : "01a21fbd-339c-7403-8160-a1980643eabb",
+   "time" : 1795832088
+}

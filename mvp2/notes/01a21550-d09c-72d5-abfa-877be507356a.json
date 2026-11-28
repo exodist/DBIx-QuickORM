@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "3201663646b6bda8ed8cf40c18e8b0c2dd8cb214",
+         "lines" : [
+            [
+               113,
+               118
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/ORM.pm"
+      }
+   ],
+   "detail" : "new() merges the orm block, table classes and %args by key name, but tz and time_zone are aliases that DBIx::QuickORM::_check_args refuses to see together (\"Give time_zone or its alias tz, not both\", QuickORM.pm 1569-1571). With orm { override(time_zone => \"UTC\") } and My::ORM->new(dbh => $dbh, tz => \"America/Chicago\") the merged args hold both keys and new croaks; verified on SQLite. The POD (ORM.pm 61-62) and ARCHITECTURE section 13 promise %args has the highest precedence. Check whether _merge should normalize tz to time_zone (in every set) before merging, and add a test for an alias in a lower set.",
+   "kind" : "deviation",
+   "resolved" : {
+      "color" : "red",
+      "reason" : "Resolved in 6427fa0c: new()'s time_zone or tz beats the orm block's override.",
+      "time" : 1795669680
+   },
+   "sentence" : "An override(time_zone => ...) in the orm block makes new(tz => ...) croak instead of letting the new() argument win.",
+   "time" : 1795653947
+}

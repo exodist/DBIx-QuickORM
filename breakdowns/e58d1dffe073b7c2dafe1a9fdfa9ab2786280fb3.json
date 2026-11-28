@@ -1,0 +1,42 @@
+[
+   {
+      "first_line" : "sub wait_ready {",
+      "lines" : [
+         [
+            29,
+            37
+         ]
+      ],
+      "name" : "wait_ready"
+   },
+   {
+      "first_line" : "sub in_child {",
+      "lines" : [
+         [
+            40,
+            46
+         ]
+      ],
+      "name" : "in_child"
+   },
+   {
+      "first_line" : "sub names { [map { $_->field('name') } @_] }",
+      "lines" : [
+         [
+            48,
+            48
+         ]
+      ],
+      "name" : "names"
+   },
+   {
+      "first_line" : "sub pg_fork_exit_crashes {",
+      "lines" : [
+         [
+            51,
+            55
+         ]
+      ],
+      "name" : "pg_fork_exit_crashes"
+   }
+]

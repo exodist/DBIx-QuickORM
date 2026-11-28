@@ -1,0 +1,119 @@
+[
+   {
+      "doc_lines" : [
+         [
+            7,
+            14
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            15,
+            21
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            22,
+            31
+         ]
+      ],
+      "name" : "FOLLOWING A KEY"
+   },
+   {
+      "doc_lines" : [
+         [
+            32,
+            43
+         ]
+      ],
+      "name" : "SINGLE AND MULTI"
+   },
+   {
+      "doc_lines" : [
+         [
+            44,
+            60
+         ]
+      ],
+      "name" : "DIRECTION WITH LINK"
+   },
+   {
+      "doc_lines" : [
+         [
+            61,
+            69
+         ]
+      ],
+      "name" : "NULL LINKS"
+   },
+   {
+      "doc_lines" : [
+         [
+            70,
+            84
+         ]
+      ],
+      "name" : "NARROWING AND JOINING"
+   },
+   {
+      "doc_lines" : [
+         [
+            85,
+            100
+         ]
+      ],
+      "name" : "WITHOUT ROW OBJECTS"
+   },
+   {
+      "doc_lines" : [
+         [
+            101,
+            125
+         ]
+      ],
+      "name" : "FROM AGGREGATE AND JOIN ROWS"
+   },
+   {
+      "doc_lines" : [
+         [
+            131,
+            135
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            136,
+            143
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            144,
+            151
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            152,
+            161
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

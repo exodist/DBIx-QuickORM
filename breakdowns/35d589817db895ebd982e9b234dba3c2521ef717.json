@@ -1,0 +1,22 @@
+[
+   {
+      "first_line" : "sub init { $_[0]->{seen} = 1 }",
+      "lines" : [
+         [
+            30,
+            30
+         ]
+      ],
+      "name" : "My::Row::Init->init"
+   },
+   {
+      "first_line" : "subtest fast_bless => sub {",
+      "lines" : [
+         [
+            37,
+            55
+         ]
+      ],
+      "name" : "fast_bless"
+   }
+]

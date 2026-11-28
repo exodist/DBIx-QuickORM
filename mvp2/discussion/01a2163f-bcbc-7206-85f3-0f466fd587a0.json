@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Walked with you; you chose the strict rule: a failed statement while a transaction is open marks the innermost level, every later statement croaks except a rollback, committing a failed level rolls back and croaks, and rolling back a savepoint clears the mark. Same rule on every backend; it also covers the MySQL savepoint deadlock flag. Being implemented now; I will reply with the commit.",
+   "parent" : "01a2162c-1dc3-7198-a841-fac4c9663517",
+   "time" : 1795669605
+}

@@ -1,0 +1,50 @@
+[
+   {
+      "doc_lines" : [
+         [
+            5,
+            12
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            13,
+            20
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "first_line" : "sub is_inflated {",
+      "lines" : [
+         [
+            24,
+            28
+         ]
+      ],
+      "name" : "is_inflated"
+   },
+   {
+      "first_line" : "sub deflate {",
+      "lines" : [
+         [
+            30,
+            36
+         ]
+      ],
+      "name" : "deflate"
+   },
+   {
+      "first_line" : "sub canonical_key_value { $_[1] }",
+      "lines" : [
+         [
+            38,
+            38
+         ]
+      ],
+      "name" : "canonical_key_value"
+   }
+]

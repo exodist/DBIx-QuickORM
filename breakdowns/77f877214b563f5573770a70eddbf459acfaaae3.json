@@ -1,0 +1,92 @@
+[
+   {
+      "doc_lines" : [
+         [
+            7,
+            14
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            15,
+            37
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            38,
+            70
+         ]
+      ],
+      "name" : "KEY FORMS"
+   },
+   {
+      "doc_lines" : [
+         [
+            71,
+            108
+         ]
+      ],
+      "name" : "TYPED KEYS"
+   },
+   {
+      "doc_lines" : [
+         [
+            109,
+            150
+         ]
+      ],
+      "name" : "THE FORMAT HINT"
+   },
+   {
+      "doc_lines" : [
+         [
+            151,
+            194
+         ]
+      ],
+      "name" : "GENERATED KEYS"
+   },
+   {
+      "doc_lines" : [
+         [
+            200,
+            204
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            205,
+            212
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            213,
+            220
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            221,
+            230
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

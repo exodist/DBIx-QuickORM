@@ -1,0 +1,11 @@
+{
+   "anchor" : {
+      "blob" : "0174750aa7c335c1bcaf95bfc38c68167223ab63",
+      "block" : "SCHEMA",
+      "path" : "lib/DBIx/QuickORM/Manual/Classes.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "The third table can just be added to the first sql example block. No need for a second sql section",
+   "kind" : "comment",
+   "time" : 1795845432
+}

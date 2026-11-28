@@ -1,0 +1,101 @@
+[
+   {
+      "doc_lines" : [
+         [
+            7,
+            14
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            15,
+            39
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            40,
+            144
+         ]
+      ],
+      "name" : "MONEY: A VALUE OBJECT"
+   },
+   {
+      "doc_lines" : [
+         [
+            145,
+            195
+         ]
+      ],
+      "name" : "TAGS: A LIST"
+   },
+   {
+      "doc_lines" : [
+         [
+            196,
+            246
+         ]
+      ],
+      "name" : "TYPES ON PRIMARY KEYS"
+   },
+   {
+      "doc_lines" : [
+         [
+            247,
+            291
+         ]
+      ],
+      "name" : "REGISTERING TYPES"
+   },
+   {
+      "doc_lines" : [
+         [
+            292,
+            335
+         ]
+      ],
+      "name" : "THE METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            341,
+            345
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            346,
+            353
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            354,
+            361
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            362,
+            371
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

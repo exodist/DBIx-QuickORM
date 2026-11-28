@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "5d81fe1f4aff53648d8f048d9713547c1d953af3",
+         "lines" : [
+            [
+               847,
+               866
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "When any statement fails inside a PostgreSQL transaction, the server aborts the transaction. A later COMMIT then quietly acts as ROLLBACK and raises no error, so _do(\"COMMIT\") succeeds. commit_txn then pops the stack, calls commit_level (which merges the transaction level into the outside cache), and returns 1. txn(sub { ... }) returns as if it committed. Reproduced on PostgreSQL 9.6 and 18: inside $conn->txn(sub { $held = $conn->insert(t => {id => 1}); eval { $conn->insert(t => {id => 1}) }; \"committed\" }), txn returns \"committed\", the table has 0 rows, and $conn->is_canon(t => $held) is true. Any block that catches a DB error and carries on (the usual \"eval { insert }; ignore duplicate\" pattern, or a caught deadlock) silently loses every write and leaves canon rows for rows that do not exist. The single-row CRUD calls take no savepoint, so nothing contains the abort. Check whether commit_txn should look at the session state first (DBD::Pg $dbh->{pg_txn_status} / pg_txn_status() == PQTRANS_INERROR) and treat an aborted transaction as a refused commit: roll back and throw. Also check whether 25P02 (in_failed_sql_transaction) should get a kind.",
+   "kind" : "note",
+   "resolved" : {
+      "color" : "red",
+      "reason" : "Fixed in 8026e779 (owner ruling: strict on every backend): a failed statement marks the transaction failed; only a rollback can follow, and a commit rolls back and croaks.",
+      "time" : 1795671518
+   },
+   "sentence" : "On PostgreSQL, committing a transaction the server has already aborted reports success, and the lookup table merges the lost rows as committed.",
+   "time" : 1795654114
+}

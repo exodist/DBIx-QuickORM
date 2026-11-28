@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "392b9c6097cca9848c8442f1f2311fd89c61b594",
+         "lines" : [
+            [
+               229,
+               232
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/SQLBuilder/SQLAbstract.pm"
+      }
+   ],
+   "detail" : "convert_where turns every non-sql marker into {-value => $marker}, so SQL::Abstract writes \"field = ?\" and binds the marker; the Connection later unwraps it to undef. Checked: where({id => raw(undef)}) gives WHERE ( \"id\" = ? ) with an undef bind, and {id => {\"!=\" => raw(undef)}} gives \"id\" != ?, both of which match no rows. A plain undef gives IS NULL, as Role/SQLBuilder.pm requires. In the Connection, _where_sql runs after deflate has unwrapped the marker, so raw(undef) in a primary key or cas value becomes IS NULL there. Code that wraps every value in raw() (Value.pm presents markers as working the same everywhere) silently gets no rows for a NULL. Check whether convert_where should pass a marker holding undef through as plain undef (raw, inflated), or document the difference.",
+   "kind" : "note",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Resolved in e5752f9c: an undef value marker in a handle where gives IS NULL (IS NOT NULL under !=).",
+      "time" : 1795669680
+   },
+   "sentence" : "A raw(undef) or inflated(undef) value in a handle where becomes \"= NULL\" and matches nothing, while the same marker in a CRUD key or compare-and-swap becomes IS NULL.",
+   "time" : 1795654165
+}

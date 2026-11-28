@@ -1,0 +1,92 @@
+[
+   {
+      "first_line" : "subtest select => sub {",
+      "lines" : [
+         [
+            20,
+            46
+         ]
+      ],
+      "name" : "select"
+   },
+   {
+      "first_line" : "subtest aggregate => sub {",
+      "lines" : [
+         [
+            48,
+            69
+         ]
+      ],
+      "name" : "aggregate"
+   },
+   {
+      "first_line" : "subtest where_builders => sub {",
+      "lines" : [
+         [
+            71,
+            88
+         ]
+      ],
+      "name" : "where_builders"
+   },
+   {
+      "first_line" : "subtest count => sub {",
+      "lines" : [
+         [
+            90,
+            94
+         ]
+      ],
+      "name" : "count"
+   },
+   {
+      "first_line" : "subtest update => sub {",
+      "lines" : [
+         [
+            96,
+            104
+         ]
+      ],
+      "name" : "update"
+   },
+   {
+      "first_line" : "subtest delete => sub {",
+      "lines" : [
+         [
+            106,
+            109
+         ]
+      ],
+      "name" : "delete"
+   },
+   {
+      "first_line" : "subtest combine_where => sub {",
+      "lines" : [
+         [
+            111,
+            155
+         ]
+      ],
+      "name" : "combine_where"
+   },
+   {
+      "first_line" : "subtest markers => sub {",
+      "lines" : [
+         [
+            157,
+            180
+         ]
+      ],
+      "name" : "markers"
+   },
+   {
+      "first_line" : "subtest helpers => sub {",
+      "lines" : [
+         [
+            182,
+            192
+         ]
+      ],
+      "name" : "helpers"
+   }
+]

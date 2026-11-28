@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "3201663646b6bda8ed8cf40c18e8b0c2dd8cb214",
+         "lines" : [
+            [
+               216,
+               235
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/ORM.pm"
+      }
+   ],
+   "detail" : "_merge replaces per-table entries whole, so a table class with type prefs => \"JSON\" and type token => \"UUID\" loses both when the caller passes new(types => {users => {bio => undef}}) to adjust one other field; the same holds for fks (one fk added in new drops the table class fks) and for the omit/default_fields pair. This is documented (ORM.pm 64-68, Manual/Classes PRECEDENCE), but a caller tweaking one field in a test or deployment would not expect the class types to vanish, and nothing warns. The reviewer should weigh merging types per field (and fks per linked table) instead of per table.",
+   "kind" : "note",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Settled by the owner, fixed in 485fc638: types merge per field and fks per target table.",
+      "time" : 1795671518
+   },
+   "sentence" : "A new() types entry for one field of a table silently drops every type the table class declared for that table.",
+   "time" : 1795653957
+}

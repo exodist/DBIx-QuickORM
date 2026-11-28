@@ -1,0 +1,6 @@
+{
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "If we fix this we also need to correct this and other docs to indicate it works for all DBs, but for postgresql and some others the name does not get recognised in having() and the ORM does the work of repeating the expression.",
+   "parent" : "01a22016-6dc5-7afd-80e8-6cec953e2fe2",
+   "time" : 1795834743
+}

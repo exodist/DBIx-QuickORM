@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "7a494074479a036205f2b2e5c24e721027916fa9",
+         "lines" : [
+            [
+               617,
+               625
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Role/Row.pm"
+      }
+   ],
+   "detail" : "The comment at line 622 says the refresh asks for every field so the new data holds the present ones too, but inflated_field passes only the one missing name, and refresh_row selects just those fields plus the key. When no canon exists (a no_cache row, a row after clear_cache, an aside/forked row collected in a transaction), ingest stores {id, email} as the new canon and the row takes it. Reproduced on SQLite: $r = handle(\"users\")->no_cache->fields([\"name\",\"age\"])->first gives keys age,id,name; after $r->field(\"email\") the keys are email,id; reading name then runs another query. Two effects: reads that alternate fields run a query each, and a no_cache row silently enters the lookup table, against no_cache's promise that nothing the ORM holds changes. Check whether _fetch_missing should request the present fields too (or merge them back), and whether no_cache rows should fetch with cache off. No test covers a missing-field fetch on a non-canonical row.",
+   "kind" : "deviation",
+   "resolved" : {
+      "color" : "red",
+      "reason" : "Fixed in dac309e1 (keep present fields) and bf54d402 (owner ruling: a non-canonical row's fetch never touches the row cache).",
+      "time" : 1795671519
+   },
+   "sentence" : "Reading a missing field on a row that is not canonical replaces its row data with only the fetched field and key, dropping the fields it already had.",
+   "time" : 1795654051
+}

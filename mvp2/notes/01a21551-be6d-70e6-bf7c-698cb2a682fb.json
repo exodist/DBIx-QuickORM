@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "8721a54cd9b517db1e160f5fa450d1e3b0aae8c1",
+         "lines" : [
+            [
+               57,
+               69
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Type/DateTime.pm"
+      }
+   ],
+   "detail" : "MySQL TIMESTAMP is the timestamptz kind ({timestamp => 1}). DateTime::Format::MySQL has no format_timestamptz, so _format converts to the session zone and writes the wall clock with no offset, and _parse reads the offset-free wall clock back into $zone. In America/New_York, 2024-11-03 01:30 EDT and 01:30 EST both write as \"2024-11-03 01:30:00\". Verified in Perl: parse_datetime(\"2024-11-03 01:30:00\")->set_time_zone(\"America/New_York\") gives epoch 1730615400 (EST, -05:00), so the EDT instant comes back an hour late. canonical_key_value has the same ambiguity. Manual/Dialects.pm \"TIME ZONES\" uses America/New_York as its example, and Types.t tests MySQL only with +05:30, so the fold is untested. This is partly MySQL session-zone semantics, but the ORM picks the session zone. Check: document the limitation (recommend an offset or UTC on MySQL), or keep the MySQL session at +00:00 and convert in Perl.",
+   "kind" : "note",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Settled by the owner: documented in 4ccd59d7, with how to run in UTC.",
+      "time" : 1795671518
+   },
+   "sentence" : "With a daylight-saving time_zone on MySQL, a TIMESTAMP in the repeated autumn hour reads back and is written one hour off, and nothing documents it.",
+   "time" : 1795654008
+}

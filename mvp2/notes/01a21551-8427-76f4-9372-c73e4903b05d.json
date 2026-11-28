@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "a92d3b4d3a3e7c86fa388daf998502e4c6e2ec05",
+         "lines" : [
+            [
+               1811,
+               1818
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      }
+   ],
+   "detail" : "credentials forces RaiseError => 1 but passes any AutoCommit in attrs through, and the dbh/connect forms are only checked for RaiseError (Connection::init line 169). The transaction code assumes AutoCommit on. Verified on a SQLite file: new(credentials => {dsn => ..., attrs => {AutoCommit => 0}}), insert a row, then $orm->txn(sub { insert }) dies with \"cannot start a transaction within a transaction\", and when the ORM goes away DBI rolls back, so 0 rows persist. A user copying a DBIC-style connect hash with AutoCommit => 0 loses data with no error from new(). Suggest croaking in Connection::init unless $dbh->{AutoCommit} (or forcing AutoCommit => 1 in credentials, as RaiseError is), and saying so in the dbh/connect/credentials POD (lines 142-160).",
+   "kind" : "note",
+   "resolved" : {
+      "color" : "red",
+      "reason" : "Resolved in 7e02bf8c: every connection must have AutoCommit on (so no transaction open); credentials force it and croak when attrs turn it off.",
+      "time" : 1795669680
+   },
+   "sentence" : "Nothing checks AutoCommit: a dbh or credentials with AutoCommit off is accepted, writes outside txn are silently lost, and txn() dies.",
+   "time" : 1795653993
+}

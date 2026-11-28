@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done in the same commit (1edf2fc0): row refresh and row delete are shown too. The refresh comment says it matches refresh_row with cache => 0, since a row's refresh always reads the database.",
+   "parent" : "01a218ec-9fa8-7adb-ac42-e50b1974dea0",
+   "time" : 1795748488
+}

@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "b6aedc395de9635151a4272b9b51e3d95dd03c8e",
+         "lines" : [
+            [
+               590,
+               594
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/DSL.pm"
+      }
+   ],
+   "detail" : "_finish_table sets row_class to the package whenever :row was imported, without checking that the row block ran. A package with use DBIx::QuickORM::DSL qw/:table :row/ and a table block but a forgotten (or later-croaking) row block passes new() cleanly; the first insert then dies with the raw Perl error \"Cannot locate object method new via package My::U\" (verified on SQLite), and the row keywords parent and with_role stay installed as methods. Check whether ORM new (or _finish_table, deferred) should croak when a combined package has no completed row block, naming the package.",
+   "kind" : "note",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Settled by the owner, fixed in 9c399acb: a package is its table's row class only once its row block runs.",
+      "time" : 1795671518
+   },
+   "sentence" : "A package importing :table and :row becomes its table row class even when its row block never runs.",
+   "time" : 1795653957
+}

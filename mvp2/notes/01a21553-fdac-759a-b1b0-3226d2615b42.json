@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "5d81fe1f4aff53648d8f048d9713547c1d953af3",
+         "lines" : [
+            [
+               164,
+               182
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "init checks RaiseError and sets PrintError and AutoInactiveDestroy, but never checks or sets AutoCommit. QuickORM.pm accepts dbh, connect, and credentials attrs without forcing it either, and AutoCommit => 0 is a common DBI habit. The whole transaction design assumes autocommit: outside txn the lookup table treats every write as committed, and _begin sends BEGIN itself. Reproduced on SQLite with {RaiseError => 1, AutoCommit => 0}: $conn->insert(t => {name => \"a\"}) returns id 1 and stores it as canon, then $conn->txn(sub { ... }) dies with \"cannot start a transaction within a transaction\", and at exit DBI rolls back, so another connection sees nothing. On PostgreSQL the BEGIN only warns, so txn \"commits\" work done before it too, and outside-txn writes are lost at disconnect. Check whether init should croak unless AutoCommit is on (as it does for RaiseError), or set it.",
+   "kind" : "note",
+   "resolved" : {
+      "color" : "red",
+      "reason" : "Resolved in 7e02bf8c (same fix as the AutoCommit flag on QuickORM.pm).",
+      "time" : 1795669680
+   },
+   "sentence" : "A handle with AutoCommit off is accepted: writes outside a transaction are never committed, and txn() fails or nests inside the driver transaction.",
+   "time" : 1795654155
+}

@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done in 2edd3c04, and to answer the question: they do not return the same row instances. Each read builds a new row object, but every row object for one row wraps the same row data hash, so they share data and canonical state. The paragraph now says the query is sent once, every reader and iterator shares that one response, each iterator keeps its own position, and the row objects for one row all wrap the same row data hash.",
+   "parent" : "01a22087-3fa4-794d-8272-2dfbffd5a46f",
+   "time" : 1795843097
+}

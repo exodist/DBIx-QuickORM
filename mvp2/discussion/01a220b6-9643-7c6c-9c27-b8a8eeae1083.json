@@ -1,0 +1,11 @@
+{
+   "anchor" : {
+      "blob" : "09dd2338c9a19281a6ef5273bf5b958be5e0d75f",
+      "block" : "INSERTING MANY ROWS",
+      "path" : "lib/DBIx/QuickORM/Manual/BulkInsert.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Clarification needed. Calling in void context does not build any rows, return any data, and works without 'returning' support.",
+   "kind" : "comment",
+   "time" : 1795845166
+}

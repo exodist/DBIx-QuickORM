@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done in ad708df3, as you described: new takes an optional caller => [frame] argument, deleted before init so it is neither validated nor kept on the object; _new_from is gone and ORM classes pass caller => [caller] through new.",
+   "parent" : "01a21a8d-b617-7e16-b60b-b01904e74f80",
+   "time" : 1795748488
+}

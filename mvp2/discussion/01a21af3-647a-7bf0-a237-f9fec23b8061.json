@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Question back to you (asked in the session too): the Connection has no setters for these today, all are read-only, so passing args through would do nothing yet. Which should become settable? enforce_canon and isolation are simple; datetime_parsers needs loading and checks; retain_cache and time_zone have side effects (re-holding cached rows; re-running the MySQL session zone).",
+   "parent" : "01a21900-b88c-78ea-b6d0-a4f7e2a23728",
+   "time" : 1795748488
+}

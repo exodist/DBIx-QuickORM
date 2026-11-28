@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "05cb1890b37d8274fb7209eacf60673a2e7201f5",
+         "lines" : [
+            [
+               976,
+               981
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Handle.pm"
+      }
+   ],
+   "detail" : "The ingest decision ($ingest, line 980) looks only at whether a transaction is open at collection. A query started inside a transaction reads the committed snapshot from before it; if the transaction then commits, collection ingests that older data, LookupTable::ingest sees a difference and stores it as the new canon. Reproduced on a SQLite file with forked (aside takes the same path): txn { find(1)->update({name=>\"b\"}); $it = handle(\"items\")->forked->iter }; then $it->all gives \"a\", $orm->handle(\"items\")->find(1) returns \"a\" from the cache while the database holds \"b\", and the row the user updated is no longer canon, so its next update croaks under enforce_canon. The same happens without a transaction when the parent writes between start and collection (start forked, $row->update, collect): ARCHITECTURE.md 6.x/line 1385 calls that a race \"as any concurrent reader can be stale\", but an outside reader never overwrites this ORM's own cache with data older than its own write. t/acceptance/Background.t line 441-445 tests only the rollback case, where ingesting is safe. Check whether ingest should also require that no transaction was open (and no local write happened) since the query started, e.g. record the transaction stack / a write counter at start and skip ingest when it changed.",
+   "kind" : "note",
+   "resolved" : {
+      "color" : "red",
+      "reason" : "Settled by the owner, fixed in 2fc0784b: aside and forked cannot be started or read with a transaction open; staleness after a transaction is documented.",
+      "time" : 1795671518
+   },
+   "sentence" : "An aside or forked query started inside a transaction and collected after it commits ingests pre-commit data over the committed canonical rows.",
+   "time" : 1795654042
+}

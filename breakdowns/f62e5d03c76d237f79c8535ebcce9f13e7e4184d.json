@@ -1,0 +1,230 @@
+[
+   {
+      "doc_lines" : [
+         [
+            14,
+            21
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            22,
+            80
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            81,
+            89
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            90,
+            100
+         ]
+      ],
+      "name" : "ATTRIBUTES"
+   },
+   {
+      "first_line" : "sub init {",
+      "lines" : [
+         [
+            102,
+            105
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            107,
+            114
+         ],
+         [
+            120,
+            123
+         ],
+         [
+            130,
+            133
+         ],
+         [
+            139,
+            142
+         ],
+         [
+            157,
+            160
+         ],
+         [
+            165,
+            168
+         ],
+         [
+            177,
+            180
+         ],
+         [
+            211,
+            214
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            115,
+            119
+         ]
+      ],
+      "first_line" : "sub clone {",
+      "lines" : [
+         [
+            125,
+            128
+         ]
+      ],
+      "name" : "clone"
+   },
+   {
+      "doc_lines" : [
+         [
+            134,
+            138
+         ]
+      ],
+      "first_line" : "sub table {",
+      "lines" : [
+         [
+            144,
+            148
+         ]
+      ],
+      "name" : "table"
+   },
+   {
+      "doc_lines" : [
+         [
+            136,
+            138
+         ]
+      ],
+      "first_line" : "sub field {",
+      "lines" : [
+         [
+            150,
+            155
+         ]
+      ],
+      "name" : "field"
+   },
+   {
+      "doc_lines" : [
+         [
+            161,
+            164
+         ]
+      ],
+      "first_line" : "sub pk {",
+      "lines" : [
+         [
+            170,
+            175
+         ]
+      ],
+      "name" : "pk"
+   },
+   {
+      "doc_lines" : [
+         [
+            181,
+            210
+         ]
+      ],
+      "first_line" : "sub normalize_pk {",
+      "lines" : [
+         [
+            216,
+            245
+         ]
+      ],
+      "name" : "normalize_pk"
+   },
+   {
+      "doc_lines" : [
+         [
+            247,
+            250
+         ],
+         [
+            254,
+            257
+         ]
+      ],
+      "name" : "PRIVATE METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            251,
+            253
+         ]
+      ],
+      "first_line" : "sub _copy {",
+      "lines" : [
+         [
+            259,
+            268
+         ]
+      ],
+      "name" : "_copy"
+   },
+   {
+      "doc_lines" : [
+         [
+            274,
+            278
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            279,
+            286
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            287,
+            294
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            295,
+            304
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

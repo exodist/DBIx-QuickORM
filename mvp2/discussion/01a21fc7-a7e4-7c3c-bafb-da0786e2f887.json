@@ -1,0 +1,11 @@
+{
+   "anchor" : {
+      "blob" : "06a5be4c24077e61fcb8233ffbcf7ee7da4765bf",
+      "block" : "WHAT YOU WRITE YOURSELF",
+      "path" : "lib/DBIx/QuickORM/Manual/DBIC.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Maybe we also need an ->insert_fk($fk_info, $row_to_insert) and ->bulk_insert_fk($fk_info, @rows_to_insert)?",
+   "kind" : "comment",
+   "time" : 1795829508
+}

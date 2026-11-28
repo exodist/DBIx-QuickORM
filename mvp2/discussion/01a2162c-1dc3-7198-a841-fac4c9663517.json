@@ -1,0 +1,12 @@
+{
+   "anchor" : {
+      "note" : "01a21553-5e79-747c-a4b7-ffd3cd187b8c"
+   },
+   "archived" : {
+      "by" : "Claude",
+      "time" : 1795671518
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Needs to be fixed, in block form can we also have our internal machinery that sends statements see failures and mark any active transaction so that it never mistakenly gets assumed to be comitted? Or even turn statement failures under transactions into exceptions?",
+   "time" : 1795668319
+}

@@ -1,0 +1,11 @@
+{
+   "anchor" : {
+      "blob" : "1bfd0ca428ff765d11ad9f2c2b7418117b415a7b",
+      "block" : "HANDLES",
+      "path" : "lib/DBIx/QuickORM/Manual/Quickstart.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Add link to Handle class at the end",
+   "kind" : "comment",
+   "time" : 1795828475
+}

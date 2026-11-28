@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done in 1aa7a253: the CRUD section now shows per-value markers (raw on a JSON value, sql for now(), inflated under raw => 1), run by the docs test.",
+   "parent" : "01a21ba9-61fc-7127-9238-160e1836ba13",
+   "time" : 1795761013
+}

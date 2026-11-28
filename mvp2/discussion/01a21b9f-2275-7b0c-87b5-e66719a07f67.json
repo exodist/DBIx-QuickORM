@@ -1,0 +1,16 @@
+{
+   "anchor" : {
+      "blob" : "3d22013f72f6472be9604e9b1acc197e5706401d",
+      "lines" : [
+         [
+            67,
+            67
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Reword: no schema, table, or column metadata to declare, most is automatic.",
+   "kind" : "comment",
+   "time" : 1795759743
+}

@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done. 62eaaa78 gives every manual page that used the Quickstart tables its own SCHEMA section (the users and posts SQL), right after DESCRIPTION. Pages with tables of their own (Classes, Keys, Types, Values) list those in the same section. 1cb45f22 does the same for this page and adds an audit_log table here for the undeclared foreign key example, so the schemas already drift where a page needs it.",
+   "parent" : "01a21fba-6f79-7d37-b6e8-f3c38565c7d3",
+   "time" : 1795832088
+}

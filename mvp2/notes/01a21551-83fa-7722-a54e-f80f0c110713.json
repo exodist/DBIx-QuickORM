@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "a92d3b4d3a3e7c86fa388daf998502e4c6e2ec05",
+         "lines" : [
+            [
+               1419,
+               1424
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      }
+   ],
+   "detail" : "The POD for find (lines 852-853) says it works like refresh_row \"but never changes a row object you pass\". _find swaps the row object for its row_data hashref, but that is the same hash the object holds, and Connection::refresh_row passes it as $given to LookupTable::gone, which marks it deleted (and, inside a transaction, carry_inserted tracks it on success). Verified on SQLite: insert a user, clear_cache, delete the row behind the ORM, then $orm->find(users => $u) returns undef and $u->was_deleted is now true; same with cache => 0 without clearing. Either _find must pass a copy (or a plain key) so nothing is marked, or the POD should say find marks the row deleted as refresh_row does. Check which the owner wants; a test should pin it.",
+   "kind" : "deviation",
+   "resolved" : {
+      "color" : "red",
+      "reason" : "Resolved in 0fd87a5a: POD clarified per the owner; find never writes, but a passed row may reflect what the read found.",
+      "time" : 1795669680
+   },
+   "sentence" : "find() marks a passed row object deleted when the row is gone, though its POD says find never changes a row object you pass.",
+   "time" : 1795653993
+}

@@ -1,0 +1,6 @@
+{
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "PAGES should go away, each category should be =head1 instead. Then each page we should have a =head2, so =head2 QUICKSTART, =head2 JOINS, etc. Under each should then be a link to the module (full module name)\nL<DBIx::QuickORM::Manual::XXX> - description",
+   "parent" : "01a21f1a-c449-7f2d-a320-ce6b589c2baf",
+   "time" : 1795818274
+}

@@ -1,0 +1,11 @@
+{
+   "anchor" : {
+      "blob" : "06a5be4c24077e61fcb8233ffbcf7ee7da4765bf",
+      "block" : "CONCEPT MAP",
+      "path" : "lib/DBIx/QuickORM/Manual/DBIC.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Each one of these concept map sections should have a link to the section below that expands on it, if there is no such expansion make one. Code speaks louder than words.",
+   "kind" : "comment",
+   "time" : 1795828822
+}

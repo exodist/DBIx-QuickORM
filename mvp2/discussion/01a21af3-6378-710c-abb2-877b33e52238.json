@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done in 1edf2fc0: the CRUD example now shows the row methods beside the ORM calls, each commented with the call it matches; the docs test runs them.",
+   "parent" : "01a218ec-4854-7ea5-9b7a-e7a0c84d56d7",
+   "time" : 1795748488
+}

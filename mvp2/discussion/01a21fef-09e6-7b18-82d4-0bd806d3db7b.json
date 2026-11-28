@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done, in the shape we settled in discussion (recorded in RULINGS). 5a16478e adds insert_fk (one row, returns it) and insert_many_fk (follows insert_many: arrayref, count => 1, void), on the ORM and on rows. Arguments are the other table, then options such as link, then the rows. Only rows pointing back at the given row, and a row that sets a link field croaks. 1cb45f22 rewrites this example with insert_many_fk and maps create_related to insert_fk; 78282d5c documents both in the ForeignKeys and BulkInsert manuals.",
+   "parent" : "01a21fc7-a7e4-7c3c-bafb-da0786e2f887",
+   "time" : 1795832089
+}

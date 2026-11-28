@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "5d81fe1f4aff53648d8f048d9713547c1d953af3",
+         "lines" : [
+            [
+               1795,
+               1826
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "_abandon calls _drop_levels, which calls lookup->rollback_level for each dropped level. rollback_level unmarks every hash the level marked deleted and marks every hash it inserted vivified. That is the rollback outcome. But _abandon is used exactly when the outcome is unknown: COMMIT refused and ROLLBACK refused too (commit_txn), or a block or an out-of-scope Txn whose rollback failed. If the COMMIT actually landed (for example, the connection dropped after the server committed), a row inserted in it now says is_in_db false. Role/Row.pm then lets $row->insert run again (a duplicate or a unique violation), and update/delete croak with \"not in the database; insert it first\". A deleted row says was_deleted false and is_in_db true. Txn.pm and ARCHITECTURE section 8 only promise that such rows stop being canon and must be refreshed; they say nothing about row state. Check whether an unknown outcome should drop the levels without applying the rollback row-state rules, or leave a distinct state, and document what is_in_db/was_deleted say afterwards.",
+   "kind" : "note",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Settled by the owner: keep the rollback guess; documented in 84ea7530 (re-read the rows touched).",
+      "time" : 1795671518
+   },
+   "sentence" : "When a transaction outcome is unknown, _abandon still runs the rollback row-state rules, so rows inserted in it become vivified and its deletes are unmarked, as if it surely rolled back.",
+   "time" : 1795654155
+}

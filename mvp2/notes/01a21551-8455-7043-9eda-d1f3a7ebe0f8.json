@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "a92d3b4d3a3e7c86fa388daf998502e4c6e2ec05",
+         "lines" : [
+            [
+               1376,
+               1389
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      }
+   ],
+   "detail" : "The by values go straight into a where hash, so undef becomes IS NULL. A unique key allows many NULLs, so a NULL does not identify a row. Verified on SQLite with email TEXT UNIQUE: after insert(users => {name => \"x\"}), find_or_insert(users => {name => \"y\", email => undef}, by => [\"email\"]) returns the x row and inserts nothing; with two NULL-email rows it croaks \"found more than one row\". A caller passing an optional field in by (email => $maybe_undef) silently gets someone elses row. Suggest croaking on an undef by value (or always inserting), and documenting it under find_or_insert; add a test.",
+   "kind" : "note",
+   "resolved" : {
+      "color" : "red",
+      "reason" : "Resolved in 0cac37bd: find_or_insert croaks on an undef by value (owner: croak).",
+      "time" : 1795669680
+   },
+   "sentence" : "find_or_insert with an undef by value finds an unrelated row whose field is NULL instead of inserting.",
+   "time" : 1795653993
+}

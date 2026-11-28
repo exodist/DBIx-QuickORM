@@ -1,0 +1,379 @@
+[
+   {
+      "doc_lines" : [
+         [
+            20,
+            27
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            28,
+            76
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            77,
+            96
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            97,
+            100
+         ],
+         [
+            105,
+            105
+         ],
+         [
+            110,
+            110
+         ],
+         [
+            114,
+            117
+         ],
+         [
+            123,
+            126
+         ],
+         [
+            130,
+            133
+         ],
+         [
+            149,
+            152
+         ],
+         [
+            158,
+            161
+         ],
+         [
+            172,
+            175
+         ],
+         [
+            206,
+            209
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            101,
+            104
+         ]
+      ],
+      "first_line" : "sub base_types                      { ('date', 'datetime', 'timestamp', 'timestamptz', 'timestamp without time zone', 'timestamp with time zone') }",
+      "lines" : [
+         [
+            119,
+            119
+         ]
+      ],
+      "name" : "base_types"
+   },
+   {
+      "doc_lines" : [
+         [
+            106,
+            109
+         ]
+      ],
+      "first_line" : "sub is_inflated                     { blessed($_[1]) && ($_[1]->isa('DateTime') || $_[1]->isa('DBIx::QuickORM::Type::DateTime::Lazy')) ? 1 : 0 }",
+      "lines" : [
+         [
+            120,
+            120
+         ]
+      ],
+      "name" : "is_inflated"
+   },
+   {
+      "doc_lines" : [
+         [
+            111,
+            113
+         ]
+      ],
+      "first_line" : "sub inflated_is_immutable_for_cache { 1 }",
+      "lines" : [
+         [
+            121,
+            121
+         ]
+      ],
+      "name" : "inflated_is_immutable_for_cache"
+   },
+   {
+      "doc_lines" : [
+         [
+            127,
+            129
+         ]
+      ],
+      "first_line" : "sub inflate {",
+      "lines" : [
+         [
+            135,
+            147
+         ]
+      ],
+      "name" : "inflate"
+   },
+   {
+      "doc_lines" : [
+         [
+            153,
+            157
+         ]
+      ],
+      "first_line" : "sub deflate {",
+      "lines" : [
+         [
+            163,
+            170
+         ]
+      ],
+      "name" : "deflate"
+   },
+   {
+      "doc_lines" : [
+         [
+            176,
+            205
+         ]
+      ],
+      "first_line" : "sub canonical_key_value {",
+      "lines" : [
+         [
+            211,
+            227
+         ]
+      ],
+      "name" : "canonical_key_value"
+   },
+   {
+      "doc_lines" : [
+         [
+            229,
+            232
+         ],
+         [
+            236,
+            239
+         ],
+         [
+            247,
+            250
+         ],
+         [
+            256,
+            259
+         ],
+         [
+            277,
+            280
+         ],
+         [
+            286,
+            289
+         ],
+         [
+            300,
+            303
+         ],
+         [
+            309,
+            312
+         ],
+         [
+            320,
+            323
+         ],
+         [
+            337,
+            340
+         ],
+         [
+            368,
+            371
+         ],
+         [
+            381,
+            384
+         ],
+         [
+            400,
+            403
+         ],
+         [
+            407,
+            410
+         ]
+      ],
+      "name" : "PRIVATE METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            233,
+            235
+         ]
+      ],
+      "first_line" : "sub _unwrap {",
+      "lines" : [
+         [
+            241,
+            245
+         ]
+      ],
+      "name" : "_unwrap"
+   },
+   {
+      "doc_lines" : [
+         [
+            251,
+            255
+         ]
+      ],
+      "first_line" : "sub _facts {",
+      "lines" : [
+         [
+            264,
+            275
+         ]
+      ],
+      "name" : "_facts"
+   },
+   {
+      "doc_lines" : [
+         [
+            281,
+            285
+         ]
+      ],
+      "first_line" : "sub _kind {",
+      "lines" : [
+         [
+            291,
+            298
+         ]
+      ],
+      "name" : "_kind"
+   },
+   {
+      "doc_lines" : [
+         [
+            304,
+            308
+         ]
+      ],
+      "first_line" : "sub _zone {",
+      "lines" : [
+         [
+            314,
+            318
+         ]
+      ],
+      "name" : "_zone"
+   },
+   {
+      "doc_lines" : [
+         [
+            324,
+            336
+         ]
+      ],
+      "first_line" : "sub _parse {",
+      "lines" : [
+         [
+            342,
+            366
+         ]
+      ],
+      "name" : "_parse"
+   },
+   {
+      "doc_lines" : [
+         [
+            372,
+            380
+         ]
+      ],
+      "first_line" : "sub _format {",
+      "lines" : [
+         [
+            386,
+            398
+         ]
+      ],
+      "name" : "_format"
+   },
+   {
+      "doc_lines" : [
+         [
+            404,
+            406
+         ]
+      ],
+      "first_line" : "sub _format_own {",
+      "lines" : [
+         [
+            412,
+            421
+         ]
+      ],
+      "name" : "_format_own"
+   },
+   {
+      "doc_lines" : [
+         [
+            427,
+            431
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            432,
+            439
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            440,
+            447
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            448,
+            457
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

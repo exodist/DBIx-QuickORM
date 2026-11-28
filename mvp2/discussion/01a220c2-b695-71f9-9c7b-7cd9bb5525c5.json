@@ -1,0 +1,11 @@
+{
+   "anchor" : {
+      "blob" : "c8a4242a3157bda737068a400f563ca9e3942413",
+      "block" : "DESCRIPTION",
+      "path" : "lib/DBIx/QuickORM/Manual/Quickstart.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "The additional sql section for the audit_log IS justified here, it is fine, does not need fixing like some of the others where there is no note for the additional table(s)",
+   "kind" : "comment",
+   "time" : 1795845961
+}

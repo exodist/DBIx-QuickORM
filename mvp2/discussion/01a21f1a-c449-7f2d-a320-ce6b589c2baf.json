@@ -1,0 +1,11 @@
+{
+   "anchor" : {
+      "blob" : "d31132c552fb746b4735f7bc44b3638a100192c1",
+      "block" : "PAGES",
+      "path" : "lib/DBIx/QuickORM/Manual.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "The order of this section is unpredictable. Lets divide into subsections:\n\"For Newcomers\" - Quickstart and DBIC go here, first section\n\"Database functionality\" - Join, Aggregates, Background, Transactions\n\"ORM Concepts\" - Caching, BulkInsert, Keys, Values, errors, etc\n\nNewcommers is stuff people new to the project may want, the quickstart, the DBIC comparison/map.\nDatabase functionality covers things that are database capabilities the ORM exposes\nORM Concepts are things the ORM provides and manages that are not direct maps to database functionality.\n\nIf other page categories make sense suggest them, and suggest which pages belong to which categories.",
+   "kind" : "comment",
+   "time" : 1795818177
+}

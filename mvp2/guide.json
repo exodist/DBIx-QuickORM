@@ -1,0 +1,278 @@
+[
+   {
+      "commentary": "This range is the whole MVP rewrite, folded into six layers. It adds an ORM that reads its schema from the live database, so you can insert, find and query rows without declaring any tables first. Each layer builds on the one before it, and the tour follows that order.",
+      "target": {}
+   },
+   {
+      "commentary": "Start at the constructor. Notice it remembers where it was called from. If anything goes wrong while it sets up, that file and line get added to the error, so the user sees their own call instead of a line deep inside the library.",
+      "highlight": [
+         [
+            301,
+            309
+         ]
+      ],
+      "target": {
+         "block": "new",
+         "path": "lib/DBIx/QuickORM.pm"
+      }
+   },
+   {
+      "commentary": "Notice the connection now insists that autocommit is on. The ORM manages transactions itself, so a handle that already has one open, or credentials that turn autocommit off, are refused up front.",
+      "highlight": [
+         [
+            170,
+            197
+         ]
+      ],
+      "target": {
+         "block": "init",
+         "path": "lib/DBIx/QuickORM/Connection.pm"
+      }
+   },
+   {
+      "commentary": "Here is where the schema comes from. Each database dialect reads its own catalog for tables, columns, keys and foreign keys. The result becomes the map, and nothing is declared by the user.",
+      "highlight": [
+         [
+            485,
+            507
+         ]
+      ],
+      "target": {
+         "block": "scan",
+         "path": "lib/DBIx/QuickORM/Dialect.pm"
+      }
+   },
+   {
+      "commentary": "This is the insert path, and the other write operations follow the same pattern. Values pass through their field's type on the way out. Where the database supports returning the row, it comes back in the same round trip. MySQL cannot do that, so it reads the new key back instead.",
+      "highlight": [
+         [
+            287,
+            345
+         ]
+      ],
+      "target": {
+         "block": "insert",
+         "path": "lib/DBIx/QuickORM/Connection.pm"
+      }
+   },
+   {
+      "commentary": "Here a row inserts rows that point back at it, filling in their key fields from it. Notice the link comes from the same lookup that following a key uses, limited to keys pointing back. Everything that could croak runs before the insert, which then goes through the normal insert path.",
+      "highlight": [
+         [
+            1788,
+            1828
+         ]
+      ],
+      "target": {
+         "block": "_insert_fk",
+         "path": "lib/DBIx/QuickORM.pm"
+      }
+   },
+   {
+      "commentary": "This is the escape hatch for a key nobody declared. Notice it skips the key lookup entirely but still checks both tables and every named field, so a typo fails loudly instead of matching nothing.",
+      "highlight": [
+         [
+            1868,
+            1883
+         ]
+      ],
+      "target": {
+         "block": "_via_link",
+         "path": "lib/DBIx/QuickORM.pm"
+      }
+   },
+   {
+      "commentary": "Here is why a having can name a computed column on every database. MySQL and MariaDB get the name, since they compute it once that way. Everywhere else the column's own SQL goes in its place, wrapped in parentheses when you wrote it yourself.",
+      "highlight": [
+         [
+            401,
+            413
+         ]
+      ],
+      "target": {
+         "block": "_having_computed",
+         "path": "lib/DBIx/QuickORM/SQLBuilder/SQLAbstract.pm"
+      }
+   },
+   {
+      "commentary": "This is the row cache. It keeps one canonical copy of each row's data per primary key, held weakly unless the ORM is told to keep them. Writes replace that copy. The safety check before an update compares against it by identity, not by value.",
+      "highlight": [
+         [
+            367,
+            388
+         ]
+      ],
+      "target": {
+         "block": "ingest",
+         "path": "lib/DBIx/QuickORM/LookupTable.pm"
+      }
+   },
+   {
+      "commentary": "Find never writes to the database. If what it reads is different, including the row being gone, an object you passed in can show that new state, and the docs now say so.",
+      "highlight": [
+         [
+            1490,
+            1495
+         ]
+      ],
+      "target": {
+         "block": "_find",
+         "path": "lib/DBIx/QuickORM.pm"
+      }
+   },
+   {
+      "commentary": "Reading a field a row does not have fetches it. A row that is not the canonical copy now fetches around the row cache and adds the field to its own data, so it keeps what it had and the cache is left alone.",
+      "highlight": [
+         [
+            616,
+            645
+         ]
+      ],
+      "target": {
+         "block": "_fetch_missing",
+         "path": "lib/DBIx/QuickORM/Role/Row.pm"
+      }
+   },
+   {
+      "commentary": "Each transaction and savepoint gets a level in the cache. Rolling one back throws away that level's changes, including which rows count as deleted or inserted. So the cache follows what the database actually kept.",
+      "highlight": [
+         [
+            247,
+            252
+         ]
+      ],
+      "target": {
+         "block": "push_level",
+         "path": "lib/DBIx/QuickORM/LookupTable.pm"
+      }
+   },
+   {
+      "commentary": "Every outermost transaction states its isolation level when it opens, read committed unless told otherwise. That way a server or session default cannot quietly change it. Asking for the server level sends a plain begin instead.",
+      "highlight": [
+         [
+            1706,
+            1727
+         ]
+      ],
+      "target": {
+         "block": "_begin",
+         "path": "lib/DBIx/QuickORM/Connection.pm"
+      }
+   },
+   {
+      "commentary": "Here is the safety net for failed transactions. When a statement fails inside one, the transaction is marked failed, and this single check refuses anything but a rollback. So a commit can never hide a rollback the server already did.",
+      "highlight": [
+         [
+            1567,
+            1601
+         ]
+      ],
+      "target": {
+         "block": "_run",
+         "path": "lib/DBIx/QuickORM/Connection.pm"
+      }
+   },
+   {
+      "commentary": "To catch an error and keep going, wrap the risky part in a nested transaction. Rolling that back clears the mark, and the outer transaction carries on.",
+      "highlight": [
+         [
+            1744,
+            1764
+         ]
+      ],
+      "target": {
+         "block": "_run_block",
+         "path": "lib/DBIx/QuickORM/Connection.pm"
+      }
+   },
+   {
+      "commentary": "Handles are how you query. Each of these modifiers returns a new handle and leaves this one alone, so a handle can be passed around and refined safely.",
+      "highlight": [
+         [
+            580,
+            580
+         ]
+      ],
+      "target": {
+         "block": "where",
+         "path": "lib/DBIx/QuickORM/Handle.pm"
+      }
+   },
+   {
+      "commentary": "Once a handle sends its query, the results stay on it until it is cleared. Every iterator made from it shares that one query, each keeping its own position. So reading the results twice never runs the query twice.",
+      "highlight": [
+         [
+            968,
+            991
+         ]
+      ],
+      "target": {
+         "block": "_send",
+         "path": "lib/DBIx/QuickORM/Handle.pm"
+      }
+   },
+   {
+      "commentary": "Background queries now refuse to start, or to be read, while a transaction is open. One started before a transaction can still be read after it ends, though its rows may be stale.",
+      "highlight": [
+         [
+            968,
+            991
+         ]
+      ],
+      "target": {
+         "block": "_send",
+         "path": "lib/DBIx/QuickORM/Handle.pm"
+      }
+   },
+   {
+      "commentary": "This is one of the three background modes. It runs the query in a child process and hands the rows back when you collect them. The other two do the same with the driver's async support or with a second connection.",
+      "highlight": [
+         [
+            1216,
+            1257
+         ]
+      ],
+      "target": {
+         "block": "_forked",
+         "path": "lib/DBIx/QuickORM/Handle.pm"
+      }
+   },
+   {
+      "commentary": "Types convert values between Perl and the database. This one hands back a lazy date that only parses the text when you first use it, since most rows are read and never touched.",
+      "highlight": [
+         [
+            141,
+            153
+         ]
+      ],
+      "target": {
+         "block": "inflate",
+         "path": "lib/DBIx/QuickORM/Type/DateTime.pm"
+      }
+   },
+   {
+      "commentary": "For larger applications, the same settings can live in classes. This module gives those classes a small set of keywords, and building an ORM from such a class goes through the same constructor you saw at the start.",
+      "highlight": [
+         [
+            437,
+            474
+         ]
+      ],
+      "target": {
+         "block": "import",
+         "path": "lib/DBIx/QuickORM/DSL.pm"
+      }
+   },
+   {
+      "commentary": "Last, the Manual. Every code example in it, and in the main modules' docs, has a copy in a test that runs on PostgreSQL. This test fails when a doc example has no matching copy, so the docs cannot drift away from code that works.",
+      "highlight": [
+         [
+            5,
+            30
+         ]
+      ],
+      "target": {
+         "path": "t/acceptance/Examples.t"
+      }
+   }
+]

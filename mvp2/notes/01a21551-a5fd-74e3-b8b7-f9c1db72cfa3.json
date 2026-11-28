@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "8721a54cd9b517db1e160f5fa450d1e3b0aae8c1",
+         "lines" : [
+            [
+               419,
+               419
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Type/DateTime.pm"
+      }
+   ],
+   "detail" : "DateTime::TimeZone->offset_as_string($offset, \":\") takes a separator only since 2.44 (Changes, 2020-11-06: \"now accepts an optional separator\"); older versions ignore it and return +0530. dist.ini line 68 lists \"DateTime::TimeZone = 0 ; offset_as_string, used directly\". On an older DateTime::TimeZone, _format_own writes SQLite timestamptz values as \"2024-07-01 04:05:06-0700\". The DESCRIPTION (lines 71-75) says SQLite date functions need the colon, so datetime(happened_tz) returns NULL for those rows. Lazy.pm line 144 (string) also loses the colon its POD promises. The Types.t SQLite check would catch it, but only on a smoker with an old DateTime::TimeZone. Check: raise the dist.ini minimum to 2.44, or build the offset by hand.",
+   "kind" : "note",
+   "resolved" : {
+      "color" : "red",
+      "reason" : "Resolved in cfeed6c4: dist.ini requires DateTime::TimeZone 2.44.",
+      "time" : 1795669680
+   },
+   "sentence" : "The offset separator passed to offset_as_string needs DateTime::TimeZone 2.44, but dist.ini requires version 0.",
+   "time" : 1795654002
+}

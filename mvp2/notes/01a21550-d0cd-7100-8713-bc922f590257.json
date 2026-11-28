@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "b6aedc395de9635151a4272b9b51e3d95dd03c8e",
+         "lines" : [
+            [
+               386,
+               400
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/DSL.pm"
+      }
+   ],
+   "detail" : "parent always calls load_class, which requires \"Class.pm\" and croaks when the file is missing, even when the class already exists in memory. Example: package My::Base; our @ISA = (\"DBIx::QuickORM::Row\"); then package My::R; use DBIx::QuickORM::DSL \":row\"; row { parent \"My::Base\" } dies with \"parent names the class My::Base, which could not be loaded: Cannot locate My/Base.pm\". This hits scripts, tests and single-file apps (the ORM.pm SYNOPSIS itself defines classes inline) and an inline DSL row class used as a parent. Elsewhere the dist skips loading a class already set up (row classes with a new method, tables lists with a table_spec), and use parent offers -norequire; parent has no escape. Check whether parent should skip load_class when the class already has a new method or a non-empty @ISA.",
+   "kind" : "note",
+   "resolved" : {
+      "color" : "red",
+      "reason" : "Resolved in fd044b83: parent accepts a class already defined in memory.",
+      "time" : 1795669680
+   },
+   "sentence" : "The row block parent keyword croaks for a parent class that is already defined but has no .pm file.",
+   "time" : 1795653947
+}

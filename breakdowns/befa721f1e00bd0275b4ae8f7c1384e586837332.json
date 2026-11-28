@@ -1,0 +1,327 @@
+[
+   {
+      "doc_lines" : [
+         [
+            11,
+            18
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            19,
+            26
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            27,
+            30
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            31,
+            34
+         ],
+         [
+            38,
+            38
+         ],
+         [
+            45,
+            48
+         ],
+         [
+            53,
+            56
+         ],
+         [
+            65,
+            68
+         ],
+         [
+            87,
+            90
+         ],
+         [
+            102,
+            105
+         ],
+         [
+            109,
+            112
+         ],
+         [
+            119,
+            122
+         ],
+         [
+            131,
+            134
+         ],
+         [
+            156,
+            159
+         ],
+         [
+            222,
+            225
+         ],
+         [
+            235,
+            238
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            35,
+            37
+         ]
+      ],
+      "first_line" : "sub namespace       { 'main' }",
+      "lines" : [
+         [
+            50,
+            50
+         ]
+      ],
+      "name" : "namespace"
+   },
+   {
+      "doc_lines" : [
+         [
+            39,
+            44
+         ]
+      ],
+      "first_line" : "sub datetime_format { ('DateTime::Format::Pg', undef) }",
+      "lines" : [
+         [
+            51,
+            51
+         ]
+      ],
+      "name" : "datetime_format"
+   },
+   {
+      "doc_lines" : [
+         [
+            57,
+            64
+         ]
+      ],
+      "first_line" : "sub init_session {",
+      "lines" : [
+         [
+            70,
+            76
+         ]
+      ],
+      "name" : "init_session"
+   },
+   {
+      "doc_lines" : [
+         [
+            91,
+            101
+         ]
+      ],
+      "first_line" : "sub native_error_kinds { \\%NATIVE_KIND }",
+      "lines" : [
+         [
+            107,
+            107
+         ]
+      ],
+      "name" : "native_error_kinds"
+   },
+   {
+      "doc_lines" : [
+         [
+            113,
+            118
+         ]
+      ],
+      "first_line" : "sub supports_second_connection {",
+      "lines" : [
+         [
+            124,
+            129
+         ]
+      ],
+      "name" : "supports_second_connection"
+   },
+   {
+      "doc_lines" : [
+         [
+            135,
+            155
+         ]
+      ],
+      "first_line" : "sub tables_sql { \"SELECT m.name\\n$TABLES$USER_TABLES\" }",
+      "lines" : [
+         [
+            170,
+            170
+         ]
+      ],
+      "name" : "tables_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            137,
+            155
+         ]
+      ],
+      "first_line" : "sub fields_sql {",
+      "lines" : [
+         [
+            173,
+            186
+         ]
+      ],
+      "name" : "fields_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            139,
+            155
+         ]
+      ],
+      "first_line" : "sub pk_sql {",
+      "lines" : [
+         [
+            188,
+            197
+         ]
+      ],
+      "name" : "pk_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            141,
+            155
+         ]
+      ],
+      "first_line" : "sub unique_sql {",
+      "lines" : [
+         [
+            200,
+            210
+         ]
+      ],
+      "name" : "unique_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            143,
+            155
+         ]
+      ],
+      "first_line" : "sub fk_sql {",
+      "lines" : [
+         [
+            212,
+            220
+         ]
+      ],
+      "name" : "fk_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            226,
+            234
+         ]
+      ],
+      "first_line" : "sub affinity {",
+      "lines" : [
+         [
+            240,
+            251
+         ]
+      ],
+      "name" : "affinity"
+   },
+   {
+      "doc_lines" : [
+         [
+            253,
+            256
+         ],
+         [
+            260,
+            263
+         ]
+      ],
+      "name" : "PRIVATE METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            257,
+            259
+         ]
+      ],
+      "first_line" : "sub _server_version {",
+      "lines" : [
+         [
+            265,
+            270
+         ]
+      ],
+      "name" : "_server_version"
+   },
+   {
+      "doc_lines" : [
+         [
+            276,
+            280
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            281,
+            288
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            289,
+            296
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            297,
+            306
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

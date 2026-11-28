@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "9aa5f65f40fdcac76b8203fca2b694099bffd80c",
+         "lines" : [
+            [
+               130,
+               138
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Type/UUID.pm"
+      }
+   ],
+   "detail" : "inflate hands any binary value to UUID::unparse_lower, which assumes 16 bytes. matches() also claims a binary field of any undeclared size named like *_uuid, such as SQLite \"owner_uuid BLOB\", where storing the text UUID is common. Verified on SQLite: rows holding the text 0190a6e8-1d2c-7c3b-9f00-123456789abc and the text \"short\" read back through field() as 30313930-6136-6538-2d31-6432632d3763 (the first 16 ASCII bytes as hex) and 73686f72-7400-6538-2d31-6432632d3763. The tail of the second is bytes left over from the previous call, so UUID (0.39) reads past the end of the 6-byte input. Corruption is silent, and the over-read leaks heap bytes into a value the app may show. Check: inflate (and canonical_key_value, which calls it only for length 16, so it is safe) should croak, or return the value as is, unless length is 16. Consider also passing 36-character text through unchanged, and add a test with non-16-byte data in a binary UUID column.",
+   "kind" : "note",
+   "resolved" : {
+      "color" : "red",
+      "reason" : "Resolved in a3de758a: a binary UUID value that is not 16 bytes croaks naming the field.",
+      "time" : 1795669680
+   },
+   "sentence" : "Inflating a binary UUID field never checks the value is 16 bytes, so other data inflates to a wrong UUID and short data reads past the buffer.",
+   "time" : 1795653989
+}

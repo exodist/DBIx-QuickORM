@@ -1,0 +1,102 @@
+[
+   {
+      "first_line" : "subtest for_dbh => sub {",
+      "lines" : [
+         [
+            9,
+            21
+         ]
+      ],
+      "name" : "for_dbh"
+   },
+   {
+      "first_line" : "subtest defaults => sub {",
+      "lines" : [
+         [
+            23,
+            35
+         ]
+      ],
+      "name" : "defaults"
+   },
+   {
+      "first_line" : "subtest begin_sql => sub {",
+      "lines" : [
+         [
+            37,
+            41
+         ]
+      ],
+      "name" : "begin_sql"
+   },
+   {
+      "first_line" : "subtest version_number => sub {",
+      "lines" : [
+         [
+            43,
+            59
+         ]
+      ],
+      "name" : "version_number"
+   },
+   {
+      "first_line" : "subtest namespace_and_release => sub {",
+      "lines" : [
+         [
+            61,
+            70
+         ]
+      ],
+      "name" : "namespace_and_release"
+   },
+   {
+      "first_line" : "subtest binds => sub {",
+      "lines" : [
+         [
+            72,
+            79
+         ]
+      ],
+      "name" : "binds"
+   },
+   {
+      "first_line" : "subtest error_kind => sub {",
+      "lines" : [
+         [
+            81,
+            95
+         ]
+      ],
+      "name" : "error_kind"
+   },
+   {
+      "first_line" : "subtest field_facts => sub {",
+      "lines" : [
+         [
+            97,
+            124
+         ]
+      ],
+      "name" : "field_facts"
+   },
+   {
+      "first_line" : "subtest grouping => sub {",
+      "lines" : [
+         [
+            126,
+            169
+         ]
+      ],
+      "name" : "grouping"
+   },
+   {
+      "first_line" : "subtest scan => sub {",
+      "lines" : [
+         [
+            171,
+            202
+         ]
+      ],
+      "name" : "scan"
+   }
+]
