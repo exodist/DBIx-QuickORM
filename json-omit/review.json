@@ -1,0 +1,5 @@
+{
+   "base" : "master",
+   "head" : "json-omit",
+   "title" : "Leave JSON fields out of default selects"
+}

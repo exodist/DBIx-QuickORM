@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "8853ffe3ccc8d03d4a6986bc2d7228f35292b8f0",
+         "lines" : [
+            [
+               1487,
+               1493
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "The ruling was 'RETURNING adds the columns the write set', asked about JSON. Applied to every written field, so omit => {people => ['bio']} plus insert({bio => ...}) now returns bio. Rows.t, ClassBased.t and Connection_primitives.t asserted the opposite and were changed to read omitted fields from rows that did not write them, plus a check that written ones come back. Limiting it to omit_by_default types would need the helper to look at types and would keep the extra query for written omitted fields.",
+   "kind" : "assumption",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Owner ruled A: writes return every field they set.",
+      "time" : 1795898457
+   },
+   "sentence" : "A field left out by an explicit omit also comes back when a write sets it, not only JSON.",
+   "time" : 1795887293
+}
