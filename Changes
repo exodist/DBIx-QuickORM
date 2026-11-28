@@ -1,4 +1,6 @@
 {{$NEXT}}
+
+0.000030  2026-11-27 23:50:48-08:00 America/Los_Angeles
     - Complete rewrite, not compatible with earlier releases. Start with DBIx::QuickORM::Manual and its Quickstart.
     - Connect to PostgreSQL, MySQL, MariaDB, SQLite, or DuckDB from a dbh, a connect sub, or credentials, with UTF-8 and time zone session setup.
     - Every connection runs with AutoCommit on, and the ORM manages transactions. SQLite connections get PRAGMA foreign_keys = ON.
