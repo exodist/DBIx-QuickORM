@@ -158,7 +158,7 @@ sub from_sql {
 
 =over 4
 
-=item (\@rows, \&build) = $source->results($orm, \@raw, $ingest, @class)
+=item (\@rows, \&build) = $source->results($orm, \@raw, $ingest, %opts)
 
 The rows, built as the ORM builds rows of the table, with the handle's
 C<row_class> when given.
@@ -173,7 +173,7 @@ fetched.
 
 sub results {
     my $self = shift;
-    my ($orm, $raw, $ingest, @class) = @_;
+    my ($orm, $raw, $ingest, %opts) = @_;
 
     my $table = $self->{+TABLE};
     my $pk    = $self->pk;
@@ -183,7 +183,7 @@ sub results {
         $rows = [map { $lookup->ingest($table, $_) } @$raw];
     }
 
-    return ($rows, $orm->_row_builder($table, @class));
+    return ($rows, $orm->_row_builder($table, %opts));
 }
 
 1;

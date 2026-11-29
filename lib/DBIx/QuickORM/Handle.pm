@@ -930,12 +930,14 @@ sub refresh_row { my $self = shift; $self->_primitive(refresh_row => @_) }
 
 sub find {
     my $self = shift;
-    return $self->{+ORM}->_find([$self->_class], $self->_row_table('find'), @_);
+    my ($pk, @args) = @_;
+    return $self->{+ORM}->find($self->_row_table('find'), $pk, $self->_row_class_arg, @args);
 }
 
 sub find_or_insert {
     my $self = shift;
-    return $self->{+ORM}->_find_or_insert([caller], [$self->_class], $self->_row_table('find_or_insert'), @_);
+    my ($fields, @args) = @_;
+    return $self->{+ORM}->_find_or_insert([caller], $self->_row_table('find_or_insert'), $fields, $self->_row_class_arg, @args);
 }
 
 sub delete_row {
@@ -1015,8 +1017,9 @@ builds them.
 
 sub _primitive {
     my $self = shift;
-    my ($method, @args) = @_;
-    return $self->{+ORM}->_primitive($method, [$self->_class], $self->_row_table($method), @args);
+    my ($method, $arg, @args) = @_;
+    my @changes = $method eq 'update_row' ? (shift @args) : ();
+    return $self->{+ORM}->_primitive($method, $self->_row_table($method), $arg, @changes, $self->_row_class_arg, @args);
 }
 
 =pod
@@ -1285,13 +1288,13 @@ handle makes no cycle.
 sub _results {
     my $self = shift;
     my ($orm, $source) = @{$self}{+ORM, +SOURCE};
-    my @class  = $self->_class;
+    my @build  = $self->_row_class_arg;
     my $cached = !$self->{+NO_CACHE};
-    return sub { $source->results($orm, $_[0], $cached, @class) }
+    return sub { $source->results($orm, $_[0], $cached, @build) }
         unless $self->_computed;
 
-    return sub { ($_[0], $orm->_row_builder(undef, @class)) }
-        if @class;
+    return sub { ($_[0], $orm->_row_builder(undef, @build)) }
+        if exists $self->{+ROW_CLASS};
     return sub { ($_[0], undef) }
         unless defined $orm->_row_class($source->table);
 
@@ -1587,15 +1590,18 @@ sub _is_sql  { blessed($_[1]) && $_[1]->isa('DBIx::QuickORM::Value') && $_[1]->k
 
 =over 4
 
-=item @class = $h->_class
+=item @args = $h->_row_class_arg
 
-The row class override as a one-item list, or an empty list when none was set.
+The handle's row class as named arguments, C<< (row_class => $class) >>,
+when one was set (even to undef), or an empty list when none was. The ORM's
+C<_row>, C<_row_builder>, CRUD calls, and a source's C<results> take it as
+their C<row_class> option.
 
 =back
 
 =cut
 
-sub _class { exists($_[0]->{+ROW_CLASS}) ? ($_[0]->{+ROW_CLASS}) : () }
+sub _row_class_arg { exists($_[0]->{+ROW_CLASS}) ? (row_class => $_[0]->{+ROW_CLASS}) : () }
 
 =pod
 
@@ -1612,7 +1618,7 @@ The row data built into a row as the handle builds rows, or undef for undef.
 sub _row {
     my $self = shift;
     my ($data) = @_;
-    return $self->{+ORM}->_row($self->{+SOURCE}->table, $data, $self->_class);
+    return $self->{+ORM}->_row($self->{+SOURCE}->table, $data, $self->_row_class_arg);
 }
 
 =pod

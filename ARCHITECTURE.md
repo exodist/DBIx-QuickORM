@@ -774,6 +774,10 @@ The row-returning CRUD operations (`insert`, `insert_many`, `update_row`,
   matched) returns undef and leaves the row alone.
 - `data => 1`: return the row data (an arrayref of them for `insert_many`). A
   given row object still takes it.
+- `row_class => $class_or_undef`: build this call's rows with that class, or
+  return the row data for undef. `data` wins when both are given. A handle
+  passes its own `row_class` this way, and internal helpers carry it as a
+  named option, never a list of zero or one items (RULINGS.md, 2026-11-29).
 - `insert_many` returns an arrayref, never a list (`count => 1` returns the
   number inserted instead).
 - Otherwise: a new row object of the row class resolved for the table

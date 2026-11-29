@@ -295,6 +295,11 @@ The most specific wins, and undef at any level means hashrefs:
 
 =item *
 
+The C<row_class> option of a CRUD operation, for that call
+(L<DBIx::QuickORM/"CRUD operations">).
+
+=item *
+
 The handle's C<row_class> (or C<data_only>), when it was called.
 
 =item *

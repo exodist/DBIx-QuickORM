@@ -277,6 +277,7 @@ sub update {
     my ($changes, %params) = @_;
     croak "update() needs a hashref of changes" unless ref($changes) eq 'HASH';
     croak "update() always returns the row; use the ORM's update_row() for row data" if exists $params{data};
+    croak "update() always returns the row itself, so it takes no row_class"         if exists $params{row_class};
 
     $self->_require_in_db('update');
     my $table = $self->_require_pk('update');

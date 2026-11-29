@@ -1,4 +1,6 @@
 {{$NEXT}}
+    - The ORM's CRUD operations that return rows, and vivify, take row_class => $class_or_undef to pick the row class for one call. data => 1 wins over it.
+    - Role::Source's results() takes the handle's row class as a row_class option (results($orm, \@raw, $ingest, %opts)) instead of a trailing list. Custom sources must update.
 
 0.000031  2026-11-28 00:11:54-08:00 America/Los_Angeles
     - Manual pages with a SQL schema highlight their Perl examples as Perl again on MetaCPAN.

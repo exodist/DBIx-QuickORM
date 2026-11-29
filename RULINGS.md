@@ -18,6 +18,36 @@ See `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-11-29 — An argument with three states is a named parameter
+
+**Ruling: when a sub must tell "not given" from "given as undef" from "given
+a value", that argument is a named parameter (a hash key), never an optional
+positional. `exists` says whether it was given and `defined` says whether it
+is undef. Do not pass a list of zero or one items (`@class`), wrap one in an
+arrayref (`[$self->_class]`), or count `@_` to find it. This covers private
+subs too. Add the key to the sub's named options when it has them, or add
+named options after its ordered arguments. Flag a conversion that is hard.**
+
+The row class override needs all three states: the table's class, undef for
+row data, or a class. Passed as `@class`, it spread through `Handle::_class`,
+`_row`, `_row_builder`, `_primitive`, `_find`, `_find_or_insert`, and
+`Role::Source::results`, and every reader had to know the trick. A hash key
+says the same thing plainly. This extends "Required arguments are positional,
+optional ones are named" (2026-11-21) beyond the public API.
+
+The owner also made `row_class` a public option of the CRUD operations that
+return rows, rather than keeping it private ("C"), and changed
+`Role::Source::results` to take it as an option although it had shipped. The
+dist is experimental, so the docs describe only the new form and `Changes`
+records the change. With `data => 1` too, `data` wins.
+
+Not covered: an accessor where no argument reads and one argument writes, and
+forms that differ by argument count where undef is an error rather than a
+value (`clear_cache`, `clear_cache($table)`, `clear_cache($table => $pk)`).
+
+Revisit if: building the options hash shows up as a measured cost on a hot
+path.
+
 ## 2026-11-27 — via: follow a key the map does not know
 
 **Ruling: everywhere `link` is taken, `via => {our_field => their_field}`

@@ -577,7 +577,9 @@ row, croaks before anything is sent.
 Each CRUD operation croaks on an argument it does not know.
 
 The CRUD operations that return rows (C<insert>, C<insert_many>,
-C<update_row>, and C<refresh_row>) share one rule:
+C<update_row>, and C<refresh_row>) share one rule. C<find>,
+C<find_or_insert>, C<insert_fk>, and C<insert_many_fk> follow it too, and
+C<vivify> takes C<row_class>:
 
 =over 4
 
@@ -595,6 +597,14 @@ now holding the new row data (it takes the new data in void context too).
 C<< data => 1 >> returns the row data instead of a row. A given row object
 still takes the new data. A handle's C<data_only> does the same for the
 rows it returns.
+
+=item *
+
+C<< row_class => $class >> builds the rows with that class for this call,
+loading it when needed. C<< row_class => undef >> returns the row data. With
+C<< data => 1 >> too, C<data> wins. A given row object still takes the new
+data. A handle passes its own C<row_class> this
+way.
 
 =item *
 
@@ -758,7 +768,7 @@ C<RETURNING>, but nothing can be written or fetched through it.
 
 =cut
 
-sub insert { my $self = shift; $self->_primitive(insert => [], @_) }
+sub insert { my $self = shift; $self->_primitive(insert => @_) }
 
 =pod
 
@@ -805,7 +815,7 @@ primary key, croaks before anything is sent. Use C<count> or void context.
 
 =cut
 
-sub insert_many { my $self = shift; $self->_primitive(insert_many => [], @_) }
+sub insert_many { my $self = shift; $self->_primitive(insert_many => @_) }
 
 =pod
 
@@ -851,7 +861,7 @@ Compare-and-swap on every field present in both the row data and the changes.
 
 =cut
 
-sub update_row { my $self = shift; $self->_primitive(update_row => [], @_) }
+sub update_row { my $self = shift; $self->_primitive(update_row => @_) }
 
 =pod
 
@@ -902,7 +912,7 @@ or undef. Both 0 croaks.
 
 =cut
 
-sub refresh_row { my $self = shift; $self->_primitive(refresh_row => [], @_) }
+sub refresh_row { my $self = shift; $self->_primitive(refresh_row => @_) }
 
 =head2 Finding by primary key
 
@@ -929,7 +939,12 @@ found, such as new values or that the row is gone.
 
 =cut
 
-sub find { my $self = shift; $self->_find([], @_) }
+sub find {
+    my $self = shift;
+    my ($table, $pk, @args) = @_;
+    $pk = $pk->row_data if blessed($pk) && $pk->can('row_data');
+    return $self->_primitive(refresh_row => $table, $pk, @args);
+}
 
 =head2 Finding or inserting
 
@@ -989,7 +1004,7 @@ L<DBIx::QuickORM::Handle>).
 
 =cut
 
-sub find_or_insert { my $self = shift; $self->_find_or_insert([caller], [], @_) }
+sub find_or_insert { my $self = shift; $self->_find_or_insert([caller], @_) }
 
 =head2 Rows not in the database
 
@@ -1000,6 +1015,8 @@ then write it with its C<insert>.
 
 =item $row = $orm->vivify($table => \%fields)
 
+=item $row = $orm->vivify($table => \%fields, row_class => $class_or_undef)
+
 A new row that is not in the database yet. Nothing is written until you call
 its C<insert>. Until then, C<modify> changes it (see
 L<DBIx::QuickORM::Role::Row>).
@@ -1007,6 +1024,7 @@ L<DBIx::QuickORM::Role::Row>).
 The fields are checked and deflated as C<insert> does, into a new hashref. An
 empty hashref is fine. Fill it in with C<modify>. The row is built as the
 CRUD operations build rows, so with no row class it is the row data.
+C<row_class> picks the class for this row, as for the CRUD operations.
 
 =back
 
@@ -1014,12 +1032,16 @@ CRUD operations build rows, so with no row class it is the row data.
 
 sub vivify {
     my $self = shift;
-    my ($table, $fields) = @_;
+    my ($table, $fields, @args) = @_;
     croak "vivify() needs a table and a hashref of fields" unless defined($table) && ref($fields) eq 'HASH';
+    croak "Odd number of options to vivify()" if @args % 2;
+    my %opts  = @args;
+    my @build = $self->_row_class_opt(\%opts);
+    croak "Unknown argument(s) to vivify(): " . join(', ' => sort keys %opts) if %opts;
 
     my $data = $self->connection->deflate($table, $fields);
     DBIx::QuickORM::LookupTable->mark_vivified($data);
-    return $self->_row($table, $data);
+    return $self->_row($table, $data, @build);
 }
 
 =head2 Following foreign keys
@@ -1113,8 +1135,8 @@ C<link> chooses the key when more than one of C<$other_table> points at
 C<$table>, written C<< {our_field => their_field} >> as C<follow_fk> takes it.
 C<via> gives a mapping with no key behind it, as for C<follow_fk>. The new
 rows' right-hand fields are filled from this row's left-hand fields.
-The other options are those of C<insert> (C<raw>, C<data>, C<as_given>) or
-C<insert_many> (C<raw>, C<data>, C<count>).
+The other options are those of C<insert> (C<raw>, C<data>, C<as_given>,
+C<row_class>) or C<insert_many> (C<raw>, C<data>, C<count>, C<row_class>).
 
 Croaks, before anything is inserted, when the fields set a link field, when
 the row's linked value is NULL, when the row is not in the database, and on a
@@ -1423,16 +1445,17 @@ matched case-insensitively.
 
 =over 4
 
-=item $out = $orm->_primitive($method, \@class, $table, $row_or_data, @args)
+=item $out = $orm->_primitive($method, $table, $row_or_data, @args)
 
 Runs the Connection's CRUD operation and returns its result by the rule the
 CRUD operations share. In void context it returns nothing. Given a row object
 for C<update_row> or C<refresh_row>, it returns that row after C<set_row_data>
 (which runs in void context too). With C<< data => 1 >> it returns the row
-data. Otherwise it returns a new row built by C<_row> with C<@class>.
+data. Otherwise it returns a new row built by C<_row>, with the C<row_class>
+option when given (see C<_row_class_opt>). Handles pass their C<row_class>
+that way, before the caller's options.
 
-An undef result is undef, and the row is left alone. Handles pass their
-C<row_class> as C<@class>.
+An undef result is undef, and the row is left alone.
 
 An arrayref result (C<insert_many>) comes back as an arrayref, of rows or of
 row data. A plain result (C<insert_many>'s C<count>) comes back as it is.
@@ -1449,12 +1472,15 @@ my %TAKES_ROW = (update_row => 1, refresh_row => 1);
 
 sub _primitive {
     my $self = shift;
-    my ($method, $class, $table, $arg, @args) = @_;
+    my ($method, $table, $arg, @args) = @_;
 
     my @changes = $method eq 'update_row' ? (shift @args) : ();
-    my %opts    = @args;
-    my $data    = $opts{count} ? undef : delete $opts{data};      # with count, data is left for the Connection to refuse
-    my $void    = !defined wantarray;
+    croak "Odd number of options to $method()" if @args % 2;
+    my %opts = @args;
+    my $data = $opts{count} ? undef : delete $opts{data};    # with count, data is left for the Connection to refuse
+    delete $opts{row_class} if $data;                        # data wins
+    my @build = $self->_row_class_opt(\%opts);
+    my $void  = !defined wantarray;
     $opts{void} = 1 if $void && !$TAKES_ROW{$method};
 
     my $row = $TAKES_ROW{$method} && blessed($arg) && $arg->can('row_data') ? $arg : undef;
@@ -1469,36 +1495,39 @@ sub _primitive {
 
     if (ref($out) eq 'ARRAY') {
         return $out if $data;
-        my $build = $self->_row_builder($table, @$class) or return $out;
+        my $build = $self->_row_builder($table, @build) or return $out;
         return [map { $build->($_) } @$out];
     }
 
-    return $data ? $out : $row || $self->_row($table, $out, @$class);
+    return $data ? $out : $row || $self->_row($table, $out, @build);
 }
 
 =pod
 
 =over 4
 
-=item $out = $orm->_find_or_insert(\@frame, \@class, $table, \%fields, %opts)
+=item $out = $orm->_find_or_insert(\@frame, $table, \%fields, %opts)
 
-C<find_or_insert>, building the row with C<@class> as C<_row> does and
-reporting its errors at C<@frame>. Handles pass their C<row_class> as
-C<@class>.
+C<find_or_insert>, reporting its errors at C<@frame>. Handles pass their
+C<row_class> as the option of that name, before the caller's options.
 
 =back
 
 =cut
 
-my %FIND_OR_INSERT_ARGS = map { $_ => 1 } qw/by data raw/;
+my %FIND_OR_INSERT_ARGS = map { $_ => 1 } qw/by data raw row_class/;
 
 sub _find_or_insert {
     my $self = shift;
-    my ($frame, $class, $table, $fields, %opts) = @_;
+    my ($frame, $table, $fields, @args) = @_;
+    _croak_at($frame, "Odd number of options to find_or_insert()") if @args % 2;
+    my %opts = @args;
 
     my @unknown = sort grep { !$FIND_OR_INSERT_ARGS{$_} } keys %opts;
     _croak_at($frame, "Unknown argument(s) to find_or_insert(): " . join(', ' => @unknown)) if @unknown;
     _croak_at($frame, "find_or_insert() needs the fields as a hashref") unless ref($fields) eq 'HASH';
+    delete $opts{row_class} if $opts{data};    # data wins
+    my @build = $self->_row_class_opt(\%opts);
 
     my $by = $opts{by} // $self->db_map->pk($table) // _croak_at($frame, "find_or_insert() needs 'by': the table '$table' has no primary key");
     _croak_at($frame, "'by' must be a non-empty arrayref of field names") unless ref($by) eq 'ARRAY' && @$by;
@@ -1530,41 +1559,19 @@ sub _find_or_insert {
     }
 
     return unless defined wantarray;
-    return $opts{data} ? $data : $self->_row($table, $data, @$class);
+    return $opts{data} ? $data : $self->_row($table, $data, @build);
 }
 
 =pod
 
 =over 4
 
-=item $out = $orm->_find(\@class, $table, $pk, %opts)
-
-C<find>: C<_primitive> running C<refresh_row> on the key, with a row object
-given as the key replaced by its row data. Handles pass their C<row_class> as
-C<@class>.
-
-=back
-
-=cut
-
-sub _find {
-    my $self = shift;
-    my ($class, $table, $pk, @args) = @_;
-    $pk = $pk->row_data if blessed($pk) && $pk->can('row_data');
-    return $self->_primitive(refresh_row => $class, $table, $pk, @args);
-}
-
-=pod
-
-=over 4
-
-=item $row = $orm->_row($table, \%data)
-
-=item $row = $orm->_row($table, \%data, $class)
+=item $row = $orm->_row($table, \%data, %opts)
 
 The row data, or a row object over it when the table has a row class. Undef
-for undef. A given C<$class> (even undef) replaces the table's. Handles pass
-their C<row_class> this way. Built by C<_row_builder>.
+for undef. A C<row_class> option, when present (even undef), replaces the
+table's class. Handles and the C<row_class> CRUD option pass it this way.
+Built by C<_row_builder>.
 
 =back
 
@@ -1572,10 +1579,10 @@ their C<row_class> this way. Built by C<_row_builder>.
 
 sub _row {
     my $self = shift;
-    my ($table, $data, @class) = @_;
+    my ($table, $data, %opts) = @_;
     return undef unless $data;
 
-    my $build = $self->_row_builder($table, @class) or return $data;
+    my $build = $self->_row_builder($table, %opts) or return $data;
     return $build->($data);
 }
 
@@ -1583,13 +1590,12 @@ sub _row {
 
 =over 4
 
-=item $build = $orm->_row_builder($table)
-
-=item $build = $orm->_row_builder($table, $class)
+=item $build = $orm->_row_builder($table, %opts)
 
 What turns row data into rows of the table, resolved once for a whole result
 set: a code reference taking the row data and returning the row object, or
-undef when rows are hashrefs (no row class). C<$class> is as for C<_row>.
+undef when rows are hashrefs (no row class). The C<row_class> option is as for
+C<_row>.
 
 Every place that builds table rows uses it. When the class's C<fast_bless> is
 true the row is blessed directly, otherwise built with C<new>. The ORM asks
@@ -1601,15 +1607,41 @@ each class for C<fast_bless> once and remembers the answer.
 
 sub _row_builder {
     my $self = shift;
-    my ($table, @class) = @_;
+    my ($table, %opts) = @_;
 
-    my $class = @class ? $class[0] : $self->_row_class($table);
+    my $class = exists $opts{row_class} ? $opts{row_class} : $self->_row_class($table);
     return undef unless defined $class;
 
     my $fast = $self->{+FAST_BLESS}->{$class} //= $class->can('fast_bless') && $class->fast_bless ? 1 : 0;
     return sub { bless({orm => $self, table => $table, row_data => $_[0]}, $class) }
         if $fast;
     return sub { $class->new(row_data => $_[0], orm => $self, table => $table) };
+}
+
+=pod
+
+=over 4
+
+=item @args = $orm->_row_class_opt(\%opts)
+
+Takes the C<row_class> option out of a CRUD call's options and returns it as
+named arguments for C<_row> and C<_row_builder>: C<< (row_class => $class) >>
+when present (undef for row data), or an empty list when absent. Loads a class
+that is not loaded yet. Croaks for a reference.
+
+=back
+
+=cut
+
+sub _row_class_opt {
+    my $self = shift;
+    my ($opts) = @_;
+    return () unless exists $opts->{row_class};
+
+    my $class = delete $opts->{row_class};
+    croak "'row_class' must be a class name or undef" if ref $class;
+    $self->load_row_class($class)                     if defined $class;
+    return (row_class => $class);
 }
 
 =pod
@@ -1794,8 +1826,8 @@ reporting its errors at C<@frame>: the C<caller> frame of the public method
 =cut
 
 my %INSERT_FK_ARGS = (
-    insert      => {map { $_ => 1 } qw/link via raw data as_given/},
-    insert_many => {map { $_ => 1 } qw/link via raw data count/},
+    insert      => {map { $_ => 1 } qw/link via raw data as_given row_class/},
+    insert_many => {map { $_ => 1 } qw/link via raw data count row_class/},
 );
 
 sub _insert_fk {
@@ -1837,7 +1869,7 @@ sub _insert_fk {
 
     my %link_values = map { ($_ => raw($values{$_})) } keys %values;    # row data is in database form already
     my @filled      = map { +{%$_, %link_values} } @rows;
-    return $self->_primitive($method, [], $other, $method eq 'insert' ? $filled[0] : \@filled, %opts);
+    return $self->_primitive($method, $other, $method eq 'insert' ? $filled[0] : \@filled, %opts);
 }
 
 =pod
