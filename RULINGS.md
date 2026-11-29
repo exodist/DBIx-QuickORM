@@ -1274,6 +1274,13 @@ keeps cached values for fields whose raw value is unchanged. The default form
 and the cache policy change by overriding `field`/`fields` and the two private
 methods `_inflation_cache` and `_inflated_value`; no options.**
 
+*2026-11-28: `field` reads a field the row holds straight from its row data
+(through `_inflated_value` when typed) for a class that keeps the role's
+`inflated_field` and `_inflated_value`, checked once per class as
+`fast_bless` is. The value is the same. Owner accepted that a method replaced
+at run time after a class's first read is not seen. `fields` still
+delegates.*
+
 A shared cached value was mutable: changing a JSON structure or calling
 `->add` on a DateTime read from a row changed what every later read returned,
 without touching the database. Copy-on-change DateTimes keep the cheap shared

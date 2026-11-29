@@ -162,6 +162,51 @@ subtest inflation_cache => sub {
     ok($other->field('tags') != $row->field('tags'), "Each row object has its own cache");
 };
 
+subtest direct_reads => sub {
+    {
+
+        package My::Test::Same;
+        use parent -norequire, 'DBIx::QuickORM::Test::Type::Box';
+        sub inflate             { die "a passthrough field is never inflated\n" }
+        sub inflate_is_identity { 1 }
+
+        package My::Test::OwnField;
+        use parent -norequire, 'DBIx::QuickORM::Row';
+        sub inflated_field { "own:$_[1]" }
+
+        package My::Test::OwnValue;
+        use parent -norequire, 'DBIx::QuickORM::Row';
+        sub _inflated_value { "value:$_[1]" }
+    }
+
+    ok(DBIx::QuickORM::Row->_direct_field,           "DBIx::QuickORM::Row rows read fields directly");
+    ok(!My::Test::OwnField->_direct_field,           "A subclass overriding inflated_field does not");
+    ok(!My::Test::OwnValue->_direct_field,           "Nor does one overriding _inflated_value");
+    ok(!DBIx::QuickORM::AggregateRow->_direct_field, "Aggregate rows read through their own inflated_field");
+
+    my $orm = orm(row_class => 'DBIx::QuickORM::Row', types => {t => {tags => $BOX, v => '+My::Test::Same'}});
+    my $row = $orm->insert(t => {id => 1, tags => ['a', 'b'], v => 'x'});
+
+    local $DBIx::QuickORM::Test::Type::Box::INFLATED = 0;
+    my $tags = $row->field('tags');
+    is($tags, ['a', 'b'], "A typed field is inflated");
+    ref_is($row->field('tags'),          $tags, "and cached");
+    ref_is($row->inflated_field('tags'), $tags, "the same value inflated_field gives");
+    is($DBIx::QuickORM::Test::Type::Box::INFLATED, 1,                                               "inflating once");
+    is($row->field('v'),                           'x',                                             "A passthrough field is not inflated");
+    is($row->field('doc'),                         undef,                                           "NULL reads as undef");
+    is([map { $row->field($_) } qw/id v doc/],     [map { $row->inflated_field($_) } qw/id v doc/], "Every read matches inflated_field");
+
+    my $slim = $orm->handle('t')->fields(['tags'])->no_cache->where({id => 1})->only;
+    is($slim->field('v'), 'x', "A missing field is still fetched");
+    like(dies { $row->field('nope') }, qr/^The table 't' has no field 'nope'/, "An unknown field still croaks");
+
+    $orm->insert(t => {id => 2, v => 'y'});
+    my $read = sub { $orm->handle('t')->row_class($_[0])->no_cache->where({id => 2})->only };
+    is($read->('My::Test::OwnField')->field('v'),  'own:v',    "A subclass's inflated_field gives field its value");
+    is($read->('My::Test::OwnValue')->field('id'), 'value:id', "and its _inflated_value too, for an untyped field");
+};
+
 subtest override_points => sub {
     my $orm = orm(row_class => 'My::RawRow');
     my $row = $orm->insert(t => {id => 1, tags => ['a', 'b'], v => 'x'});

@@ -14,6 +14,7 @@
     - Inside a transaction, a re-read that finds a just-inserted row changed keeps the row marked inserted, so after a rollback it is not in the database.
     - follow_fk and insert_fk reading a link field the row lacks read the row's other fields too, so the row stays canonical when those are unchanged.
     - canon_status and the stale-write croak say why row data is not canonical, and with the new debug => 1 name the call behind it.
+    - field reads a field the row holds without going through inflated_field, about 5% to 10% faster, for rows whose class keeps the role's inflated_field and _inflated_value.
 
 0.000031  2026-11-28 00:11:54-08:00 America/Los_Angeles
     - Manual pages with a SQL schema highlight their Perl examples as Perl again on MetaCPAN.

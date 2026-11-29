@@ -140,11 +140,39 @@ fieldhash my %CACHE;
 The inflated form: C<inflated_field> and C<inflated_fields>. Override these
 to give a row class another default form.
 
+A row whose class keeps this role's C<inflated_field> and C<_inflated_value>
+reads a field it holds without going through C<inflated_field>, which is
+faster. The value is the same. The class is checked on its first read, as
+C<fast_bless> is, so methods replaced at run time after that are not seen.
+
 =back
 
 =cut
 
-sub field  { my $self = shift; $self->inflated_field(@_) }
+# Classes whose field() may skip inflated_field: they keep the role's inflated_field and _inflated_value.
+my %DIRECT;
+
+sub _direct_field {
+    my $class = ref($_[0]) || $_[0];
+    return $DIRECT{$class} //= ($class->can('inflated_field') == \&inflated_field && $class->can('_inflated_value') == \&_inflated_value) ? 1 : 0;
+}
+
+# A present field is read from the row data, through _inflated_value only when typed. Anything else (no table, an
+# unknown or missing field) goes through inflated_field.
+sub field {
+    my $self = shift;
+    return $self->inflated_field(@_) unless $DIRECT{ref $self} // $self->_direct_field;
+
+    my ($name) = @_;
+    my $table  = $self->table;
+    my $data   = $self->row_data;
+    return $self->inflated_field($name) unless defined $table && exists $data->{$name};
+    my $field = $self->orm->_table_fields($table)->{$name} or return $self->inflated_field($name);
+
+    return $data->{$name} unless $field->{orm_type};
+    return $self->_inflated_value($name, $field);
+}
+
 sub fields { my $self = shift; $self->inflated_fields(@_) }
 
 =pod

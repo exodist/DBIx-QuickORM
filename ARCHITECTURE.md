@@ -1474,7 +1474,9 @@ my $ns = $row->insert_many_fk($other_table, %opts, @fields);
 - Each field reads in two forms (`RULINGS.md`): `raw_field(s)` gives the raw
   value, never inflated, and `inflated_field(s)` inflates through the field's
   `orm_type`, giving the raw value for an untyped field (raw is both forms).
-  `field(s)` delegate to `inflated_field(s)`. No fallback: an undef inflated
+  `field(s)` delegate to `inflated_field(s)` (`field` reads a held field
+  directly for a class that keeps the role's `inflated_field` and
+  `_inflated_value`, with the same value). No fallback: an undef inflated
   value (a JSON null) stays undef. The plural forms fetch all missing fields
   at once.
 - Inflated values are cached per field. A read hands out the cached value
