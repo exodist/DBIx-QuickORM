@@ -35,10 +35,10 @@ subtest convert => sub {
 
     ok(!$T->inflated_is_immutable_for_cache, "Inflated data can change, so rows hand out copies");
     ok($T->inflate_on_each_read,             "made by decoding the JSON again, which is faster than copying");
-    my $text = qq/{"k":"caf\x{e9} \x{263a}"}/;
-    ok(utf8::is_utf8($text), "(wide text carries the UTF-8 flag)");
-    is($T->inflate($text, \%STRING), {k => "caf\x{e9} \x{263a}"}, "Text with the UTF-8 flag decodes as characters");
-    my $encoded = $text;
+    my $wide = qq/{"k":"caf\x{e9} \x{263a}"}/;
+    ok(utf8::is_utf8($wide), "(wide text carries the UTF-8 flag)");
+    is($T->inflate($wide, \%STRING), {k => "caf\x{e9} \x{263a}"}, "Text with the UTF-8 flag decodes as characters");
+    my $encoded = $wide;
     utf8::encode($encoded);
     is($T->inflate($encoded, \%STRING), {k => "caf\x{e9} \x{263a}"}, "and the same text as UTF-8 bytes decodes the same");
     my $copy = $T->clone_inflated($data);
