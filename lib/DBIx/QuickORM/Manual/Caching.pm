@@ -127,8 +127,8 @@ C<bare> is C<no_cache> with hashrefs for rows.
 
 =head1 FIELDS LEFT OUT OF A SELECT
 
-C<omit>, C<default_fields>, and a handle's C<fields> leave fields out of a
-select. A row fetches a missing field the first time it reads
+C<omit>, C<default_fields>, C<auto_omit>, and a handle's C<fields> leave
+fields out of a select. A row fetches a missing field the first time it reads
 it, with one query (so in a loop, select the fields up front). Where the
 database has C<RETURNING>, a write reads back the default fields, the fields
 written, and for an update the fields the row held. C<refresh> reads the
@@ -151,14 +151,15 @@ field, so its data replaces the canonical copy:
 C<$full> keeps the fields it read, but the row was fetched again elsewhere, so
 its data may be stale. C<cas_update> writes it safely without a refresh.
 
-With C<omit> or C<default_fields> this is common. A row holding an omitted
-field, because a write read it back or the row read it, stops being canonical
-when a default listing reads the same row again. Insert a row with its JSON,
-list the table, then update that row, and the update croaks. The same happens
-to a row that read its JSON before the listing. Refresh the row, write it
-with C<cas_update>, or give the listing a C<fields> naming every field the
-row holds (C<fields> replaces the default fields). Without omitted fields it
-takes two reads of one row with different C<fields>.
+With C<auto_omit>, C<omit>, or C<default_fields> this is common. A row
+holding an omitted field, because a write read it back or the row read it,
+stops being canonical when a default listing reads the same row again. Insert
+a row with its JSON, list the table, then update that row, and the update
+croaks. The same happens to a row that read its JSON before the listing.
+Refresh the row, write it with C<cas_update>, or give the listing a
+C<fields> naming every field the row holds (C<fields> replaces the default
+fields). Without omitted fields it takes two reads of one row with different
+C<fields>.
 
 C<cas_update> croaks on a field the row does not hold: read an omitted field
 first, or select it with C<fields>, to compare it.

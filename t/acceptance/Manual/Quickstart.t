@@ -393,6 +393,18 @@ SQL
 
     # LEAVING FIELDS OUT
     {
+        my $lean = DBIx::QuickORM->new(
+            connect   => sub { DBI->connect($dsn, $user, $pass, {RaiseError => 1}) },
+            auto_omit => {types => ['JSON']},                                           # or db_types => ['json'], by database type
+        );
+
+        my $lean_alice = $lean->find(users => $id);                                     # prefs is not fetched
+        my $her_prefs  = $lean_alice->field('prefs');                                   # fetched now
+
+        ok(!grep({ $_ eq 'prefs' } @{$lean->db_map->table('users')->{default_fields}}), "auto_omit leaves the JSON field out of the select");
+        is($her_prefs, {theme => 'dark'}, "and the row fetches it when read");
+    }
+    {
         my $first  = $orm->find(users => $id);                                             # every field, prefs included
         my $second = $orm->handle('users')->fields(['name'])->where({id => $id})->only;    # the same row, without prefs
 

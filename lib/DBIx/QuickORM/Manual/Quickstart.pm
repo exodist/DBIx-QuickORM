@@ -333,9 +333,21 @@ See L<DBIx::QuickORM::Manual::Caching> for which rows are canonical.
 
 =head1 LEAVING FIELDS OUT
 
-C<omit> and C<default_fields> choose the fields a table's queries select by
-default, and a handle's C<fields> selects a subset. A row fetches a field left
-out the first time it reads it (L<DBIx::QuickORM/"PUBLIC METHODS">).
+C<auto_omit> leaves fields of the types you name out of default selects. A
+row fetches such a field the first time it reads it. Nothing is left out
+unless you ask:
+
+    my $lean = DBIx::QuickORM->new(
+        connect   => sub { DBI->connect($dsn, $user, $pass, {RaiseError => 1}) },
+        auto_omit => {types => ['JSON']},    # or db_types => ['json'], by database type
+    );
+
+    my $lean_alice = $lean->find(users => $id);    # prefs is not fetched
+    my $her_prefs  = $lean_alice->field('prefs');   # fetched now
+
+In a loop over many rows, select such fields up front with a handle's
+C<fields>. C<omit> and C<default_fields> choose a table's fields by name
+instead (L<DBIx::QuickORM/"PUBLIC METHODS">).
 
 A read of a row that lacks a field the ORM's copy of that row holds replaces
 the copy. Earlier row objects keep their fields, but are no longer canonical:
@@ -351,14 +363,14 @@ the copy. Earlier row objects keep their fields, but are no longer canonical:
     $first->refresh;    # reads the row again, prefs included
     $first->update({name => 'Alice S.'});
 
-With C<omit> or C<default_fields> this is common. A row holding an omitted
-field, because a write read it back or the row read it, stops being canonical
-when a default listing reads it again. Insert a row with its JSON, list the
-table, then update that row, and the update croaks. Refresh the row, write it
-with C<cas_update>, or give the listing a C<fields> naming every field the row
-holds (C<fields> replaces the default fields). Without omitted fields it takes
-two reads of one row with different C<fields>. See
-L<DBIx::QuickORM::Manual::Caching/"FIELDS LEFT OUT OF A SELECT">.
+With C<auto_omit>, C<omit>, or C<default_fields> this is common. A row
+holding an omitted field, because a write read it back or the row read it,
+stops being canonical when a default listing reads it again. Insert a row with
+its JSON, list the table, then update that row, and the update croaks.
+Refresh the row, write it with C<cas_update>, or give the listing a C<fields>
+naming every field the row holds (C<fields> replaces the default fields).
+Without omitted fields it takes two reads of one row with different
+C<fields>. See L<DBIx::QuickORM::Manual::Caching/"FIELDS LEFT OUT OF A SELECT">.
 
 =head1 ASYNC, ASIDE, AND FORKED QUERIES
 

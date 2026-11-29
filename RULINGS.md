@@ -68,6 +68,51 @@ clearly stated limit.
 Revisit if: the missing inserted mark bites real code that writes hashrefs inside
 transactions after clearing the cache.
 
+## 2026-11-28 — auto_omit replaces leaving JSON out by default
+
+**Ruling: nothing is left out of default selects unless asked. `auto_omit =>
+{types => [...], db_types => [...]}` (in `new`, or `auto_omit types => [...],
+db_types => [...]` in an `orm` block) leaves out fields whose `orm_type` is or
+inherits from a named ORM type, or whose base `type` is a named database
+type. Primary, unique, and foreign key fields stay, a table without a primary
+key keeps every field, and a table named in `omit` or `default_fields` keeps
+what those say (a bare `omit;` in a table class selects every field). Types
+declare nothing about being left out.**
+
+This replaced a branch that left JSON out by default through a type method.
+The owner: "I think that we are solving the problem wrong with our omit json
+by default branch work. Lets undo it ... We should instead add an auto_omit
+new() and dsl option that allows us to specify by ORM Type, or database type
+that we automatically omit fields of that type, none by default, allowsing
+someone to opt in to things like omitting json." And: "auto_omit by orm and
+db type is probably less surprising and better than making types declare they
+omit or not." The abandoned branch is kept as `refs/backup/json-omit-final`.
+
+Rulings made on that branch that still hold, since they decide what a fetch
+holds and apply to `omit` and `default_fields` too:
+
+- **A write returns the fields it set.** Where the database has `RETURNING`,
+  `insert`, `insert_many`, and `update_row` read back the default fields plus
+  every written field, as the database stored them. Keeping the sent Perl
+  value instead was rejected: the database can normalize it (MySQL reformats
+  JSON). It covers every written field, so there is one rule.
+- **An update also reads back the fields the row held, and so does a
+  `refresh` without `fields`.** Copying the held values from the old row data
+  instead was rejected: a trigger or generated column could change them.
+- **A `cas` on a field the row has not read still croaks**, saying to read it
+  first or select it with `fields`. Fetching it just before comparing was
+  rejected, since it would compare against a value the row never saw. So was
+  quietly dropping it from the comparison.
+- **A given `db_map` keeps the default fields it carries**, including ones an
+  earlier `auto_omit` set, even when the new ORM's arguments differ. `omit` or
+  `default_fields` changes them. The owner: "fixing it would be
+  overengineering for an uncommon use case. We can do A later if people end
+  up needing it." Option A was marking automatic default fields in the map
+  and working them out again.
+
+Revisit if: users want a type to be left out wherever it is used, or the
+per-row fetch on read surprises them in loops.
+
 ## 2026-11-28 — A read lacking fields the canon hash holds replaces it
 
 **Ruling: when a read returns a row whose canon hash holds a field the read
@@ -94,7 +139,16 @@ owner kept it: "I suspect it will be very rare, documenting and giving it a
 good error message (no longer canonical, use refresh, the row data was
 fetched in code somewhere else leaving it stale here) should be sufficient."
 
-Revisit if: the croak shows up in common code paths rather than rare ones.
+Follow-up, the same day: the review of master showed the croak in common
+sequences once `auto_omit` is on (insert a row with its JSON, list the table,
+then update the row, or read the JSON, list, then update). The owner kept the
+rule and had the Quickstart and Caching pages say so plainly, with the fixes
+(refresh, `cas_update`, or a listing whose `fields` names every field the row
+holds), instead of calling it rare. Rejected: writes reading back only the default fields (it removes
+only the first sequence and gives up reading back what was just written), and
+dropping omitted fields from the canonical copy in place (ruled out before).
+
+Revisit if: the croak keeps biting code that does not omit fields.
 
 
 ## 2026-11-28 — data_only keeps the row cache, bare skips it

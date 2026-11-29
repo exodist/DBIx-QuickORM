@@ -63,8 +63,8 @@ without their whole primary key:
 
 Otherwise C<insert_many> returns an arrayref of the new rows, never a list.
 Through C<RETURNING> they hold the table's default fields (every field,
-unless C<omit> or C<default_fields> narrows them) plus the
-fields written, keys and defaults included.
+unless C<omit>, C<default_fields>, or C<auto_omit> narrows them) plus the
+fields written.
 
 Every row must have the same field names. Values are deflated as C<insert>
 deflates them (L<DBIx::QuickORM::Manual::Values>), and a typed primary key a
