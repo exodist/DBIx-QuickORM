@@ -34,7 +34,10 @@ keys).
 
 =item $bool = $dialect->supports_returning_delete
 
-True. C<UPDATE> has no C<RETURNING> (inherited, false).
+True. C<UPDATE> does not use C<RETURNING> (inherited, false). MariaDB 13.0.1
+added C<UPDATE ... RETURNING>, but it leaves out rows that matched without
+changing (MDEV-41113), so an update that writes the values a row already holds
+would look like one that matched nothing.
 
 =item \%kinds = $dialect->native_error_kinds
 
@@ -47,6 +50,13 @@ MySQL's.
 
 sub supports_returning_insert { 1 }
 sub supports_returning_delete { 1 }
+
+# supports_returning_update stays false (inherited from MySQL). MariaDB 13.0.1+ has UPDATE ... RETURNING, but
+# https://jira.mariadb.org/browse/MDEV-41113 (open as of 2026-11-28, fix version 13.1 rolling, still present in
+# 13.1.2): it leaves matched but unchanged rows out of the result and reports 0 affected rows, ignoring
+# CLIENT_FOUND_ROWS, so a no-op update cannot be told from no match. SQLAlchemy's #13575 is blocked on it too.
+# Once a release fixes it, make supports_returning_update true for server versions with UPDATE RETURNING and
+# the fix (a version check on server_version, no fallback), and update this POD, Manual/Dialects, and tests.
 
 my %NATIVE_KIND = %{DBIx::QuickORM::Dialect::MySQL->native_error_kinds};
 delete $NATIVE_KIND{3819};
