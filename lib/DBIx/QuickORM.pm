@@ -33,6 +33,7 @@ use Object::HashBase qw{
     <omit
     <default_fields
     <auto_omit
+    <debug
     <types
     <autotype
     <append_autotype
@@ -307,7 +308,7 @@ the default.
 =back
 
 C<row_class>, C<sql_builder>, C<where_builders>, and C<like_aggregates> are
-described under L</ATTRIBUTES>. C<retain_cache>, C<enforce_canon>,
+described under L</ATTRIBUTES>. C<retain_cache>, C<enforce_canon>, C<debug>,
 C<isolation>, C<time_zone> (or C<tz>), and C<datetime_parsers> are described
 under L</Settings>. A setting of the wrong type croaks.
 
@@ -348,7 +349,8 @@ sub init {
 
     my %settings = map { exists($self->{$_}) ? ($_ => delete $self->{$_}) : () } qw/retain_cache enforce_canon isolation time_zone datetime_parsers/;
     my $given    = delete $self->{db_map};
-    my $conn     = $self->{+CONNECTION} = $self->_connect(%settings, db_map => $self->_copy_map($given));
+    $self->{+DEBUG} = $self->{+DEBUG} ? 1 : 0;    # kept here too, so a call checks it without reaching the Connection
+    my $conn = $self->{+CONNECTION} = $self->_connect(%settings, debug => $self->{+DEBUG}, db_map => $self->_copy_map($given));
     $self->_setup_map($conn->db_map, defined $given);
 }
 
@@ -414,6 +416,21 @@ call can override it.
 
 Change C<enforce_canon> on the current Connection, for every write after the
 call.
+
+=item $bool = $orm->debug
+
+Whether the ORM records which call made row data stop being canonical, for
+C<canon_status> and the non-canonical croak. Default 0. Pass
+C<< debug => 1 >> to C<new> to turn it on.
+
+    my $orm = DBIx::QuickORM->new(credentials => \%credentials, debug => 1);
+
+It adds about 1 to 5 µs to each single-row write and about 1 µs to each
+C<find>, and nothing per row to a fetch of many rows unless a row it reads
+replaces a copy already held: 3% to 12% on a loop of small writes, and about
+1% of a web request's query time.
+L<DBIx::QuickORM::Manual::Caching/"WHY A ROW IS NOT CANONICAL"> says what it
+records, and gives the numbers.
 
 =item $level = $orm->isolation
 
@@ -505,6 +522,68 @@ when the primary key cannot be determined.
 So a row missing part of its key (a new row from C<vivify>, say) croaks here,
 while the row's own C<is_canon> answers false.
 
+=item $status = $orm->canon_status($table, $row_or_data)
+
+Why the row data (or a row object's C<row_data>) is not the canonical copy:
+undef while it is, otherwise a hashref with its C<cause>. A row's own
+C<canon_status> calls this.
+
+=over 4
+
+=item C<replaced>
+
+Another copy took its place: a read of changed data or of fewer fields, a
+write, or a primary key change.
+
+=item C<cache_cleared>
+
+Its copy was cleared on its own (C<< clear_cache($table => $pk) >>).
+
+=item C<txn>
+
+It was read before the open transaction began.
+
+=item C<deleted>
+
+The row was deleted, or found gone.
+
+=item C<not_in_db>
+
+The row is not in the database: built by C<vivify>, or its insert was rolled
+back.
+
+=item C<not_cached>
+
+The row cache holds no copy of it: it was read around the cache (C<no_cache>,
+C<bare>), its transaction rolled back, or its table or the whole cache was
+cleared.
+
+=back
+
+C<by> is the call behind a C<replaced>, C<cache_cleared>, or C<deleted>, and
+C<last_clear> the call that last cleared the table or the whole cache for a
+C<not_cached>, each when known, as a C<caller> frame: package, file, line, and
+the public method called. When a public method calls another, the outer one is
+recorded. They are recorded only with C<< debug => 1 >> (see C<debug>).
+
+Without C<debug> the cause is what can be worked out when asked: row data
+whose key another hash holds is C<replaced> (a copy that was never canonical
+looks the same), and a cleared key is C<not_cached>.
+
+    # with debug => 1
+    my $one = $orm->find(users => $id);
+    my $two = $orm->handle('users')->fields(['name'])->where({id => $id})->only;
+
+    my $why = $orm->canon_status(users => $one);
+    # {cause => 'replaced', by => ['main', 'app.pl', 3, 'DBIx::QuickORM::Handle::only']}
+
+Writing non-canonical row data croaks naming the same cause and call. A row
+object that is deleted or not in the database is refused earlier by the row
+method, with its own error.
+
+A deleted or C<not_in_db> row needs no primary key here. Any other croaks as
+C<is_canon> does when the key cannot be determined.
+
 =item $orm->clear_cache
 
 =item $orm->clear_cache($table)
@@ -538,14 +617,17 @@ A handle that already ran keeps its rows. Call its C<clear> to query again.
 
 =cut
 
-sub is_canon { my $self = shift; $self->connection->is_canon(@_) }
+sub is_canon     { my $self = shift; $self->connection->is_canon(@_) }
+sub canon_status { my $self = shift; $self->connection->canon_status(@_) }
 
 sub clear_cache {
     my $self = shift;
     my ($table, @pk) = @_;
-    my $conn = $self->connection;
-    return $conn->lookup->forget(@_) unless @pk;
-    return $conn->lookup->forget($table, $conn->_plain($conn->_pk_values($table, $pk[0])));
+    my $conn   = $self->connection;
+    my $lookup = $conn->lookup;
+    local $lookup->{caller} = [(caller(0))[0 .. 3]] if $self->{+DEBUG} && !$lookup->{caller};
+    return $lookup->forget(@_) unless @pk;
+    return $lookup->forget($table, $conn->_plain($conn->_pk_values($table, $pk[0])));
 }
 
 =head2 CRUD operations
@@ -800,7 +882,12 @@ C<RETURNING>, but nothing can be written or fetched through it.
 
 =cut
 
-sub insert { my $self = shift; $self->_primitive(insert => @_) }
+sub insert {
+    my $self   = shift;
+    my $lookup = $self->{+DEBUG} && $self->connection->lookup;
+    local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup && !$lookup->{caller};    # see LookupTable, "Who made a hash stop being canon"
+    $self->_primitive(insert => @_);
+}
 
 =pod
 
@@ -847,7 +934,12 @@ primary key, croaks before anything is sent. Use C<count> or void context.
 
 =cut
 
-sub insert_many { my $self = shift; $self->_primitive(insert_many => @_) }
+sub insert_many {
+    my $self   = shift;
+    my $lookup = $self->{+DEBUG} && $self->connection->lookup;
+    local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup && !$lookup->{caller};
+    $self->_primitive(insert_many => @_);
+}
 
 =pod
 
@@ -893,7 +985,12 @@ Compare-and-swap on every field present in both the row data and the changes.
 
 =cut
 
-sub update_row { my $self = shift; $self->_primitive(update_row => @_) }
+sub update_row {
+    my $self   = shift;
+    my $lookup = $self->{+DEBUG} && $self->connection->lookup;
+    local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup && !$lookup->{caller};
+    $self->_primitive(update_row => @_);
+}
 
 =pod
 
@@ -945,6 +1042,9 @@ sub cas_update {
     croak "Unknown argument(s) to cas_update(): " . join(', ' => @unknown)                    if @unknown;
     croak "cas_update() needs a field to compare (an empty list would write unconditionally)" if ref($params{cas}) eq 'ARRAY' && !@{$params{cas}};
 
+    my $lookup = $self->{+DEBUG} && $self->connection->lookup;
+    local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup && !$lookup->{caller};
+
     my $data = blessed($row) && $row->can('row_data') ? $row->row_data : $row;
     croak "Cannot cas_update a row that is not in the database; insert it first" if ref($data) eq 'HASH' && DBIx::QuickORM::LookupTable->row_state($data);
 
@@ -976,7 +1076,9 @@ C<enforce_canon> is as for C<update_row>, including what 0 bypasses.
 =cut
 
 sub delete_row {
-    my $self = shift;
+    my $self   = shift;
+    my $lookup = $self->{+DEBUG} && $self->connection->lookup;
+    local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup && !$lookup->{caller};
     return $self->connection->delete_row(@_);
 }
 
@@ -1006,7 +1108,12 @@ or undef. Both 0 croaks.
 
 =cut
 
-sub refresh_row { my $self = shift; $self->_primitive(refresh_row => @_) }
+sub refresh_row {
+    my $self   = shift;
+    my $lookup = $self->{+DEBUG} && $self->connection->lookup;
+    local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup && !$lookup->{caller};
+    $self->_primitive(refresh_row => @_);
+}
 
 =head2 Finding by primary key
 
@@ -1034,7 +1141,9 @@ found, such as new values or that the row is gone.
 =cut
 
 sub find {
-    my $self = shift;
+    my $self   = shift;
+    my $lookup = $self->{+DEBUG} && $self->connection->lookup;
+    local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup && !$lookup->{caller};
     my ($table, $pk, @args) = @_;
     $pk = $pk->row_data if blessed($pk) && $pk->can('row_data');
     return $self->_primitive(refresh_row => $table, $pk, @args);
@@ -1098,7 +1207,7 @@ L<DBIx::QuickORM::Handle>).
 
 =cut
 
-sub find_or_insert { my $self = shift; $self->_find_or_insert([caller], @_) }
+sub find_or_insert { my $self = shift; $self->_find_or_insert($self->{+DEBUG} ? [(caller(0))[0 .. 3]] : [caller], @_) }
 
 =head2 Rows not in the database
 
@@ -1195,7 +1304,7 @@ nothing, so the handle matches no rows.
 
 =cut
 
-sub follow_fk { my $self = shift; $self->_follow_fk([caller], @_) }
+sub follow_fk { my $self = shift; $self->_follow_fk($self->{+DEBUG} ? [(caller(0))[0 .. 3]] : [caller], @_) }
 
 =head2 Inserting linked rows
 
@@ -1243,8 +1352,8 @@ data does.
 
 =cut
 
-sub insert_fk      { my $self = shift; $self->_insert_fk([caller], insert      => @_) }
-sub insert_many_fk { my $self = shift; $self->_insert_fk([caller], insert_many => @_) }
+sub insert_fk      { my $self = shift; $self->_insert_fk($self->{+DEBUG} ? [(caller(0))[0 .. 3]] : [caller], insert      => @_) }
+sub insert_many_fk { my $self = shift; $self->_insert_fk($self->{+DEBUG} ? [(caller(0))[0 .. 3]] : [caller], insert_many => @_) }
 
 =head2 Handles
 
@@ -1377,7 +1486,9 @@ hold. See L<DBIx::QuickORM::Manual::Transactions> for the details.
 =cut
 
 sub txn {
-    my $self = shift;
+    my $self   = shift;
+    my $lookup = $self->{+DEBUG} && $self->connection->lookup;
+    local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup && !$lookup->{caller};
     return $self->connection->txn(@_, caller => [caller]);
 }
 
@@ -1604,8 +1715,10 @@ sub _primitive {
 
 =item $out = $orm->_find_or_insert(\@frame, $table, \%fields, %opts)
 
-C<find_or_insert>, reporting its errors at C<@frame>. Handles pass their
-C<row_class> as the option of that name, before the caller's options.
+C<find_or_insert>, reporting its errors at C<@frame>, the public method's
+C<caller(0)> frame, which its reads and insert also run under in the lookup
+table's C<caller> slot. Handles pass their C<row_class> as the option of that
+name, before the caller's options.
 
 =back
 
@@ -1630,7 +1743,9 @@ sub _find_or_insert {
     my @missing = grep { !exists $fields->{$_} } @$by;
     _croak_at($frame, "find_or_insert() finds by (" . join(', ' => @missing) . "), which the fields do not give") if @missing;
 
-    my $conn = $self->connection;
+    my $conn   = $self->connection;
+    my $lookup = $self->{+DEBUG} && $conn->lookup;
+    local $lookup->{caller} = $frame if $lookup && !$lookup->{caller};    # the reads and the insert below can replace row data
     $conn->_check_fields($table, sort keys %$fields);
     my $where = $conn->deflate($table, {map { $_ => $fields->{$_} } @$by}, raw => $opts{raw});
     my @undef = grep { !defined $where->{$_} } @$by;
@@ -1782,6 +1897,7 @@ my %SHAPES = (
     row_class_name => ['a code reference',      sub { ref($_[0]) eq 'CODE' }],
     retain_cache   => ['a boolean',             sub { !ref($_[0]) }],
     enforce_canon  => ['a boolean',             sub { !ref($_[0]) }],
+    debug          => ['a boolean',             sub { !ref($_[0]) }],
     time_zone      => ['a time zone name',      $STR],
 
     auto_omit => [
@@ -1883,8 +1999,9 @@ sub _rethrow_at {
 
 =item $h = $orm->_follow_fk(\@frame, $table, $row_or_data, $other_table, %params)
 
-C<follow_fk>, reporting its errors at C<@frame>: the C<caller> frame of the
-public C<follow_fk> (the ORM's or a row's).
+C<follow_fk>, reporting its errors at C<@frame>: the C<caller(0)> frame of the
+public C<follow_fk> (the ORM's or a row's). When the row lacks link fields,
+the read of them runs under C<@frame> in the lookup table's C<caller> slot.
 
 =back
 
@@ -1908,6 +2025,8 @@ sub _follow_fk {
     $data = $data->row_data if blessed($data) && $data->can('row_data');
     _croak_at($frame, "follow_fk() needs row data (a hashref) or a row object") unless ref($data) eq 'HASH';
     if (my @missing = grep { !exists $data->{$_} } sort keys %$link) {
+        my $lookup = $self->{+DEBUG} && $conn->lookup;
+        local $lookup->{caller} = $frame if $lookup && !$lookup->{caller};    # the read can replace the row's canonical copy
         $data = $conn->refresh_row($table, $data, fields => $self->_with_held($table, $data, @missing)) or _croak_at($frame, "Cannot follow the foreign key: the row is no longer in the table '$table'");
     }
 
@@ -1921,8 +2040,9 @@ sub _follow_fk {
 =item $out = $orm->_insert_fk(\@frame, $method, $table, $row_or_data, $other_table, @args)
 
 C<insert_fk> (C<$method> C<insert>) or C<insert_many_fk> (C<insert_many>),
-reporting its errors at C<@frame>: the C<caller> frame of the public method
-(the ORM's or a row's).
+reporting its errors at C<@frame>: the C<caller(0)> frame of the public method
+(the ORM's or a row's), which its reads and inserts also run under in the
+lookup table's C<caller> slot.
 
 =back
 
@@ -1949,8 +2069,10 @@ sub _insert_fk {
     }
     _croak_at($frame, "insert_fk() inserts one row; use insert_many_fk() for more") if $method eq 'insert' && @rows != 1;
 
-    my $conn = $self->connection;
-    my $map  = $conn->db_map;
+    my $conn   = $self->connection;
+    my $map    = $conn->db_map;
+    my $lookup = $self->{+DEBUG} && $conn->lookup;
+    local $lookup->{caller} = $frame if $lookup && !$lookup->{caller};    # the reads and the inserts below can replace row data
     _croak_at($frame, "The table '$table' is not in the database map") unless defined($table) && $map->table($table);
     _croak_at($frame, "$name() needs the table to insert into")        unless defined($other) && length($other);
     my $link = $self->_link_for($frame, $map, $table, $other, {map { ($_ => delete $opts{$_}) } grep { exists $opts{$_} } qw/link via/}, $name);
@@ -2322,7 +2444,7 @@ connection.
 sub _connect_like {
     my $self = shift;
     my ($conn) = @_;
-    return $self->_connect(map { $_ => $conn->$_ } qw/db_map retain_cache enforce_canon isolation time_zone datetime_parsers/);
+    return $self->_connect(map { $_ => $conn->$_ } qw/db_map retain_cache enforce_canon debug isolation time_zone datetime_parsers/);
 }
 
 my @DEFAULT_AUTOTYPE = qw/UUID JSON DateTime/;

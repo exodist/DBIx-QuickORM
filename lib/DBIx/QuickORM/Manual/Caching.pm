@@ -164,6 +164,74 @@ C<fields>.
 C<cas_update> croaks on a field the row does not hold: read an omitted field
 first, or select it with C<fields>, to compare it.
 
+=head1 WHY A ROW IS NOT CANONICAL
+
+A row's C<canon_status> (or the ORM's) says why its data is not the canonical
+copy, without writing. Build the ORM with C<< debug => 1 >> and it also names
+the call that made it so:
+
+    my $orm = DBIx::QuickORM->new(
+        credentials => \%credentials,
+        debug       => 1,    # record which call makes a row stale
+    );
+
+    my $full = $orm->find(users => $id);
+    my $slim = $orm->handle('users')->fields(['name'])->where({id => $id})->only;
+
+    my $why = $full->canon_status;
+    # {cause => 'replaced', by => ['main', 'app.pl', 7, 'DBIx::QuickORM::Handle::only']}
+
+    eval { $full->update({name => 'Ann F'}) };
+    # $@: The row data for 'users' is no longer canonical: the row was fetched or
+    # written again elsewhere in the code, leaving this copy stale. Last replaced by
+    # DBIx::QuickORM::Handle::only call in app.pl at line 7. Refresh the row ...
+
+It is undef for a canonical row. The causes are C<replaced>,
+C<cache_cleared>, C<txn>, C<deleted>, C<not_in_db>, and C<not_cached>
+(L<DBIx::QuickORM/"The row cache"> lists what each means). The croak for
+writing such a row names the same cause and call, as above.
+
+The call is the outermost public method that made the change: a row's
+C<refresh> rather than the C<refresh_row> it calls. It is left out when it is
+not known, such as for a row whose missing field was fetched through
+C<field>, or a whole table cleared (given then as the last clear).
+
+Without C<debug> no call is recorded. C<canon_status> gives the cause it can
+work out when asked (C<< {cause => 'replaced'} >> above, though a copy that was
+never canonical looks the same), and the croak says to construct the ORM with
+C<< debug => 1 >> to record the call.
+
+=head2 What debug costs
+
+Recording means one more step on every call that may write or replace row
+data: noting the caller, and a note on each row that stops being canonical.
+Measured on one machine (CPU time per operation, local servers), it adds:
+
+=over 4
+
+=item *
+
+about 1.3 to 5 µs to a single-row update (MariaDB 28.6 to 30 µs, PostgreSQL
+32.5 to 35, SQLite 42.6 to 46 or 48), and 0.6 to 3 µs to an insert
+
+=item *
+
+about 1 µs to a C<find>, and to a handle's first read (once per query)
+
+=item *
+
+nothing per row to a fetch of many rows, unless a row it reads replaces a
+copy already held
+
+=back
+
+So a loop of single-row writes runs 3% to 12% slower. A web request that
+makes 20 queries adds 20 to 80 µs: 0.3% to 1.3% of the queries' time when
+each takes 300 µs on the network, and less of a request that also renders a
+page or calls other services. Turn it on while chasing a stale row, or
+for a whole development or test run. Leave it off for loops of many small
+writes where every microsecond counts.
+
 =head1 HOW LONG ROWS ARE HELD
 
 By default a copy is held only while your code holds a row object (or its

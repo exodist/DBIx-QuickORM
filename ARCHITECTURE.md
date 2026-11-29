@@ -548,6 +548,9 @@ data is not canon. Undef or absent picks the default: inside a transaction 1,
 outside the ORM's `enforce_canon` setting (default 1). Passing 0 inside a
 transaction bypasses the check. It is allowed but not recommended.
 
+The croak names why the data is not canon, from `canon_status` (section 6.8),
+and the call behind it when known.
+
 ### 6.7 Row state
 
 Whether a row is stored lives beside its row data, never in it: one
@@ -562,6 +565,8 @@ only when it applies (`RULINGS.md`):
   state, so unmarking that hash unmarks the copy.
 - `vivified`: built by `$orm->vivify`, never read from the database, or its
   insert was rolled back.
+- `decanon` and `deleted_by`: why and by which call the hash stopped being
+  canon, or was marked deleted (section 6.8).
 
 Nothing else is kept there: the lookup key string is built each time it is
 needed (`RULINGS.md`).
@@ -583,6 +588,63 @@ and `was_deleted` read the state, so rows gain no attribute and `fast_bless`
 is unaffected. `is_canon` is false for a row not in the database. `update`,
 `cas_update`, `delete`, and `refresh` croak on such a row, and `insert` and
 `modify` croak on a stored one.
+
+### 6.8 Who made a hash stop being canon
+
+`$orm->canon_status($table, $row_or_data)` is the primitive (the Connection
+and `LookupTable` do the work), and `$row->canon_status` calls it. It returns
+undef for canon data, otherwise `{cause => ...}` with `by` or `last_clear`
+when known (`RULINGS.md`). Recording the call is opt-in: the ORM's
+`debug => 1`, kept on the ORM (so a call checks it without reaching the
+Connection), on the Connection, and on the lookup table. Without it no slot
+is set and no note is written.
+
+- The lookup table has a `caller` slot that the public APIs which may write
+  or replace canon row data set, and modules of the distribution set it
+  directly, only with `debug`, as a frame of package, file, line, and the
+  call: `local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup &&
+  !$lookup->{caller}`, with `$lookup` false unless `debug`. A call made while
+  the slot is set builds no frame and sets nothing, so a row method that calls
+  an ORM method sets it once.
+  The outermost such call wins, as with `Test2::API::Context`, and it clears
+  when that call returns. No call stack is walked. The entry points are the
+  ORM's CRUD operations, `clear_cache`, and `txn`, the handle's CRUD
+  operations and bulk `update` and `delete`, `Txn` `commit` and `rollback`,
+  and the row's writes, `refresh`, and `insert`. Where the work happens
+  further down, the public call's `caller(0)` frame is passed down and set
+  only there, so a read of rows already collected pays nothing: a handle's
+  first read (which sends the query), a pending query's collection (through a
+  handle reader, whose frame rides in the query hash, or an iterator),
+  `follow_fk`, `insert_fk`, `insert_many_fk`, and `find_or_insert` (whose
+  error frame it is too), and a row's fetch of missing fields, unless it came
+  through another reader of the row role (`field` through `inflated_field`),
+  when no call is recorded. Building row objects from rows already read runs
+  outside the reader's frame, so a public call a row class's `init` makes is
+  recorded as itself, unless an enclosing call (a `txn`, say) already set the
+  slot.
+- A note is written only with `debug`, and only when a hash stops being
+  canon, never on an ordinary ingest (a fieldhash write costs about a quarter
+  of a cached fetch's time per row). Without `debug`, `store` and a keyed
+  `clear` look up no entry just to note it. It goes on the old hash as
+  `decanon => [$cause, $frame]`: `replaced`
+  where `_store` replaces an entry (an ingest of changed data or of fewer
+  fields, a write, a primary key change, an outside entry a transaction drops),
+  `cache_cleared` for a key cleared on its own (the hash canon for it at any
+  level, since the clear hides the levels below). `update_row` hands the
+  lookup table's `_update_entry` the old key, the old data, and the new data:
+  it carries an inserted mark and stores the new data over the entry, working
+  out each key once. Only a changed key first clears the old key (noting
+  `replaced`), and only `debug` looks up the entry being replaced.
+- Clearing a whole table or everything records the call once (per table, or
+  for everything, which resets the per-table records), reported as
+  `last_clear`. A rollback records nothing.
+- `canon_status` checks in order: `deleted` (with the marking call),
+  `not_in_db`, canon (undef), `txn` (the hash is the outside entry while a
+  transaction is open), the note, then, without `debug`, `replaced` when
+  another hash holds the key (it cannot tell a copy that was never canon),
+  then `not_cached`.
+- Nothing is removed when a hash becomes canon again (a savepoint rollback),
+  so a note can predate a later whole-table clear.
 
 ---
 

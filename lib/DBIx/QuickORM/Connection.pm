@@ -21,6 +21,7 @@ use Object::HashBase qw{
     <datetime_parsers
     <retain_cache
     <enforce_canon
+    <debug
     <isolation
     <dialect
     <namespace
@@ -140,6 +141,11 @@ Passed to the lookup table as C<retain>. 0 unless given.
 The default C<enforce_canon> for C<update_row> and C<delete_row> outside a
 transaction. 1 unless given. C<set_enforce_canon> changes it.
 
+=item $bool = $conn->debug
+
+Passed to the lookup table: whether it records which call made a hash stop
+being canon. 0 unless given.
+
 =item $level = $conn->isolation
 
 The isolation level a root transaction opens at when C<txn> names none, in
@@ -181,6 +187,7 @@ sub init {
     $self->{+TIME_ZONE} //= 'UTC';
     $self->{+DATETIME_PARSERS} = exists($self->{+DATETIME_PARSERS}) ? $self->_check_datetime_parsers($self->{+DATETIME_PARSERS}) : [];
     $self->{+RETAIN_CACHE}  //= 0;
+    $self->{+DEBUG}         //= 0;
     $self->{+ENFORCE_CANON} //= 1;
     $self->{+ISOLATION} = $self->_isolation($self->{+ISOLATION}) if defined $self->{+ISOLATION};
 
@@ -239,7 +246,7 @@ The Connection's L<DBIx::QuickORM::LookupTable>, built on first use.
 
 sub lookup {
     my $self = shift;
-    return $self->{+LOOKUP} //= DBIx::QuickORM::LookupTable->new(db_map => $self->{+DB_MAP}, connection => $self, retain => $self->{+RETAIN_CACHE});
+    return $self->{+LOOKUP} //= DBIx::QuickORM::LookupTable->new(db_map => $self->{+DB_MAP}, connection => $self, retain => $self->{+RETAIN_CACHE}, debug => $self->{+DEBUG});
 }
 
 =over 4
@@ -257,6 +264,23 @@ sub is_canon {
     my $self = shift;
     my ($table, $data) = @_;
     return $self->lookup->is_canon($table, $self->_row_data($data));
+}
+
+=over 4
+
+=item $status = $conn->canon_status($table, $row_or_data)
+
+The lookup table's C<canon_status> for the row data (or a row object's
+C<row_data>): undef while canonical, otherwise why not.
+
+=back
+
+=cut
+
+sub canon_status {
+    my $self = shift;
+    my ($table, $data) = @_;
+    return $self->lookup->canon_status($table, $self->_row_data($data));
 }
 
 =over 4
@@ -525,14 +549,7 @@ sub update_row {
         $new = $self->_plain({map { $_ => exists($changes->{$_}) ? $changes->{$_} : $pk->{$_} } keys %$pk});
     }
 
-    # A mark that the row was inserted in an open transaction carries over from the row data given, and from the
-    # canonical copy when the row data is another hash (a bare one, say).
-    my $lookup = $self->lookup;
-    my $canon  = $lookup->lookup($table, $self->_plain($pk));
-    $lookup->forget($table, $self->_plain($pk));
-    $lookup->carry_inserted($data, $new);
-    $lookup->carry_inserted($canon, $new) if $canon && $canon != $data;
-    return $lookup->store($table, $new);
+    return $self->lookup->_update_entry($table, $self->_plain($pk), $data, $new);
 }
 
 =over 4
@@ -1395,8 +1412,8 @@ sub _check_datetime_parsers {
 =item $conn->_enforce_canon($table, \%data, $flag)
 
 Croaks unless the data is canon, when C<$flag> (or its default) says to check.
-The message says the row is no longer canonical, most likely because the row
-was fetched again elsewhere, and how to go on.
+The message gives the cause from C<canon_status>, the call behind it when
+known, and how to go on.
 
 =back
 
@@ -1409,8 +1426,41 @@ sub _enforce_canon {
     my $lookup = $self->lookup;
     $flag //= $lookup->in_txn ? 1 : $self->{+ENFORCE_CANON};
     return unless $flag;
-    return if $lookup->is_canon($table, $data);
-    confess "The row data for '$table' is no longer canonical: the row was likely fetched again elsewhere in the code, leaving this copy stale. Refresh the row (\$row->refresh), update it with cas_update(), which writes only while the database still holds what the row read, or pass enforce_canon => 0";
+    my $status = $lookup->canon_status($table, $data) or return;
+    confess "The row data for '$table' is no longer canonical: " . $self->_canon_reason($status) . " Refresh the row (\$row->refresh), update it with cas_update(), which writes only while the database still holds what the row read, or pass enforce_canon => 0";
+}
+
+=pod
+
+=over 4
+
+=item $text = $conn->_canon_reason(\%status)
+
+The cause in a C<canon_status> result as sentences for an error message, with
+the call behind it when known. Without C<debug>, no call is recorded, so it
+says how to record one instead.
+
+=back
+
+=cut
+
+my %CANON_REASON = (
+    replaced      => ['the row was fetched or written again elsewhere in the code, leaving this copy stale.', 'Last replaced by'],
+    cache_cleared => ['its cached copy was cleared.',                                                         'Last cleared by'],
+    deleted       => ['the row was deleted.',                                                                 'Deleted by'],
+    not_in_db     => ['the row is not in the database.'],
+    txn           => ['it was read before the open transaction began, and rows from before a transaction are not canonical in it.'],
+    not_cached    => ['the row cache holds no copy of it (it was read around the cache, its transaction rolled back, or the cache was cleared).', 'Last cache clear:'],
+);
+
+sub _canon_reason {
+    my $self = shift;
+    my ($status) = @_;
+    my ($text, $lead) = @{$CANON_REASON{$status->{cause}} // ["the cause is '$status->{cause}'."]};
+    my $frame = $status->{by} // $status->{last_clear};
+    return "$text $lead $frame->[3] call in $frame->[1] at line $frame->[2]."     if $lead && $frame;
+    return "$text Construct the ORM with debug => 1 to record which call did it." if $lead && !$self->{+DEBUG};
+    return $text;
 }
 
 =pod

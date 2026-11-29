@@ -125,7 +125,7 @@ do_for_all_dbs {
         my $two = $orm->handle('docs')->where({id => 1})->only;
         ok(!$one->is_canon, "A second read of the row, without a field the first holds, leaves the first not canonical");
         ok($two->is_canon,  "the second is");
-        like(dies { $one->update({title => 'uno'}) }, qr/^The row data for 'docs' is no longer canonical: the row was likely fetched again elsewhere/, "so the first cannot write");
+        like(dies { $one->update({title => 'uno'}) }, qr/^The row data for 'docs' is no longer canonical: the row was fetched or written again elsewhere in the code, leaving this copy stale\. Construct the ORM with debug => 1 to record which call did it\./, "so the first cannot write");
 
         $one->refresh;
         ok($one->is_canon, "until it is refreshed");

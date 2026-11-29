@@ -616,4 +616,175 @@ subtest copy_row_state => sub {
     is($LT->row_state($copy), undef, "and that mark rolls back too");
 };
 
+subtest canon_status => sub {
+    my $LT  = 'DBIx::QuickORM::LookupTable';
+    my $lt  = lookup(retain => 1, debug => 1);
+    my $one = ['main', 'one.pl', 1, 'DBIx::QuickORM::find'];
+    my $two = ['main', 'two.pl', 2, 'DBIx::QuickORM::Handle::all'];
+
+    my $old = $lt->ingest(users => {id => 1, name => 'a'});
+    is($lt->canon_status(users => $old), undef, "Canon data has no status");
+
+    {
+        local $lt->{caller} = $two;
+        $lt->ingest(users => {id => 1, name => 'b'});
+    }
+    is($lt->canon_status(users => $old), {cause => 'replaced', by => $two}, "An ingest of changed data notes the old hash with the caller slot");
+    is($lt->{caller},                    undef,                             "The slot clears with its scope");
+
+    my $wide = $lt->lookup(users => {id => 1});
+    $lt->ingest(users => {id => 1});
+    is($lt->canon_status(users => $wide), {cause => 'replaced'}, "So does an ingest of fewer fields, with no caller when the slot is empty");
+
+    my $held = $lt->lookup(users => {id => 1});
+    { local $lt->{caller} = $one; $lt->store(users => {id => 1, name => 'c'}) }
+    is($lt->canon_status(users => $held), {cause => 'replaced', by => $one}, "A store over an entry notes it");
+
+    my $kept = $lt->lookup(users => {id => 1});
+    { local $lt->{caller} = $one; $lt->forget(users => {id => 1}) }
+    is($lt->canon_status(users => $kept), {cause => 'cache_cleared', by => $one}, "Clearing one key notes its entry");
+
+    my $row = $lt->store(users => {id => 2});
+    { local $lt->{caller} = $two; $lt->clear('users') }
+    is($lt->canon_status(users => $row), {cause => 'not_cached', last_clear => $two}, "Clearing a table walks no entries, and is given as the last clear");
+    { local $lt->{caller} = $one; $lt->clear }
+    is($lt->canon_status(users => $row), {cause => 'not_cached', last_clear => $one}, "Clearing everything replaces the per-table records");
+    is($lt->canon_status(users => {id => 3}), {cause => 'not_cached', last_clear => $one}, "Data never cached gives the same, which it cannot tell apart");
+    is(lookup()->canon_status(users => {id => 3}), {cause => 'not_cached'}, "With no clear there is no last_clear");
+    $lt->clear('users');
+    is($lt->canon_status(users => $row), {cause => 'not_cached'}, "A table clear with no caller is the last clear for its table, hiding the earlier clear of everything");
+
+    my $cause = $lt->store(users => {id => 8});
+    { local $lt->{caller} = $two; $lt->forget(users => {id => 8}) }
+    is($lt->canon_status(users => $cause), {cause => 'cache_cleared', by => $two}, "A keyed forget notes its entry as cleared");
+
+    my $gone = $lt->store(users => {id => 4});
+    { local $lt->{caller} = $two; $lt->gone(users => {id => 4}) }
+    is($lt->canon_status(users => $gone), {cause => 'deleted', by => $two}, "A row found gone is deleted, naming the call that marked it");
+
+    my $new = {id => 5};
+    $LT->mark_vivified($new);
+    is($lt->canon_status(users => $new), {cause => 'not_in_db'}, "A vivified hash is not in the database");
+
+    my $before = $lt->store(users => {id => 6});
+    $lt->begin_root;
+    is($lt->canon_status(users => $before), {cause => 'txn'}, "Inside a transaction, the outside entry is not canon");
+    my $marked = $lt->store(users => {id => 7});
+    { local $lt->{caller} = $one; $lt->mark_deleted($marked) }
+    $lt->rollback_level;
+    is($lt->canon_status(users => $before), undef, "and is again after it");
+    is($lt->row_state($marked),             undef, "A rollback unmarks a delete, and its caller goes with it");
+
+    $lt->begin_root;
+    my $root = $lt->store(users => {id => 9});
+    $lt->push_level;
+    { local $lt->{caller} = $one; $lt->clear(users => {id => 9}) }
+    is($lt->canon_status(users => $root), {cause => 'cache_cleared', by => $one}, "Clearing a key in a savepoint notes the enclosing level's hash its mark hides");
+    $lt->rollback_level;
+    $lt->rollback_level;
+};
+
+subtest canon_status_without_debug => sub {
+    my $lt  = lookup(retain => 1);
+    my $one = ['main', 'one.pl', 1, 'DBIx::QuickORM::find'];
+
+    my $finds = 0;
+    my $mock  = mock 'DBIx::QuickORM::LookupTable' => (around => [_find => sub { my $orig = shift; $finds++; $orig->(@_) }]);
+
+    my $old = $lt->store(users => {id => 1, name => 'a'});
+    { local $lt->{caller} = $one; $lt->store(users => {id => 1, name => 'b'}) }
+    is($lt->canon_status(users => $old), {cause => 'replaced'}, "A replaced hash says so without debug, worked out from the other hash holding its key, with no call");
+
+    my $kept = $lt->lookup(users => {id => 1});
+    $finds = 0;
+    { local $lt->{caller} = $one; $lt->forget(users => {id => 1}) }
+    is($finds,                            0,                       "Clearing a key looks for no hash to note");
+    is($lt->canon_status(users => $kept), {cause => 'not_cached'}, "so it can only say no entry holds it");
+
+    $finds = 0;
+    $lt->store(users => {id => 2});
+    is($finds, 0, "A store looks for no entry to note");
+
+    my $row = $lt->store(users => {id => 3, name => 'x'});
+    $finds = 0;
+    my $new = $lt->_update_entry(users => {id => 3}, $row, {id => 3, name => 'y'});
+    is($finds,                           0,                     "Nor does an update's entry");
+    is($lt->canon_status(users => $row), {cause => 'replaced'}, "and the old hash is replaced");
+    $finds = 0;
+    $lt->_update_entry(users => {id => 3}, $new, {id => 30, name => 'y'});
+    is($finds,                           0,                       "even through a key change");
+    is($lt->lookup(users => {id => 30}), {id => 30, name => 'y'}, "A changed key re-keys the entry");
+    is($lt->lookup(users => {id => 3}),  undef,                   "leaving the old key empty");
+    is($lt->canon_status(users => $new), {cause => 'not_cached'}, "so the old hash has no entry holding its key");
+
+    my $copy = {%{$lt->lookup(users => {id => 2})}};
+    is($lt->canon_status(users => $copy), {cause => 'replaced'}, "A copy of the canon hash cannot be told from a replaced one without debug");
+
+    { local $lt->{caller} = $one; $lt->clear('users') }
+    is($lt->canon_status(users => {id => 9}), {cause => 'not_cached'}, "A table clear records no last clear");
+
+    my $traced  = lookup(retain => 1, debug => 1);
+    my $deleted = $traced->store(users => {id => 1, name => 'a'});
+    { local $traced->{caller} = $one; $traced->store(users => {id => 1, name => 'b'}); $traced->mark_deleted($deleted) }
+    is($traced->canon_status(users => $deleted), {cause => 'deleted', by => $one}, "A lookup table with debug notes who deleted a hash");
+    is($lt->canon_status(users => $deleted),     {cause => 'deleted'},             "and one without leaves out the call another one noted");
+
+    my $replaced = $traced->store(users => {id => 2, name => 'a'});
+    { local $traced->{caller} = $one; $traced->store(users => {id => 2, name => 'b'}) }
+    is($lt->canon_status(users => $replaced), {cause => 'not_cached'}, "nor reads its notes, holding no entry of its own for the key");
+};
+
+subtest update_entry_bad_key => sub {
+    my $lt  = lookup(retain => 1);
+    my $old = $lt->store(users => {id => 1, name => 'a'});
+    like(dies { $lt->_update_entry(users => {id => 1}, $old, {id => undef, name => 'a'}) }, qr/primary key field 'id' of the table 'users' is missing or undefined/, "A write that leaves a key the row cache cannot hold croaks");
+    is($lt->lookup(users => {id => 1}), undef, "after dropping the old key's entry, so it is not read again");
+
+    my $row = $lt->store(users => {id => 2});
+    local $@ = 'kept';
+    $lt->_update_entry(users => {id => 2}, $row, {id => 2, name => 'b'});
+    is($@, 'kept', "A key that can be built leaves \$@ alone");
+};
+
+subtest _update_entry => sub {
+    my $LT = 'DBIx::QuickORM::LookupTable';
+    my $lt = lookup(debug => 1);
+    my $by = ['main', 'up.pl', 1, 'DBIx::QuickORM::Role::Row::update'];
+
+    my $old = $lt->store(users => {id => 1, name => 'a'});
+    my $new;
+    { local $lt->{caller} = $by; $new = $lt->_update_entry(users => {id => 1}, $old, {id => 1, name => 'b'}) }
+    ref_is($lt->lookup(users => {id => 1}), $new, "The new hash is the entry");
+    is($lt->canon_status(users => $old), {cause => 'replaced', by => $by}, "and the old one is noted once as replaced, by the caller");
+
+    my $other = $lt->store(users => {id => 2});
+    { local $lt->{caller} = $by; $lt->_update_entry(users => {id => 1}, $new, {id => 2, name => 'b'}) }
+    is($lt->canon_status(users => $other), {cause => 'replaced', by => $by}, "A key changed onto another entry notes that entry too");
+    is($lt->lookup(users => {id => 1}),    undef,                            "and the old key is empty");
+
+    $lt->begin_root;
+    my $ins = $lt->store(users => {id => 5});
+    $lt->mark_inserted($ins);
+    my $upd = $lt->_update_entry(users => {id => 5}, $ins, {id => 5, name => 'x'});
+    $lt->push_level;
+    my $up2 = $lt->_update_entry(users => {id => 5}, $upd, {id => 5, name => 'y'});
+    $lt->rollback_level;
+    ref_is($lt->lookup(users => {id => 5}), $upd, "A savepoint rollback brings back the enclosing level's entry");
+    $lt->rollback_level;
+    is([map { $LT->row_state($_) } $ins, $upd], ['vivified', 'vivified'], "An insert's mark carries through updates, so a root rollback leaves each not in the database");
+
+    my $outside = $lt->store(users => {id => 6});
+    $lt->begin_root;
+    my $in = $lt->_update_entry(users => {id => 6}, $outside, {id => 6, name => 'z'});
+    is($lt->stack->[0]->{users}->{6}, undef, "Inside a transaction the outside entry is dropped");
+    $lt->commit_level;
+    ref_is($lt->lookup(users => {id => 6}), $in, "and a root commit keeps the new entry");
+
+    my $weak = lookup();
+    my $kept = $weak->_update_entry(users => {id => 7}, {id => 7}, {id => 7, name => 'w'});
+    ref_is($weak->lookup(users => {id => 7}), $kept, "Outside a transaction without retain, the entry is held while something holds it");
+    undef $kept;
+    is($weak->lookup(users => {id => 7}), undef, "and weakly");
+};
+
 done_testing;

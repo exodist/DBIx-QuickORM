@@ -68,6 +68,63 @@ clearly stated limit.
 Revisit if: the missing inserted mark bites real code that writes hashrefs inside
 transactions after clearing the cache.
 
+## 2026-11-28 — Who made row data stop being canonical, canon_status
+
+**Ruling: with `debug => 1` given to `new` (off by default), the public APIs
+that may write or replace canonical row data record their caller in a slot on
+the lookup table, set as
+`local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup &&
+!$lookup->{caller}`, so the outermost such call is the one kept, as a frame
+of package, file, line, and the call. When a hash stops being canonical, the lookup table notes the cause
+and that caller on the old hash. `$orm->canon_status($table, $row_or_data)` is
+a primitive reporting it, and `$row->canon_status` delegates to it. The
+non-canonical croak names the cause, and "Last replaced by SUB call in FILE at
+line LINE" when the caller is known. Without `debug` nothing is recorded:
+`canon_status` still gives the cause it can work out (a hash another one has
+replaced is `replaced`, with no `by`), and the croak says to construct the ORM
+with `debug => 1` to record the call.**
+
+The owner's design: "any public API that may result in row data being written
+sets it to their caller, then it clears when they go away, nested calls do not
+change it cause the outermost 'might change it' call is the one we care about"
+(likened to `Test2::API::Context`). "It is not worth it to walk the call stack
+from the point where the hash is replaced, and if something fails to write the
+tag then the error message can just omit the 'Last refreshed by SUBNAME call in
+FILE at line LINE' part of the error message." On the helper: "Can we do A and
+B, with A delegating to B treating the functionality as another primitive?"
+(A the row method, B the ORM method).
+
+Notes are written only when a hash stops being canonical, never on an ordinary
+ingest: a fieldhash write measured 0.84 µs, about 27% of a cached fetch of
+many rows. Clearing a whole table or the whole cache records its caller once
+instead of walking the entries, reported as the last clear rather than as the
+cause. A rollback records nothing, and a field fetched through `field()`
+records no caller, since its frame is the row role's own wrapper: the
+complexity auditor flagged a per-entry rollback pass and a file-based frame
+search as more machinery than the diagnostic is worth, and both were dropped.
+
+Recording moved behind `debug` after measuring its cost on writes. The owner,
+on the fixes for it: "I want 1, 2, 3, and 4, off by default opt-in with
+'debug => 1' and docs explaining the slowdown it causes and a realistic
+determination of how much that slowdown will matter in the real world." Every
+single-row update paid for the slot, a second slot set by the ORM method the
+row method calls, and a note, about 3 µs of the 9 µs an update had slowed on
+SQLite. The three no-cost fixes stay on for everyone: an update works out its
+read-back list and its row cache keys once, and a row's write sets the slot
+once. Without `debug`, a copy that was never canonical and a hash another one
+replaced cannot be told apart, so both report `replaced`.
+
+The frame is a slice of `caller(0)`, not the whole list or `[caller]`: on the
+owner's question whether to "fetch the larger caller, but only record the
+items it returns that we care about", slicing measured 0.187 µs against 0.215
+for the 11-element `[caller(0)]` (trimming afterwards with `splice` was
+slower, 0.248), and keeps the method name `[caller]` would drop.
+
+Revisit if: a common decanonization path keeps reporting `not_cached` or no
+caller with `debug` on, so the message does not help in practice, or the cost
+of `debug` grows enough that turning it on to chase a stale row changes the
+behavior being chased.
+
 ## 2026-11-28 — auto_omit replaces leaving JSON out by default
 
 **Ruling: nothing is left out of default selects unless asked. `auto_omit =>

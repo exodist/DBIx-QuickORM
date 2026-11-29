@@ -370,7 +370,9 @@ its JSON, list the table, then update that row, and the update croaks.
 Refresh the row, write it with C<cas_update>, or give the listing a C<fields>
 naming every field the row holds (C<fields> replaces the default fields).
 Without omitted fields it takes two reads of one row with different
-C<fields>. See L<DBIx::QuickORM::Manual::Caching/"FIELDS LEFT OUT OF A SELECT">.
+C<fields>. See L<DBIx::QuickORM::Manual::Caching/"FIELDS LEFT OUT OF A SELECT">. A row's
+C<canon_status> says why it is not canonical, and with C<< debug => 1 >> which
+call made it so (L<DBIx::QuickORM::Manual::Caching/"WHY A ROW IS NOT CANONICAL">).
 
 =head1 ASYNC, ASIDE, AND FORKED QUERIES
 

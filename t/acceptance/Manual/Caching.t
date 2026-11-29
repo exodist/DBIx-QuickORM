@@ -155,6 +155,39 @@ do_for_pg {
         $ann->refresh;
     }
 
+    # WHY A ROW IS NOT CANONICAL
+    {
+        my $line        = __LINE__ + 8;                                  # the line of the narrower read below
+        my %credentials = (dsn => $dsn, user => $user, pass => $pass);
+        my $orm         = DBIx::QuickORM->new(
+            credentials => \%credentials,
+            debug       => 1,                                            # record which call makes a row stale
+        );
+
+        my $full = $orm->find(users => $id);
+        my $slim = $orm->handle('users')->fields(['name'])->where({id => $id})->only;
+
+        my $why = $full->canon_status;
+        # {cause => 'replaced', by => ['main', 'app.pl', 7, 'DBIx::QuickORM::Handle::only']}
+
+        eval { $full->update({name => 'Ann F'}) };
+        # $@: The row data for 'users' is no longer canonical: the row was fetched or
+        # written again elsewhere in the code, leaving this copy stale. Last replaced by
+        # DBIx::QuickORM::Handle::only call in app.pl at line 7. Refresh the row ...
+        my $err = $@;
+
+        is($why,                {cause => 'replaced', by => array { item 'main'; item __FILE__; item $line; item 'DBIx::QuickORM::Handle::only'; end }}, "canon_status names the cause and the call, as a frame of four");
+        is($slim->canon_status, undef,                                                                                                                   "and is undef for the canonical row");
+        like($err, qr/Last replaced by DBIx::QuickORM::Handle::only call in \Q${\__FILE__}\E at line $line\./, "the croak names them too");
+
+        my $plain  = $ann->orm;
+        my $one    = $plain->find(users => $id);
+        my $narrow = $plain->handle('users')->fields(['name'])->where({id => $id})->only;    # held, so its copy stays canonical
+        is($one->canon_status, {cause => 'replaced'}, "Without debug canon_status gives only the cause");
+        like(dies { $one->update({name => 'Ann F'}) }, qr/Construct the ORM with debug => 1 to record which call did it\./, "and the croak says how to record the call");
+        $ann->refresh;
+    }
+
     # HOW LONG ROWS ARE HELD
     # the row object is gone at once
     my $tmp_id = $orm->insert(users => {name => 'Tmp'})->field('id');

@@ -719,12 +719,12 @@ handle until C<clear>. A modifier's new handle does not share them.
 
 =cut
 
-sub first { $_[0]->_iter->first }
-sub last  { $_[0]->_iter->last }
-sub all   { $_[0]->_iter->all }
-sub only  { $_[0]->_iter->only }
-sub ready { $_[0]->_iter->ready }
-sub next  { $_[0]->_iter->next }
+sub first { $_[0]->_read('first') }
+sub last  { $_[0]->_read('last') }
+sub all   { $_[0]->_read('all') }
+sub only  { $_[0]->_read('only') }
+sub ready { $_[0]->_read('ready') }
+sub next  { $_[0]->_read('next') }
 sub reset { $_[0]->_iter->reset }
 
 =pod
@@ -859,8 +859,11 @@ C<READ COMMITTED>, not MariaDB, which uses C<RETURNING>).
 =cut
 
 sub update {
-    my $self = shift;
+    my $self      = shift;
     my ($changes) = @_;
+    my $lookup    = $self->{+ORM}->debug && $self->{+ORM}->connection->lookup;
+    local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup && !$lookup->{caller};
+
     croak "update() takes one hashref of changes" unless @_ == 1 && ref($changes) eq 'HASH';
 
     my $table = $self->_bulk_table('update');
@@ -870,7 +873,9 @@ sub update {
 }
 
 sub delete {
-    my $self = shift;
+    my $self   = shift;
+    my $lookup = $self->{+ORM}->debug && $self->{+ORM}->connection->lookup;
+    local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup && !$lookup->{caller};
     croak "delete() takes only 'mark_deleted => \$bool'" unless !@_ || (@_ == 2 && $_[0] eq 'mark_deleted');
     my %params = @_;
 
@@ -947,13 +952,38 @@ It croaks as the CRUD operations above do, and on a join or query handle.
 
 =cut
 
-sub insert      { my $self = shift; $self->_primitive(insert      => @_) }
-sub insert_many { my $self = shift; $self->_primitive(insert_many => @_) }
-sub update_row  { my $self = shift; $self->_primitive(update_row  => @_) }
-sub refresh_row { my $self = shift; $self->_primitive(refresh_row => @_) }
+sub insert {
+    my $self   = shift;
+    my $lookup = $self->{+ORM}->debug && $self->{+ORM}->connection->lookup;
+    local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup && !$lookup->{caller};
+    $self->_primitive(insert => @_);
+}
+
+sub insert_many {
+    my $self   = shift;
+    my $lookup = $self->{+ORM}->debug && $self->{+ORM}->connection->lookup;
+    local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup && !$lookup->{caller};
+    $self->_primitive(insert_many => @_);
+}
+
+sub update_row {
+    my $self   = shift;
+    my $lookup = $self->{+ORM}->debug && $self->{+ORM}->connection->lookup;
+    local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup && !$lookup->{caller};
+    $self->_primitive(update_row => @_);
+}
+
+sub refresh_row {
+    my $self   = shift;
+    my $lookup = $self->{+ORM}->debug && $self->{+ORM}->connection->lookup;
+    local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup && !$lookup->{caller};
+    $self->_primitive(refresh_row => @_);
+}
 
 sub find {
-    my $self = shift;
+    my $self   = shift;
+    my $lookup = $self->{+ORM}->debug && $self->{+ORM}->connection->lookup;
+    local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup && !$lookup->{caller};
     my ($pk, @args) = @_;
     return $self->{+ORM}->find($self->_row_table('find'), $pk, $self->_row_class_arg, @args);
 }
@@ -961,11 +991,13 @@ sub find {
 sub find_or_insert {
     my $self = shift;
     my ($fields, @args) = @_;
-    return $self->{+ORM}->_find_or_insert([caller], $self->_row_table('find_or_insert'), $fields, $self->_row_class_arg, @args);
+    return $self->{+ORM}->_find_or_insert($self->{+ORM}->debug ? [(caller(0))[0 .. 3]] : [caller], $self->_row_table('find_or_insert'), $fields, $self->_row_class_arg, @args);
 }
 
 sub delete_row {
-    my $self  = shift;
+    my $self   = shift;
+    my $lookup = $self->{+ORM}->debug && $self->{+ORM}->connection->lookup;
+    local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup && !$lookup->{caller};
     my $table = $self->_row_table('delete_row');
     return $self->{+ORM}->connection->delete_row($table, @_);
 }
@@ -976,25 +1008,64 @@ sub delete_row {
 
 =item $it = $h->_iter
 
+=item $it = $h->_iter(\@frame)
+
 The handle's own iterator, made on the first read by sending the query. It
 holds the query every C<iter> shares, so a pending query lives as long as the
-handle or any of its iterators.
+handle or any of its iterators. C<@frame>, or its caller's (a public
+reader's), goes to C<_send>.
 
 =back
 
 =cut
 
-sub _iter { $_[0]->{+ITERATOR} //= DBIx::QuickORM::Iterator->new(query => $_[0]->_send, state => $_[0]->{+STATE}) }
+sub _iter {
+    my $self = shift;
+    my ($frame) = @_;
+    return $self->{+ITERATOR} if $self->{+ITERATOR};
+
+    # The public reader that called this, one frame up, is the call the rows arrive under (recorded only with debug).
+    $frame //= [(caller(1))[0 .. 3]] if $self->{+ORM}->debug;
+    return $self->{+ITERATOR} = DBIx::QuickORM::Iterator->new(query => $self->_send($frame), state => $self->{+STATE});
+}
 
 =pod
 
 =over 4
 
-=item \%query = $h->_send
+=item @out = $h->_read($method)
+
+The handle's iterator's C<$method>, for the reader of that name. While the
+query is pending, the reader's frame goes in the query's C<frame> for the
+collection (see L<DBIx::QuickORM::Iterator>), so the rows it brings arrive
+under that frame. A collected query is read as it is.
+
+=back
+
+=cut
+
+sub _read {
+    my $self = shift;
+    my ($method) = @_;
+
+    my $it    = $self->{+ITERATOR} // $self->_iter($self->{+ORM}->debug ? [(caller(1))[0 .. 3]] : undef);
+    my $query = $it->query;
+    return $it->$method unless $query->{pending};
+
+    local $query->{frame} = [(caller(1))[0 .. 3]] if $query->{debug};    # the iterator hands it to the collection, after its process check
+    return $it->$method;
+}
+
+=pod
+
+=over 4
+
+=item \%query = $h->_send(\@frame)
 
 Sends the handle's query and returns the query hashref its iterators share
 (see L<DBIx::QuickORM::Iterator>): the rows, or the pending query in a
-background mode. C<aside> and C<forked> croak while a transaction is open,
+background mode. Rows read at once arrive under C<@frame> in the lookup
+table's C<caller> slot, unless it is set. C<aside> and C<forked> croak while a transaction is open,
 and give the pending query a C<blocked> that refuses reads while one is.
 
 =back
@@ -1003,6 +1074,7 @@ and give the pending query a C<blocked> that refuses reads while one is.
 
 sub _send {
     my $self = shift;
+    my ($frame) = @_;
 
     my ($orm, $source, $mode) = @{$self}{+ORM, +SOURCE, +MODE};
     my $conn    = $orm->connection;
@@ -1010,6 +1082,8 @@ sub _send {
     my $results = $self->_results;
 
     unless ($mode) {
+        my $lookup = $orm->debug && $conn->lookup;
+        local $lookup->{caller} = $frame if $lookup && !$lookup->{caller};
         my ($rows, $build) = $results->($conn->select(@query));
         return {rows => $rows, build => $build};
     }
@@ -1023,7 +1097,13 @@ sub _send {
         :                    $self->_forked($conn, @query);
     my $collect = $pending->{collect};
     my $blocked = $async ? undef : sub { @{$orm->connection->txns} ? "This $mode() query cannot be read while a transaction is open; read it after the transaction ends" : undef };
-    return {pending => {%$pending, collect => sub { $results->($collect->()) }, blocked => $blocked}};
+    # The iterator passes its reader's frame, so the rows the result brings are attributed to that call.
+    my $take = sub {
+        my $lookup = $orm->debug && $orm->connection->lookup;    # $orm, not the handle, so the handle's pending query makes no cycle
+        local $lookup->{caller} = $_[0] if $lookup && !$lookup->{caller};
+        return $results->($collect->());
+    };
+    return {pending => {%$pending, collect => $take, blocked => $blocked}, debug => $orm->debug};
 }
 
 =pod
