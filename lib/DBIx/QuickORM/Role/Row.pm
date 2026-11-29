@@ -34,14 +34,16 @@ deleted, or one whose insert was rolled back. C<is_in_db> and C<was_deleted>
 tell. Such a row is changed with C<modify> and written with C<insert>.
 C<update>, C<cas_update>, C<delete>, and C<refresh> croak on it.
 
-Inflated values are cached per field. When the row data is replaced (by
+Inflated values are cached per field, except for types that inflate on each
+read. When the row data is replaced (by
 C<update>, C<refresh>, a field fetch that finds the row changed, or any call
 of C<set_row_data>), cached values of fields whose raw value is unchanged are
 kept and the rest are dropped.
 
-A read hands out the cached value itself, or a copy of it, as the type says
-(see L<DBIx::QuickORM::Role::Type/"Cached inflated values">), so changing a
-value read from a row never changes the row or the next read.
+A read hands out the cached value itself, a fresh inflation, or a copy of the
+cached value, as the type says (see
+L<DBIx::QuickORM::Role::Type/"Cached inflated values">), so changing a value
+read from a row never changes the row or the next read.
 
 A field missing from the row data was not fetched: it was omitted, or the row
 came back from a write without C<RETURNING>. Reading it, in either form,
@@ -185,8 +187,9 @@ sub fields { my $self = shift; $self->inflated_fields(@_) }
 
 =item @values = $row->inflated_fields(@names)
 
-Values inflated through each field's type: the cached value or a copy of it,
-as the type says (see L</DESCRIPTION>). The raw value for an untyped field,
+Values inflated through each field's type: the cached value, a fresh
+inflation, or a copy of the cached value, as the type says (see
+L</DESCRIPTION>). The raw value for an untyped field,
 undef for NULL, and undef for an undef inflated value (a JSON C<null>).
 Missing fields are fetched with one C<refresh_row> (one C<no_cache> read for a
 row that is not canon). A row built by C<vivify>
@@ -808,10 +811,25 @@ sub _inflation_cache {
 The value to hand out for a present field. A supported override point.
 
 The raw value when it is NULL, the field is untyped, or the field is
-C<passthrough> (its type would return it unchanged). Otherwise the value
-cached by C<_inflation_cache>, inflated on first read: as it is when the
-type's C<inflated_is_immutable_for_cache> is true, or as C<clone_inflated>
-copies it.
+C<passthrough> (its type would return it unchanged). Otherwise, by the type:
+
+=over 4
+
+=item *
+
+C<inflated_is_immutable_for_cache> true: the value cached by
+C<_inflation_cache>, inflated on first read, handed out as it is.
+
+=item *
+
+Else C<inflate_on_each_read> true: the raw value inflated again for this read,
+with nothing cached.
+
+=item *
+
+Else: the cached value, copied by C<clone_inflated>.
+
+=back
 
 =back
 
@@ -825,9 +843,12 @@ sub _inflated_value {
     my $type = $field->{orm_type};
     return $raw unless defined($raw) && $type && !$field->{passthrough};
 
+    my $immutable = $type->inflated_is_immutable_for_cache;
+    return scalar $type->inflate($raw, $field, $self->orm->connection) if !$immutable && $type->can('inflate_on_each_read') && $type->inflate_on_each_read;
+
     my $cache = $self->_inflation_cache;
     $cache->{$name} = $type->inflate($raw, $field, $self->orm->connection) unless exists $cache->{$name};
-    return $type->inflated_is_immutable_for_cache ? $cache->{$name} : $type->clone_inflated($cache->{$name});
+    return $immutable ? $cache->{$name} : $type->clone_inflated($cache->{$name});
 }
 
 1;

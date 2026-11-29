@@ -693,15 +693,22 @@ objects.
   (not necessarily an object) and returns a copy sharing nothing changeable.
   Role default: a plain value as it is, a reference through
   `Storable::dclone`, croaking when that cannot copy it.
+- `inflate_on_each_read`: false by default. True when inflating the raw value
+  again is cheaper than copying an inflated one: rows then inflate on every
+  read and cache nothing for the field. JSON is true (decoding beats
+  deep-copying the decoded data at every size measured, 23 bytes to 6 KB).
 
 The custom-type contract (`RULINGS.md`): inflate to immutable values, or to
 objects that hand out copies to change (like a Handle or a lazy DateTime), and
-declare the fact true. Otherwise, leave it false and provide `clone_inflated`
-when `dclone` is unsuitable. With the fact false every field read deep-copies
-(JSON today), so large values may prefer `raw_field` or an immutable type.
-Rows call `inflated_is_immutable_for_cache` for every typed field and
-`clone_inflated` only when it is false, so a type class that does not consume
-the role must provide the first, and the second unless the first is true.
+declare the fact true. Otherwise, declare `inflate_on_each_read` true when
+inflating again is the cheaper copy, or leave both false and provide
+`clone_inflated` when `dclone` is unsuitable. With the fact false every field
+read gets its own copy, by inflating or by cloning, so large values may prefer
+`raw_field` or an immutable type. Rows call `inflated_is_immutable_for_cache`
+for every typed field, `inflate_on_each_read` (when the class has it) only
+when that is false, and `clone_inflated` only when both are false, so a type
+class that does not consume the role must provide the first, and the last
+unless the first is true or it provides a true `inflate_on_each_read`.
 
 A type is named the same way everywhere (`types`, `autotype`,
 `append_autotype`, the DSL): a bare name gets the `DBIx::QuickORM::Type::`
@@ -1344,8 +1351,8 @@ $orm->handle('orders')
   either, as for query rows. An aggregate row holds the ORM, the source, the
   column records, and the row data. `field(s)`, `raw_field(s)`, and
   `inflated_field(s)` read as for other rows, inflating through each column's
-  record, through the row role's inflation cache and its immutable-or-clone
-  rule. No primary key: `update`, `delete`, `refresh`, and `is_canon` croak,
+  record, through the row role's inflation cache and its immutable, inflate,
+  or clone rule. No primary key: `update`, `delete`, `refresh`, and `is_canon` croak,
   and it is never ingested or cached.
 - `$agg_row->follow_fk($other_table, link => {column => 'target_field'})`:
   without `link`, the one column whose foreign key points at `$other_table`
@@ -1480,8 +1487,10 @@ my $ns = $row->insert_many_fk($other_table, %opts, @fields);
   value (a JSON null) stays undef. The plural forms fetch all missing fields
   at once.
 - Inflated values are cached per field. A read hands out the cached value
-  itself when the type's `inflated_is_immutable_for_cache` is true, and
-  `$type->clone_inflated($cached)` otherwise. When the row data is replaced
+  itself when the type's `inflated_is_immutable_for_cache` is true. Otherwise
+  a type whose `inflate_on_each_read` is true is inflated again from the raw
+  value for each read, with nothing cached, and any other hands out
+  `$type->clone_inflated($cached)`. When the row data is replaced
   by a new hash, cached values are kept for fields whose raw value is
   unchanged (present in both and equal by the lookup table's ingest rule:
   string equality, NULL equal only to NULL) and dropped for the rest.
@@ -1489,7 +1498,8 @@ my $ns = $row->insert_many_fk($other_table, %opts, @fields);
   default form by overriding `field`/`fields`, and the cache policy by
   overriding the private `_inflation_cache` (the cache for the current row
   data, doing the carry-over) and `_inflated_value` (the value handed out:
-  the cached original or a clone), the documented override points.
+  the cached original, a fresh inflation, or a clone), the documented override
+  points.
 - A field missing from the row data is fetched (one `refresh_row` for the
   fields asked for), in either form. If that shows the row changed, the row
   adopts the new canon hash, like `refresh`. A field not in the table, a row

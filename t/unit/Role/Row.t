@@ -16,9 +16,19 @@ my $BOX = '+DBIx::QuickORM::Test::Type::Box';
 package DBIx::QuickORM::Test::Type::Box {
     our $INFLATED  = 0;
     our $IMMUTABLE = 1;
+    our $EACH      = 0;
     sub inflate                         { $INFLATED++; [split m/,/, $_[1]] }
     sub inflated_is_immutable_for_cache { $IMMUTABLE }
+    sub inflate_on_each_read            { $EACH }
     sub clone_inflated                  { [@{$_[1]}] }
+}
+
+# Inflates on each read, and inflates its '-' sentinel to an empty list.
+package DBIx::QuickORM::Test::Type::Maybe {
+    sub deflate                         { $_[1] }
+    sub inflate                         { return if $_[1] eq '-'; uc $_[1] }
+    sub inflated_is_immutable_for_cache { 0 }
+    sub inflate_on_each_read            { 1 }
 }
 
 # Override points: field gives the raw form, and no cached value survives new row data.
@@ -160,6 +170,42 @@ subtest inflation_cache => sub {
     $row->set_row_data({id => 1, tags => 'q'});
     my $other = My::Row->new(orm => $orm, table => 't', row_data => $row->row_data);
     ok($other->field('tags') != $row->field('tags'), "Each row object has its own cache");
+};
+
+subtest inflate_on_each_read => sub {
+    my $orm = orm();
+    my $row = $orm->insert(t => {id => 1, tags => ['a', 'b']});
+
+    local $DBIx::QuickORM::Test::Type::Box::INFLATED  = 0;
+    local $DBIx::QuickORM::Test::Type::Box::IMMUTABLE = 0;
+    local $DBIx::QuickORM::Test::Type::Box::EACH      = 1;
+
+    my $first = $row->field('tags');
+    is($first,                                     ['a', 'b'], "A type that inflates on each read gives the inflated value");
+    is($DBIx::QuickORM::Test::Type::Box::INFLATED, 1,          "with one inflate, the first read included");
+
+    push @$first => 'c';
+    my $second = $row->field('tags');
+    is($second, ['a', 'b'], "Changing what one read got does not change the next read");
+    ok($second != $first, "which is a new value");
+
+    is([$row->fields('tags')],                     [['a', 'b']], "fields inflates on each read too");
+    is($row->inflated_field('tags'),               ['a', 'b'],   "and so does inflated_field");
+    is($DBIx::QuickORM::Test::Type::Box::INFLATED, 4,            "Four reads, four inflates, never a copy of a cached value");
+    ok(!exists $row->_inflation_cache->{tags}, "and nothing is cached for the field");
+
+    $orm->clear_cache;
+    my @rows = $orm->handle('t')->all;
+    is($DBIx::QuickORM::Test::Type::Box::INFLATED, 4, "Fetching rows without reading the field inflates nothing");
+
+    local $DBIx::QuickORM::Test::Type::Box::IMMUTABLE = 1;
+    my $shared = $rows[0]->field('tags');
+    ref_is($rows[0]->field('tags'), $shared, "inflated_is_immutable_for_cache wins: the cached value is shared");
+    is($DBIx::QuickORM::Test::Type::Box::INFLATED, 5, "after one inflate");
+
+    my $maybe    = orm(types => {t => {v => '+DBIx::QuickORM::Test::Type::Maybe'}});
+    my $sentinel = $maybe->insert(t => {id => 7, v => '-'});
+    is([$sentinel->fields('v', 'id')], [undef, 7], "An inflate returning an empty list still gives one value per field");
 };
 
 subtest direct_reads => sub {

@@ -7,6 +7,21 @@ use DBIx::QuickORM;
 use DBIx::QuickORM::Test;
 
 my $JSON = 'DBIx::QuickORM::Type::JSON';
+
+# Counts inflate calls, to show a JSON field is decoded once per read and never ahead of one.
+package My::Test::CountingJSON {
+    use parent -norequire, 'DBIx::QuickORM::Type::JSON';
+    our $INFLATED = 0;
+    sub inflate { $INFLATED++; my $class = shift; $class->SUPER::inflate(@_) }
+}
+
+# Opts back into caching and copying, as a subclass may.
+package My::Test::CloningJSON {
+    use parent -norequire, 'DBIx::QuickORM::Type::JSON';
+    our $INFLATED = 0;
+    sub inflate              { $INFLATED++; my $class = shift; $class->SUPER::inflate(@_) }
+    sub inflate_on_each_read { 0 }
+}
 my $UUID = 'DBIx::QuickORM::Type::UUID';
 my $DT   = 'DBIx::QuickORM::Type::DateTime';
 
@@ -117,6 +132,43 @@ do_for_all_dbs {
         ok($orm->update_row('things', $row, {extra_json => [3, "\x{263a}"]}), "An update deflates a reference");
         $row = $orm->refresh_row('things', {id => 1}, cache => 0);
         is($JSON->inflate($row->{extra_json}, $map->field(things => 'extra_json')), [3, "\x{263a}"], "and it round-trips");
+    };
+
+    subtest json_reads => sub {
+        my $counting = DBIx::QuickORM->new(dbh => $dbh, types => {things => {data => '+My::Test::CountingJSON', extra_json => '+My::Test::CloningJSON'}});
+        my $data     = {name => "caf\x{e9} \x{263a}", list => [1, {deep => 2}]};
+
+        local $My::Test::CountingJSON::INFLATED = 0;
+        $counting->insert(things => {id => 10, data => $data, extra_json => '[1]'});
+        $counting->insert(things => {id => 11, data => 'null'});
+        $counting->insert(things => {id => 12, data => '"just text"'});
+        is($My::Test::CountingJSON::INFLATED, 0, "Inserting rows, and reading back what they wrote, decodes no JSON");
+        $counting->clear_cache;
+
+        my @rows = $counting->handle('things')->where({id => {'>=' => 10}})->order_by('id')->all;
+        is($My::Test::CountingJSON::INFLATED, 0, "Fetching rows decodes no JSON");
+
+        my $read = $rows[0]->field('data');
+        is($read,                             $data, "A read decodes the stored JSON, wide characters included");
+        is($My::Test::CountingJSON::INFLATED, 1,     "once, the first read included");
+
+        $read->{list}->[1]->{deep} = 'changed';
+        is($rows[0]->field('data'),           $data, "Changing what one read got does not change the next read");
+        is($My::Test::CountingJSON::INFLATED, 2,     "which decodes again");
+        ok(!exists $rows[0]->_inflation_cache->{data}, "and no decoded copy is kept");
+
+        is($rows[1]->field('data'),           undef,       "JSON null reads as undef");
+        is($rows[2]->field('data'),           'just text', "a top-level string as the string");
+        is($My::Test::CountingJSON::INFLATED, 4,           "each with one decode");
+
+        local $My::Test::CloningJSON::INFLATED = 0;
+        my $list = $rows[0]->field('extra_json');
+        is($list, [1], "A subclass that turns inflate_on_each_read off still reads");
+        push @$list => 2;
+        is($rows[0]->field('extra_json'),    [1], "and still hands out copies");
+        is($My::Test::CloningJSON::INFLATED, 1,   "of one cached decode");
+
+        $dbh->do("DELETE FROM things WHERE id >= 10");
     };
 
     subtest uuid => sub {

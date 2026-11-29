@@ -1,6 +1,7 @@
 {{$NEXT}}
     - The ORM's CRUD operations that return rows, and vivify, take row_class => $class_or_undef to pick the row class for one call. data => 1 wins over it.
     - Role::Source's results() takes the handle's row class as a row_class option (results($orm, \@raw, $ingest, %opts)) instead of a trailing list. Custom sources must update.
+    - JSON fields are decoded again for each read instead of deep-copying cached data (a type chooses this with inflate_on_each_read), 1.3x to 2.7x faster.
     - A fetch of many rows from a table with a single untyped primary key adds them to the row cache as one batch, which is faster outside a transaction.
     - Finding a row by a plain key on a table with a single untyped primary key is about twice as fast.
     - Fetching rows and reading their fields is faster, about 1.2x for a fetch of many rows and 1.35x with no_cache.

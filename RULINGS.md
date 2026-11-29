@@ -1290,6 +1290,29 @@ stops an unrelated update from discarding every inflated value.
 Revisit if: deep-copying JSON on every read proves too costly, or a common
 custom type cannot meet the immutable-or-clone contract.
 
+## 2026-11-28 — A type may copy by inflating again, and JSON does
+
+**Ruling: a type declares `inflate_on_each_read` (role default false) when
+inflating the raw value again is cheaper than copying an inflated one. With
+`inflated_is_immutable_for_cache` false and it true, a row inflates the raw
+value for every read and caches nothing for that field. JSON declares it
+true. `inflated_is_immutable_for_cache` still wins, and `clone_inflated`
+serves types with both false.**
+
+The owner: "lets fix JSON for sure, re-decode instead of dclone the cache.
+See if any other types can benefit from this, make it generic so a type can
+choose the faster of the 2 options (dclone vs re-decode/inflate) with json
+picking re-decode since it is faster." Measured per read, decoding JSON beat
+`Storable::dclone` of the decoded data at all three measured sizes: 0.15 against 0.72 µs at
+23 bytes, 4.1 against 6.7 µs at 891 bytes, 30 against 45 µs at 6 KB
+(`Clone::clone` was slower than both past tiny values). DateTime and UUID
+keep sharing their immutable cached values, which costs next to nothing:
+inflating again would cost 1.4 µs for a DateTime (17.7 µs once used, since
+its lazy DateTime would be built again) and 0.24 µs for a binary UUID.
+
+Revisit if: a JSON decoder change makes decoding slower than copying, or a
+type cannot inflate the same value twice.
+
 ## 2026-11-22 — A root transaction layers over the cache instead of clearing it
 
 **Ruling: a root transaction start no longer clears the lookup table. It
