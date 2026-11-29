@@ -68,6 +68,38 @@ clearly stated limit.
 Revisit if: the missing inserted mark bites real code that writes hashrefs inside
 transactions after clearing the cache.
 
+## 2026-11-28 — A database is scanned once per process unless rescan is given
+
+**Ruling: the first scan of a database in a process is kept, and every later
+`new` without a `db_map` starts from a copy of it. `rescan => 1` scans again.
+The cache is keyed by which database the connection reaches and what the
+session sees of it (server, database, user, namespace, search path or active
+roles, or the database file), holds the raw scan before any argument is
+applied, and never covers an in-memory SQLite or DuckDB database.**
+
+The owner asked for "a dbmap cache that is automatically kept and used,
+unless `rescan => 1` is given to the qorm constructor, so that scan only
+happens the first time in a process, or when requested (because someone knows
+the db changed)". Building an ORM inside a running process rescanned the
+database each time, about 6 ms on PostgreSQL, where DBIx::Class only clones a
+schema it already compiled.
+
+Of the options (on by default with `rescan`, on by default with a cheap
+staleness check where a database offers one, or opt-in), the owner chose on
+by default: "if someone is writing a migration or changing tables while the
+process is running they can restart their process or add the rescan flag. A
+long running server is likely to be bounced or told to reload during an
+update or migration that changes tables, and in a migration script you can
+write the rescan in as needed. The most common case will be long running
+processes that need to reconnect due to expired connections or similar, and
+if that happens at the start of a web request the extra scan time is cost we
+do not want to pay when we are not expecting a change."
+
+Revisit if: stale maps after a schema change in a running process become a
+common report.
+
+---
+
 ## 2026-11-28 — Who made row data stop being canonical, canon_status
 
 **Ruling: with `debug => 1` given to `new` (off by default), the public APIs

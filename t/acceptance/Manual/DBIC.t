@@ -469,8 +469,8 @@ SQL
         my $dbh               = $db->connect;
         my @create_statements = ("CREATE TABLE deployed (id SERIAL PRIMARY KEY)");
 
-        $dbh->do($_) for @create_statements;           # your own SQL, or your migration tool
-        my $orm = DBIx::QuickORM->new(dbh => $dbh);    # scans what is there
+        $dbh->do($_) for @create_statements;                        # your own SQL, or your migration tool
+        my $orm = DBIx::QuickORM->new(dbh => $dbh, rescan => 1);    # scans what is there now
 
         ok($orm->db_map->table('deployed'), "the ORM scans the tables the SQL created");
     }

@@ -33,7 +33,11 @@ use Object::HashBase qw{
     +statements
     +find_keys
     +defaults
+    +rescan
 };
+
+# Scans by scan_cache_key, as maps that are only ever cloned (see "The scan cache").
+my %SCAN_CACHE;
 
 # Connections with an async query pending, so a forked child can release them at exit (see END).
 my %PENDING;
@@ -103,6 +107,28 @@ In a forked child, a Connection that is freed, or still held at exit, lets go
 of its inherited handle (C<release_inherited>), so the parent's session
 survives.
 
+=head2 The scan cache
+
+Scanning the database is the slowest part of building a Connection. The first
+scan of a database in a process is kept, and later Connections built without a
+C<db_map> start from a copy of it, so the database is scanned once per
+process. The cache holds plain map data, never a handle, so a forked child
+uses it too.
+
+It is keyed by which database the handle reaches and what the session sees
+of it, as the dialect's C<scan_cache_key> says. By default that is the
+driver, the DSN, the user name, and the namespace. PostgreSQL adds the
+resolved host, port, database, and user, the server address, the current
+user, the search path, and C<quote_all_identifiers>, and caches nothing for a
+session that already has temporary tables. MySQL and MariaDB add the server, the resolved
+account, the active roles, and on MySQL 8.0.30 and later whether the catalog
+shows generated invisible primary keys. SQLite uses the
+database file's path, and DuckDB its path and namespace. An in-memory SQLite
+or DuckDB database is never cached.
+
+A table changed after the scan is not seen. Pass C<rescan> after changing
+tables in a running process, or restart it.
+
 =head1 SYNOPSIS
 
     my $conn = $orm->connection;    # the ORM's current Connection (a forked child gets a new one)
@@ -121,8 +147,14 @@ The database handle. Required.
 
 =item $map = $conn->db_map
 
-The L<DBIx::QuickORM::Map>. When none is given the database is scanned into a
-new one, which the ORM then adjusts in place.
+The L<DBIx::QuickORM::Map>. When none is given, a copy of the cached scan of
+the database is used, or the database is scanned (see L</"The scan cache">).
+The ORM then adjusts it in place.
+
+=item rescan => $bool
+
+A construction argument, not kept: when true and no C<db_map> is given, the
+database is scanned again and the cache refreshed.
 
 =item $tz = $conn->time_zone
 
@@ -202,7 +234,8 @@ sub init {
     my $ns = $self->{+NAMESPACE} = $dialect->namespace($dbh);
     croak "The connection has no current schema or database; select one in the DSN" unless defined $ns;
 
-    $self->{+DB_MAP} //= DBIx::QuickORM::Map->new(tables => $dialect->scan($dbh));
+    my $rescan = delete $self->{+RESCAN};
+    $self->{+DB_MAP} //= $self->_scanned_map($dialect, $dbh, $ns, $rescan);
     $self->{+PID} = $$;
 }
 
@@ -1087,6 +1120,32 @@ sub release_inherited {
 }
 
 =head1 PRIVATE METHODS
+
+=pod
+
+=over 4
+
+=item $map = $conn->_scanned_map($dialect, $dbh, $namespace, $rescan)
+
+A new map of the database, from the scan cache (see L</"The scan cache">), or
+from a scan that refreshes it when C<$rescan> is true, nothing is cached for
+this database, or it cannot be shared (C<scan_cache_key> is undef).
+
+=back
+
+=cut
+
+sub _scanned_map {
+    my $self = shift;
+    my ($dialect, $dbh, $ns, $rescan) = @_;
+
+    my $key = $dialect->scan_cache_key($dbh, $ns);
+    return $SCAN_CACHE{$key}->clone if defined($key) && !$rescan && $SCAN_CACHE{$key};
+
+    my $map = DBIx::QuickORM::Map->new(tables => $dialect->scan($dbh));
+    $SCAN_CACHE{$key} = $map->clone if defined $key;
+    return $map;
+}
 
 =over 4
 

@@ -18,7 +18,9 @@ DBIx::QuickORM::Dialect::MariaDB - MariaDB dialect.
 
 MariaDB through L<DBD::MariaDB>. It inherits everything from
 L<DBIx::QuickORM::Dialect::MySQL> except C<RETURNING> on C<INSERT> and
-C<DELETE>, which MariaDB has, and its code for a failed C<CHECK>.
+C<DELETE>, which MariaDB has, its code for a failed C<CHECK>, and the session
+values its scan cache key adds (roles, but no generated invisible primary
+keys).
 
 =head1 SYNOPSIS
 
@@ -51,6 +53,21 @@ delete $NATIVE_KIND{3819};
 $NATIVE_KIND{4025} = 'check_violation';
 
 sub native_error_kinds { \%NATIVE_KIND }
+
+=pod
+
+=over 4
+
+=item @sql = $dialect->_scan_key_columns
+
+C<CURRENT_ROLE()> from MariaDB 10.0.5, which has roles but not MySQL's
+generated invisible primary keys.
+
+=back
+
+=cut
+
+sub _scan_key_columns { $_[0]->server_version >= 10_000_005 ? ('CURRENT_ROLE()') : () }
 
 1;
 

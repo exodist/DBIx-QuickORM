@@ -172,8 +172,8 @@ The ORM manages transactions, so every form needs C<AutoCommit> on. A handle
 with C<AutoCommit> off, or with a transaction already open, croaks.
 
 The remaining arguments adjust the map. The database is scanned into a
-L<DBIx::QuickORM::Map> unless C<db_map> is given. These arguments then change
-it, in this order. Each type or row class they name is loaded during C<new>.
+L<DBIx::QuickORM::Map> unless C<db_map> is given, once per process (see
+C<rescan>). These arguments then change it, in this order. Each type or row class they name is loaded during C<new>.
 
 Naming a table or field not in the map croaks, as does an argument of the
 wrong type.
@@ -185,6 +185,22 @@ wrong type.
 A L<DBIx::QuickORM::Map>, or a hashref of map data, used instead of a scan.
 It is deep-copied, so the original is never changed. The arguments below
 adjust the copy.
+
+=item rescan => 1
+
+Scans the database even when this process scanned it before.
+
+The first scan of a database in a process is kept, and every later C<new>
+without a C<db_map> starts from a copy of it, so building an ORM again (after
+a lost connection, say) does not scan again. Each ORM still applies its own
+arguments to its copy. The cache is keyed by which database the connection
+reaches and what the session sees of it: the server, database, user, and
+schema (or search path, or active roles), or the database file. In-memory
+SQLite and DuckDB databases are never cached.
+
+Tables changed after the first scan are not seen. Pass C<rescan> after
+changing tables in a running process, as a migration script does, or restart
+the process. L<DBIx::QuickORM::Connection/"The scan cache"> has the details.
 
 =item autotype => \@types
 
@@ -350,7 +366,8 @@ sub init {
     my %settings = map { exists($self->{$_}) ? ($_ => delete $self->{$_}) : () } qw/retain_cache enforce_canon isolation time_zone datetime_parsers/;
     my $given    = delete $self->{db_map};
     $self->{+DEBUG} = $self->{+DEBUG} ? 1 : 0;    # kept here too, so a call checks it without reaching the Connection
-    my $conn = $self->{+CONNECTION} = $self->_connect(%settings, debug => $self->{+DEBUG}, db_map => $self->_copy_map($given));
+    my $rescan = delete $self->{rescan};
+    my $conn   = $self->{+CONNECTION} = $self->_connect(%settings, debug => $self->{+DEBUG}, db_map => $self->_copy_map($given), rescan => $rescan);
     $self->_setup_map($conn->db_map, defined $given);
 }
 
@@ -1928,7 +1945,7 @@ my %SHAPES = (
     ],
 );
 
-%ARGS = map { $_ => 1 } keys(%SHAPES), qw/datetime_parsers isolation tz dbh connect credentials db_map row_classes omit default_fields types type_options autotype append_autotype fks sql_builder/;
+%ARGS = map { $_ => 1 } keys(%SHAPES), qw/datetime_parsers isolation tz dbh connect credentials db_map rescan row_classes omit default_fields types type_options autotype append_autotype fks sql_builder/;
 
 =pod
 

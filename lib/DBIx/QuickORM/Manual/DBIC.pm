@@ -792,7 +792,7 @@ DBIx::Class:
 DBIx::QuickORM:
 
     $dbh->do($_) for @create_statements;    # your own SQL, or your migration tool
-    my $orm = DBIx::QuickORM->new(dbh => $dbh);    # scans what is there
+    my $orm = DBIx::QuickORM->new(dbh => $dbh, rescan => 1);    # scans what is there now
 
 Nothing in Perl describes the tables, so there is nothing to deploy from.
 

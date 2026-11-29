@@ -256,7 +256,8 @@ settings. The map does not change after construction.
 
 Construction: the Connection is built from the new handle and the settings it
 owns (`retain_cache`, `enforce_canon`, `time_zone`, `datetime_parsers`). It
-prepares the handle and, when no map is given, scans into a fresh map. The ORM
+prepares the handle and, when no map is given, takes a copy of the process's
+cached scan of that database, or scans it (section 5.2). The ORM
 then applies its map setup (section 5.3) to that map in place. A reconnect
 builds the new Connection through the same path, passing the finished map and
 the old Connection's settings, so there is one handle-preparation path. The
@@ -324,6 +325,20 @@ the ORM's arguments (`types`, `type_options`).
 Each dialect scans its own catalog (`$dialect->scan($dbh)`) and returns plain
 map data. The base `Dialect` holds shared row-grouping helpers, and `Map`
 holds no database knowledge.
+
+The Connection keeps each process's first scan of a database, keyed by the
+dialect's `scan_cache_key`, and later Connections built without a map start
+from a clone of it. The default key is the driver, DSN, user name, and
+namespace. PostgreSQL adds the resolved host, port, database, and user, the
+server address, the current user, the search path, and
+`quote_all_identifiers`, and skips the cache for a session with temporary
+tables. MySQL and MariaDB add
+the server, the resolved account, the active roles, and on MySQL 8.0.30+ the
+invisible primary key setting. SQLite
+uses the file's path, DuckDB its path and namespace. `rescan => 1` on `new` scans again and refreshes the entry.
+In-memory SQLite and DuckDB databases have no key, so they are never cached.
+The cache holds the raw scan only: each ORM applies its own arguments to its
+clone (section 5.3).
 
 - Tables only. Views are post-MVP. System objects are excluded: `sqlite_*`,
   PostgreSQL `pg_catalog` and `information_schema`, MySQL-family system
