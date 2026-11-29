@@ -1,0 +1,74 @@
+[
+   {
+      "doc_lines" : [
+         [
+            9,
+            16
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            17,
+            32
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            33,
+            51
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            52,
+            112
+         ]
+      ],
+      "name" : "REQUIRED METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            120,
+            124
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            125,
+            132
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            133,
+            140
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            141,
+            150
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

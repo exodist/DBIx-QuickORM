@@ -1,0 +1,32 @@
+{
+   "anchors": [
+      {
+         "blob": "a0e551e6360d4f06a37646e274700815eb5c7ea6",
+         "path": "lib/DBIx/QuickORM/Role/Row.pm"
+      },
+      {
+         "blob": "ec0a15fb51b9c40c2a4f3c65e1c7d0284276de39",
+         "lines": [
+            [
+               835,
+               849
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/Role/Row.pm"
+      },
+      {
+         "blob": "bc02885bfcef73971a004f54727b10c00247b314",
+         "lines": [
+            [
+               838,
+               852
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/Role/Row.pm"
+      }
+   ],
+   "detail": "Decoding JSON beat Storable::dclone of the decoded data at 23 bytes, 891 bytes and 6 KB (0.15/0.72, 4.1/6.7, 30/45 us). Every read path (field and its fast path, inflated_field(s), fields, AggregateRow, JoinRow component rows) funnels into _inflated_value, and fetch, ingest, deflate, cas and write read-back work on raw values, so a re-inflating field costs exactly one inflate per read and none otherwise. t/acceptance/Types.t json_reads counts inflate calls to prove it. DateTime and UUID stay immutable and shared (0.02 us against 1.4 and 0.24 us to inflate again).",
+   "kind": "note",
+   "sentence": "A type with inflate_on_each_read true is inflated from the raw value on every read, with nothing cached, and JSON declares it.",
+   "time": 1795915104
+}

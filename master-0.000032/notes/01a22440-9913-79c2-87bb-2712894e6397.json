@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "47f558c482513054d0665e81aeccc9634d395273",
+         "lines" : [
+            [
+               383,
+               385
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/LookupTable.pm"
+      }
+   ],
+   "detail" : "The new replace path (lines 390-395) calls carry_inserted, but the older difference-replace path here does not. Verified on SQLite: inside txn, insert a row, change its name with a raw UPDATE, re-read it with a handle, roll back. The inserted row says is_in_db 0, the re-read row says 1, though the row is gone. The narrower-read case gives 0 for both. The auto-omit branch noted this as already true on master and left it alone (its self-review note, carried here). A carry_inserted before this _store, plus a case in Rows.t narrower_read_in_txn, would fix it.",
+   "kind" : "note",
+   "resolved" : {
+      "color" : "red",
+      "reason" : "Fixed in 50affc44 with a regression test.",
+      "time" : 1795907252
+   },
+   "sentence" : "A re-read that differs drops the inserted-in-this-transaction mark, so after a rollback the re-read row still says is_in_db.",
+   "time" : 1795904542
+}

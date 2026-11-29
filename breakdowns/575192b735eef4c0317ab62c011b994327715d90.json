@@ -1,0 +1,137 @@
+[
+   {
+      "doc_lines" : [
+         [
+            7,
+            15
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            16,
+            24
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            25,
+            46
+         ]
+      ],
+      "name" : "SCHEMA"
+   },
+   {
+      "doc_lines" : [
+         [
+            47,
+            71
+         ]
+      ],
+      "name" : "ONE COPY PER ROW"
+   },
+   {
+      "doc_lines" : [
+         [
+            72,
+            89
+         ]
+      ],
+      "name" : "ENFORCE_CANON"
+   },
+   {
+      "doc_lines" : [
+         [
+            90,
+            125
+         ]
+      ],
+      "name" : "READS FROM THE CANONICAL COPY"
+   },
+   {
+      "doc_lines" : [
+         [
+            126,
+            157
+         ]
+      ],
+      "name" : "HOW LONG ROWS ARE HELD"
+   },
+   {
+      "doc_lines" : [
+         [
+            158,
+            179
+         ]
+      ],
+      "name" : "CLEAR_CACHE"
+   },
+   {
+      "doc_lines" : [
+         [
+            180,
+            185
+         ]
+      ],
+      "name" : "TRANSACTIONS"
+   },
+   {
+      "doc_lines" : [
+         [
+            186,
+            190
+         ]
+      ],
+      "name" : "TYPED KEYS"
+   },
+   {
+      "doc_lines" : [
+         [
+            191,
+            213
+         ]
+      ],
+      "name" : "WHEN TO CARE"
+   },
+   {
+      "doc_lines" : [
+         [
+            219,
+            223
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            224,
+            231
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            232,
+            239
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            240,
+            249
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

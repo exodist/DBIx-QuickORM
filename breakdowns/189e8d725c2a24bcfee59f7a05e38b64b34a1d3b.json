@@ -1,0 +1,102 @@
+[
+   {
+      "first_line" : "subtest construction => sub {",
+      "lines" : [
+         [
+            14,
+            28
+         ]
+      ],
+      "name" : "construction"
+   },
+   {
+      "first_line" : "subtest immutable => sub {",
+      "lines" : [
+         [
+            30,
+            96
+         ]
+      ],
+      "name" : "immutable"
+   },
+   {
+      "first_line" : "subtest and_or => sub {",
+      "lines" : [
+         [
+            98,
+            124
+         ]
+      ],
+      "name" : "and_or"
+   },
+   {
+      "first_line" : "subtest where_builders => sub {",
+      "lines" : [
+         [
+            126,
+            142
+         ]
+      ],
+      "name" : "where_builders"
+   },
+   {
+      "first_line" : "subtest fields => sub {",
+      "lines" : [
+         [
+            144,
+            153
+         ]
+      ],
+      "name" : "fields"
+   },
+   {
+      "first_line" : "subtest row_class => sub {",
+      "lines" : [
+         [
+            155,
+            177
+         ]
+      ],
+      "name" : "row_class"
+   },
+   {
+      "first_line" : "subtest guards => sub {",
+      "lines" : [
+         [
+            179,
+            194
+         ]
+      ],
+      "name" : "guards"
+   },
+   {
+      "first_line" : "subtest aggregate => sub {",
+      "lines" : [
+         [
+            196,
+            231
+         ]
+      ],
+      "name" : "aggregate"
+   },
+   {
+      "first_line" : "subtest columns => sub {",
+      "lines" : [
+         [
+            233,
+            289
+         ]
+      ],
+      "name" : "columns"
+   },
+   {
+      "first_line" : "subtest find => sub {",
+      "lines" : [
+         [
+            291,
+            324
+         ]
+      ],
+      "name" : "find"
+   }
+]

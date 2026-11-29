@@ -1,0 +1,146 @@
+[
+   {
+      "doc_lines" : [
+         [
+            7,
+            15
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            16,
+            24
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            25,
+            46
+         ]
+      ],
+      "name" : "SCHEMA"
+   },
+   {
+      "doc_lines" : [
+         [
+            47,
+            71
+         ]
+      ],
+      "name" : "ONE COPY PER ROW"
+   },
+   {
+      "doc_lines" : [
+         [
+            72,
+            89
+         ]
+      ],
+      "name" : "ENFORCE_CANON"
+   },
+   {
+      "doc_lines" : [
+         [
+            90,
+            127
+         ]
+      ],
+      "name" : "READS FROM THE CANONICAL COPY"
+   },
+   {
+      "doc_lines" : [
+         [
+            128,
+            166
+         ]
+      ],
+      "name" : "FIELDS LEFT OUT OF A SELECT"
+   },
+   {
+      "doc_lines" : [
+         [
+            167,
+            198
+         ]
+      ],
+      "name" : "HOW LONG ROWS ARE HELD"
+   },
+   {
+      "doc_lines" : [
+         [
+            199,
+            220
+         ]
+      ],
+      "name" : "CLEAR_CACHE"
+   },
+   {
+      "doc_lines" : [
+         [
+            221,
+            226
+         ]
+      ],
+      "name" : "TRANSACTIONS"
+   },
+   {
+      "doc_lines" : [
+         [
+            227,
+            231
+         ]
+      ],
+      "name" : "TYPED KEYS"
+   },
+   {
+      "doc_lines" : [
+         [
+            232,
+            254
+         ]
+      ],
+      "name" : "WHEN TO CARE"
+   },
+   {
+      "doc_lines" : [
+         [
+            260,
+            264
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            265,
+            272
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            273,
+            280
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            281,
+            290
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

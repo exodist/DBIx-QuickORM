@@ -1,0 +1,155 @@
+[
+   {
+      "doc_lines" : [
+         [
+            7,
+            15
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            16,
+            24
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            25,
+            46
+         ]
+      ],
+      "name" : "SCHEMA"
+   },
+   {
+      "doc_lines" : [
+         [
+            47,
+            71
+         ]
+      ],
+      "name" : "ONE COPY PER ROW"
+   },
+   {
+      "doc_lines" : [
+         [
+            72,
+            89
+         ]
+      ],
+      "name" : "ENFORCE_CANON"
+   },
+   {
+      "doc_lines" : [
+         [
+            90,
+            127
+         ]
+      ],
+      "name" : "READS FROM THE CANONICAL COPY"
+   },
+   {
+      "doc_lines" : [
+         [
+            128,
+            166
+         ]
+      ],
+      "name" : "FIELDS LEFT OUT OF A SELECT"
+   },
+   {
+      "doc_lines" : [
+         [
+            167,
+            192
+         ]
+      ],
+      "name" : "WHY A ROW IS NOT CANONICAL"
+   },
+   {
+      "doc_lines" : [
+         [
+            193,
+            224
+         ]
+      ],
+      "name" : "HOW LONG ROWS ARE HELD"
+   },
+   {
+      "doc_lines" : [
+         [
+            225,
+            246
+         ]
+      ],
+      "name" : "CLEAR_CACHE"
+   },
+   {
+      "doc_lines" : [
+         [
+            247,
+            252
+         ]
+      ],
+      "name" : "TRANSACTIONS"
+   },
+   {
+      "doc_lines" : [
+         [
+            253,
+            257
+         ]
+      ],
+      "name" : "TYPED KEYS"
+   },
+   {
+      "doc_lines" : [
+         [
+            258,
+            280
+         ]
+      ],
+      "name" : "WHEN TO CARE"
+   },
+   {
+      "doc_lines" : [
+         [
+            286,
+            290
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            291,
+            298
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            299,
+            306
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            307,
+            316
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

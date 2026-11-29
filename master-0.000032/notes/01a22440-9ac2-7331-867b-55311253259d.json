@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "fbc1793ca910a0e34202a5cd982589a07773dcd0",
+         "lines" : [
+            [
+               1688,
+               1693
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      }
+   ],
+   "detail" : "Chosen as the simplest unambiguous way to tell ORM types from database types: ORM types are named as types and autotype name them (JSON, +My::Type), database types by name. A prefix scheme in one list, or two top-level arguments, were the alternatives. The DSL takes the same pairs as a list: auto_omit types => [...], db_types => [...]. Unknown keys or non-list values croak through the existing argument shape check. Carried from the auto-omit review.",
+   "kind" : "assumption",
+   "sentence" : "auto_omit takes a hashref with two keys, types and db_types, each a list of names.",
+   "time" : 1795904543
+}

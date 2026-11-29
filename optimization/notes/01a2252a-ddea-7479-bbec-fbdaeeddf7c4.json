@@ -1,0 +1,6 @@
+{
+   "detail": "Earlier versions of this review warned that four pieces were still being built in other worktrees. All are folded in now. (1) The write-path fixes went into the replace-rule commit (ce05705d) and the canon_status commit (8fe7a30f), and canon tracking is opt-in through debug => 1. (2) The per-process scan cache is its own commit (b77d6d44), with rescan => 1 to scan again. (3) UPDATE ... RETURNING on MariaDB was rejected (see the journal entry on it); commit c3855e2a records why MariaDB updates stay off RETURNING until MDEV-41113 is fixed. (4) The final commit (d41541c9) carries the benchmark tools and a refreshed Manual::Optimizations. Later work added the cas_update primitive (a78971c2), the inserted-mark fix (965365e3), and the aggregate-row and insert_many speedups. The commit ids in this review are the final ones.",
+   "kind": "note",
+   "sentence": "The work that was in flight has landed: this review now covers the final branch history.",
+   "time": 1795919896
+}

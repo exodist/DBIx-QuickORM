@@ -1,0 +1,42 @@
+[
+   {
+      "first_line" : "sub tables_for {",
+      "lines" : [
+         [
+            50,
+            81
+         ]
+      ],
+      "name" : "tables_for"
+   },
+   {
+      "first_line" : "sub write_file {",
+      "lines" : [
+         [
+            83,
+            90
+         ]
+      ],
+      "name" : "write_file"
+   },
+   {
+      "first_line" : "sub gen_qorm {",
+      "lines" : [
+         [
+            93,
+            101
+         ]
+      ],
+      "name" : "gen_qorm"
+   },
+   {
+      "first_line" : "sub gen_dbic {",
+      "lines" : [
+         [
+            106,
+            147
+         ]
+      ],
+      "name" : "gen_dbic"
+   }
+]

@@ -1,0 +1,12 @@
+{
+   "anchor" : {
+      "note" : "01a22440-9913-79c2-87bb-2712894e6397"
+   },
+   "archived" : {
+      "by" : "Claude",
+      "time" : 1795907252
+   },
+   "author" : "Claude",
+   "body" : "Fixed in canon-trace commit 50affc44 (now on master): the replace-on-difference path carries the inserted mark, with a regression test in t/acceptance/Rows.t.",
+   "time" : 1795907252
+}

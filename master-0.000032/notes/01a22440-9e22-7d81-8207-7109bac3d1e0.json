@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "ef9ddef7e0c07b8184fa0b27f2c5854d29caa5b0",
+         "lines" : [
+            [
+               219,
+               237
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Role/Row.pm"
+      }
+   ],
+   "detail" : "raw_fields now calls _fetch_missing only when a field is unknown or missing, as inflated_fields already did. An unknown field still croaks, because _fetch_missing is what croaks for it.",
+   "kind" : "note",
+   "sentence" : "raw_field still goes through raw_fields, since a row class such as AggregateRow may override only the plural form.",
+   "time" : 1795904544
+}

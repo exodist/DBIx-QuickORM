@@ -1,0 +1,154 @@
+[
+   {
+      "doc_lines" : [
+         [
+            9,
+            16
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            17,
+            24
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            25,
+            28
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            29,
+            32
+         ],
+         [
+            41,
+            41
+         ],
+         [
+            46,
+            49
+         ],
+         [
+            67,
+            70
+         ],
+         [
+            75,
+            78
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            33,
+            40
+         ]
+      ],
+      "first_line" : "sub supports_returning_insert { 1 }",
+      "lines" : [
+         [
+            51,
+            51
+         ]
+      ],
+      "name" : "supports_returning_insert"
+   },
+   {
+      "doc_lines" : [
+         [
+            35,
+            40
+         ]
+      ],
+      "first_line" : "sub supports_returning_delete { 1 }",
+      "lines" : [
+         [
+            52,
+            52
+         ]
+      ],
+      "name" : "supports_returning_delete"
+   },
+   {
+      "doc_lines" : [
+         [
+            42,
+            45
+         ]
+      ],
+      "first_line" : "sub native_error_kinds { \\%NATIVE_KIND }",
+      "lines" : [
+         [
+            65,
+            65
+         ]
+      ],
+      "name" : "native_error_kinds"
+   },
+   {
+      "doc_lines" : [
+         [
+            71,
+            74
+         ]
+      ],
+      "first_line" : "sub _scan_key_columns { $_[0]->server_version >= 10_000_005 ? ('CURRENT_ROLE()') : () }",
+      "lines" : [
+         [
+            80,
+            80
+         ]
+      ],
+      "name" : "_scan_key_columns"
+   },
+   {
+      "doc_lines" : [
+         [
+            86,
+            90
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            91,
+            98
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            99,
+            106
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            107,
+            116
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

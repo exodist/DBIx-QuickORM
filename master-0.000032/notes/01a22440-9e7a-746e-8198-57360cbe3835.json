@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "76f9083c805fb6c7256580cc80885259fe0ea61b",
+         "lines" : [
+            [
+               1691,
+               1692
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "The check compares the dialect's text_from_db with the base no-op once per fetch. Rows are built with a hash slice straight from the fetched array when nothing needs decoding.",
+   "kind" : "note",
+   "sentence" : "Only DuckDB overrides text_from_db, so every other dialect skips the per-row decode call.",
+   "time" : 1795904544
+}

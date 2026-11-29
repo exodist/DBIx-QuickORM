@@ -1,0 +1,11 @@
+{
+   "anchor" : {
+      "blob" : "5aa44b63e6da0f3535c891b189b435eedf246e0d",
+      "block" : "STARTUP",
+      "path" : "lib/DBIx/QuickORM/Manual/Optimizations.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "These numbers need unit clarification, is not clear if it is seconds, ms, or us.",
+   "kind" : "comment",
+   "time" : 1795993369
+}

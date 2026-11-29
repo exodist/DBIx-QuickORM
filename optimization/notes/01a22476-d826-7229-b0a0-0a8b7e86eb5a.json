@@ -1,0 +1,48 @@
+{
+   "anchors" : [
+      {
+         "blob" : "db48a1206cccd8c0b51c343dd06ec1c8afc44a32",
+         "lines" : [
+            [
+               586,
+               660
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob" : "ffc7131c73fc78cc3dd0b2085374f571cef4eb44",
+         "lines" : [
+            [
+               603,
+               677
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob" : "8a6b36c545b0ec29ed041b37ee1f6b0af2ad6951",
+         "lines" : [
+            [
+               614,
+               673
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob" : "846a99e2006e982bb2dbed4468f919c9db47bba8",
+         "lines" : [
+            [
+               787,
+               846
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "The lookup key for a table whose primary key is one untyped field is the value itself (LookupTable::_key returns \"$v\", and deflate passes an untyped non-reference value unchanged), so the fast path looks the cache up by \"$data\". Anything else (options, references, typed or compound keys, hand-built maps whose key field is missing) takes the unchanged slow path. The complexity auditor had the miss handling shared rather than duplicated. SQLite micro-measure, find plus one field read: miss 19.7 to 10.3 us, hit 11.5 to 4.5 us.",
+   "kind" : "note",
+   "sentence" : "find by a plain value on a single untyped key skips key deflation, lookup-key building and SQL building, and shares the cache check, fetch, ingest and gone handling with the slow path.",
+   "time" : 1795908098
+}

@@ -1,0 +1,32 @@
+{
+   "anchors" : [
+      {
+         "blob" : "e0bb29cc56604f257541bdd23360d8ce5249a873",
+         "path" : "lib/DBIx/QuickORM/LookupTable.pm"
+      },
+      {
+         "blob" : "b445ae9a64ab8235da9ae8625c11ac191aed9484",
+         "lines" : [
+            [
+               434,
+               460
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/LookupTable.pm"
+      },
+      {
+         "blob" : "67488229e953a40f7ee8510e26d951179dcfff56",
+         "lines" : [
+            [
+               434,
+               460
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/LookupTable.pm"
+      }
+   ],
+   "detail" : "No note is kept without debug (the note was the per-write cost), so the two cannot be told apart. replaced is the useful answer for the common case, a row object a later read or write displaced. With debug the notes are exact and behavior is the earlier always-on one.",
+   "kind" : "assumption",
+   "sentence" : "Without debug, canon_status calls a hash whose key another hash holds replaced, which a copy that was never canonical also matches.",
+   "time" : 1795918252
+}

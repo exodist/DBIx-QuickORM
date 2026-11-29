@@ -1,0 +1,36 @@
+{
+   "anchors" : [
+      {
+         "blob" : "76f9083c805fb6c7256580cc80885259fe0ea61b",
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob" : "ffc7131c73fc78cc3dd0b2085374f571cef4eb44",
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob" : "8ee6f22a5b8b39704c517c697f199b3891aff5f4",
+         "lines" : [
+            [
+               1649,
+               1677
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob" : "846a99e2006e982bb2dbed4468f919c9db47bba8",
+         "lines" : [
+            [
+               2077,
+               2105
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "Branch opt-read. fetchall_arrayref({}) and then fetchall_arrayref arrays were measured faster than the per-row loop (0.53 to 0.56 against 0.62 us a row on SQLite). Four review cycles narrowed it to keep behavior identical: FetchHashKeyName, DBI statement subclasses, handle callbacks (a catch-all callback even fires on reading the Callbacks attribute, so the inner handle was read), decoding dialects' error path. The last finding: on SQLite a strict UTF-8 decode error inside fetchall_arrayref leaks the rows fetched so far (RSS 22 to 54 MiB over eight failed reads, master steady at 26 MiB). Keeping SQLite off it left about 0.07 us a row, so _fetch stays as on master. Commit b6375171 keeps the fetch subtest as regression tests (they pass on master).",
+   "kind" : "note",
+   "sentence" : "Item 3 (DBI building row hashes in C in _fetch) was tried and dropped.",
+   "time" : 1795909300
+}

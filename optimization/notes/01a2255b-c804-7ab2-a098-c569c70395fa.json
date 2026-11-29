@@ -1,0 +1,52 @@
+{
+   "anchors": [
+      {
+         "blob": "6fe7972c48c7153abb99ad5cce73d6196c368a9c",
+         "path": "lib/DBIx/QuickORM.pm"
+      },
+      {
+         "blob": "ea7e8281a5bc14ed0603698a3dbac88fb67e989e",
+         "lines": [
+            [
+               902,
+               919
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM.pm"
+      },
+      {
+         "blob": "0f90043a16a8ff0d5a693fca4db1b13c3290ee22",
+         "lines": [
+            [
+               1041,
+               1061
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM.pm"
+      },
+      {
+         "blob": "f1913cc06cc4fbaec7de0a9c422db356a7f17c05",
+         "lines": [
+            [
+               913,
+               932
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM.pm"
+      },
+      {
+         "blob": "47faf3b7e4dc6c973cd525f966bd8aefa1702562",
+         "lines": [
+            [
+               1052,
+               1074
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM.pm"
+      }
+   ],
+   "detail": "Owner's review comment asked for an ORM-level update_cas; ruled name cas_update. It is update_row with cas defaulting to the changed fields, croaking on an empty cas list, and enforce_canon => 0. The complexity auditor's two flags were applied: no data option (row data in gives row data back, a row object gives that object back) and no extra RowClasses example (the bare example lives in Manual::Optimizations).",
+   "kind": "note",
+   "sentence": "$orm->cas_update is a primitive for rows and any hashref, a bare one included, and $row->cas_update calls it.",
+   "time": 1795923101
+}

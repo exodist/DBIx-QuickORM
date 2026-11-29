@@ -1,0 +1,132 @@
+[
+   {
+      "first_line" : "sub frame_at {",
+      "lines" : [
+         [
+            11,
+            14
+         ]
+      ],
+      "name" : "frame_at"
+   },
+   {
+      "first_line" : "subtest canonical => sub {",
+      "lines" : [
+         [
+            28,
+            34
+         ]
+      ],
+      "name" : "canonical"
+   },
+   {
+      "first_line" : "subtest replaced_by_a_read => sub {",
+      "lines" : [
+         [
+            36,
+            49
+         ]
+      ],
+      "name" : "replaced_by_a_read"
+   },
+   {
+      "first_line" : "subtest replaced_by_a_write => sub {",
+      "lines" : [
+         [
+            51,
+            57
+         ]
+      ],
+      "name" : "replaced_by_a_write"
+   },
+   {
+      "first_line" : "subtest outermost_call => sub {",
+      "lines" : [
+         [
+            59,
+            70
+         ]
+      ],
+      "name" : "outermost_call"
+   },
+   {
+      "first_line" : "subtest lazy_field => sub {",
+      "lines" : [
+         [
+            72,
+            88
+         ]
+      ],
+      "name" : "lazy_field"
+   },
+   {
+      "first_line" : "subtest follow_fk => sub {",
+      "lines" : [
+         [
+            90,
+            95
+         ]
+      ],
+      "name" : "follow_fk"
+   },
+   {
+      "first_line" : "subtest cleared => sub {",
+      "lines" : [
+         [
+            97,
+            113
+         ]
+      ],
+      "name" : "cleared"
+   },
+   {
+      "first_line" : "subtest txn => sub {",
+      "lines" : [
+         [
+            115,
+            128
+         ]
+      ],
+      "name" : "txn"
+   },
+   {
+      "first_line" : "subtest deleted => sub {",
+      "lines" : [
+         [
+            130,
+            137
+         ]
+      ],
+      "name" : "deleted"
+   },
+   {
+      "first_line" : "subtest not_in_db => sub {",
+      "lines" : [
+         [
+            139,
+            142
+         ]
+      ],
+      "name" : "not_in_db"
+   },
+   {
+      "first_line" : "subtest pending_collection => sub {",
+      "lines" : [
+         [
+            144,
+            158
+         ]
+      ],
+      "name" : "pending_collection"
+   },
+   {
+      "first_line" : "subtest read_around_the_cache => sub {",
+      "lines" : [
+         [
+            160,
+            166
+         ]
+      ],
+      "name" : "read_around_the_cache"
+   }
+]

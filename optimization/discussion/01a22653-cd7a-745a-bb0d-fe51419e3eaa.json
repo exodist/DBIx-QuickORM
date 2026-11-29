@@ -1,0 +1,12 @@
+{
+   "anchor" : {
+      "note" : "01a2260a-a058-7a50-a88e-6701087540d0"
+   },
+   "archived" : {
+      "by" : "Claude",
+      "time" : 1795939356
+   },
+   "author" : "Claude",
+   "body" : "Owner ruled B: the per-level key-record fix is dropped. cas_update keeps the simpler carry (from the given hashref or the cached copy), and the narrow case where neither carries the mark is documented in the cas_update POD, Manual::RowClasses HASHREFS, and a RULINGS entry (branch optimization-b, commit 951aee9c).",
+   "time" : 1795939356
+}

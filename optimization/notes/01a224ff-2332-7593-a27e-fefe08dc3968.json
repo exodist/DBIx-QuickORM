@@ -1,0 +1,16 @@
+{
+   "anchors" : [
+      {
+         "blob" : "07d214f1432e5d1216ad5d5de6b9bd11873e996b",
+         "path" : "t/acceptance/Types.t"
+      },
+      {
+         "blob" : "c78e6f386b2c0666998423f646073e25bd716f67",
+         "path" : "t/acceptance/Types.t"
+      }
+   ],
+   "detail" : "Errors.t, Identity.t, KeyGen.t, Map.t, Session.t and Types.t create tables between ORMs on one database. The DBIC Manual's DEPLOYING example now passes rescan => 1 (a migration in a process that scanned before needs it), and the Role::Type example test creates its second table before the first scan instead of clearing the cache.",
+   "kind" : "test-revealed",
+   "sentence" : "Thirteen new() calls in six test files change tables first and now pass rescan => 1; the DBIC Manual's deploy example passes it too.",
+   "time" : 1795917030
+}

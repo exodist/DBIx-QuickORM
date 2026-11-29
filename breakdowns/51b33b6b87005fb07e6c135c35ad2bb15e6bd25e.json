@@ -1,0 +1,72 @@
+[
+   {
+      "first_line" : "subtest absent => sub {",
+      "lines" : [
+         [
+            23,
+            26
+         ]
+      ],
+      "name" : "absent"
+   },
+   {
+      "first_line" : "subtest class => sub {",
+      "lines" : [
+         [
+            28,
+            39
+         ]
+      ],
+      "name" : "class"
+   },
+   {
+      "first_line" : "subtest undef => sub {",
+      "lines" : [
+         [
+            41,
+            46
+         ]
+      ],
+      "name" : "undef"
+   },
+   {
+      "first_line" : "subtest data_wins => sub {",
+      "lines" : [
+         [
+            48,
+            52
+         ]
+      ],
+      "name" : "data_wins"
+   },
+   {
+      "first_line" : "subtest given_row => sub {",
+      "lines" : [
+         [
+            54,
+            57
+         ]
+      ],
+      "name" : "given_row"
+   },
+   {
+      "first_line" : "subtest handles => sub {",
+      "lines" : [
+         [
+            59,
+            65
+         ]
+      ],
+      "name" : "handles"
+   },
+   {
+      "first_line" : "subtest bad => sub {",
+      "lines" : [
+         [
+            67,
+            80
+         ]
+      ],
+      "name" : "bad"
+   }
+]

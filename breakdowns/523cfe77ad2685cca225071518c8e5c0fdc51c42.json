@@ -1,0 +1,182 @@
+[
+   {
+      "first_line" : "sub build_schema {",
+      "lines" : [
+         [
+            22,
+            31
+         ]
+      ],
+      "name" : "build_schema"
+   },
+   {
+      "first_line" : "sub row_data { $_[0]->{data} }",
+      "lines" : [
+         [
+            36,
+            36
+         ]
+      ],
+      "name" : "row_data"
+   },
+   {
+      "first_line" : "subtest insert => sub {",
+      "lines" : [
+         [
+            53,
+            93
+         ]
+      ],
+      "name" : "insert"
+   },
+   {
+      "first_line" : "subtest void_insert => sub {",
+      "lines" : [
+         [
+            95,
+            114
+         ]
+      ],
+      "name" : "void_insert"
+   },
+   {
+      "first_line" : "subtest update_row => sub {",
+      "lines" : [
+         [
+            116,
+            141
+         ]
+      ],
+      "name" : "update_row"
+   },
+   {
+      "first_line" : "subtest cas => sub {",
+      "lines" : [
+         [
+            143,
+            167
+         ]
+      ],
+      "name" : "cas"
+   },
+   {
+      "first_line" : "subtest pk_change => sub {",
+      "lines" : [
+         [
+            169,
+            180
+         ]
+      ],
+      "name" : "pk_change"
+   },
+   {
+      "first_line" : "subtest delete_row => sub {",
+      "lines" : [
+         [
+            182,
+            190
+         ]
+      ],
+      "name" : "delete_row"
+   },
+   {
+      "first_line" : "subtest refresh_row => sub {",
+      "lines" : [
+         [
+            192,
+            220
+         ]
+      ],
+      "name" : "refresh_row"
+   },
+   {
+      "first_line" : "subtest find_by_key => sub {",
+      "lines" : [
+         [
+            222,
+            284
+         ]
+      ],
+      "name" : "find_by_key"
+   },
+   {
+      "first_line" : "subtest select => sub {",
+      "lines" : [
+         [
+            286,
+            305
+         ]
+      ],
+      "name" : "select"
+   },
+   {
+      "first_line" : "subtest binary => sub {",
+      "lines" : [
+         [
+            307,
+            314
+         ]
+      ],
+      "name" : "binary"
+   },
+   {
+      "first_line" : "subtest deflation => sub {",
+      "lines" : [
+         [
+            316,
+            323
+         ]
+      ],
+      "name" : "deflation"
+   },
+   {
+      "first_line" : "subtest row_objects => sub {",
+      "lines" : [
+         [
+            325,
+            345
+         ]
+      ],
+      "name" : "row_objects"
+   },
+   {
+      "first_line" : "subtest return_rule => sub {",
+      "lines" : [
+         [
+            347,
+            397
+         ]
+      ],
+      "name" : "return_rule"
+   },
+   {
+      "first_line" : "subtest row_takes_new_data => sub {",
+      "lines" : [
+         [
+            399,
+            420
+         ]
+      ],
+      "name" : "row_takes_new_data"
+   },
+   {
+      "first_line" : "subtest as_given => sub {",
+      "lines" : [
+         [
+            422,
+            466
+         ]
+      ],
+      "name" : "as_given"
+   },
+   {
+      "first_line" : "subtest find_or_insert => sub {",
+      "lines" : [
+         [
+            468,
+            536
+         ]
+      ],
+      "name" : "find_or_insert"
+   }
+]

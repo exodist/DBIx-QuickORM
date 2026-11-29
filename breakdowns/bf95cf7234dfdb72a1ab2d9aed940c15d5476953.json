@@ -1,0 +1,12 @@
+[
+   {
+      "first_line" : "sub ms { defined $_[0] ? sprintf('%.0f', $_[0] * 1000) : '' }",
+      "lines" : [
+         [
+            25,
+            25
+         ]
+      ],
+      "name" : "ms"
+   }
+]

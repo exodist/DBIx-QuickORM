@@ -1,0 +1,12 @@
+{
+   "anchors" : [
+      {
+         "blob" : "d02b76e7af79f9513d93d1e107e2220a76a889ca",
+         "path" : "lib/DBIx/QuickORM/Dialect/PostgreSQL.pm"
+      }
+   ],
+   "detail" : "PostgreSQL: resolved pg_host, pg_port, pg_db, pg_user, inet_server_addr(), current_user, search_path, quote_all_identifiers, and no caching for a session that already has temporary tables. MySQL/MariaDB: @@hostname, @@port, @@socket, CURRENT_USER(), sql_select_limit, CURRENT_ROLE() where supported, and MySQL 8.0.30+ show_gipk. SQLite: file path. DuckDB: file path and namespace. In-memory SQLite and DuckDB are never cached. Each key costs one cheap query on top of the namespace query.",
+   "kind" : "assumption",
+   "sentence" : "The cache key grew per dialect over six review rounds to cover everything that changes what a scan sees.",
+   "time" : 1795917030
+}

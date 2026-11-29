@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "76f9083c805fb6c7256580cc80885259fe0ea61b",
+         "lines" : [
+            [
+               316,
+               316
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "Their returned data already merges the given values with the key, so the written fields are there (as given, not as stored, which is what as_given means). Carried from the json-omit review.",
+   "kind" : "note",
+   "sentence" : "as_given inserts still RETURN only the primary key.",
+   "time" : 1795904543
+}

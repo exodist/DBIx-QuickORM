@@ -1,0 +1,63 @@
+{
+   "anchors": [
+      {
+         "blob": "248ba2dd60a8d0229a580861f5dad83199313c22",
+         "lines": [
+            [
+               1026,
+               1056
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/LookupTable.pm"
+      },
+      {
+         "blob": "ea7e8281a5bc14ed0603698a3dbac88fb67e989e",
+         "lines": [
+            [
+               890,
+               894
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM.pm"
+      },
+      {
+         "blob": "0f90043a16a8ff0d5a693fca4db1b13c3290ee22",
+         "lines": [
+            [
+               1029,
+               1033
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM.pm"
+      },
+      {
+         "blob": "f1913cc06cc4fbaec7de0a9c422db356a7f17c05",
+         "lines": [
+            [
+               901,
+               905
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM.pm"
+      },
+      {
+         "blob": "47faf3b7e4dc6c973cd525f966bd8aefa1702562",
+         "lines": [
+            [
+               1040,
+               1044
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM.pm"
+      }
+   ],
+   "detail": "Owner ruling B: this fix is not in the final history. cas_update carries the inserted-in-this-transaction mark from the given hashref or the row's cached copy, and the narrow case where neither carries it is documented in the cas_update POD, Manual::RowClasses HASHREFS and a RULINGS entry (a78971c2). The anchors now point at that documented limitation.\n\nThe rejected fix, as it was described: Fix for the bare-hashref cas_update inserted-mark bug (folded into the cas_update commit, with _update_entry in the canon_status commit). The row data given and its canonical copy carry marks exactly as before, and a key record recorded at insert only adds the recorded insert's owners, never removes a baseline mark. Records move with the row in the innermost level, deletes vacate keys, bulk writes and cascade-capable writes void tables (by changed fields). Documented limitation: keys the database changes behind the ORM can leave a record that adds a false mark (a surviving row reports vivified after a rollback). Codex round 9 still listed: a stale refresh_row(cache => 0) across nested savepoints, SQLite foreign-key identifier casing hiding a cascade, a self-referencing table voiding the source record before the write reads it, bulk pk updates voiding unrelated dependents, a quoted column literally named 'w.id', '01' integer key spellings read as key moves, and MySQL bulk-delete invalidation using the preselect count. Owner decides: accept these as documented limitations, keep fixing, or choose a simpler approach.",
+   "kind": "deviation",
+   "resolved": {
+      "color": "yellow",
+      "reason": "Owner ruled B: simpler cas_update kept, narrow limitation documented (951aee9c).",
+      "time": 1795939356
+   },
+   "sentence": "Rejected by owner ruling B: per-level primary-key records for a bare cas_update's inserted mark, replaced by the simpler carry and its documented limitation.",
+   "time": 1795934560
+}

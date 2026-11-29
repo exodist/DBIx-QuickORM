@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "76f9083c805fb6c7256580cc80885259fe0ea61b",
+         "lines" : [
+            [
+               497,
+               498
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "The owner ruled each of these on the abandoned json-omit branch, and they apply to omit and default_fields as well, so they were kept when auto_omit replaced that plan (RULINGS.md, under the auto_omit entry). Copying held values from the old row data was rejected, since a trigger or generated column could change them. They also cut churn under the replace rule: an update or refresh of a row that read an omitted field comes back holding it, so it stays the fuller copy. Carried from the auto-omit and json-omit reviews.",
+   "kind" : "note",
+   "sentence" : "Writes read back the fields they wrote, and updates and refresh read back the fields the row held.",
+   "time" : 1795904543
+}

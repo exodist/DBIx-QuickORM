@@ -1,0 +1,195 @@
+[
+   {
+      "doc_lines" : [
+         [
+            16,
+            23
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            24,
+            53
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            54,
+            60
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            61,
+            64
+         ],
+         [
+            71,
+            74
+         ],
+         [
+            90,
+            93
+         ],
+         [
+            97,
+            97
+         ],
+         [
+            102,
+            105
+         ],
+         [
+            110,
+            113
+         ],
+         [
+            136,
+            139
+         ],
+         [
+            153,
+            154
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            65,
+            70
+         ]
+      ],
+      "first_line" : "sub new {",
+      "lines" : [
+         [
+            76,
+            88
+         ]
+      ],
+      "name" : "new"
+   },
+   {
+      "doc_lines" : [
+         [
+            94,
+            96
+         ]
+      ],
+      "first_line" : "sub datetime     { $_[0]->()->clone }",
+      "lines" : [
+         [
+            107,
+            107
+         ]
+      ],
+      "name" : "datetime"
+   },
+   {
+      "doc_lines" : [
+         [
+            98,
+            101
+         ]
+      ],
+      "first_line" : "sub datetime_ref { $_[0]->() }",
+      "lines" : [
+         [
+            108,
+            108
+         ]
+      ],
+      "name" : "datetime_ref"
+   },
+   {
+      "doc_lines" : [
+         [
+            114,
+            135
+         ]
+      ],
+      "first_line" : "sub string {",
+      "lines" : [
+         [
+            141,
+            151
+         ]
+      ],
+      "name" : "string"
+   },
+   {
+      "doc_lines" : [
+         [
+            155,
+            158
+         ],
+         [
+            163,
+            166
+         ]
+      ],
+      "name" : "PRIVATE METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            159,
+            162
+         ]
+      ],
+      "first_line" : "sub _compare {",
+      "lines" : [
+         [
+            168,
+            173
+         ]
+      ],
+      "name" : "_compare"
+   },
+   {
+      "doc_lines" : [
+         [
+            179,
+            183
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            184,
+            191
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            192,
+            199
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            200,
+            209
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

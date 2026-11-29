@@ -1,0 +1,22 @@
+{
+   "anchors" : [
+      {
+         "blob" : "7dbc48637a8a55bb94e094e3297aadc7cbde8967",
+         "path" : "lib/DBIx/QuickORM/LookupTable.pm"
+      },
+      {
+         "blob" : "67488229e953a40f7ee8510e26d951179dcfff56",
+         "lines" : [
+            [
+               540,
+               603
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/LookupTable.pm"
+      }
+   ],
+   "detail" : "The earlier review flagged 'A copy, so a bad row is left as the caller gave it' as untrue since the hash is not copied. The copy is of the array element: without it, reading the key of an undef row autovivifies a hash into the caller's array. t/unit/LookupTable.t 'and is left as given' fails without the copy.",
+   "kind" : "assumption",
+   "sentence" : "ingest_many's element copy is needed, so only its comment was clarified.",
+   "time" : 1795923101
+}

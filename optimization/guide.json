@@ -1,0 +1,370 @@
+[
+   {
+      "commentary": "This branch is mostly about speed, plus a few ways to skip work you do not need. It now opens with the row class cleanup you ruled on today. We go one commit at a time, oldest first, eighteen commits in all.",
+      "target": {}
+   },
+   {
+      "commentary": "The first commit starts from this ruling. Some arguments have three states, not given, given as undef, or given a value, and the row class is one. Those now always travel as named options, private code included, instead of a list of zero or one items.",
+      "highlight": [
+         [
+            23,
+            29
+         ]
+      ],
+      "target": {
+         "block": "2026-11-29 \u2014 An argument with three states is a named parameter",
+         "commit": "ebcdf3bff6148ce78c28cc89904f807874497345",
+         "path": "RULINGS.md"
+      }
+   },
+   {
+      "commentary": "You also made the row class a public option on every operation that returns rows, and on vivify. Notice that when the data option is on too, data wins, and the overridden class is never even loaded. A row object you pass in still just takes the new data, whatever class you ask for.",
+      "highlight": [
+         [
+            1478,
+            1486
+         ]
+      ],
+      "target": {
+         "block": "_primitive",
+         "commit": "ebcdf3bff6148ce78c28cc89904f807874497345",
+         "path": "lib/DBIx/QuickORM.pm"
+      }
+   },
+   {
+      "commentary": "A handle with its own row class passes it the same way. It goes in before your options, so a row class you give on the call wins over the handle's. Before this, the class rode along as a trailing list that every reader had to know about.",
+      "highlight": [
+         [
+            1022,
+            1022
+         ]
+      ],
+      "target": {
+         "block": "_primitive",
+         "commit": "ebcdf3bff6148ce78c28cc89904f807874497345",
+         "path": "lib/DBIx/QuickORM/Handle.pm"
+      }
+   },
+   {
+      "commentary": "Every field read used to walk through the connection and the map just to find the field's record. The map never changes once the ORM is built, so this keeps those records per table. Notice the process check first, so a forked child still reconnects as before.",
+      "highlight": [
+         [
+            2015,
+            2016
+         ]
+      ],
+      "target": {
+         "block": "_table_fields",
+         "commit": "d5a535c475465b01445b9821d0f2dcc3b1aff839",
+         "path": "lib/DBIx/QuickORM.pm"
+      }
+   },
+   {
+      "commentary": "Here is the other half of the second commit. Only DuckDB actually decodes text coming back from the database, so every other dialect now skips that call for each row. The row hash is also filled in one step.",
+      "highlight": [
+         [
+            1658,
+            1673
+         ]
+      ],
+      "target": {
+         "block": "_fetch",
+         "commit": "d5a535c475465b01445b9821d0f2dcc3b1aff839",
+         "path": "lib/DBIx/QuickORM/Connection.pm"
+      }
+   },
+   {
+      "commentary": "Building an ORM used to load DateTime and its whole stack, over a hundred modules, even if you never touched a date. Now the type loads them the first time it parses or formats a value. A ten-table build went from about sixty milliseconds to about six.",
+      "highlight": [
+         [
+            336,
+            342
+         ]
+      ],
+      "target": {
+         "block": "_load_datetime",
+         "commit": "7fcf09dfaba3c05b30f9626b1b31e548b148757d",
+         "path": "lib/DBIx/QuickORM/Type/DateTime.pm"
+      }
+   },
+   {
+      "commentary": "Data only reads turned out slower than people would guess, because those rows still go through the row cache. You ruled to keep data only as it is, and this adds bare, which also skips the cache. It just sets both handle settings, so either one can be undone on its own.",
+      "highlight": [
+         [
+            659,
+            663
+         ]
+      ],
+      "target": {
+         "block": "bare",
+         "commit": "1e59feaa39ab889809764b75ab777c90048080d2",
+         "path": "lib/DBIx/QuickORM/Handle.pm"
+      }
+   },
+   {
+      "commentary": "You asked for a compare-and-swap update on the ORM itself, and this is it. It takes a row object or any plain hashref, a bare one included, and writes only while the database still holds the compared values. Given a hashref and a row class, it hands back a row of that class instead of plain data.",
+      "highlight": [
+         [
+            913,
+            932
+         ]
+      ],
+      "target": {
+         "block": "cas_update",
+         "commit": "a78971c250b40d64bab39fea29cc7766d1b8f124",
+         "path": "lib/DBIx/QuickORM.pm"
+      }
+   },
+   {
+      "commentary": "Here is the narrow limitation you accepted with ruling B. When neither the hashref nor the cached copy carries the inserted mark, a rollback can leave the row claiming it is still in the database. The bigger fix that tracked keys per transaction level was rejected, and its journal entry says why.",
+      "highlight": [
+         [
+            901,
+            905
+         ]
+      ],
+      "target": {
+         "block": "cas_update",
+         "commit": "a78971c250b40d64bab39fea29cc7766d1b8f124",
+         "path": "lib/DBIx/QuickORM.pm"
+      }
+   },
+   {
+      "commentary": "This is a one line bug fix. Inside a transaction, re-reading a just-inserted row that had changed replaced its cached copy and lost the inserted mark. So after a rollback, that row still claimed to be in the database.",
+      "highlight": [
+         [
+            381,
+            381
+         ]
+      ],
+      "target": {
+         "block": "ingest",
+         "commit": "965365e37d431302622bf356e4e23d12adc04d36",
+         "path": "lib/DBIx/QuickORM/LookupTable.pm",
+         "view": "diff"
+      }
+   },
+   {
+      "commentary": "Here is the replace rule. A read that lacks a field the cached copy holds cannot vouch for that field, so it now replaces the copy. Rows holding the old copy become stale and need a refresh or a compare-and-swap write.",
+      "highlight": [
+         [
+            391,
+            397
+         ]
+      ],
+      "target": {
+         "block": "ingest",
+         "commit": "ce05705dc5afc136c18079d0128985cc924c7377",
+         "path": "lib/DBIx/QuickORM/LookupTable.pm"
+      }
+   },
+   {
+      "commentary": "The rule would make your own writes go stale, so writes now read back more. Where the database can return rows, an insert reads back the default fields plus what it set, and an update also what the row held. A refresh keeps the fields the row had, too.",
+      "highlight": [
+         [
+            1525,
+            1531
+         ]
+      ],
+      "target": {
+         "block": "_read_back_fields",
+         "commit": "ce05705dc5afc136c18079d0128985cc924c7377",
+         "path": "lib/DBIx/QuickORM/Connection.pm"
+      }
+   },
+   {
+      "commentary": "Auto omit leaves fields of the types you name out of default selects, say every JSON field. Nothing is left out unless you ask. Notice what stays, which is every key field, every field of a table with no primary key, and any table you configured yourself.",
+      "highlight": [
+         [
+            2578,
+            2592
+         ]
+      ],
+      "target": {
+         "block": "_apply_default_fields",
+         "commit": "a5a8aa3ce9328a6578f9fd645589ef9cde87c379",
+         "path": "lib/DBIx/QuickORM.pm"
+      }
+   },
+   {
+      "commentary": "Once rows can go stale, you want to know why. This answers it for one row, giving nothing for a current copy and a cause otherwise. Notice that without debug it can only say replaced, since nothing was recorded.",
+      "highlight": [
+         [
+            451,
+            452
+         ]
+      ],
+      "target": {
+         "block": "canon_status",
+         "commit": "8fe7a30fa9e6f009a4d9ee69f6369fabb2158c9f",
+         "path": "lib/DBIx/QuickORM/LookupTable.pm"
+      }
+   },
+   {
+      "commentary": "Recording who made a row stale costs a few microseconds on every write, so it stays off unless you pass debug to new. With it on, the outermost public call that replaced the data is named in the status and in the croak. You ruled for this opt-in.",
+      "highlight": [
+         [
+            420,
+            433
+         ]
+      ],
+      "target": {
+         "commit": "8fe7a30fa9e6f009a4d9ee69f6369fabb2158c9f",
+         "path": "lib/DBIx/QuickORM.pm"
+      }
+   },
+   {
+      "commentary": "Updates now replace their cache entry through this one method, which works out each key once. Notice the order here. A key that cannot be built still drops the old entry before the error goes up, so a stale row is never left readable.",
+      "highlight": [
+         [
+            654,
+            659
+         ]
+      ],
+      "target": {
+         "block": "_update_entry",
+         "commit": "8fe7a30fa9e6f009a4d9ee69f6369fabb2158c9f",
+         "path": "lib/DBIx/QuickORM/LookupTable.pm"
+      }
+   },
+   {
+      "commentary": "Table reads now hand the cache a whole batch. In the common case, outside a transaction with one plain key field, it reads the key directly and compares fields inline. Anything unusual falls back to one row at a time.",
+      "highlight": [
+         [
+            545,
+            551
+         ]
+      ],
+      "target": {
+         "block": "ingest_many",
+         "commit": "4919fda6337f121d0f2409854c70b630ad768156",
+         "path": "lib/DBIx/QuickORM/LookupTable.pm"
+      }
+   },
+   {
+      "commentary": "Finding a row by a plain key was rebuilding the key and the query every time. For a table with one untyped key field, the value already is the cache key, and the query is kept per table. That roughly halves a find, hit or miss.",
+      "highlight": [
+         [
+            622,
+            629
+         ]
+      ],
+      "target": {
+         "block": "refresh_row",
+         "commit": "f4ed5be58b16e4a55b2839a5c537ca4296ff035e",
+         "path": "lib/DBIx/QuickORM/Connection.pm"
+      }
+   },
+   {
+      "commentary": "Reading a field the row already holds now goes straight to the row data. It does this only when the row class keeps the role's inflate methods, checked once per class. You accepted that a later override at run time is not seen.",
+      "highlight": [
+         [
+            155,
+            174
+         ]
+      ],
+      "target": {
+         "block": "field",
+         "commit": "7a7dd0650fd4a74571f99cf04b4dc11631c5c96c",
+         "path": "lib/DBIx/QuickORM/Role/Row.pm"
+      }
+   },
+   {
+      "commentary": "For JSON, decoding the text again turned out cheaper than deep-copying the cached decoded value. So a type can now ask to be inflated fresh on every read, and nothing is cached for it. Dates and other immutable values still share one cached copy.",
+      "highlight": [
+         [
+            847,
+            847
+         ]
+      ],
+      "target": {
+         "block": "_inflated_value",
+         "commit": "d9795bd82557ddde393a8f8cbc9639865aafb346",
+         "path": "lib/DBIx/QuickORM/Role/Row.pm"
+      }
+   },
+   {
+      "commentary": "Every new ORM used to scan the database again, and that scan was most of its startup. Now each process keeps its first scan, and later ORMs start from a copy of it. Pass rescan to new after changing tables.",
+      "highlight": [
+         [
+            1138,
+            1148
+         ]
+      ],
+      "target": {
+         "block": "_scanned_map",
+         "commit": "b77d6d448bffdbdd9ff15b472ed2d57204742f12",
+         "path": "lib/DBIx/QuickORM/Connection.pm"
+      }
+   },
+   {
+      "commentary": "The hard part is the cache key, which must cover everything that changes what a scan sees. PostgreSQL adds the resolved server, the user and the search path. A session that already has temporary tables is never cached.",
+      "highlight": [
+         [
+            97,
+            104
+         ]
+      ],
+      "target": {
+         "block": "scan_cache_key",
+         "commit": "b77d6d448bffdbdd9ff15b472ed2d57204742f12",
+         "path": "lib/DBIx/QuickORM/Dialect/PostgreSQL.pm"
+      }
+   },
+   {
+      "commentary": "MariaDB can return rows from an update now, but a bug leaves out rows that matched without changing. So updates stay off returning, and this comment says to turn it on by version once the bug is fixed. A retry with a second statement was tried and rejected, because it fired triggers twice.",
+      "highlight": [
+         [
+            54,
+            59
+         ]
+      ],
+      "target": {
+         "commit": "c3855e2af3ecdd7b3872a2f0003c0498b299d853",
+         "path": "lib/DBIx/QuickORM/Dialect/MariaDB.pm",
+         "view": "diff"
+      }
+   },
+   {
+      "commentary": "Grouped rows were built through a constructor that only rechecked what the handle already guarantees. Now the handle blesses them directly, and this field method reads the column straight from the row. Both shortcuts step aside when someone has replaced the shipped methods or added init hooks.",
+      "highlight": [
+         [
+            155,
+            164
+         ]
+      ],
+      "target": {
+         "block": "field",
+         "commit": "2b71cc0db79aa4eb3a583c38cf7307655aeba323",
+         "path": "lib/DBIx/QuickORM/AggregateRow.pm"
+      }
+   },
+   {
+      "commentary": "Bulk inserts used to deflate each row into a hash and then rebuild the binds from it. Now the columns and generated keys are planned once, and plain rows go straight into one flat bind list per statement. Markers and binary columns still take the old careful path.",
+      "highlight": [
+         [
+            469,
+            484
+         ]
+      ],
+      "target": {
+         "block": "insert_many",
+         "commit": "0c560375ff0ca44e5cce5ce2a5896955f2a6f3e0",
+         "path": "lib/DBIx/QuickORM/Connection.pm"
+      }
+   },
+   {
+      "commentary": "The last commit adds the benchmark tools and a Manual page on making things fast. This section is its index, a symptom and the faster form for each. The timings sit next to DBIx Class and raw DBI for scale, and a tracked note says how to refresh them.",
+      "highlight": [
+         [
+            64,
+            119
+         ]
+      ],
+      "target": {
+         "block": "IF SOMETHING FEELS SLOW",
+         "commit": "d41541c982f7cab87a297c0eefa8dfd221e1984a",
+         "path": "lib/DBIx/QuickORM/Manual/Optimizations.pm"
+      }
+   }
+]

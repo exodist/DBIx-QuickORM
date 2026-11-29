@@ -1,0 +1,32 @@
+{
+   "anchors": [
+      {
+         "blob": "a0e551e6360d4f06a37646e274700815eb5c7ea6",
+         "path": "lib/DBIx/QuickORM/Role/Row.pm"
+      },
+      {
+         "blob": "ec0a15fb51b9c40c2a4f3c65e1c7d0284276de39",
+         "lines": [
+            [
+               835,
+               849
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/Role/Row.pm"
+      },
+      {
+         "blob": "bc02885bfcef73971a004f54727b10c00247b314",
+         "lines": [
+            [
+               838,
+               852
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/Role/Row.pm"
+      }
+   ],
+   "detail": "Review found that inside fields() map, a custom inflate returning an empty list shifted the following values. scalar fixes it, and t/unit/Role/Row.t's two-field assertion fails without it.",
+   "kind": "self-review",
+   "sentence": "The re-inflate early return forces scalar context on inflate.",
+   "time": 1795915104
+}

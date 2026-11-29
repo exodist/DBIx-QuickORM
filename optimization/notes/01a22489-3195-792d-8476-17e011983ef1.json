@@ -1,0 +1,83 @@
+{
+   "anchors": [
+      {
+         "blob": "888f266833fef251a4898b1cc02c3c2248832fef",
+         "lines": [
+            [
+               155,
+               176
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/Role/Row.pm"
+      },
+      {
+         "blob": "1632d030c5888e08ab3873178ab0e1340f40d514",
+         "lines": [
+            [
+               155,
+               174
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/Role/Row.pm"
+      },
+      {
+         "blob": "a0e551e6360d4f06a37646e274700815eb5c7ea6",
+         "lines": [
+            [
+               157,
+               176
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/Role/Row.pm"
+      },
+      {
+         "blob": "b3220ea67a9f0d5845dac3022cd5cac739827424",
+         "lines": [
+            [
+               155,
+               174
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/Role/Row.pm"
+      },
+      {
+         "blob": "ec0a15fb51b9c40c2a4f3c65e1c7d0284276de39",
+         "lines": [
+            [
+               157,
+               176
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/Role/Row.pm"
+      },
+      {
+         "blob": "ba88c49f1a7c6f61026bcde52d8e4704b8a7f275",
+         "lines": [
+            [
+               155,
+               174
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/Role/Row.pm"
+      },
+      {
+         "blob": "bc02885bfcef73971a004f54727b10c00247b314",
+         "lines": [
+            [
+               157,
+               176
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/Role/Row.pm"
+      }
+   ],
+   "detail": "Branch opt-read (item 4). Eligibility (the class keeps the role's inflated_field and _inflated_value) is cached per class in %DIRECT, as DBIx::QuickORM::Row::fast_bless caches its answer, and documented in field's POD. Review cycle 2 accepted this given the fast_bless precedent. Cycle 4 objected: with a scoped run-time override of inflated_field, inflated_field returns the override while field returns the original value. A per-call recheck (two can() lookups) costs most of the 5 to 10% gain. Owner decides: keep the documented first-read check, or recheck per call.",
+   "kind": "deviation",
+   "resolved": {
+      "color": "yellow",
+      "reason": "Owner ruled A: documented limit, no change.",
+      "time": 1795909398
+   },
+   "sentence": "field's direct path checks a row class once, so an inflated_field or _inflated_value override installed at run time after that class's first read is not seen by field.",
+   "time": 1795909300
+}

@@ -1,0 +1,12 @@
+{
+   "anchors" : [
+      {
+         "blob" : "846a99e2006e982bb2dbed4468f919c9db47bba8",
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "Fixes 1, 2, 3 and 5 as approved (no prepare_cached of batch SQL, no bind-limit change, no SQLite path). Values deflate straight into flat per-statement bind arrays (_insert_many_chunks). A QuickORM marker or a binary column batches the call by actual binds through _batches as before, and only statements holding a marker or a binary column take _run. A column with a format hint keeps the old per-row hash deflate (_insert_many_hashes), since a format callback's result is used as it comes. Nine review rounds held it to the old behavior: format list results, generated-key generation and deflate order, $_ (the row while keys generate, the field name while values deflate), bare sql('?') and coalesce(?, 42) left to _run's NULL binding, MySQL croak precedence. The auditor's last flag (only markers, not raw arrayrefs, force the fallback) was applied. Client CPU per row on 1000 rows, old -> new: SQLite void 5.70 -> 2.59, rows 8.37 -> 4.91, PostgreSQL void 5.71 -> 2.33, rows 7.85 -> 4.31. bulk_insert benchmark, QuickORM void old -> new: MariaDB 8.9 -> 5.5 µs, MySQL 9.9 -> 6.1, PostgreSQL 11.6 -> 7.9, SQLite 6.8 -> 3.1. It is now faster than DBIx::Class populate on every database, SQLite included (3.1 against 3.8 µs).",
+   "kind" : "note",
+   "sentence" : "insert_many plans its columns and generated keys once per call and sends rows of plain values in one execute per statement through _run_plain, keeping _batches and _run for markers and binary columns.",
+   "time" : 1795977135
+}

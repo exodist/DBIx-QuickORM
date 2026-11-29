@@ -1,0 +1,122 @@
+[
+   {
+      "first_line" : "sub new { bless {}, shift }",
+      "lines" : [
+         [
+            14,
+            14
+         ]
+      ],
+      "name" : "My::Default->new"
+   },
+   {
+      "first_line" : "sub new { bless {}, shift }",
+      "lines" : [
+         [
+            19,
+            19
+         ]
+      ],
+      "name" : "My::Trimmed->new"
+   },
+   {
+      "first_line" : "sub orm {",
+      "lines" : [
+         [
+            22,
+            27
+         ]
+      ],
+      "name" : "My::Trimmed->orm"
+   },
+   {
+      "first_line" : "subtest where_sql => sub {",
+      "lines" : [
+         [
+            29,
+            34
+         ]
+      ],
+      "name" : "where_sql"
+   },
+   {
+      "first_line" : "subtest statement_cache => sub {",
+      "lines" : [
+         [
+            36,
+            67
+         ]
+      ],
+      "name" : "statement_cache"
+   },
+   {
+      "first_line" : "subtest default_fields => sub {",
+      "lines" : [
+         [
+            69,
+            87
+         ]
+      ],
+      "name" : "default_fields"
+   },
+   {
+      "first_line" : "subtest update_read_back => sub {",
+      "lines" : [
+         [
+            89,
+            113
+         ]
+      ],
+      "name" : "update_read_back"
+   },
+   {
+      "first_line" : "subtest enforce_canon_defaults => sub {",
+      "lines" : [
+         [
+            115,
+            127
+         ]
+      ],
+      "name" : "enforce_canon_defaults"
+   },
+   {
+      "first_line" : "subtest arguments => sub {",
+      "lines" : [
+         [
+            129,
+            136
+         ]
+      ],
+      "name" : "arguments"
+   },
+   {
+      "first_line" : "subtest refresh_missing_row => sub {",
+      "lines" : [
+         [
+            138,
+            144
+         ]
+      ],
+      "name" : "refresh_missing_row"
+   },
+   {
+      "first_line" : "subtest row_class_resolution => sub {",
+      "lines" : [
+         [
+            146,
+            154
+         ]
+      ],
+      "name" : "row_class_resolution"
+   },
+   {
+      "first_line" : "subtest key_field_not_in_map => sub {",
+      "lines" : [
+         [
+            156,
+            171
+         ]
+      ],
+      "name" : "key_field_not_in_map"
+   }
+]

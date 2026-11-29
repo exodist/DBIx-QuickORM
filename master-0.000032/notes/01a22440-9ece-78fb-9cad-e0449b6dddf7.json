@@ -1,0 +1,12 @@
+{
+   "anchors" : [
+      {
+         "blob" : "6e594c1884c02f8aaf2e1310532609ecb4b6d9be",
+         "path" : "agent_scripts/bench/results/2026-11-28-json-omit/REPORT.md"
+      }
+   ],
+   "detail" : "Commit 2ddfc6ee records that run. The design it measured was replaced by auto_omit (RULINGS.md, \"auto_omit replaces leaving JSON out by default\"), so its JSON numbers describe code master does not have. agent_scripts is excluded from the dist (dist.ini), so only developers see it.",
+   "kind" : "note",
+   "sentence" : "Benchmark results for the abandoned json-omit branch are kept in master, under agent_scripts.",
+   "time" : 1795904544
+}

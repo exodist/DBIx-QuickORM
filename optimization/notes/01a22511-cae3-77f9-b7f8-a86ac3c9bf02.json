@@ -1,0 +1,52 @@
+{
+   "anchors": [
+      {
+         "blob": "e98e893709ad10e483d1ab0bca9de77a05fc68d3",
+         "path": "lib/DBIx/QuickORM.pm"
+      },
+      {
+         "blob": "785d569ecd3ab513d0958421ccec8967cd359112",
+         "lines": [
+            [
+               420,
+               433
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM.pm"
+      },
+      {
+         "blob": "0f90043a16a8ff0d5a693fca4db1b13c3290ee22",
+         "lines": [
+            [
+               437,
+               450
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM.pm"
+      },
+      {
+         "blob": "85bf144fc5b430154635e977c0aba9103de0c717",
+         "lines": [
+            [
+               420,
+               433
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM.pm"
+      },
+      {
+         "blob": "47faf3b7e4dc6c973cd525f966bd8aefa1702562",
+         "lines": [
+            [
+               437,
+               450
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM.pm"
+      }
+   ],
+   "detail": "Class-based ORMs take it through new(). A keyword named debug exported into orm blocks risks clashing with common debug subs, so none was added. Say if one is wanted.",
+   "kind": "deviation",
+   "sentence": "debug is a new() argument and a fixed setting, with no DSL keyword.",
+   "time": 1795918252
+}

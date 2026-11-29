@@ -1,0 +1,33 @@
+{
+   "anchors" : [
+      {
+         "blob" : "47ae3ec7a12172f451769bbb783065b85be56e91",
+         "lines" : [
+            [
+               352,
+               367
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Manual/Quickstart.pm"
+      },
+      {
+         "blob" : "74a573c5d71cec31b3364beda7b94e92cc35fabc",
+         "lines" : [
+            [
+               151,
+               153
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Manual/Caching.pm"
+      }
+   ],
+   "detail" : "Verified on SQLite with auto_omit => {types => [\"JSON\"]} on users(id, name, prefs JSON). (1) $u = insert(users => {name, prefs}) returns id, name and prefs (a write reads back what it set), then $orm->handle(\"users\")->all reads id and name, which lacks prefs, so it replaces the canonical copy and $u->update croaks \"no longer canonical\". (2) A listed row reads $row->field(\"prefs\") (fetched lazily, the canonical copy now holds prefs), then a second listing replaces it and that row's update croaks too. The docs (Quickstart 366, Caching 152-153) say it \"takes two reads of the same row with different fields, so it is rare\", right after introducing auto_omit, where a lazy read or an insert of an omitted field is the first of those reads. RULINGS.md, \"A read lacking fields the canon hash holds replaces it\", says to revisit if the croak shows up in common code paths. The owner should decide whether that applies under auto_omit, or whether the docs should say plainly that reading or writing an omitted field and then listing the table leaves the earlier row stale.",
+   "kind" : "note",
+   "resolved" : {
+      "color" : "red",
+      "reason" : "Owner kept the rule; docs now describe the common sequences and fixes (b7fcbba4 on master).",
+      "time" : 1795907314
+   },
+   "sentence" : "Under auto_omit, the \"no longer canonical\" croak is two ordinary steps away, yet the Quickstart and Caching pages call it rare.",
+   "time" : 1795904542
+}

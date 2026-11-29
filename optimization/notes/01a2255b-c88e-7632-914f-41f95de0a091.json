@@ -1,0 +1,12 @@
+{
+   "anchors" : [
+      {
+         "blob" : "c3ee45520d13a9bf901d780988622044d72f70ab",
+         "path" : "lib/DBIx/QuickORM/Dialect/MariaDB.pm"
+      }
+   ],
+   "detail" : "MariaDB 13.0.1+ has UPDATE ... RETURNING but leaves matched-but-unchanged rows out and reports 0 affected rows, ignoring CLIENT_FOUND_ROWS (open, fix version 13.1 rolling, still in 13.1.2). Owner ruled B: keep it off; a double-statement workaround was rejected for firing triggers twice.",
+   "kind" : "note",
+   "sentence" : "MariaDB updates stay off RETURNING because of MDEV-41113, with a comment saying to enable it by version once fixed.",
+   "time" : 1795923101
+}

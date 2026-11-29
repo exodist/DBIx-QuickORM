@@ -1,0 +1,166 @@
+[
+   {
+      "commentary": "This review is everything since release 0.000031, shown as how things work now. Reads get faster, builds get lighter, and there are two new options for skipping work. One rule about the row cache also changed, and that is where the two red flags sit.",
+      "target": {}
+   },
+   {
+      "commentary": "Start with speed. Rows used to walk through the connection and the map on every field read. Now each table's field records are cached on the ORM, and only the process check stays, so a forked child still reconnects first.",
+      "highlight": [
+         [
+            2014,
+            2020
+         ]
+      ],
+      "target": {
+         "block": "_table_fields",
+         "path": "lib/DBIx/QuickORM.pm",
+         "view": "diff"
+      }
+   },
+   {
+      "commentary": "Here the fetch builds each row with one hash slice. Notice the decode step only runs for a dialect that really overrides it, which today is just DuckDB, so every other database skips a call per row.",
+      "highlight": [
+         [
+            1689,
+            1706
+         ]
+      ],
+      "target": {
+         "block": "_fetch",
+         "path": "lib/DBIx/QuickORM/Connection.pm",
+         "view": "diff"
+      }
+   },
+   {
+      "commentary": "Next, startup. Every ORM loads the date type by default, and that type used to pull in DateTime and about a hundred modules behind it. Now they load on the first parse or format, which took a scanned build from about sixty milliseconds to six.",
+      "highlight": [
+         [
+            336,
+            342
+         ],
+         [
+            370,
+            370
+         ],
+         [
+            415,
+            415
+         ]
+      ],
+      "target": {
+         "block": "_load_datetime",
+         "path": "lib/DBIx/QuickORM/Type/DateTime.pm",
+         "view": "diff"
+      }
+   },
+   {
+      "commentary": "This is the one subtle spot in that change. A lazy date built by hand may call DateTime directly in its builder, so the lazy value loads DateTime just before the builder first runs.",
+      "highlight": [
+         [
+            81,
+            86
+         ]
+      ],
+      "target": {
+         "block": "new",
+         "path": "lib/DBIx/QuickORM/Type/DateTime/Lazy.pm",
+         "view": "diff"
+      }
+   },
+   {
+      "commentary": "Now the new handle modifier, called bare. It is data only plus no cache, set through the same two settings, so each existing undo still works. The point is speed, since putting rows into the cache is most of what data only costs.",
+      "highlight": [
+         [
+            659,
+            663
+         ]
+      ],
+      "target": {
+         "block": "bare",
+         "path": "lib/DBIx/QuickORM/Handle.pm",
+         "view": "diff"
+      }
+   },
+   {
+      "commentary": "Here is the rule that changed. A read that lacks a field the cached copy holds can't vouch for that field, so it now replaces the copy instead of merging into it. Older row objects keep their data but stop being canonical, so a write through one refuses until it refreshes.",
+      "highlight": [
+         [
+            390,
+            395
+         ]
+      ],
+      "target": {
+         "block": "ingest",
+         "path": "lib/DBIx/QuickORM/LookupTable.pm",
+         "view": "diff"
+      }
+   },
+   {
+      "commentary": "To make that replacement rarer, writes now read back every field they set. An update also reads back whatever the row already held, and so does a plain refresh. So a row that loaded its JSON keeps it after a write.",
+      "highlight": [
+         [
+            497,
+            507
+         ]
+      ],
+      "target": {
+         "block": "update_row",
+         "path": "lib/DBIx/QuickORM/Connection.pm",
+         "view": "diff"
+      }
+   },
+   {
+      "commentary": "This is auto omit. You name ORM types or database types, and their fields drop out of default selects on every table you did not configure by hand. Key fields always stay, and so does every field of a table with no primary key, since its rows could never fetch the field later.",
+      "highlight": [
+         [
+            2453,
+            2477
+         ]
+      ],
+      "target": {
+         "block": "_apply_default_fields",
+         "path": "lib/DBIx/QuickORM.pm",
+         "view": "diff"
+      }
+   },
+   {
+      "commentary": "Here is the first red flag. These docs call the stale row case rare, but with auto omit on, inserting a row with its JSON and then listing the table is enough. I confirmed the update then refuses, so the owner should decide whether the docs or the rule change.",
+      "highlight": [
+         [
+            352,
+            367
+         ]
+      ],
+      "target": {
+         "block": "LEAVING FIELDS OUT",
+         "path": "lib/DBIx/QuickORM/Manual/Quickstart.pm"
+      }
+   },
+   {
+      "commentary": "The second red flag is just above the new rule, in older code. When a re-read finds a changed value, it replaces the copy without carrying the mark that says the row was inserted in this transaction. So after a rollback, that re-read row still claims to be in the database.",
+      "highlight": [
+         [
+            383,
+            385
+         ]
+      ],
+      "target": {
+         "block": "ingest",
+         "path": "lib/DBIx/QuickORM/LookupTable.pm",
+         "view": "diff"
+      }
+   },
+   {
+      "commentary": "Last, the benchmark behind these numbers, kept with the developer scripts and left out of the release. Fetching many rows is about a fifth faster and bare beats the hashref mode of DBIx Class. Auto omit pays off for large JSON that is rarely read.",
+      "highlight": [
+         [
+            7,
+            17
+         ]
+      ],
+      "target": {
+         "block": "Findings",
+         "path": "agent_scripts/bench/results/2026-11-28-compare/REPORT.md"
+      }
+   }
+]

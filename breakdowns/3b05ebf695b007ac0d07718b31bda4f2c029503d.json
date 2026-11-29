@@ -1,0 +1,202 @@
+[
+   {
+      "first_line" : "sub build_schema {",
+      "lines" : [
+         [
+            24,
+            40
+         ]
+      ],
+      "name" : "main->build_schema"
+   },
+   {
+      "first_line" : "sub generate_key_value { sprintf '00000000-0000-4000-8000-%012d', ++$n }",
+      "lines" : [
+         [
+            48,
+            48
+         ]
+      ],
+      "name" : "My::Test::SeqKey->generate_key_value"
+   },
+   {
+      "first_line" : "sub is_inflated { 1 }",
+      "lines" : [
+         [
+            56,
+            56
+         ]
+      ],
+      "name" : "My::Test::BadKey->is_inflated"
+   },
+   {
+      "first_line" : "sub deflate     { die \"bad key deflate\\n\" }",
+      "lines" : [
+         [
+            57,
+            57
+         ]
+      ],
+      "name" : "My::Test::BadKey->deflate"
+   },
+   {
+      "first_line" : "sub generate_key_value {",
+      "lines" : [
+         [
+            67,
+            73
+         ]
+      ],
+      "name" : "My::Test::ReadKey->generate_key_value"
+   },
+   {
+      "first_line" : "sub is_inflated { 1 }",
+      "lines" : [
+         [
+            81,
+            81
+         ]
+      ],
+      "name" : "My::Test::TopicType->is_inflated"
+   },
+   {
+      "first_line" : "sub deflate     { ref($_) ? 'ROW' : $_ }",
+      "lines" : [
+         [
+            82,
+            82
+         ]
+      ],
+      "name" : "My::Test::TopicType->deflate"
+   },
+   {
+      "first_line" : "sub counting {",
+      "lines" : [
+         [
+            88,
+            95
+         ]
+      ],
+      "name" : "My::Test::TopicType->counting"
+   },
+   {
+      "first_line" : "subtest plain_path => sub {",
+      "lines" : [
+         [
+            110,
+            129
+         ]
+      ],
+      "name" : "plain_path"
+   },
+   {
+      "first_line" : "subtest one_execute => sub {",
+      "lines" : [
+         [
+            131,
+            143
+         ]
+      ],
+      "name" : "one_execute"
+   },
+   {
+      "first_line" : "subtest raw_array => sub {",
+      "lines" : [
+         [
+            145,
+            150
+         ]
+      ],
+      "name" : "raw_array"
+   },
+   {
+      "first_line" : "subtest marker_fallback => sub {",
+      "lines" : [
+         [
+            152,
+            166
+         ]
+      ],
+      "name" : "marker_fallback"
+   },
+   {
+      "first_line" : "subtest binary_marker => sub {",
+      "lines" : [
+         [
+            168,
+            173
+         ]
+      ],
+      "name" : "binary_marker"
+   },
+   {
+      "first_line" : "subtest binary_fallback => sub {",
+      "lines" : [
+         [
+            175,
+            182
+         ]
+      ],
+      "name" : "binary_fallback"
+   },
+   {
+      "first_line" : "subtest rows_returned => sub {",
+      "lines" : [
+         [
+            184,
+            206
+         ]
+      ],
+      "name" : "rows_returned"
+   },
+   {
+      "first_line" : "subtest batches => sub {",
+      "lines" : [
+         [
+            208,
+            235
+         ]
+      ],
+      "name" : "batches"
+   },
+   {
+      "first_line" : "subtest raw => sub {",
+      "lines" : [
+         [
+            237,
+            242
+         ]
+      ],
+      "name" : "raw"
+   },
+   {
+      "first_line" : "subtest generated_keys => sub {",
+      "lines" : [
+         [
+            244,
+            251
+         ]
+      ],
+      "name" : "generated_keys"
+   },
+   {
+      "first_line" : "subtest old_path_parity => sub {",
+      "lines" : [
+         [
+            253,
+            305
+         ]
+      ],
+      "name" : "old_path_parity"
+   },
+   {
+      "first_line" : "subtest void => sub {",
+      "lines" : [
+         [
+            307,
+            312
+         ]
+      ],
+      "name" : "void"
+   }
+]

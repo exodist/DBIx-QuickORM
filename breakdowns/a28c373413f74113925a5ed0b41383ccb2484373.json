@@ -1,0 +1,42 @@
+[
+   {
+      "first_line" : "## Measure",
+      "lines" : [
+         [
+            8,
+            28
+         ]
+      ],
+      "name" : "Measure"
+   },
+   {
+      "first_line" : "## What produces what",
+      "lines" : [
+         [
+            30,
+            39
+         ]
+      ],
+      "name" : "What produces what"
+   },
+   {
+      "first_line" : "## Turn results into the page's figures",
+      "lines" : [
+         [
+            41,
+            55
+         ]
+      ],
+      "name" : "Turn results into the page's figures"
+   },
+   {
+      "first_line" : "## Recheck",
+      "lines" : [
+         [
+            57,
+            68
+         ]
+      ],
+      "name" : "Recheck"
+   }
+]

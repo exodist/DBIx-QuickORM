@@ -1,0 +1,32 @@
+{
+   "anchors" : [
+      {
+         "blob" : "2783e23aff13fa6faa0fd68ea3de13e9ddcb5f54",
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob" : "6f363f370fd60523080b942b57728a9c1419accb",
+         "lines" : [
+            [
+               1138,
+               1148
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob" : "846a99e2006e982bb2dbed4468f919c9db47bba8",
+         "lines" : [
+            [
+               1278,
+               1288
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "Owner ruling (option A). The cache holds the raw scan before any argument is applied, so ORMs with different types, omit, auto_omit or row classes stay independent. Forked children inherit it (no handle is held). The public clear_scan_cache method was dropped on the complexity auditor's advice: the owner named restart or rescan as the ways to pick up schema changes.",
+   "kind" : "note",
+   "sentence" : "A database is scanned once per process; later new() calls without a db_map start from a clone of the raw scan, and rescan => 1 scans again.",
+   "time" : 1795917030
+}

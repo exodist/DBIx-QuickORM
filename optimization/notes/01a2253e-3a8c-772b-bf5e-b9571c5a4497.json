@@ -1,0 +1,22 @@
+{
+   "anchors": [
+      {
+         "blob": "7ccbb4d5c79665cf0e915b0a87c764844cafb16b",
+         "path": "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob": "c3ee45520d13a9bf901d780988622044d72f70ab",
+         "lines": [
+            [
+               54,
+               59
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/Dialect/MariaDB.pm"
+      }
+   ],
+   "detail": "This approach was tried in another worktree and is not in the final history. MariaDB 13.0.2 and 13.1.2 leave a matched but unchanged row out of UPDATE ... RETURNING, and neither the row count nor ROW_COUNT() tells that from no match (MDEV-41113). The workaround reran a plain-value update without RETURNING to get the matched count, and sent sql()-value updates without RETURNING from the start. Re-selecting afterwards was rejected earlier: it raced with concurrent writers on another CAS field, replayed sql() expressions inside a predicate, and missed on column conversions. The owner rejected the rerun too: on a no-op it fires triggers for both statements, the row holds only its key after a retry, and an unchanged update setting the primary key with sql() returned undef. Owner ruling: keep MariaDB updates off RETURNING (supports_returning_update stays false, inherited from MySQL) until a MariaDB release fixes MDEV-41113. Commit c3855e2a says so in the dialect and in Manual::Dialects.",
+   "kind": "note",
+   "sentence": "A MariaDB update retry without RETURNING was rejected, so MariaDB updates stay off RETURNING until MDEV-41113 is fixed.",
+   "time": 1795921164
+}

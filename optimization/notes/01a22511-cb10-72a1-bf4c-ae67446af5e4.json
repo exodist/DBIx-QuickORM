@@ -1,0 +1,32 @@
+{
+   "anchors" : [
+      {
+         "blob" : "e0bb29cc56604f257541bdd23360d8ce5249a873",
+         "path" : "lib/DBIx/QuickORM/LookupTable.pm"
+      },
+      {
+         "blob" : "b445ae9a64ab8235da9ae8625c11ac191aed9484",
+         "lines" : [
+            [
+               638,
+               665
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/LookupTable.pm"
+      },
+      {
+         "blob" : "67488229e953a40f7ee8510e26d951179dcfff56",
+         "lines" : [
+            [
+               713,
+               740
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/LookupTable.pm"
+      }
+   ],
+   "detail" : "Found by review: building the new key before clearing the old one left the old row readable from the cache after a successful write. The old forget-then-store order cleared it. A regression test (update_entry_bad_key) fails without the fix.",
+   "kind" : "note",
+   "sentence" : "An update whose returned key cannot be built (a TEXT key set to NULL on SQLite) drops the old entry before rethrowing.",
+   "time" : 1795918252
+}

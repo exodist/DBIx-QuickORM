@@ -1,0 +1,212 @@
+[
+   {
+      "first_line" : "sub build_schema {",
+      "lines" : [
+         [
+            22,
+            30
+         ]
+      ],
+      "name" : "main->build_schema"
+   },
+   {
+      "first_line" : "sub inflate     { $_[1] }",
+      "lines" : [
+         [
+            37,
+            37
+         ]
+      ],
+      "name" : "My::Test::PrefixText->inflate"
+   },
+   {
+      "first_line" : "sub deflate     { \"x$_[1]\" }",
+      "lines" : [
+         [
+            38,
+            38
+         ]
+      ],
+      "name" : "My::Test::PrefixText->deflate"
+   },
+   {
+      "first_line" : "sub is_inflated { defined $_[1] }",
+      "lines" : [
+         [
+            39,
+            39
+         ]
+      ],
+      "name" : "My::Test::PrefixText->is_inflated"
+   },
+   {
+      "first_line" : "sub row_data { $_[0]->{data} }",
+      "lines" : [
+         [
+            45,
+            45
+         ]
+      ],
+      "name" : "My::ReadOnlyRow->row_data"
+   },
+   {
+      "first_line" : "subtest insert => sub {",
+      "lines" : [
+         [
+            62,
+            102
+         ]
+      ],
+      "name" : "insert"
+   },
+   {
+      "first_line" : "subtest void_insert => sub {",
+      "lines" : [
+         [
+            104,
+            123
+         ]
+      ],
+      "name" : "void_insert"
+   },
+   {
+      "first_line" : "subtest update_row => sub {",
+      "lines" : [
+         [
+            125,
+            150
+         ]
+      ],
+      "name" : "update_row"
+   },
+   {
+      "first_line" : "subtest cas => sub {",
+      "lines" : [
+         [
+            152,
+            176
+         ]
+      ],
+      "name" : "cas"
+   },
+   {
+      "first_line" : "subtest cas_update => sub {",
+      "lines" : [
+         [
+            178,
+            226
+         ]
+      ],
+      "name" : "cas_update"
+   },
+   {
+      "first_line" : "subtest pk_change => sub {",
+      "lines" : [
+         [
+            228,
+            239
+         ]
+      ],
+      "name" : "pk_change"
+   },
+   {
+      "first_line" : "subtest delete_row => sub {",
+      "lines" : [
+         [
+            241,
+            249
+         ]
+      ],
+      "name" : "delete_row"
+   },
+   {
+      "first_line" : "subtest refresh_row => sub {",
+      "lines" : [
+         [
+            251,
+            279
+         ]
+      ],
+      "name" : "refresh_row"
+   },
+   {
+      "first_line" : "subtest select => sub {",
+      "lines" : [
+         [
+            281,
+            300
+         ]
+      ],
+      "name" : "select"
+   },
+   {
+      "first_line" : "subtest binary => sub {",
+      "lines" : [
+         [
+            302,
+            309
+         ]
+      ],
+      "name" : "binary"
+   },
+   {
+      "first_line" : "subtest deflation => sub {",
+      "lines" : [
+         [
+            311,
+            318
+         ]
+      ],
+      "name" : "deflation"
+   },
+   {
+      "first_line" : "subtest row_objects => sub {",
+      "lines" : [
+         [
+            320,
+            340
+         ]
+      ],
+      "name" : "row_objects"
+   },
+   {
+      "first_line" : "subtest return_rule => sub {",
+      "lines" : [
+         [
+            342,
+            392
+         ]
+      ],
+      "name" : "return_rule"
+   },
+   {
+      "first_line" : "subtest row_takes_new_data => sub {",
+      "lines" : [
+         [
+            394,
+            415
+         ]
+      ],
+      "name" : "row_takes_new_data"
+   },
+   {
+      "first_line" : "subtest as_given => sub {",
+      "lines" : [
+         [
+            417,
+            461
+         ]
+      ],
+      "name" : "as_given"
+   },
+   {
+      "first_line" : "subtest find_or_insert => sub {",
+      "lines" : [
+         [
+            463,
+            531
+         ]
+      ],
+      "name" : "find_or_insert"
+   }
+]

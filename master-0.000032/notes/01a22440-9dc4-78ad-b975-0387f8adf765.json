@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "fbc1793ca910a0e34202a5cd982589a07773dcd0",
+         "lines" : [
+            [
+               2014,
+               2020
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      }
+   ],
+   "detail" : "The map is built once and never changes, and a forked child's reconnect reuses the same map object (_connect_like passes db_map through), so the cached records stay right. The pid check stays so a forked child still goes through connection and reconnects, or croaks for an in-memory database, before reading. Commit 67bbec5a measured 3.87 to 3.10 microseconds a row for a 1000-row fetch on SQLite.",
+   "kind" : "note",
+   "sentence" : "Rows now read field records from a per-table cache on the ORM, which lives as long as the ORM.",
+   "time" : 1795904544
+}

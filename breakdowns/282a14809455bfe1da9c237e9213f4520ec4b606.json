@@ -1,0 +1,62 @@
+[
+   {
+      "first_line" : "## How it was measured",
+      "lines" : [
+         [
+            8,
+            34
+         ]
+      ],
+      "name" : "How it was measured"
+   },
+   {
+      "first_line" : "## Headline",
+      "lines" : [
+         [
+            36,
+            62
+         ]
+      ],
+      "name" : "Headline"
+   },
+   {
+      "first_line" : "## What it shows",
+      "lines" : [
+         [
+            64,
+            137
+         ]
+      ],
+      "name" : "What it shows"
+   },
+   {
+      "first_line" : "## Possible work (not done, the owner's call)",
+      "lines" : [
+         [
+            139,
+            149
+         ]
+      ],
+      "name" : "Possible work (not done, the owner's call)"
+   },
+   {
+      "first_line" : "## Caveats",
+      "lines" : [
+         [
+            151,
+            158
+         ]
+      ],
+      "name" : "Caveats"
+   },
+   {
+      "first_line" : "## Reproduce",
+      "lines" : [
+         [
+            160,
+            164
+         ]
+      ],
+      "name" : "Reproduce"
+   }
+]

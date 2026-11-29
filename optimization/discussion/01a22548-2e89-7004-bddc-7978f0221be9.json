@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "No ORM-level one exists today (only $row->cas_update, or update_row with cas => [...] and enforce_canon => 0). Owner ruled: add $orm->cas_update($table, $row_or_data, \\%changes, cas => [...]) as a primitive taking a row or any hashref (bare included), with $row->cas_update delegating to it. It goes in as its own commit after bare in the final history, and the Optimizations Manual's bare section will show it.",
+   "parent" : "01a22538-f630-710f-a1d6-9ae9aa1ba2cb",
+   "time" : 1795921817
+}

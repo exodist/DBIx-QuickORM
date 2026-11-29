@@ -1,0 +1,42 @@
+[
+   {
+      "first_line" : "## What was measured",
+      "lines" : [
+         [
+            7,
+            47
+         ]
+      ],
+      "name" : "What was measured"
+   },
+   {
+      "first_line" : "## Results (process wall, ms)",
+      "lines" : [
+         [
+            49,
+            77
+         ]
+      ],
+      "name" : "Results (process wall, ms)"
+   },
+   {
+      "first_line" : "## Findings",
+      "lines" : [
+         [
+            79,
+            110
+         ]
+      ],
+      "name" : "Findings"
+   },
+   {
+      "first_line" : "## Caveats",
+      "lines" : [
+         [
+            112,
+            118
+         ]
+      ],
+      "name" : "Caveats"
+   }
+]

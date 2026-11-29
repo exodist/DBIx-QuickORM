@@ -1,0 +1,538 @@
+[
+   {
+      "doc_lines" : [
+         [
+            12,
+            19
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            20,
+            74
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            75,
+            167
+         ],
+         [
+            191,
+            192
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            193,
+            227
+         ],
+         [
+            237,
+            240
+         ],
+         [
+            247,
+            250
+         ],
+         [
+            262,
+            296
+         ],
+         [
+            304,
+            318
+         ],
+         [
+            325,
+            335
+         ],
+         [
+            342,
+            356
+         ],
+         [
+            360,
+            363
+         ],
+         [
+            369,
+            372
+         ],
+         [
+            379,
+            382
+         ],
+         [
+            393,
+            396
+         ],
+         [
+            417,
+            418
+         ]
+      ],
+      "name" : "EXPORTS"
+   },
+   {
+      "first_line" : "sub orm(&) { _run(orm => scalar(caller), @_) }",
+      "lines" : [
+         [
+            229,
+            229
+         ]
+      ],
+      "name" : "orm"
+   },
+   {
+      "first_line" : "sub row_class       { _building('row_class')->{spec}->{row_class}             = $_[0] }",
+      "lines" : [
+         [
+            231,
+            231
+         ]
+      ],
+      "name" : "row_class"
+   },
+   {
+      "first_line" : "sub autotype        { _building('autotype')->{spec}->{autotype}               = [@_] }",
+      "lines" : [
+         [
+            232,
+            232
+         ]
+      ],
+      "name" : "autotype"
+   },
+   {
+      "first_line" : "sub append_autotype { _building('append_autotype')->{spec}->{append_autotype} = [@_] }",
+      "lines" : [
+         [
+            233,
+            233
+         ]
+      ],
+      "name" : "append_autotype"
+   },
+   {
+      "first_line" : "sub retain_cache    { _building('retain_cache')->{spec}->{retain_cache}       = $_[0] }",
+      "lines" : [
+         [
+            234,
+            234
+         ]
+      ],
+      "name" : "retain_cache"
+   },
+   {
+      "first_line" : "sub tables          { _building('tables')->{spec}->{tables}                   = $_[0] }",
+      "lines" : [
+         [
+            235,
+            235
+         ]
+      ],
+      "name" : "tables"
+   },
+   {
+      "doc_lines" : [
+         [
+            241,
+            246
+         ]
+      ],
+      "first_line" : "sub override {",
+      "lines" : [
+         [
+            252,
+            260
+         ]
+      ],
+      "name" : "override"
+   },
+   {
+      "first_line" : "sub table(&) { _run(table => scalar(caller), @_) }",
+      "lines" : [
+         [
+            298,
+            298
+         ]
+      ],
+      "name" : "table"
+   },
+   {
+      "first_line" : "sub name           { _building('name')->{spec}->{name} = $_[0] }",
+      "lines" : [
+         [
+            300,
+            300
+         ]
+      ],
+      "name" : "name"
+   },
+   {
+      "first_line" : "sub omit           { push @{_building('omit')->{spec}->{omit}}                     => @_ }",
+      "lines" : [
+         [
+            301,
+            301
+         ]
+      ],
+      "name" : "omit"
+   },
+   {
+      "first_line" : "sub default_fields { push @{_building('default_fields')->{spec}->{default_fields}} => @_ }",
+      "lines" : [
+         [
+            302,
+            302
+         ]
+      ],
+      "name" : "default_fields"
+   },
+   {
+      "first_line" : "sub type {",
+      "lines" : [
+         [
+            320,
+            323
+         ]
+      ],
+      "name" : "type"
+   },
+   {
+      "first_line" : "sub fk {",
+      "lines" : [
+         [
+            337,
+            340
+         ]
+      ],
+      "name" : "fk"
+   },
+   {
+      "first_line" : "sub row(&) { _run(row => scalar(caller), @_) }",
+      "lines" : [
+         [
+            358,
+            358
+         ]
+      ],
+      "name" : "row"
+   },
+   {
+      "doc_lines" : [
+         [
+            364,
+            368
+         ]
+      ],
+      "first_line" : "sub with_role {",
+      "lines" : [
+         [
+            374,
+            377
+         ]
+      ],
+      "name" : "with_role"
+   },
+   {
+      "doc_lines" : [
+         [
+            383,
+            392
+         ]
+      ],
+      "first_line" : "sub parent {",
+      "lines" : [
+         [
+            398,
+            412
+         ]
+      ],
+      "name" : "parent"
+   },
+   {
+      "doc_lines" : [
+         [
+            419,
+            422
+         ],
+         [
+            429,
+            432
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            423,
+            428
+         ]
+      ],
+      "first_line" : "sub orm_spec   { $ORM_SPECS{$_[1]} }",
+      "lines" : [
+         [
+            434,
+            434
+         ]
+      ],
+      "name" : "orm_spec"
+   },
+   {
+      "doc_lines" : [
+         [
+            425,
+            428
+         ]
+      ],
+      "first_line" : "sub table_spec { $TABLE_SPECS{$_[1]} }",
+      "lines" : [
+         [
+            435,
+            435
+         ]
+      ],
+      "name" : "table_spec"
+   },
+   {
+      "first_line" : "sub import {",
+      "lines" : [
+         [
+            437,
+            474
+         ]
+      ],
+      "name" : "import"
+   },
+   {
+      "first_line" : "sub unimport {",
+      "lines" : [
+         [
+            476,
+            485
+         ]
+      ],
+      "name" : "unimport"
+   },
+   {
+      "doc_lines" : [
+         [
+            487,
+            492
+         ],
+         [
+            496,
+            499
+         ],
+         [
+            513,
+            516
+         ],
+         [
+            523,
+            526
+         ],
+         [
+            562,
+            565
+         ],
+         [
+            569,
+            572
+         ],
+         [
+            584,
+            587
+         ],
+         [
+            592,
+            595
+         ],
+         [
+            608,
+            611
+         ],
+         [
+            617,
+            620
+         ],
+         [
+            630,
+            633
+         ],
+         [
+            637,
+            640
+         ],
+         [
+            650,
+            653
+         ],
+         [
+            659,
+            662
+         ]
+      ],
+      "name" : "PRIVATE METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            493,
+            495
+         ]
+      ],
+      "first_line" : "sub _building {",
+      "lines" : [
+         [
+            501,
+            511
+         ]
+      ],
+      "name" : "_building"
+   },
+   {
+      "doc_lines" : [
+         [
+            517,
+            522
+         ]
+      ],
+      "first_line" : "sub _run {",
+      "lines" : [
+         [
+            528,
+            560
+         ]
+      ],
+      "name" : "_run"
+   },
+   {
+      "doc_lines" : [
+         [
+            566,
+            568
+         ]
+      ],
+      "first_line" : "sub _finish_orm {",
+      "lines" : [
+         [
+            574,
+            582
+         ]
+      ],
+      "name" : "_finish_orm"
+   },
+   {
+      "doc_lines" : [
+         [
+            588,
+            591
+         ]
+      ],
+      "first_line" : "sub _finish_table {",
+      "lines" : [
+         [
+            597,
+            606
+         ]
+      ],
+      "name" : "_finish_table"
+   },
+   {
+      "doc_lines" : [
+         [
+            612,
+            616
+         ]
+      ],
+      "first_line" : "sub _claim_table {",
+      "lines" : [
+         [
+            622,
+            628
+         ]
+      ],
+      "name" : "_claim_table"
+   },
+   {
+      "doc_lines" : [
+         [
+            634,
+            636
+         ]
+      ],
+      "first_line" : "sub _code {",
+      "lines" : [
+         [
+            642,
+            648
+         ]
+      ],
+      "name" : "_code"
+   },
+   {
+      "doc_lines" : [
+         [
+            654,
+            658
+         ]
+      ],
+      "first_line" : "sub _remove {",
+      "lines" : [
+         [
+            664,
+            688
+         ]
+      ],
+      "name" : "_remove"
+   },
+   {
+      "doc_lines" : [
+         [
+            694,
+            698
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            699,
+            706
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            707,
+            714
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            715,
+            724
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

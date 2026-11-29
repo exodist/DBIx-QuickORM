@@ -1,0 +1,36 @@
+{
+   "anchors" : [
+      {
+         "blob" : "db48a1206cccd8c0b51c343dd06ec1c8afc44a32",
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob" : "ffc7131c73fc78cc3dd0b2085374f571cef4eb44",
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob" : "8a6b36c545b0ec29ed041b37ee1f6b0af2ad6951",
+         "lines" : [
+            [
+               1429,
+               1441
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob" : "846a99e2006e982bb2dbed4468f919c9db47bba8",
+         "lines" : [
+            [
+               1646,
+               1658
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "The coordinator passed on the opt-write profile's note that _pk_values repeats work. Calling _deflate_value directly skipped deflate's table and field checks, but review cycle 1 found it ran a UUID format callback in scalar context (find could then look up the key 1) and changed croak precedence for compound keys. _pk_values is byte-identical to master in this branch. A safe version would need list context and deflate-all-then-check order.",
+   "kind" : "self-review",
+   "sentence" : "A tighter _pk_values (deflating key fields directly) was tried and dropped: it changed behavior.",
+   "time" : 1795908098
+}

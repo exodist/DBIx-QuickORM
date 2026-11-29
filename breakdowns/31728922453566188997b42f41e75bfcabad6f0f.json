@@ -1,0 +1,112 @@
+[
+   {
+      "first_line" : "sub new { bless {}, shift }",
+      "lines" : [
+         [
+            12,
+            12
+         ]
+      ],
+      "name" : "My::Default->new"
+   },
+   {
+      "first_line" : "sub new { bless {}, shift }",
+      "lines" : [
+         [
+            17,
+            17
+         ]
+      ],
+      "name" : "My::Trimmed->new"
+   },
+   {
+      "first_line" : "sub orm {",
+      "lines" : [
+         [
+            20,
+            25
+         ]
+      ],
+      "name" : "My::Trimmed->orm"
+   },
+   {
+      "first_line" : "subtest where_sql => sub {",
+      "lines" : [
+         [
+            27,
+            32
+         ]
+      ],
+      "name" : "where_sql"
+   },
+   {
+      "first_line" : "subtest statement_cache => sub {",
+      "lines" : [
+         [
+            34,
+            65
+         ]
+      ],
+      "name" : "statement_cache"
+   },
+   {
+      "first_line" : "subtest default_fields => sub {",
+      "lines" : [
+         [
+            67,
+            85
+         ]
+      ],
+      "name" : "default_fields"
+   },
+   {
+      "first_line" : "subtest update_read_back => sub {",
+      "lines" : [
+         [
+            87,
+            111
+         ]
+      ],
+      "name" : "update_read_back"
+   },
+   {
+      "first_line" : "subtest enforce_canon_defaults => sub {",
+      "lines" : [
+         [
+            113,
+            125
+         ]
+      ],
+      "name" : "enforce_canon_defaults"
+   },
+   {
+      "first_line" : "subtest arguments => sub {",
+      "lines" : [
+         [
+            127,
+            134
+         ]
+      ],
+      "name" : "arguments"
+   },
+   {
+      "first_line" : "subtest refresh_missing_row => sub {",
+      "lines" : [
+         [
+            136,
+            142
+         ]
+      ],
+      "name" : "refresh_missing_row"
+   },
+   {
+      "first_line" : "subtest row_class_resolution => sub {",
+      "lines" : [
+         [
+            144,
+            152
+         ]
+      ],
+      "name" : "row_class_resolution"
+   }
+]

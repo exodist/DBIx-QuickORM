@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "76f9083c805fb6c7256580cc80885259fe0ea61b",
+         "lines" : [
+            [
+               502,
+               502
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "An insert's key holds the sorted written names and whether RETURNING is the key or the read-back list, so a different written set never reuses a statement. An update's key now ends with the returned field list, since that list depends on what the old row held. insert_many builds its SQL each time and caches nothing. A refresh's key holds its select list. Adapted from the json-omit review.",
+   "kind" : "self-review",
+   "sentence" : "The statement cache keys already tell apart writes that read back different fields.",
+   "time" : 1795904544
+}

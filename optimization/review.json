@@ -1,0 +1,5 @@
+{
+  "base": "39e22ab6",
+  "head": "optimization",
+  "title": "Everything since 0.000031: row_class option, speedups, bare, cas_update, auto_omit, canon tracking, scan cache, Manual::Optimizations"
+}

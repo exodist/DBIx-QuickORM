@@ -1,0 +1,229 @@
+[
+   {
+      "doc_lines" : [
+         [
+            18,
+            25
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            26,
+            31
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            32,
+            40
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            41,
+            55
+         ]
+      ],
+      "name" : "ATTRIBUTES"
+   },
+   {
+      "first_line" : "sub init {",
+      "lines" : [
+         [
+            57,
+            64
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            66,
+            69
+         ],
+         [
+            73,
+            73
+         ],
+         [
+            77,
+            80
+         ],
+         [
+            85,
+            88
+         ],
+         [
+            93,
+            96
+         ],
+         [
+            107,
+            110
+         ],
+         [
+            118,
+            121
+         ],
+         [
+            139,
+            142
+         ],
+         [
+            146,
+            149
+         ],
+         [
+            157,
+            160
+         ],
+         [
+            169,
+            172
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            70,
+            72
+         ]
+      ],
+      "first_line" : "sub pk        { $_[0]->{+DB_MAP}->pk($_[0]->{+TABLE}) }",
+      "lines" : [
+         [
+            82,
+            82
+         ]
+      ],
+      "name" : "pk"
+   },
+   {
+      "doc_lines" : [
+         [
+            74,
+            76
+         ]
+      ],
+      "first_line" : "sub query_sql { () }",
+      "lines" : [
+         [
+            83,
+            83
+         ]
+      ],
+      "name" : "query_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            89,
+            92
+         ]
+      ],
+      "first_line" : "sub field_records {",
+      "lines" : [
+         [
+            98,
+            105
+         ]
+      ],
+      "name" : "field_records"
+   },
+   {
+      "doc_lines" : [
+         [
+            111,
+            117
+         ]
+      ],
+      "first_line" : "sub select_fields {",
+      "lines" : [
+         [
+            123,
+            137
+         ]
+      ],
+      "name" : "select_fields"
+   },
+   {
+      "doc_lines" : [
+         [
+            143,
+            145
+         ]
+      ],
+      "first_line" : "sub from_sql {",
+      "lines" : [
+         [
+            151,
+            155
+         ]
+      ],
+      "name" : "from_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            161,
+            168
+         ]
+      ],
+      "first_line" : "sub results {",
+      "lines" : [
+         [
+            174,
+            187
+         ]
+      ],
+      "name" : "results"
+   },
+   {
+      "doc_lines" : [
+         [
+            193,
+            197
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            198,
+            205
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            206,
+            213
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            214,
+            223
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

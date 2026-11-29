@@ -1,0 +1,38 @@
+{
+   "anchors" : [
+      {
+         "blob" : "c9c89a8cafa8ea2fb0b02d35299db75dfe8f0a2c",
+         "lines" : [
+            [
+               413,
+               476
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/LookupTable.pm"
+      },
+      {
+         "blob" : "dbf99e2a12a905f86fd98758bade7ce6b252e904",
+         "lines" : [
+            [
+               524,
+               587
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/LookupTable.pm"
+      },
+      {
+         "blob" : "67488229e953a40f7ee8510e26d951179dcfff56",
+         "lines" : [
+            [
+               540,
+               603
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/LookupTable.pm"
+      }
+   ],
+   "detail" : "Everything else calls ingest per row, so transactions, typed and compound keys and subclasses keep one implementation. The inline path inlines differ (NULL equals only NULL, otherwise string compare), re-reads the outside level and the stack depth for each row because a replacement hook may clear the cache or open a transaction, and copies each row so a bad one is left as given. Four review rounds pinned these with tests.",
+   "kind" : "assumption",
+   "sentence" : "ingest_many takes the inline path only outside a transaction, for one untyped key field, with ingest and differ not overridden.",
+   "time" : 1795906054
+}

@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "47ae3ec7a12172f451769bbb783065b85be56e91",
+         "lines" : [
+            [
+               334,
+               350
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Manual/Quickstart.pm"
+      }
+   ],
+   "detail" : "This was the trade of the abandoned json-omit branch, now opt-in. The Quickstart and Caching pages say to select such fields up front in loops, and nothing warns at run time. The compare benchmark measures it: 5x to 6x slower for small JSON, 1.3x to 1.4x for 8 KB documents, and within 3% to 6% of no auto_omit once selected with fields. RULINGS.md says to revisit if the per-row fetch surprises users in loops. Adapted from the json-omit review.",
+   "kind" : "note",
+   "sentence" : "Reading a field auto_omit left out costs one query per row, unless the handle selects it with fields.",
+   "time" : 1795904544
+}

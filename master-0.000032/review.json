@@ -1,0 +1,5 @@
+{
+   "base" : "39e22ab6",
+   "head" : "c3b14dbd",
+   "title" : "Changes since 0.000031: faster reads, lazy DateTime, bare, auto_omit, canon replace"
+}

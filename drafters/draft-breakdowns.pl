@@ -1,6 +1,7 @@
 #!/usr/bin/perl
 # Draft reviews/breakdowns/<blob>.json for file contents.
-# Usage: gen-breakdowns.pl OUTDIR REV PATH...   (REV may be a commit; each PATH's blob at REV)
+# Subtests are found at any indentation (this project wraps them in do_for_all_dbs).
+# Usage: draft-breakdowns.pl OUTDIR REV PATH...   (REV may be a commit; each PATH's blob at REV)
 use strict;
 use warnings;
 use JSON::PP;
@@ -64,7 +65,7 @@ sub perl_blocks {
         next if $in_pod;
         my ($ind, $name, $rest, $subtest);
         if ($l =~ /^(\s*)sub\s+([\w:]+)\b(.*)$/) { ($ind, $name, $rest) = ($1, $2, $3) }
-        elsif ($l =~ /^()subtest\s+(['"]?)(.+?)\2\s*=>/) { ($ind, $name, $rest, $subtest) = ($1, $3, "", 1) }
+        elsif ($l =~ /^(\s*)subtest\s+(['"]?)(.+?)\2\s*=>/) { ($ind, $name, $rest, $subtest) = ($1, $3, "", 1) }
         else { next }
         next if $rest =~ /^\s*;/;    # forward declaration
         my $last;

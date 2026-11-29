@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "18ab88c3babaa2ebe87fbe652569ee1f36e57466",
+         "lines" : [
+            [
+               81,
+               86
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Type/DateTime/Lazy.pm"
+      }
+   ],
+   "detail" : "Lazy used to load DateTime at compile time. The lazy-datetime branch first dropped that (the ORM's own builder loads DateTime through _load_datetime), which broke hand-built Lazy values. The owner ruled to keep them working, so the require sits here, under local $@. Carried from the lazy-datetime review, where it was a resolved yellow flag.",
+   "kind" : "deviation",
+   "sentence" : "Lazy loads DateTime just before its builder first runs, so a hand-built Lazy whose builder calls DateTime->new keeps working.",
+   "time" : 1795904543
+}

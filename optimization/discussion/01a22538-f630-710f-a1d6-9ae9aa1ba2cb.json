@@ -1,0 +1,16 @@
+{
+   "anchor" : {
+      "blob" : "f7bf5f9582af09392cf5da0666cbf2b8ea126caf",
+      "lines" : [
+         [
+            171,
+            171
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM/Manual/Optimizations.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Do we have an update_cas() primitive on $orm? If not we may want one, cause that will make updating with bare hashrefs a bit easier.",
+   "kind" : "comment",
+   "time" : 1795920819
+}

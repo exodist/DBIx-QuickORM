@@ -1,0 +1,122 @@
+[
+   {
+      "first_line" : "subtest insert_and_find => sub {",
+      "lines" : [
+         [
+            31,
+            37
+         ]
+      ],
+      "name" : "insert_and_find"
+   },
+   {
+      "first_line" : "subtest fetch => sub {",
+      "lines" : [
+         [
+            39,
+            58
+         ]
+      ],
+      "name" : "fetch"
+   },
+   {
+      "first_line" : "subtest one_query_per_handle => sub {",
+      "lines" : [
+         [
+            60,
+            96
+         ]
+      ],
+      "name" : "one_query_per_handle"
+   },
+   {
+      "first_line" : "subtest string_where => sub {",
+      "lines" : [
+         [
+            98,
+            112
+         ]
+      ],
+      "name" : "string_where"
+   },
+   {
+      "first_line" : "subtest count => sub {",
+      "lines" : [
+         [
+            114,
+            118
+         ]
+      ],
+      "name" : "count"
+   },
+   {
+      "first_line" : "subtest queries => sub {",
+      "lines" : [
+         [
+            120,
+            127
+         ]
+      ],
+      "name" : "queries"
+   },
+   {
+      "first_line" : "subtest bulk => sub {",
+      "lines" : [
+         [
+            129,
+            144
+         ]
+      ],
+      "name" : "bulk"
+   },
+   {
+      "first_line" : "subtest bulk_delete_mark_deleted => sub {",
+      "lines" : [
+         [
+            146,
+            231
+         ]
+      ],
+      "name" : "bulk_delete_mark_deleted"
+   },
+   {
+      "first_line" : "subtest no_cache => sub {",
+      "lines" : [
+         [
+            233,
+            253
+         ]
+      ],
+      "name" : "no_cache"
+   },
+   {
+      "first_line" : "subtest cache => sub {",
+      "lines" : [
+         [
+            255,
+            269
+         ]
+      ],
+      "name" : "cache"
+   },
+   {
+      "first_line" : "subtest binary => sub {",
+      "lines" : [
+         [
+            271,
+            279
+         ]
+      ],
+      "name" : "binary"
+   },
+   {
+      "first_line" : "subtest find_or_insert => sub {",
+      "lines" : [
+         [
+            281,
+            295
+         ]
+      ],
+      "name" : "find_or_insert"
+   }
+]

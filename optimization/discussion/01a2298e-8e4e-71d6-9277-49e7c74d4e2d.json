@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Fixed in the Manual commit (now d41541c9): THE NUMBERS opens with a units paragraph (times are in µs, millionths of a second, unless marked ms or s, how they relate, and how to read a time as a rate per second), and the four comparisons that dropped the unit on their second figure now say µs.",
+   "parent" : "01a2298b-fbf0-7923-a1f9-17a17b8fe3e2",
+   "time" : 1795993538
+}

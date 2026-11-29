@@ -1,0 +1,12 @@
+{
+   "anchor" : {
+      "note" : "01a22440-98c0-7c0d-a1f3-995f3b9c08f1"
+   },
+   "archived" : {
+      "by" : "Claude",
+      "time" : 1795907314
+   },
+   "author" : "Claude",
+   "body" : "Owner ruled: keep the replace rule and document it plainly. The Quickstart and Caching pages now describe these sequences and the fixes instead of calling it rare (omit-docs, a17ba56b).",
+   "time" : 1795907252
+}

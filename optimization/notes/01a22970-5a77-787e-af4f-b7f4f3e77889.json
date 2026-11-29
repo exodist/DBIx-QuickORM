@@ -1,0 +1,28 @@
+{
+   "anchors": [
+      {
+         "blob": "cadcc054566745fb568a96cb073d166995d973ce",
+         "lines": [
+            [
+               21,
+               49
+            ]
+         ],
+         "path": "RULINGS.md"
+      },
+      {
+         "blob": "47faf3b7e4dc6c973cd525f966bd8aefa1702562",
+         "lines": [
+            [
+               1870,
+               1879
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM.pm"
+      }
+   ],
+   "detail": "Owner rulings 2026-11-29: an argument with three states (not given, undef, value) is a named parameter, never a list of zero or one items or a [$maybe] arrayref, private subs included. Role::Source::results became results($orm, \\@raw, $ingest, %opts), with row_class present only when the handle sets one. row_class is public on insert, insert_many, update_row, refresh_row, find, find_or_insert, cas_update, insert_fk, insert_many_fk and vivify: a class (loaded if missing), undef for row data, absent for the default. data => 1 wins over row_class, and the overridden class is not loaded. Handles pass their row_class before the caller's options, so the call's own wins. Odd option lists now croak in _primitive, _find_or_insert, vivify and both cas_updates. Row::update croaks on row_class. _find was folded into find. New commit 1 holds the conversion, and the 17 optimization commits replay on it, the cas_update commit and the find fast-path commit adjusted to the named form. Full suite passes on every commit. SQLite micro-benchmarks for find hit and miss, handle find and single insert are within 1% of c3a44c5e. Two review rounds (Codex) ended in APPROVE. The complexity audit flagged vivify's row_class (kept, since the owner listed vivify) and the _find layer (removed). Later precedence decisions: cas_update given a plain hashref and row_class returns a row of that class rather than row data (a78971c2), and a row object given to update_row, refresh_row or cas_update still takes the new data whatever row_class says.",
+   "kind": "deviation",
+   "sentence": "The row class now travels as a named row_class option everywhere, and is a public per-call option of the ORM's row-returning CRUD operations and vivify. The branch was rebuilt as optimization-named on top of that.",
+   "time": 1795991558
+}

@@ -1,0 +1,48 @@
+{
+   "anchors" : [
+      {
+         "blob" : "db48a1206cccd8c0b51c343dd06ec1c8afc44a32",
+         "lines" : [
+            [
+               667,
+               686
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob" : "ffc7131c73fc78cc3dd0b2085374f571cef4eb44",
+         "lines" : [
+            [
+               684,
+               703
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob" : "8a6b36c545b0ec29ed041b37ee1f6b0af2ad6951",
+         "lines" : [
+            [
+               695,
+               714
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob" : "846a99e2006e982bb2dbed4468f919c9db47bba8",
+         "lines" : [
+            [
+               868,
+               887
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "A forked child gets a new Connection, so a new cache. Unknown and empty table names are not cached, so refresh_row's own checks still report them. Cycle 2 and 3 reviews found two autovivification bugs on hand-built maps (missing key field, missing fields hash), both fixed with regression tests in t/unit/Connection_primitives.t.",
+   "kind" : "assumption",
+   "sentence" : "_find_key is kept per Connection and per table, on the assumption that a Connection's map never changes after it is built.",
+   "time" : 1795908098
+}

@@ -1,0 +1,72 @@
+[
+   {
+      "first_line" : "## MANDATORY: read the universal agent rules first",
+      "lines" : [
+         [
+            3,
+            46
+         ]
+      ],
+      "name" : "MANDATORY: read the universal agent rules first"
+   },
+   {
+      "first_line" : "## What this project is",
+      "lines" : [
+         [
+            48,
+            60
+         ]
+      ],
+      "name" : "What this project is"
+   },
+   {
+      "first_line" : "## Canonical sources of truth",
+      "lines" : [
+         [
+            62,
+            73
+         ]
+      ],
+      "name" : "Canonical sources of truth"
+   },
+   {
+      "first_line" : "## Reference trees",
+      "lines" : [
+         [
+            75,
+            83
+         ]
+      ],
+      "name" : "Reference trees"
+   },
+   {
+      "first_line" : "## Testing",
+      "lines" : [
+         [
+            85,
+            133
+         ]
+      ],
+      "name" : "Testing"
+   },
+   {
+      "first_line" : "## Project-specific pre-review gates",
+      "lines" : [
+         [
+            135,
+            143
+         ]
+      ],
+      "name" : "Project-specific pre-review gates"
+   },
+   {
+      "first_line" : "## Complexity auditor",
+      "lines" : [
+         [
+            145,
+            150
+         ]
+      ],
+      "name" : "Complexity auditor"
+   }
+]

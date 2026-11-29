@@ -1,0 +1,52 @@
+[
+   {
+      "first_line" : "sub key_tables {",
+      "lines" : [
+         [
+            11,
+            26
+         ]
+      ],
+      "name" : "key_tables"
+   },
+   {
+      "first_line" : "sub generated_tables {",
+      "lines" : [
+         [
+            29,
+            35
+         ]
+      ],
+      "name" : "generated_tables"
+   },
+   {
+      "first_line" : "subtest generated_keys => sub {",
+      "lines" : [
+         [
+            45,
+            91
+         ]
+      ],
+      "name" : "generated_keys"
+   },
+   {
+      "first_line" : "subtest generated_columns => sub {",
+      "lines" : [
+         [
+            93,
+            120
+         ]
+      ],
+      "name" : "generated_columns"
+   },
+   {
+      "first_line" : "sub _older {",
+      "lines" : [
+         [
+            123,
+            127
+         ]
+      ],
+      "name" : "_older"
+   }
+]

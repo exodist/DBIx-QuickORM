@@ -1,0 +1,93 @@
+{
+   "anchors": [
+      {
+         "blob": "5c80fbb57d87a8dd25d1153a5da76a5aaef96822",
+         "lines": [
+            [
+               1032,
+               1035
+            ]
+         ],
+         "path": "RULINGS.md"
+      },
+      {
+         "blob": "4b5389c20719810206687c6dc7fd63dd44dbcfb8",
+         "lines": [
+            [
+               1074,
+               1077
+            ]
+         ],
+         "path": "RULINGS.md"
+      },
+      {
+         "blob": "0d345639f9c6ba9e793b0f146813de71718d605a",
+         "lines": [
+            [
+               1074,
+               1077
+            ]
+         ],
+         "path": "RULINGS.md"
+      },
+      {
+         "blob": "112cb157da9f41bb0ac3eba45016a3c508a4df87",
+         "lines": [
+            [
+               1074,
+               1077
+            ]
+         ],
+         "path": "RULINGS.md"
+      },
+      {
+         "blob": "c8f9d4a114cbdf463e575c53a4e4002429789f01",
+         "lines": [
+            [
+               1118,
+               1121
+            ]
+         ],
+         "path": "RULINGS.md"
+      },
+      {
+         "blob": "7dd0bbe007ebc6ae7f83091a25d3ee5f935082ac",
+         "lines": [
+            [
+               1150,
+               1153
+            ]
+         ],
+         "path": "RULINGS.md"
+      },
+      {
+         "blob": "378b710eeae938e42cce4296ac1c91439875a1de",
+         "lines": [
+            [
+               1149,
+               1152
+            ]
+         ],
+         "path": "RULINGS.md"
+      },
+      {
+         "blob": "cadcc054566745fb568a96cb073d166995d973ce",
+         "lines": [
+            [
+               1181,
+               1184
+            ]
+         ],
+         "path": "RULINGS.md"
+      }
+   ],
+   "detail": "The ruling says every user-facing key goes through normalize_pk and reaches the lookup table as a hash. The fast path skips that for a plain value on a single untyped key, with identical results. Review cycle 2 asked for the exception to be recorded, so ARCHITECTURE.md gained one sentence and RULINGS.md a dated italic note, without editing the ruling text. The owner may prefer to drop the RULINGS note or reword it.",
+   "kind": "deviation",
+   "resolved": {
+      "color": "yellow",
+      "reason": "Owner ruled A: keep the note as written.",
+      "time": 1795909228
+   },
+   "sentence": "A dated note was added under the primary-key ruling, recording the find shortcut as a speedup rather than a rule change.",
+   "time": 1795908098
+}

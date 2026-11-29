@@ -1,0 +1,38 @@
+{
+   "anchors" : [
+      {
+         "blob" : "c9c89a8cafa8ea2fb0b02d35299db75dfe8f0a2c",
+         "lines" : [
+            [
+               811,
+               816
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/LookupTable.pm"
+      },
+      {
+         "blob" : "dbf99e2a12a905f86fd98758bade7ce6b252e904",
+         "lines" : [
+            [
+               936,
+               941
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/LookupTable.pm"
+      },
+      {
+         "blob" : "67488229e953a40f7ee8510e26d951179dcfff56",
+         "lines" : [
+            [
+               1011,
+               1016
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/LookupTable.pm"
+      }
+   ],
+   "detail" : "store passes undef as the old hash since it does not look the entry up. A transaction's commit still moves entries between levels on its own.",
+   "kind" : "note",
+   "sentence" : "Every read or write that replaces a cache entry goes through _replace, the hook point for the canon-trace branch.",
+   "time" : 1795906054
+}

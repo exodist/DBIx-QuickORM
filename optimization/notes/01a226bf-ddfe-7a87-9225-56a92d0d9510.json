@@ -1,0 +1,12 @@
+{
+   "anchors" : [
+      {
+         "blob" : "ad203b253aaf1b69acb2e3f9aa9232298370ea29",
+         "path" : "lib/DBIx/QuickORM/AggregateRow.pm"
+      }
+   ],
+   "detail" : "Kept as two implementations by design: the record comes from the row's columns, a missing column croaks instead of fetching, and a shared field would add a method call or branch to the hot path. Five review rounds added: _bless_ok (direct bless only while new, init and HashBase hooks are as shipped, asked per query), _direct_columns (five read methods compared against %ORIG captured at load, cached per class, as fast_bless), arrayref delegation, single-value return, local $_. The complexity auditor suggested caching _bless_ok per class and fast-pathing only the exact class (subclasses delegate); left for the owner. Aggregate scenario, same conditions, old -> new QuickORM: MariaDB 1.80 -> 0.92 ms, MySQL 6.99 -> 6.18, PostgreSQL 2.77 -> 1.57, SQLite 2.37 -> 1.51; now 1.1x to 1.6x faster than DBIx::Class.",
+   "kind" : "note",
+   "sentence" : "Aggregate rows a handle builds are blessed directly, and AggregateRow has its own field fast path, separate from Role::Row's.",
+   "time" : 1795946438
+}
