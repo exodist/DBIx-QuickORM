@@ -5,6 +5,7 @@
     - The DateTime type loads DateTime and its formatters on its first parse or format, so building an ORM with the default settings no longer loads them (about 60 ms).
     - New handle modifier bare: plain hashrefs that skip the row cache, the same as data_only plus no_cache.
     - New ORM primitive cas_update: a compare-and-swap update_row on a row or any hashref, a bare one included.
+    - Inside a transaction, a re-read that finds a just-inserted row changed keeps the row marked inserted, so after a rollback it is not in the database.
 
 0.000031  2026-11-28 00:11:54-08:00 America/Los_Angeles
     - Manual pages with a SQL schema highlight their Perl examples as Perl again on MetaCPAN.

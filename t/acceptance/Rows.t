@@ -167,6 +167,21 @@ do_for_all_dbs {
         is($row->field('name'), 'fresh', "and reads the database");
     };
 
+    subtest changed_read_in_txn => sub {
+        my ($wrote, $read);
+        my $err = dies {
+            $orm->txn(sub {
+                $wrote = $orm->insert(people => {id => 92, name => 'fay'});
+                $dbh->do("UPDATE people SET name = 'faye' WHERE id = 92");
+                $read = $orm->handle('people')->where({id => 92})->only;
+                die "roll back\n";
+            });
+        };
+        is($err, "roll back\n", "The transaction rolls back");
+        ok(!$read->is_in_db,  "A row read with a changed value of the inserted row is not in the database after the rollback");
+        ok(!$wrote->is_in_db, "nor is the inserted row");
+    };
+
     subtest delete => sub {
         my $row = $orm->insert(people => {id => 2, name => 'gone'});
         is($row->delete,         1,     "delete deletes the row");
