@@ -1,4 +1,6 @@
 {{$NEXT}}
+
+0.000032  2026-11-29 15:32:58-08:00 America/Los_Angeles
     - The main documentation says up front that the distribution is experimental until 1.x, and states the project's AI/LLM policy, with the full policy in AI_AND_LLM_POLICY.md.
     - The ORM's CRUD operations that return rows, and vivify, take row_class => $class_or_undef to pick the row class for one call. data => 1 wins over it.
     - Role::Source's results() takes the handle's row class as a row_class option (results($orm, \@raw, $ingest, %opts)) instead of a trailing list. Custom sources must update.
