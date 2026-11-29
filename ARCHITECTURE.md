@@ -521,14 +521,17 @@ Connection method turns any of them into the raw key-field hash: `Map`'s
 not a hash or array, no primary key, a single value for a compound key, an
 arrayref of the wrong length, or a missing or undef key value, while any other
 object is a value), then each value is deflated through its field's type, so a
-`DateTime` or a value marker works (`RULINGS.md`).
+`DateTime` or a value marker works (`RULINGS.md`). The one shortcut: `find`
+and `refresh_row` with no options and one defined plain value, on a table whose
+key is a single field with no type, use that value as the lookup key directly,
+since that is what this path would produce.
 
 The lookup table takes only that key-field hash (row data works). Converting
 key forms is the callers' job. It builds the key string the same way
-everywhere: an untyped key field contributes its value as it is, a typed one its type's
-`canonical_key_value` (section 7.1), so database text, an inflated value, and
-other forms of one value (a UUID in upper case or as bytes, a timestamp in any
-offset) file and find the same entry. The map records each table's key field
+everywhere: an untyped key field contributes its value as it is, a typed one
+its type's `canonical_key_value` (section 7.1), so database text, an inflated
+value, and other forms of one value (a UUID in upper case or as bytes, a
+timestamp in any offset) file and find the same entry. The map records each table's key field
 types once, as `pk_types`, so untyped keys pay nothing. It croaks on a table
 with no primary key, a missing or undef key field, and a reference in an
 untyped key field.

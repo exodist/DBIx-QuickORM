@@ -211,9 +211,11 @@ subtest find => sub {
 
     my $mock = mock 'DBIx::QuickORM::Map' => (around => [normalize_pk => sub { my $orig = shift; $main::NORMALIZED++; $orig->(@_) }]);
     local $main::NORMALIZED = 0;
+    $orm->find(users => {id => 1});
+    $orm->handle('users')->find({id => 1});
+    is($main::NORMALIZED, 2, "The key is normalized once per find");
     $orm->find(users => 1);
-    $orm->handle('users')->find(1);
-    is($main::NORMALIZED,                        2,                        "The key is normalized once per find");
+    is($main::NORMALIZED,                        2,                        "A plain value for a single untyped key needs no normalizing");
     is($orm->refresh_row(users => 1, data => 1), {id => 1, name => 'bob'}, "refresh_row takes a key in any form too");
 };
 

@@ -3,6 +3,8 @@ use Test2::V0;
 
 use DBI;
 use DBIx::QuickORM;
+use DBIx::QuickORM::Connection;
+use DBIx::QuickORM::Map;
 use DBIx::QuickORM::Source::Table;
 
 # Row classes are loaded at construction unless they already have a new().
@@ -149,6 +151,23 @@ subtest row_class_resolution => sub {
     $orm = orm(row_class => 'My::Default', row_classes => {trimmed => undef});
     is($orm->_row_class('trimmed'),  undef, "A table's undef means hashrefs");
     is($orm->_row('trimmed', undef), undef, "No row data, no row");
+};
+
+subtest key_field_not_in_map => sub {
+    my $dbh = DBI->connect('dbi:SQLite::memory:', '', '', {RaiseError => 1});
+    $dbh->do("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT)");
+    my $map  = DBIx::QuickORM::Map->new(tables => {t => {name => 't', pk => ['id'], fields => {name => {name => 'name', type => 'text'}}}});
+    my $conn = DBIx::QuickORM::Connection->new(dbh => $dbh, db_map => $map);
+    like(dies { $conn->refresh_row(t => 1) }, qr/^The table 't' has no field 'id'/, "A key field missing from a given map croaks for a plain key too");
+    is([sort keys %{$map->table('t')->{fields}}], ['name'], "and adds no field record for it");
+
+    for my $case ([absent => {}], [undef => {fields => undef}]) {
+        my ($name, $extra) = @$case;
+        my $bare = DBIx::QuickORM::Map->new(tables => {t => {name => 't', pk => ['id'], %$extra}});
+        my $c    = DBIx::QuickORM::Connection->new(dbh => $dbh, db_map => $bare);
+        like(dies { $c->refresh_row(t => 1) }, qr/^The table 't' has no field 'id'/, "A table record with its fields $name croaks for a plain key");
+        is($bare->table('t'), {name => 't', pk => ['id'], %$extra}, "and is left as it was");
+    }
 };
 
 done_testing;

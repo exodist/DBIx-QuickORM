@@ -27,6 +27,7 @@ sub build_schema {
     $dbh->do("CREATE TABLE plain (id INTEGER NOT NULL PRIMARY KEY, val VARCHAR(20))");
     $dbh->do("CREATE TABLE nopk (msg VARCHAR(20))");
     $dbh->do("CREATE TABLE bin (id INTEGER NOT NULL PRIMARY KEY, data $BLOB{$family})");
+    $dbh->do("CREATE TABLE uuids (id CHAR(36) NOT NULL PRIMARY KEY, val VARCHAR(20))");
 }
 
 {
@@ -276,6 +277,70 @@ do_for_all_dbs {
         is($orm->refresh_row('widgets', {id => 99999}, db => 0), undef, "db => 0 with nothing cached returns undef");
         like(dies { $orm->refresh_row('plain', {id => 20}, cache => 0, db => 0) }, qr/^refresh_row\(\) needs 'cache' or 'db' to be true/, "Both false croaks");
         like(dies { $orm->refresh_row('plain', {id => 20}, fields => ['nope']) }, qr/^The table 'plain' has no field 'nope'/, "Unknown fields croak");
+    };
+
+    subtest find_by_key => sub {
+        my $queries = 0;
+        my $count   = on_execute { $queries++ };
+        my $reads   = sub { my ($code) = @_; $queries = 0; my @out = $code->(); return ($queries, @out) };
+
+        $orm->clear_cache;
+        my ($n, $miss) = $reads->(sub { $orm->find(plain => 20) });
+        is($n,    1,                            "A plain key the cache lacks reads the row");
+        is($miss, {id => 20, val => 'changed'}, "and returns it");
+        ok($orm->is_canon(plain => $miss), "as the canon hash");
+
+        ($n, my $hit) = $reads->(sub { $orm->find(plain => 20) });
+        is($n, 0, "A plain key the cache holds reads nothing");
+        ref_is($hit,                                   $miss, "and returns the canon hash");
+        ref_is(scalar $orm->handle('plain')->find(20), $miss, "So does a handle's find");
+
+        ($n) = $reads->(sub { $orm->find(plain => 20, cache => 0) });
+        is($n, 1, "cache => 0 still reads");
+        is($orm->find(plain => 20, db => 0), $miss, "db => 0 takes the cache");
+        is($orm->find(plain => 99999),       undef, "A key with no row finds nothing");
+
+        my $part = $orm->refresh_row('widgets', {id => 100}, fields => ['name'], cache => 0);
+        ($n, my $full) = $reads->(sub { $orm->find(widgets => 100) });
+        is($n,    1,                                  "A cached row lacking a default field is read again");
+        is($full, {%all, id => 100, name => 'given'}, "with every default field");
+
+        my $gone = $orm->insert(plain => {id => 21, val => 'g'});
+        $orm->delete_row('plain', $gone);
+        ($n, my $none) = $reads->(sub { $orm->find(plain => 21) });
+        is([$n, $none], [1, undef], "A deleted row is looked for in the database, and is not there");
+
+        my $viv = $orm->vivify(plain => {id => 22, val => 'v'});    # held, so a cache entry for it would show
+        is($orm->find(plain => 22), undef, "A vivified row is not found before its insert");
+
+        my $txn = $orm->txn;
+        $orm->insert(plain => {id => 23, val => 't'});
+        my $new = $orm->find(plain => 23);
+        ($n, my $in) = $reads->(sub { $orm->find(plain => 23) });
+        is($n, 0, "Inside a transaction, a row it wrote and read comes from the cache");
+        ref_is($in, $new, "as its canon hash");
+        $txn->rollback;
+        ($n, my $after) = $reads->(sub { $orm->find(plain => 23) });
+        is([$n, $after], [1, undef], "After a rollback it is looked for in the database, and is not there");
+
+        $orm->insert(pairs => {a => 5, b => 'k', val => 'p'});
+        my $held = $orm->find(pairs => {a => 5, b => 'k'});    # read once (no RETURNING keeps only the key), and held
+        ($n, my $pair) = $reads->(sub { $orm->find(pairs => {a => 5, b => 'k'}) });
+        is($n, 0, "A compound key the cache holds reads nothing");
+        ref_is($pair, $held, "and returns the canon hash");
+        like(dies { $orm->find(pairs => 5) }, qr/has a compound primary key/, "A plain value for a compound key croaks");
+
+        my $typed = DBIx::QuickORM->new(dbh => $dbh, row_class => undef, types => {uuids => {id => 'UUID'}});
+        my $uuid  = '0D8F5A2E-3C1B-4B7A-9E2F-6A1D4C3B2A10';
+        $typed->insert(uuids => {id => lc($uuid), val => 'u'});
+        my $u     = $typed->find(uuids => lc($uuid));
+        my $hits  = 0;
+        my $check = on_execute { $hits++ };
+        ref_is($typed->find(uuids => $uuid), $u, "A typed key in another form finds the cached row");
+        is($hits, 0, "without reading");
+
+        like(dies { $orm->find(plain => [1, 2]) }, qr/primary key field\(s\)/, "A key of the wrong shape still croaks");
+        like(dies { $orm->find(plain => undef) },  qr/missing or undefined/,   "So does an undefined key");
     };
 
     subtest select => sub {

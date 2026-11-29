@@ -31,6 +31,7 @@ use Object::HashBase qw{
     +txn_count
     +busy
     +statements
+    +find_keys
     +defaults
 };
 
@@ -614,48 +615,114 @@ sub refresh_row {
     my $self = shift;
     my ($table, $data, %params) = @_;
 
-    $self->_check_params(refresh_row => \%REFRESH_ARGS, \%params);
-    my $t     = $self->_table($table);
-    my $pk    = $self->_pk_values($table, $data, $params{raw});
-    my $key   = $self->_plain($pk);
-    my $cache = $params{cache} // 1;
-    my $db    = $params{db}    // 1;
-    confess "refresh_row() needs 'cache' or 'db' to be true" unless $cache || $db;
-
-    my $fields = $params{fields};
-    confess "'fields' must be an arrayref of field names" if defined($fields) && ref($fields) ne 'ARRAY';
-    $self->_check_fields($table, @$fields)                if $fields;
-
-    # Without 'fields', the fields the given row data holds are read too, so a refresh keeps what the row read.
-    my $given = blessed($data) && $data->can('row_data') ? $data->row_data : ref($data) eq 'HASH' ? $data : undef;
-    my %seen;
-    my @select = $fields ? grep { !$seen{$_}++ } sort(@$fields, @{$t->{pk}}) : @{$self->_read_back_fields($table, sort grep { $t->{fields}->{$_} } keys %{$given // {}})};
-
+    my ($t, $pk, $given, @select);
+    my ($cache, $db) = (1, 1);
     my $lookup = $self->lookup;
+
+    # A plain value for a single untyped primary key, with no options: the lookup key is the value as given, so
+    # deflating the key, building the lookup key and building the SQL are skipped.
+    my $fast = !%params && defined($data) && !ref($data) ? $self->_find_key($table) : undef;
+    if ($fast) {
+        $t      = $fast->{table};
+        $pk     = {$fast->{field} => $data};
+        @select = @{$fast->{select}};
+    }
+    else {
+        $self->_check_params(refresh_row => \%REFRESH_ARGS, \%params);
+        $t     = $self->_table($table);
+        $pk    = $self->_pk_values($table, $data, $params{raw});
+        $cache = $params{cache} // 1;
+        $db    = $params{db}    // 1;
+        confess "refresh_row() needs 'cache' or 'db' to be true" unless $cache || $db;
+
+        my $fields = $params{fields};
+        confess "'fields' must be an arrayref of field names" if defined($fields) && ref($fields) ne 'ARRAY';
+        $self->_check_fields($table, @$fields)                if $fields;
+
+        # Without 'fields', the fields the given row data holds are read too, so a refresh keeps what the row read.
+        $given = blessed($data) && $data->can('row_data') ? $data->row_data : ref($data) eq 'HASH' ? $data : undef;
+        my %seen;
+        @select = $fields ? grep { !$seen{$_}++ } sort(@$fields, @{$t->{pk}}) : @{$self->_read_back_fields($table, sort grep { $t->{fields}->{$_} } keys %{$given // {}})};
+    }
+
     if ($cache) {
-        my $canon = $lookup->lookup($table, $key);
+        my $canon = $fast ? $lookup->_find($table, "$data") : $lookup->lookup($table, $self->_plain($pk));
         return $canon if $canon && (!$db || !grep { !exists $canon->{$_} } @select);
     }
     return undef unless $db;
 
-    my $dialect = $self->{+DIALECT};
-    my ($where_sql, $where_binds, $marked) = $self->_where_sql($pk);
-    my $sql = $self->_statement(
-        $marked ? undef : join("\0" => 'select', $table, @select, $where_sql),
-        sub {
-            'SELECT ' . join(', ' => map { $dialect->quote_identifier($_) } @select) . ' FROM ' . $dialect->quote_identifier($table) . " WHERE $where_sql";
-        }
-    );
+    my ($sql, $binds, $marked);
+    if ($fast) {
+        ($sql, $binds) = ($fast->{sql}, [[$fast->{field} => $data]]);
+    }
+    else {
+        my $where_sql;
+        ($where_sql, $binds, $marked) = $self->_where_sql($pk);
+        $sql = $self->_select_sql($table, \@select, $where_sql, $marked);
+    }
 
-    my $row = $self->_fetch($t->{fields}, $self->_run($t->{fields}, $sql, $where_binds, undef, !$marked))->[0];
+    my $row = $self->_fetch($t->{fields}, $self->_run($t->{fields}, $sql, $binds, undef, !$marked))->[0];
     if ($row) {
         my $canon = $lookup->ingest($table, $row);
         $lookup->carry_inserted($given, $canon) if $given;
         return $canon;
     }
 
-    $lookup->gone($table, $key, $given);
+    $lookup->gone($table, $self->_plain($pk), $given);
     return undef;
+}
+
+=pod
+
+=over 4
+
+=item $info = $conn->_find_key($table)
+
+For a table whose primary key is one field with no type, what C<refresh_row>
+needs to read a row by a plain key value: C<table> (the map's record),
+C<field>, C<select> (the default fields) and C<sql>. Kept per table, since the
+map does not change. Undef for any other table.
+
+=item $sql = $conn->_select_sql($table, \@fields, $where_sql, $marked)
+
+The C<SELECT> of those fields from the table with that C<WHERE> body, built
+once per shape unless C<$marked>.
+
+=back
+
+=cut
+
+sub _find_key {
+    my $self = shift;
+    my ($table) = @_;
+
+    return undef unless defined($table) && length($table);    # refresh_row's own checks report it
+
+    my $keys = $self->{+FIND_KEYS} //= {};
+    return $keys->{$table} if exists $keys->{$table};
+
+    my $t = $self->_map->table($table) or return undef;    # so does an unknown table
+
+    my $pk     = $t->{pk} // [];
+    my $fields = $t->{fields};
+    my $field  = @$pk == 1 && ref($fields) eq 'HASH' ? $fields->{$pk->[0]} : undef;
+    return $keys->{$table} = undef unless $field && !$t->{pk_types} && !$field->{orm_type};
+
+    my $select = $self->_default_fields($table);
+    my ($where_sql) = $self->_where_sql({$pk->[0] => ''});
+    return $keys->{$table} = {table => $t, field => $pk->[0], select => [@$select], sql => $self->_select_sql($table, $select, $where_sql)};
+}
+
+sub _select_sql {
+    my $self = shift;
+    my ($table, $fields, $where_sql, $marked) = @_;
+    my $dialect = $self->{+DIALECT};
+    return $self->_statement(
+        $marked ? undef : join("\0" => 'select', $table, @$fields, $where_sql),
+        sub {
+            'SELECT ' . join(', ' => map { $dialect->quote_identifier($_) } @$fields) . ' FROM ' . $dialect->quote_identifier($table) . " WHERE $where_sql";
+        }
+    );
 }
 
 =over 4
@@ -961,7 +1028,8 @@ sub rollback_txn {
 
 The values in a new hashref (under C<raw> with no marker, the one given),
 deflated as L<DBIx::QuickORM/"CRUD operations"> describes. The CRUD operations
-use it on every value they send. Row objects use it for the changes they send
+use it on every value they send, except the plain key of a C<refresh_row> with
+no options on a single untyped key field, which deflating would not change. Row objects use it for the changes they send
 raw.
 
 Value markers (L<DBIx::QuickORM::Value>) are handled even under C<raw>: a
@@ -1351,9 +1419,8 @@ sub _check_fields {
 
 The key-field hash from a primary key in any form C<normalize_pk> in
 L<DBIx::QuickORM::Map> takes, each value put through C<deflate> (with C<raw>
-when C<$raw> is true). Every key argument takes this path. A C<binary> marker
-is kept for binding. C<_plain> of the hash is the raw key the lookup table
-takes. Croaks as C<normalize_pk> does, and on an C<sql> marker.
+when C<$raw> is true). A C<binary> marker is kept for binding. C<_plain> of
+the hash is the raw key the lookup table takes. Croaks as C<normalize_pk> does, and on an C<sql> marker.
 
 =back
 

@@ -1146,7 +1146,13 @@ sub find {
     local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup && !$lookup->{caller};
     my ($table, $pk, @args) = @_;
     $pk = $pk->row_data if blessed($pk) && $pk->can('row_data');
-    return $self->_primitive(refresh_row => $table, $pk, @args);
+    return $self->_primitive(refresh_row => $table, $pk, @args) if ref($pk) || (@args && !(@args == 2 && $args[0] eq 'row_class'));
+
+    # A plain key and no options but row_class: what _primitive does, without its argument handling.
+    my @build = @args ? $self->_row_class_opt({@args}) : ();
+    my $out   = $self->connection->refresh_row($table, $pk);
+    return unless defined wantarray;
+    return $self->_row($table, $out, @build);
 }
 
 =head2 Finding or inserting

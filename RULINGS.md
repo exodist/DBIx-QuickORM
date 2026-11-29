@@ -1146,6 +1146,11 @@ and an unblessed reference that is not a hash or array; any other object
 (a `DateTime`, a value marker) is a value. The lookup table's `lookup`,
 `clear`, and `forget` take only the raw key-field hash and judge nothing.**
 
+*2026-11-28: `find` and `refresh_row` with no options and one defined plain
+value, on a table whose key is a single field with no type, skip that path and
+use the value as the lookup key directly. It is the key the path would produce,
+so the result is the same (a speedup, not a change of rule).*
+
 Callers had a scalar or a hashref depending on the method, and a compound key
 could only be given as a hash. One rule everywhere is easier to learn, and one
 normaliser keeps the croaks identical. The arrayref follows the declared key
