@@ -58,11 +58,51 @@ use Object::HashBase qw{
 
 DBIx::QuickORM - An ORM that quickly gives you what you need with minimal boilerplate, and easily extends to more complex use cases.
 
+=head1 EXPERIMENTAL STATUS
+
+This distribution is still considered experimental and may change
+significantly without warning.
+
+Once we release version 1.x, we will have a settled final shape and will be
+careful about breaking public APIs. Until then there is no guarantee of
+compatibility between releases.
+
 =head1 WHERE TO START
 
 New to the ORM? Read L<DBIx::QuickORM::Manual::Quickstart>: short examples of
 everything most applications need. See L<DBIx::QuickORM::Manual> for
 additional resources.
+
+=head1 AI/LLM POLICY AND INFORMATION
+
+This project does allow the use of AI/LLM in contributions. However, it is not a
+low-effort "slop" project. The project was originally entirely hand-coded
+without AI/LLM, and its intended audience is humans writing code, not bots. It
+has since been reworked several times and AI/LLM tools have been used to
+shuffle around and restructure much of the code. It was never unreviewed or
+low-effort.
+
+I cannot promise some hard to read AI documentation will not slip through, and
+I cannot promise the AI/LLM portions of the code are bug free. But I can say
+they have been held to the same standard as any human contribution, including
+my own. Humans can also write bugs and bad documentation. I do review what
+agents produce, and I have caught many cases of terrible documentation wording,
+terrible code, and bugs where the agent was a moron. I am sure plenty of others
+have slipped through despite my thorough review.
+
+If you want to avoid AI/LLM code completely, use another distribution. If you
+want to send me slop or unreviewed and terrible low-effort PRs then use
+another distribution. Responsible and vetted AI use is perfectly acceptable.
+
+Discussions, PRs and bug reports should remain civil, and must not become a
+place to debate if or when AI/LLM should be used. That said, we absolutely can
+call out low-effort slop, and reject it for that reason. But AI/LLM being
+involved is not in itself enough to reject submissions, so long as the quality
+is good, and the person submitting it understands it, reviews it, and stands by
+it.
+
+The full AI/LLM policy is covered in the AI_AND_LLM_POLICY.md file included with
+this distribution.
 
 =head1 DESCRIPTION
 
@@ -84,9 +124,6 @@ Larger applications can declare the ORM and its row classes in their own
 modules. See L<DBIx::QuickORM::ORM>.
 
 Supported databases: PostgreSQL, MySQL, MariaDB, SQLite, and DuckDB.
-
-This distribution is still considered experimental and may change
-significantly without warning.
 
 =head1 SYNOPSIS
 
