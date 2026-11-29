@@ -119,6 +119,136 @@ subtest ingest => sub {
     ref_is($lt->ingest(users => $val), $val, "A value differs from NULL");
 };
 
+subtest ingest_many => sub {
+    # The same reads through ingest one at a time and through ingest_many must leave the same entries and return
+    # the same choice for each row: the row read, or the entry it matched.
+    my @reads = (
+        [users => {id => 1,   name => 'a'}],              # new
+        [users => {id => 1,   name => 'a'}],              # same: keeps the entry
+        [users => {id => 1,   name => 'a', age => 3}],    # more fields, same values: merges
+        [users => {id => 1,   name => 'b', age => 3}],    # a differing value: replaces
+        [users => {id => 1,   name => 'b'}],              # fewer fields: replaces
+        [users => {id => 2,   name => undef}],            # NULL
+        [users => {id => 2,   name => undef}],            # NULL equals NULL
+        [users => {id => 2,   name => ''}],               # but not the empty string
+        [pairs => {a  => 'x', b    => 'y', v => 1}],      # compound key: through _key
+        [pairs => {a  => 'x', b    => 'y', v => 1}],
+    );
+
+    my $run = sub {
+        my ($many) = @_;
+        my $lt = lookup(retain => 1);
+        my (@got, @rows);
+        for my $read (@reads) {
+            my $row = {%{$read->[1]}};
+            push @rows => $row;    # held, so the entries outlive the loop
+            my $canon = $many ? $lt->ingest_many($read->[0], [$row])->[0] : $lt->ingest($read->[0], $row);
+            push @got => $canon == $row ? 'read' : 'entry';
+        }
+        my @status = map { my $st = $lt->canon_status($_->[0], $_->[1]); $st ? $st->{cause} : 'canon' } map { [$reads[$_]->[0], $rows[$_]] } 0 .. $#rows;
+        return ($lt, \@got, \@status);
+    };
+
+    my ($one,  $one_got,  $one_status)  = $run->(0);
+    my ($many, $many_got, $many_status) = $run->(1);
+    is($many_status, $one_status,                                                 "Each read's hash ends canon or replaced as with ingest");
+    is($many_got,    $one_got,                                                    "Each row is kept or matched as ingest decides");
+    is($many->stack, $one->stack,                                                 "and the entries end the same");
+    is($one_got,     [qw/read entry entry read read read entry read read entry/], "with the expected choices");
+
+    my $lt   = lookup(retain => 1);
+    my $rows = [{id => 5, name => 'a'}, {id => 5, name => 'a', age => 1}, {id => 6, name => 'c'}, {id => 5, name => 'z'}];
+    my $got  = $lt->ingest_many(users => $rows);
+    ref_is($got->[0], $rows->[0], "In one batch, the first read of a key becomes the entry");
+    ref_is($got->[1], $rows->[0], "a later read that agrees matches it");
+    is($rows->[0]->{age}, 1, "adding its new fields");
+    ref_is($got->[3],                       $rows->[3], "and a later read that differs replaces it");
+    ref_is($lt->lookup(users => {id => 5}), $rows->[3], "as the entry");
+    is($lt->ingest_many(users => []), [], "An empty batch gives an empty list");
+
+    my $weak = lookup();
+    my $kept = $weak->ingest_many(users => [{id => 9}]);
+    ok($weak->lookup(users => {id => 9}), "Outside a transaction the entry is held while a row holds it");
+    undef $kept;
+    is($weak->lookup(users => {id => 9}), undef, "and weakly, as ingest stores it");
+
+    my $txn  = lookup();
+    my $held = $txn->ingest(users => {id => 7, name => 'a'});
+    $txn->begin_root;
+    $txn->push_level;
+    my $in = $txn->ingest_many(users => [{id => 7, name => 'a'}, {id => 8, name => 'b'}]);
+    ref_is($in->[0],                        $held, "Inside a transaction a batch reuses the outside entry as ingest does");
+    ref_is($txn->stack->[-1]->{users}->{7}, $held, "in the top level");
+
+    my $bad = lookup();
+    like(dies { $bad->ingest_many(users => [{name => 'x'}]) }, qr/^The primary key field 'id' of the table 'users' is missing or undefined/, "A row without its key croaks as ingest does");
+    is($bad->stack, [{}], "leaving no trace in the levels");
+    my $rows_in = [undef];
+    ok(dies { $bad->ingest_many(users => $rows_in) }, "An undef row croaks");
+    is($rows_in,                             [undef], "and is left as given");
+    is(lookup()->ingest_many(nowhere => []), [],      "An empty batch of any table gives an empty list");
+
+    my $again = lookup();
+    my $first = $again->ingest_many(users => [{id => 4}])->[0];
+    undef $first;
+    my $second = {id => 4, name => 'back'};
+    ref_is($again->ingest_many(users => [$second])->[0], $second, "A collected weak entry is replaced by the next read of its key");
+
+    my $map   = DBIx::QuickORM::Map->new(tables => {tags => {pk => ['name'], pk_types => ['My::Key::Type'], fields => {name => {type => 'text'}}}});
+    my $typed = DBIx::QuickORM::LookupTable->new(db_map => $map, connection => bless({}, 'Some::Connection'), retain => 1);
+    my $tag   = $typed->ingest_many(tags => [{name => 'Perl'}])->[0];
+    is([keys %{$typed->stack->[0]->{tags}}], ['perl'], "A typed key goes through its type, as ingest does");
+    ref_is($typed->ingest_many(tags => [{name => 'Perl', n => 1}])->[0], $tag, "and a later read of it matches the entry");
+
+    {
+
+        package My::Loose::Lookup;
+        our @ISA = ('DBIx::QuickORM::LookupTable');
+        sub differ { lc($_[1] // '') eq lc($_[2] // '') ? 0 : 1 }
+    }
+    my $loose = My::Loose::Lookup->new(db_map => $MAP, retain => 1);
+    my $orig  = $loose->ingest(users => {id => 1, name => 'A'});
+    ref_is($loose->ingest_many(users => [{id => 1, name => 'a'}])->[0], $orig, "A subclass's differ is honored");
+
+    {
+
+        package My::Spy::Lookup;
+        our @ISA = ('DBIx::QuickORM::LookupTable');
+        our @SEEN;
+        sub _replace { push @SEEN => $_[4]; shift->SUPER::_replace(@_) }
+    }
+    my $spy  = My::Spy::Lookup->new(db_map => $MAP, retain => 1);
+    my $keep = $spy->ingest_many(users => [{id => 1, name => 'a'}, {id => 1, name => 'b'}, {id => 1}]);
+    is(\@My::Spy::Lookup::SEEN, [1, 1], "Each replacement in a batch goes through _replace");
+
+    {
+
+        package My::Clearing::Lookup;
+        our @ISA = ('DBIx::QuickORM::LookupTable');
+        sub _replace { my $self = shift; $self->clear; $self->SUPER::_replace(@_) }
+    }
+    my $clearing = My::Clearing::Lookup->new(db_map => $MAP, retain => 1);
+    $clearing->ingest_many(users => [{id => 1, v => 1}, {id => 1, v => 2}, {id => 2}]);
+    is([sort keys %{$clearing->stack->[0]->{users}}], [1, 2], "A replacement that clears the cache does not lose the rows after it");
+
+    {
+
+        package My::Opening::Lookup;
+        our @ISA = ('DBIx::QuickORM::LookupTable');
+
+        sub _replace {
+            my $self = shift;
+            unless ($self->in_txn) { $self->begin_root; $self->push_level }
+            $self->SUPER::_replace(@_);
+        }
+    }
+    my $opening = My::Opening::Lookup->new(db_map => $MAP, retain => 1);
+    $opening->ingest_many(users => [{id => 1, v => 1}, {id => 1, v => 2}, {id => 3}]);
+    ok(!$opening->stack->[0]->{users}->{3}, "A replacement that opens a transaction sends the rows after it into the transaction");
+
+    like(dies { lookup()->ingest_many(nopk => [{id => 1}]) }, qr/^The table 'nopk' has no primary key/, "and so does a table without one");
+};
+
 subtest writes => sub {
     my $lt  = lookup(retain => 1);
     my $old = $lt->store(users => {id => 1, name => 'a'});

@@ -180,7 +180,7 @@ sub results {
     my $rows  = $raw;
     if ($ingest && $pk && @$pk) {
         my $lookup = $orm->connection->lookup;
-        $rows = [map { $lookup->ingest($table, $_) } @$raw];
+        $rows = $lookup->ingest_many($table, $raw);
     }
 
     return ($rows, $orm->_row_builder($table, %opts));

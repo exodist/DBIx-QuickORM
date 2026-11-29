@@ -509,22 +509,97 @@ sub ingest {
     for my $field (keys %$data) {
         if (exists $canon->{$field}) {
             next unless $self->differ($canon->{$field}, $data->{$field});
-            $self->carry_inserted($canon, $data);    # the same row, so a mark that it was inserted carries over
-            return $self->_store($table, $data, $key, $canon);
+            return $self->_replace($table, $canon, $data, $key);    # the same row, so a mark that it was inserted carries over
         }
         push @new => $field;
     }
 
     # A read lacking fields the entry holds cannot vouch for them, so it replaces the entry. Rows holding the old
     # hash keep their fields, but are no longer canon. The same row, so a mark that it was inserted carries over.
-    if (grep { !exists $data->{$_} } keys %$canon) {
-        $self->carry_inserted($canon, $data);
-        return $self->_store($table, $data, $key, $canon);
-    }
+    return $self->_replace($table, $canon, $data, $key) if grep { !exists $data->{$_} } keys %$canon;
 
     $canon->{$_} = $data->{$_} for @new;
     $self->{+STACK}->[-1]->{$table}->{$key} = $canon if $reuse;
     return $canon;
+}
+
+=over 4
+
+=item \@row_data = $lookup->ingest_many($table, \@rows)
+
+C<ingest> for each row in order, returning the canon hashes. For a table keyed
+by one untyped field, outside a transaction, it reads the key and the table's
+entries directly and compares fields inline, which makes a fetch of many rows
+cheaper. Otherwise, or when a subclass overrides C<ingest> or C<differ>, it
+calls C<ingest> for each row.
+
+=back
+
+=cut
+
+sub ingest_many {
+    my $self = shift;
+    my ($table, $rows) = @_;
+
+    return []                                         unless @$rows;
+    return [map { $self->ingest($table, $_) } @$rows] unless @{$self->{+STACK}} == 1 && $self->can('ingest') == \&ingest && $self->can('differ') == \&differ;
+
+    # pk() croaks for a table not in the map.
+    my $map = $self->{+DB_MAP};
+    my $t   = $map->table($table) || $map->pk($table);
+    my $pk  = $t->{pk};
+    return [map { $self->ingest($table, $_) } @$rows] unless $pk && @$pk == 1 && !$t->{pk_types};
+
+    my $field  = $pk->[0];
+    my $retain = $self->{+RETAIN};
+
+    my @out;
+    ROW: for my $row (@$rows) {
+        # A copy of the element, not of the hash: reading the key of an undef row would otherwise autovivify a
+        # hash into the caller's array. A replacement may open a transaction (a hook), so each row checks.
+        my $data = $row;
+        if (@{$self->{+STACK}} > 1) {
+            push @out => $self->ingest($table, $data);
+            next ROW;
+        }
+
+        my $v = $data->{$field} // confess "The primary key field '$field' of the table '$table' is missing or undefined";
+        confess "The primary key field '$field' of the table '$table' has no type, so its value cannot be a reference" if ref $v;
+        my $key = "$v";
+        # Looked up for each row, since a replacement may clear the cache.
+        my $entries = $self->{+STACK}->[0]->{$table} //= {};
+        my $canon   = $entries->{$key};
+
+        unless ($canon) {
+            $entries->{$key} = $data;
+            weaken($entries->{$key}) unless $retain;
+            push @out => $data;
+            next ROW;
+        }
+
+        # As ingest, with differ inlined: NULL equals only NULL, otherwise compare as strings.
+        my @new;
+        for my $f (keys %$data) {
+            if (exists $canon->{$f}) {
+                my ($x, $y) = ($canon->{$f}, $data->{$f});
+                next if defined($x) ? (defined($y) && $x eq $y) : !defined($y);
+                push @out => $self->_replace($table, $canon, $data, $key);
+                next ROW;
+            }
+            push @new => $f;
+        }
+
+        for my $f (keys %$canon) {
+            next if exists $data->{$f};
+            push @out => $self->_replace($table, $canon, $data, $key);
+            next ROW;
+        }
+
+        $canon->{$_} = $data->{$_} for @new;
+        push @out => $canon;
+    }
+
+    return \@out;
 }
 
 =over 4
@@ -916,6 +991,28 @@ sub _key {
 
     return "$vals[0]" if @vals == 1;
     return join '' => map { length($_) . ':' . $_ } @vals;
+}
+
+=over 4
+
+=item $row_data = $lookup->_replace($table, \%old, \%row_data, $key)
+
+Makes the hash the entry for C<$key> in place of C<%old>, the entry an ingest
+replaces, and returns it. A mark that C<%old> was inserted in an open
+transaction carries over to the new hash, as for a re-read of the same row.
+Every ingest that replaces an entry goes through here. Writes (C<store>,
+C<_update_entry>) go to C<_store> directly, and a transaction's commit moves
+entries between levels on its own.
+
+=back
+
+=cut
+
+sub _replace {
+    my $self = shift;
+    my ($table, $old, $data, $key) = @_;
+    $self->carry_inserted($old, $data);
+    return $self->_store($table, $data, $key, $old);
 }
 
 =over 4

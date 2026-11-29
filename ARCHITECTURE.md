@@ -524,8 +524,8 @@ object is a value), then each value is deflated through its field's type, so a
 `DateTime` or a value marker works (`RULINGS.md`).
 
 The lookup table takes only that key-field hash (row data works). Converting
-key forms is the callers' job. It builds the key string in one place: an
-untyped key field contributes its value as it is, a typed one its type's
+key forms is the callers' job. It builds the key string the same way
+everywhere: an untyped key field contributes its value as it is, a typed one its type's
 `canonical_key_value` (section 7.1), so database text, an inflated value, and
 other forms of one value (a UUID in upper case or as bytes, a timestamp in any
 offset) file and find the same entry. The map records each table's key field
@@ -893,7 +893,8 @@ off (`pg_server_prepare => 0`).
 
 One query method, `$conn->select($source, $sql, \@binds, %opts)`, runs SQL
 built elsewhere (the Handle) and returns the fetched rows, and the source's
-`results` ingests them. `$conn->bulk_write($source, $sql, \@binds, %opts)`
+`results` ingests them, a table's rows as one batch (`ingest_many`, which reads
+a single untyped key and the entries directly outside a transaction). `$conn->bulk_write($source, $sql, \@binds, %opts)`
 runs a Handle's bulk `UPDATE` or `DELETE`. `mark_deleted => 1` (and, without
 `RETURNING` on `DELETE`, `keys => [$select_sql, \@binds]`) serves
 `delete(mark_deleted => 1)` (section 10.2).
