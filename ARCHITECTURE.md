@@ -1364,7 +1364,10 @@ $orm->handle('orders')
   resolved for the source (section 11.1, without the handle level) is
   defined, and hashrefs when it is undef. A handle `row_class` replaces
   either, as for query rows. An aggregate row holds the ORM, the source, the
-  column records, and the row data. `field(s)`, `raw_field(s)`, and
+  column records, and the row data. A handle blesses the rows it builds
+  directly while AggregateRow's `new`, `init`, and HashBase init hooks are as
+  shipped, otherwise it calls `new`. `field` reads a column straight from its record and the row data
+  while the class keeps AggregateRow's read methods. `field(s)`, `raw_field(s)`, and
   `inflated_field(s)` read as for other rows, inflating through each column's
   record, through the row role's inflation cache and its immutable, inflate,
   or clone rule. No primary key: `update`, `delete`, `refresh`, and `is_canon` croak,

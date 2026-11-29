@@ -1402,8 +1402,12 @@ sub _results {
     return sub { ($_[0], undef) }
         unless defined $orm->_row_class($source->table);
 
+    # Blessed directly while new, init, and the init hooks are as AggregateRow ships them: init only checks arguments known good here.
     my $columns = $self->_columns;
-    return sub { ($_[0], sub { DBIx::QuickORM::AggregateRow->new(orm => $orm, source => $source, columns => $columns, row_data => $_[0]) }) };
+    my $class   = 'DBIx::QuickORM::AggregateRow';
+    return sub { ($_[0], sub { $class->new(orm => $orm, source => $source, columns => $columns, row_data => $_[0]) }) }
+        unless $class->_bless_ok;
+    return sub { ($_[0], sub { bless({orm => $orm, source => $source, columns => $columns, row_data => $_[0]}, $class) }) };
 }
 
 =pod
