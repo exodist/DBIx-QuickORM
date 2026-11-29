@@ -429,8 +429,14 @@ nothing useful. Neither sends C<RETURNING> or stores anything.
 An empty C<\@rows> sends nothing and returns an empty arrayref, or 0 with
 C<count>.
 
-The field list is checked once per call. Each value is deflated as
-C<deflate> would, through C<_deflate_value>.
+The field list and the keys to generate are decided once per call. Each
+value is deflated as C<deflate> would (C<_insert_many_chunks>, or
+C<_insert_many_hashes> for a column with a format hint). Plain rows go out in
+statements of as many rows as the bind limit allows, through C<_run_plain>.
+When a value is a marker or a column has bind attributes (a binary field),
+every row is batched by its actual binds through C<_batches>, and each
+statement goes through C<_run_plain> when it holds neither a C<sql()> marker
+nor a value needing bind attributes, else through C<_run>.
 
 =back
 
@@ -456,38 +462,62 @@ sub insert_many {
         confess "insert_many() into '$table' needs the same fields in every row, but row $i differs from the first" unless keys(%$v) == @names && !grep { !exists $v->{$_} } @names;
     }
 
-    # The fields are checked once, and each value deflated as deflate() would, with its field record at hand.
     $self->_check_fields($table, @names);
-    my ($fields, $raw) = ($t->{fields}, $params{raw});
-    @values = map {
-        my $v         = $_;
-        my $generated = $self->_generate_keys($t, $v);
-        my %out       = map { ($_ => $self->_deflate_value($table, $_, $fields->{$_}, $v->{$_}, $raw)) } @names;
-        $out{$_} = $self->_deflate_value($table, $_, $fields->{$_}, $generated->{$_}) for keys %$generated;
-        \%out;
-    } @values;
-    @names = sort keys %{$values[0]};
-
+    my $fields  = $t->{fields};
     my $dialect = $self->{+DIALECT};
+
+    # The keys to generate and the column list are decided once, since every row has the first row's fields. A
+    # format hint's result is used as it comes, so formatted columns keep the per-row deflate exactly as it was.
+    my @gen  = $self->_key_generators($t, $values[0]);
+    my @cols = sort(@names, @gen);
+    my $per  = int($dialect->bind_limit / @cols) || 1;
+    my ($chunks, $hashes, $marked);
+    if (grep { $fields->{$_}->{format} } @cols) {
+        $hashes = $self->_insert_many_hashes($table, $t, \@values, \@names, \@gen, $params{raw});
+        @cols   = sort keys %{$hashes->[0]};
+    }
+    else { ($chunks, $marked) = $self->_insert_many_chunks($table, $t, \@values, \@names, \@gen, \@cols, $per, $params{raw}) }
+
+    # A marker or a column with bind attributes (a binary field) batches every row by its actual binds, through
+    # _batches as before. Each statement then goes through _run_plain when it holds only plain values.
+    my $binary = grep { defined $dialect->bind_attrs($fields->{$_}) } @cols;
+    $hashes //= $self->_insert_many_rows($chunks, \@cols) if $marked || $binary;
+
     my $pk      = $t->{pk}   && @{$t->{pk}} ? $t->{pk} : undef;
     my $sql_ret = $returning && $dialect->supports_returning_insert;
+    my @keys;
     if ($returning && !$sql_ret) {
         confess "insert_many() into '$table' cannot return rows: the table has no primary key and the database cannot return them; pass count => 1 for how many went in" unless $pk;
-        my @short = grep {
-            my $v = $_;
-            grep { !defined($v->{$_}) || $self->_is_sql($v->{$_}) } @$pk
-        } @values;
-        confess "insert_many() into '$table' cannot return rows unless every row carries its whole primary key, since the database cannot return the keys it generates; pass count => 1 for how many went in" if @short;
+        @keys = map {
+            my $row = $_;
+            +{map { ($_ => $row->{$_}) } @$pk}
+        } @{$hashes // $self->_insert_many_rows($chunks, \@cols)};
+        confess "insert_many() into '$table' cannot return rows unless every row carries its whole primary key, since the database cannot return the keys it generates; pass count => 1 for how many went in"
+            if grep {
+            my $key = $_;
+            grep { !defined($_) || $self->_is_sql($_) } values %$key
+            } @keys;
     }
 
-    my $into    = 'INSERT INTO ' . $dialect->quote_identifier($table) . ' (' . join(', ' => map { $dialect->quote_identifier($_) } @names) . ') VALUES ';
-    my @batches = $self->_batches(\@values, \@names);
-    my $send    = sub {
+    my $into    = 'INSERT INTO ' . $dialect->quote_identifier($table) . ' (' . join(', ' => map { $dialect->quote_identifier($_) } @cols) . ') VALUES ';
+    my $ret     = $sql_ret ? $self->_returning_sql($self->_read_back_fields($table, @cols)) : '';
+    my $place   = '(' . join(', ' => ('?') x @cols) . ')';
+    my @batches = $hashes
+        ? map {
+        my ($places, $binds, $marked) = @$_;
+        # A marker may leave a placeholder for _run's binding to treat as NULL, or need a bind attribute, so only
+        # statements without one go through _run_plain.
+        my $plain = !$binary && !$marked;
+        [$plain, $into . join(', ' => @$places) . $ret, $plain ? [map { $_->[1] } @$binds] : $binds]
+        } $self->_batches($hashes, \@cols)
+        : map { [1, $into . join(', ' => ($place) x (@$_ / @cols)) . $ret, $_] } @$chunks;
+
+    my $send = sub {
         my ($count, @got) = (0);
         for my $batch (@batches) {
-            my ($places, $binds) = @$batch;
-            my $sth = $self->_run($t->{fields}, $into . join(', ' => @$places) . ($sql_ret ? $self->_returning_sql($self->_read_back_fields($table, @names)) : ''), $binds);
-            if ($sql_ret) { push @got => @{$self->_fetch($t->{fields}, $sth)} }
+            my ($plain, $sql, $binds) = @$batch;
+            my $sth = $plain ? $self->_run_plain($sql, $binds) : $self->_run($fields, $sql, $binds);
+            if ($sql_ret) { push @got => @{$self->_fetch($fields, $sth)} }
             else          { $count += $sth->rows }
         }
         return $sql_ret ? \@got : $count;
@@ -498,15 +528,125 @@ sub insert_many {
     return $out unless $returning;
 
     # Without RETURNING each row is its primary key, taken from the given values.
-    my @got = $sql_ret ? @$out : map {
-        my $v = $_;
-        $self->_plain({map { ($_ => $v->{$_}) } @$pk})
-    } @values;
+    my @got = $sql_ret ? @$out : map { $self->_plain($_) } @keys;
 
     my $lookup = $self->lookup;
     @got = map { $lookup->store($table, $_) } @got if $pk;
     $lookup->mark_inserted(@got);
     return \@got;
+}
+
+=pod
+
+=over 4
+
+=item (\@chunks, $marked) = $conn->_insert_many_chunks($table, \%table, \@values, \@names, \@generate, \@columns, $per, $raw)
+
+The rows' deflated values, packed in column order into flat arrays of up to
+C<$per> rows each, one per statement. Each row's keys in C<@generate> are made
+first, in primary key order. Then its given fields deflate in name order, then
+its generated keys (without C<raw>). A plain value of an untyped column (with
+C<$raw>, any plain value, and undef always) is used as is, and every other
+value goes through C<_deflate_value>. C<$marked> is true when a deflated value
+is a marker.
+
+=item \@rows = $conn->_insert_many_hashes($table, \%table, \@values, \@names, \@generate, $raw)
+
+The rows deflated one hash at a time, each value through C<_deflate_value> in
+list context, for calls with a column that has a format hint, whose result is
+used as it comes. Each row's keys in C<@generate> are made first and deflated
+after its given fields.
+
+=item \@rows = $conn->_insert_many_rows(\@chunks, \@columns)
+
+The chunks' rows as hashes, for C<_batches> and for keys read back without
+C<RETURNING>.
+
+=back
+
+=cut
+
+sub _insert_many_chunks {
+    my $self = shift;
+    my ($table, $t, $values, $names, $gen, $cols, $per, $raw) = @_;
+
+    my $fields    = $t->{fields};
+    my $width     = @$cols;
+    my %slot      = map { ($cols->[$_] => $_) } 0 .. $#$cols;
+    my @given     = map { [$_, $fields->{$_}, $fields->{$_}->{orm_type} ? 1 : 0, $slot{$_}] } @$names;
+    my @generated = map { [$_, $fields->{$_}, $slot{$_}] } @$gen;
+
+    my ($marked, $in, @chunks) = (0, $per);
+    for (@$values) {    # $_ is this call's copy of the row while user code runs, as it was under the old map
+        my $v = $_;
+        push @chunks => [] and $in = 0 if $in == $per;
+        my $buf = $chunks[-1];
+        my $at  = @$buf;
+        my @made;
+        for my $name (@$gen) { push @made => scalar $fields->{$name}->{orm_type}->generate_key_value($fields->{$name}, $self) }
+        $#$buf = $at + $width - 1;
+
+        # While a type deflates, $_ is the field's name, as it was under the old map over the names.
+        for my $p (@given) {
+            my ($name, $field, $typed, $slot) = @$p;
+            my $value = $v->{$name};
+            if (ref($value) || (defined($value) && !$raw && $typed)) {
+                local $_ = $name;
+                $value  = $self->_deflate_value($table, $name, $field, $value, $raw);
+                $marked = 1 if ref($value) && $self->_is_marker($value);
+            }
+            $buf->[$at + $slot] = $value;
+        }
+
+        # Generated keys deflate in the order of a hash built as _generate_keys builds one, as they always did.
+        my @order = 0 .. $#generated;
+        if (@order > 1) {
+            my %made;
+            $made{$gen->[$_]} = $_ for @order;
+            @order = map { $made{$_} } keys %made;
+        }
+        for my $i (@order) {
+            my ($name, $field, $slot) = @{$generated[$i]};
+            local $_ = $name;
+            my $value = $self->_deflate_value($table, $name, $field, $made[$i]);
+            $marked = 1 if ref($value) && $self->_is_marker($value);
+            $buf->[$at + $slot] = $value;
+        }
+        $in++;
+    }
+
+    return (\@chunks, $marked);
+}
+
+sub _insert_many_hashes {
+    my $self = shift;
+    my ($table, $t, $values, $names, $gen, $raw) = @_;
+
+    my $fields = $t->{fields};
+    return [
+        map {
+            my $v = $_;
+            my %generated;
+            for my $name (@$gen) { $generated{$name} = $fields->{$name}->{orm_type}->generate_key_value($fields->{$name}, $self) }
+            my %out = map { ($_ => $self->_deflate_value($table, $_, $fields->{$_}, $v->{$_}, $raw)) } @$names;
+            $out{$_} = $self->_deflate_value($table, $_, $fields->{$_}, $generated{$_}) for keys %generated;
+            \%out;
+        } @$values
+    ];
+}
+
+sub _insert_many_rows {
+    my $self = shift;
+    my ($chunks, $cols) = @_;
+
+    my @rows;
+    for my $chunk (@$chunks) {
+        for (my $at = 0; $at < @$chunk; $at += @$cols) {
+            push @rows => {map { ($cols->[$_] => $chunk->[$at + $_]) } 0 .. $#$cols};
+        }
+    }
+
+    return \@rows;
 }
 
 =over 4
@@ -1197,6 +1337,12 @@ key (C<supports_returning_insert>). Fields without a type, or whose
 type cannot generate, are left out. The values are inflated. The caller
 deflates them, even for C<raw> inserts.
 
+=item @names = $conn->_key_generators(\%table, \%values)
+
+The primary key fields C<_generate_keys> would fill for C<%values>, decided
+from the field records and the dialect alone. Rows with the same fields get
+the same answer, so C<insert_many> asks once.
+
 =back
 
 =cut
@@ -1205,7 +1351,17 @@ sub _generate_keys {
     my $self = shift;
     my ($t, $values) = @_;
 
+    my $fields = $t->{fields};
     my %generated;
+    for my $name ($self->_key_generators($t, $values)) { $generated{$name} = $fields->{$name}->{orm_type}->generate_key_value($fields->{$name}, $self) }
+    return \%generated;
+}
+
+sub _key_generators {
+    my $self = shift;
+    my ($t, $values) = @_;
+
+    my @names;
     for my $name (@{$t->{pk} // []}) {
         next if exists $values->{$name};
         my $field = $t->{fields}->{$name};
@@ -1214,10 +1370,10 @@ sub _generate_keys {
 
         my $mode = $field->{generate} // 'prefer_db';
         next if $mode eq 'none' || ($mode eq 'prefer_db' && $field->{db_fills} && $self->{+DIALECT}->supports_returning_insert);
-        $generated{$name} = $type->generate_key_value($field, $self);
+        push @names => $name;
     }
 
-    return \%generated;
+    return @names;
 }
 
 =pod
@@ -1362,9 +1518,10 @@ sub _value_sql {
 
 =item @batches = $conn->_batches(\@values, \@names)
 
-The rows of a multi-row insert, as C<[\@places, \@binds]> pairs: each place is
-one row's C<(...)>, and each pair holds as many rows as fit in the dialect's
-C<bind_limit>, at least one.
+The rows of a multi-row insert, as C<[\@places, \@binds, $marked]>: each
+place is one row's C<(...)>, each batch holds as many rows as fit in the
+dialect's C<bind_limit>, at least one, and C<$marked> is true when one of its
+rows held a marker.
 
 =back
 
@@ -1376,12 +1533,13 @@ sub _batches {
 
     my $limit   = $self->{+DIALECT}->bind_limit;
     my $plain   = '(' . join(', ' => ('?') x @$names) . ')';
-    my @batches = ([[], []]);
+    my @batches = ([[], [], 0]);
     for my $row (@$values) {
         my ($places, $binds, $marked) = $self->_value_sql($row, @$names);
-        push @batches             => [[], []] if @{$batches[-1]->[0]} && @{$batches[-1]->[1]} + @$binds > $limit;
+        push @batches             => [[], [], 0] if @{$batches[-1]->[0]} && @{$batches[-1]->[1]} + @$binds > $limit;
         push @{$batches[-1]->[0]} => $marked ? '(' . join(', ' => @$places) . ')' : $plain;
         push @{$batches[-1]->[1]} => @$binds;
+        $batches[-1]->[2] ||= $marked ? 1 : 0;
     }
 
     return @batches;
@@ -1784,9 +1942,9 @@ Prepares and executes the SQL, the one place the CRUD operations bind values.
 With C<$cached> the statement comes from C<prepare_cached>, for the
 single-row CRUD operations' fixed SQL only.
 
-Every statement the Connection sends comes through here, so here it croaks
-while an async query is pending (see C<select>), and while the innermost
-transaction is marked failed, unless the statement rolls it back. Each bind is
+Every statement the Connection sends comes through here or C<_run_plain>,
+so both croak while an async query is pending (see C<select>), and while the
+innermost transaction is marked failed, unless the statement rolls it back. Each bind is
 C<[$name, $value]>. The field record C<$fields{$name}> (none for an undef
 name) decides the bind attributes, except that a C<binary> marker is bound as
 binary. The SQL and every value not going to a binary field pass through the
@@ -1800,12 +1958,7 @@ sub _run {
     my $self = shift;
     my ($fields, $sql, $binds, $attrs, $cached) = @_;
 
-    $self->_check_idle;
-    if (my $txn = $self->{+TXNS}->[-1]) {
-        # RELEASE SAVEPOINT reaches a failed level only after ROLLBACK TO it: commit_txn rolls a failed level back first.
-        confess "A statement in the transaction opened at " . $txn->opened_at . " failed, so the transaction can only be rolled back; to recover from a failure and go on, run the work that may fail in a nested transaction.\nThe failure: " . $txn->failed . "\n"
-            if defined($txn->failed) && $sql !~ m/^(?:ROLLBACK|RELEASE SAVEPOINT)\b/;
-    }
+    $self->_run_guard($sql);
     my $dialect = $self->{+DIALECT};
 
     my (@values, @attrs, @text, %attrs_of);
@@ -1830,6 +1983,49 @@ sub _run {
     $sth->execute;
 
     return $sth;
+}
+
+=pod
+
+=over 4
+
+=item $sth = $conn->_run_plain($sql, \@values)
+
+C<_run> for values that need no bind attributes: no markers and no field
+whose C<bind_attrs> is defined. It runs the same checks, passes the SQL and
+every value through C<text_to_db>, and executes with the values in order.
+C<insert_many> uses it for batches of plain values.
+
+=item $conn->_run_guard($sql)
+
+The checks C<_run> and C<_run_plain> make before sending C<$sql>.
+
+=back
+
+=cut
+
+sub _run_plain {
+    my $self = shift;
+    my ($sql, $values) = @_;
+
+    $self->_run_guard($sql);
+    $self->{+DIALECT}->text_to_db($sql, @$values);
+    my $sth = $self->{+DBH}->prepare($sql);
+    $sth->execute(@$values);
+
+    return $sth;
+}
+
+sub _run_guard {
+    my $self = shift;
+    my ($sql) = @_;
+
+    $self->_check_idle;
+    my $txn = $self->{+TXNS}->[-1] or return;
+
+    # RELEASE SAVEPOINT reaches a failed level only after ROLLBACK TO it: commit_txn rolls a failed level back first.
+    confess "A statement in the transaction opened at " . $txn->opened_at . " failed, so the transaction can only be rolled back; to recover from a failure and go on, run the work that may fail in a nested transaction.\nThe failure: " . $txn->failed . "\n"
+        if defined($txn->failed) && $sql !~ m/^(?:ROLLBACK|RELEASE SAVEPOINT)\b/;
 }
 
 =pod
