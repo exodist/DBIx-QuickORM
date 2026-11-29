@@ -544,6 +544,11 @@ sub clear_cache {
 
     $orm->insert(users => {name => 'Cy'});    # void: nothing read back
 
+    # compare-and-swap on any hashref, a bare one included: undef if the name
+    # changed since it was read
+    my ($cy)    = $orm->handle('users')->where({name => 'Cy'})->bare->all;
+    my $renamed = $orm->cas_update(users => $cy, {name => 'Cyrus'});
+
     # an arrayref of rows, or with count => 1, how many went in
     my $rows = $orm->insert_many(users => [{name => 'Di'}, {name => 'Ed'}]);
     my $n    = $orm->insert_many(
@@ -558,6 +563,7 @@ sub clear_cache {
         {email => 'ben@example.com'},
         cas => ['email'],
     );
+
 
     my $again = $orm->refresh_row(users => {id => $ben->{id}});    # a row object, from the cache
     my $gone  = $orm->delete_row(users => $fresh);                 # 1
@@ -863,6 +869,67 @@ Compare-and-swap on every field present in both the row data and the changes.
 =cut
 
 sub update_row { my $self = shift; $self->_primitive(update_row => @_) }
+
+=pod
+
+=over 4
+
+=item \%data = $orm->cas_update($table, \%data, \%changes)
+
+=item $row = $orm->cas_update($table, $row, \%changes, cas => \@fields)
+
+C<update_row> as a compare-and-swap: writes the changes only while the
+database still holds the row data's values for the changed fields (or the
+C<cas> fields), and returns undef otherwise, changing nothing.
+
+The row data need not be canonical, so it takes any hashref holding the
+primary key and the compared fields, a C<bare> one included, and returns the
+new row data, or a row of C<row_class> when that option is given. Given a row
+object it returns that object, holding the new data (L</"CRUD operations">). A
+row's own C<cas_update> calls this.
+
+The row data's values, its primary key included, are used as the database
+returned them, as a fetch gives them, not deflated as C<update_row> deflates
+them. A hand-built hashref must hold stored values, or wrap an inflated one in
+C<inflated()> (L<DBIx::QuickORM::Value>). The changes are deflated as for
+C<update_row>, unless C<raw> is true.
+
+It croaks on any option but C<cas>, C<raw>, and C<row_class>, on an empty
+C<cas> list (an unconditional write), on row data not in the database
+(vivified, or deleted), and when the row data lacks a field it compares.
+
+Inside a transaction, the returned row data keeps the row's
+inserted-in-this-transaction mark when the given hashref or the row's cached
+copy carries it. When neither does (say a hashref fetched again with C<bare>
+after C<clear_cache>), it cannot. If a rollback then undoes the insert, it may
+still report being in the database. Find the row again before relying on it.
+
+=back
+
+=cut
+
+my %CAS_UPDATE_ARGS = map { $_ => 1 } qw/cas raw row_class/;
+
+sub cas_update {
+    my $self = shift;
+    my ($table, $row, $changes, @args) = @_;
+    croak "cas_update() needs a hashref of changes" unless ref($changes) eq 'HASH';
+    croak "Odd number of options to cas_update()" if @args % 2;
+    my %params  = @args;
+    my @unknown = sort grep { !$CAS_UPDATE_ARGS{$_} } keys %params;
+    croak "Unknown argument(s) to cas_update(): " . join(', ' => @unknown)                    if @unknown;
+    croak "cas_update() needs a field to compare (an empty list would write unconditionally)" if ref($params{cas}) eq 'ARRAY' && !@{$params{cas}};
+
+    my $data = blessed($row) && $row->can('row_data') ? $row->row_data : $row;
+    croak "Cannot cas_update a row that is not in the database; insert it first" if ref($data) eq 'HASH' && DBIx::QuickORM::LookupTable->row_state($data);
+
+    # The row data is compared as fetched, so only the changes are deflated.
+    $changes = $self->connection->deflate($table, $changes) unless delete $params{raw};
+
+    my $cas  = $params{cas} // [keys %$changes];
+    my @back = blessed($row) || exists $params{row_class} ? () : (data => 1);
+    return $self->_primitive(update_row => $table, $row, $changes, %params, @back, cas => $cas, enforce_canon => 0, raw => 1);
+}
 
 =pod
 

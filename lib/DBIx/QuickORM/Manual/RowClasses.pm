@@ -208,7 +208,9 @@ read-only: a missing key is a field not fetched, undef is NULL, nothing
 inflates it, and nothing fetches for it. Write with C<update_row> and keep
 what it returns. The hashref you passed is stale after that
 (L<DBIx::QuickORM::Manual::Caching>). The ORM's CRUD operations take a hashref
-wherever a row is expected.
+wherever a row is expected. If a rollback undoes the insert, find the row
+again before relying on a hashref returned by C<cas_update>
+(L<DBIx::QuickORM/"CRUD operations">).
 
 C<data_only> is short for C<row_class(undef)>. Table rows still go through the
 row cache. C<bare> is C<data_only> plus C<no_cache>: hashrefs the row cache

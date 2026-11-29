@@ -127,6 +127,11 @@ do_for_pg {
 
         $orm->insert(users => {name => 'Cy'});    # void: nothing read back
 
+        # compare-and-swap on any hashref, a bare one included: undef if the name
+        # changed since it was read
+        my ($cy)    = $orm->handle('users')->where({name => 'Cy'})->bare->all;
+        my $renamed = $orm->cas_update(users => $cy, {name => 'Cyrus'});
+
         # an arrayref of rows, or with count => 1, how many went in
         my $rows = $orm->insert_many(users => [{name => 'Di'}, {name => 'Ed'}]);
         my $n    = $orm->insert_many(
@@ -160,7 +165,9 @@ do_for_pg {
         is($gone,                                               1, "delete_row returns the count");
         is($ann->field('email'), 'ann@example.com', "the row method updates");
         ok($ann->was_deleted, "and deletes");
-        is($orm->handle('users')->where({name => 'Cy'})->count, 1, "a void insert still inserts");
+        is($cy->{name},      'Cy',    "a void insert still inserts");
+        is(ref($renamed),    'HASH',  "cas_update gives row data back for a hashref");
+        is($renamed->{name}, 'Cyrus', "with the change");
     }
 
     # CRUD operations: value markers

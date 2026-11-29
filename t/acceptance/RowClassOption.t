@@ -34,7 +34,9 @@ do_for_all_dbs {
         isa_ok($orm->update_row(items => {id => 2}, {name => 'bb'}, %rc, enforce_canon => 0), ['My::OptRow'], "update_row");
         isa_ok($orm->find_or_insert(items => {id => 5, name => 'e'}, %rc),                    ['My::OptRow'], "find_or_insert");
         isa_ok($orm->vivify(items => {id => 6, name => 'f'}, %rc),                            ['My::OptRow'], "vivify");
-        isa_ok($orm->insert_fk(items => {id => 2}, parts => {id => 1, label => 'x'}, %rc),    ['My::OptRow'], "insert_fk");
+        isa_ok($orm->cas_update(items => {id => 2, name => 'bb'}, {name => 'b2'}, %rc),       ['My::OptRow'], "cas_update on a hashref builds the class given");
+        is(ref($orm->cas_update(items => {id => 2, name => 'b2'}, {name => 'b3'})), 'HASH', "and without row_class returns the row data, as before");
+        isa_ok($orm->insert_fk(items => {id => 2}, parts => {id => 1, label => 'x'}, %rc), ['My::OptRow'], "insert_fk");
         is([map { ref } @{$orm->insert_many_fk(items => {id => 2}, parts => {id => 2, label => 'y'}, {id => 3, label => 'z'}, %rc)}], ['My::OptRow', 'My::OptRow'], "insert_many_fk");
     };
 
@@ -71,8 +73,10 @@ do_for_all_dbs {
 
         like(dies { $orm->insert(items => {id => 90}, 'row_class') }, qr/^Odd number of options to insert\(\)/, "A dangling option croaks");
         is($orm->find(items => 90, row_class => undef), undef, "before anything is written");
-        like(dies { $orm->find_or_insert(items => {id => 90}, 'row_class') }, qr/^Odd number of options to find_or_insert\(\)/, "find_or_insert too");
-        like(dies { $orm->vivify(items => {}, 'row_class') },                 qr/^Odd number of options to vivify\(\)/,         "and vivify");
+        like(dies { $orm->find_or_insert(items => {id => 90}, 'row_class') },                    qr/^Odd number of options to find_or_insert\(\)/, "find_or_insert too");
+        like(dies { $orm->vivify(items => {}, 'row_class') },                                    qr/^Odd number of options to vivify\(\)/,         "and vivify");
+        like(dies { $orm->cas_update(items => {id => 1, name => 'aa'}, {name => 'zz'}, 'cas') }, qr/^Odd number of options to cas_update\(\)/,     "cas_update too");
+        like(dies { $orm->find(items => 1)->cas_update({name => 'zz'}, 'cas') },                 qr/^Odd number of options to cas_update\(\)/,     "and a row's cas_update");
 
         my $row = $orm->find(items => 1);
         like(dies { $row->update({name => 'zz'}, row_class => undef) }, qr/^update\(\) always returns the row itself, so it takes no row_class/, "A row's update croaks on row_class");

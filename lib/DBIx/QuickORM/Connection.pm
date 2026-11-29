@@ -512,9 +512,13 @@ sub update_row {
         $new = $self->_plain({map { $_ => exists($changes->{$_}) ? $changes->{$_} : $pk->{$_} } keys %$pk});
     }
 
+    # A mark that the row was inserted in an open transaction carries over from the row data given, and from the
+    # canonical copy when the row data is another hash (a bare one, say).
     my $lookup = $self->lookup;
+    my $canon  = $lookup->lookup($table, $self->_plain($pk));
     $lookup->forget($table, $self->_plain($pk));
     $lookup->carry_inserted($data, $new);
+    $lookup->carry_inserted($canon, $new) if $canon && $canon != $data;
     return $lookup->store($table, $new);
 }
 

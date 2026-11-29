@@ -31,6 +31,16 @@ sub build_schema {
 
 {
 
+    # Deflation prefixes 'x', so a deflated value never equals the stored one under any collation.
+    package My::Test::PrefixText;
+    use parent 'DBIx::QuickORM::Type::JSON';
+    sub inflate     { $_[1] }
+    sub deflate     { "x$_[1]" }
+    sub is_inflated { defined $_[1] }
+}
+
+{
+
     package My::ReadOnlyRow;
     sub row_data { $_[0]->{data} }
 }
@@ -163,6 +173,56 @@ do_for_all_dbs {
         is($orm->update_row('widgets', {%$hit}, {note => 'n5'}, auto_cas => 1, enforce_canon => 0), undef, "and misses on a stale value");
 
         like(dies { $orm->update_row('widgets', {id => $w->{id}}, {note => 1}, cas => ['note'], enforce_canon => 0) }, qr/^The 'cas' field 'note' is not in the row data/, "A cas field missing from the row data croaks");
+    };
+
+    subtest cas_update => sub {
+        my $w = $orm->refresh_row('widgets', $orm->insert(widgets => {name => 'casu', note => 'c1'}), cache => 0);
+
+        my $stale = {%$w};    # a plain copy: never canonical
+        ok($orm->cas_update(widgets => $stale, {note => 'c2'}), "cas_update writes from a plain hashref that is not canonical");
+        is($dbh->selectrow_array('SELECT note FROM widgets WHERE id = ?', undef, $w->{id}), 'c2', "and the change is made");
+        is($orm->cas_update(widgets => $stale, {note => 'c3'}), undef, "It returns undef once the compared field changed");
+        is($dbh->selectrow_array('SELECT note FROM widgets WHERE id = ?', undef, $w->{id}), 'c2', "leaving the row alone");
+
+        # Without RETURNING for UPDATE the written row data holds only its key, so read it again.
+        my $new = $orm->refresh_row('widgets', $w, cache => 0);
+        ok($orm->cas_update(widgets => $new, {qty => 8}, cas => ['note']), "cas names the fields to compare");
+        is($orm->cas_update(widgets => {id => $w->{id}, note => 'nope'}, {qty => 9}, cas => ['note']), undef, "and misses on another value");
+
+        my ($bare) = $orm->handle('widgets')->where({id => $w->{id}})->bare->all;
+        my $back = $orm->cas_update(widgets => $bare, {note => 'c4'});
+        is(ref($back), 'HASH', "a bare hashref works, and gives back row data");
+        is($dbh->selectrow_array('SELECT note FROM widgets WHERE id = ?', undef, $w->{id}), 'c4', "with the change made");
+
+        like(dies { $orm->cas_update(widgets => $bare, {note => 1}, cas => []) },     qr/^cas_update\(\) needs a field to compare/,           "An empty cas list croaks");
+        like(dies { $orm->cas_update(widgets => $bare, {note => 1}, data => 1) }, qr/^Unknown argument\(s\) to cas_update\(\): data/, "Unknown options croak");
+        like(dies { $orm->cas_update(widgets => $bare, 'x') },                       qr/^cas_update\(\) needs a hashref of changes/,        "The changes must be a hashref");
+        like(dies { $orm->cas_update(widgets => {id => $w->{id}}, {note => 1}) },    qr/^The 'cas' field 'note' is not in the row data/,     "A compared field missing from the row data croaks");
+
+        my $viv = $orm->vivify(widgets => {name => 'viv', note => 'c4'});
+        like(dies { $orm->cas_update(widgets => $viv, {note => 1}) }, qr/^Cannot cas_update a row that is not in the database/, "Vivified row data croaks, as a row's cas_update does");
+
+        # The row data is compared as fetched: a type that changes values on deflation must not hide a conflict.
+        my $prefixed = DBIx::QuickORM->new(dbh => $dbh, row_class => undef, types => {widgets => {note => '+My::Test::PrefixText'}});
+        $dbh->do("INSERT INTO widgets (name, note) VALUES ('prefixed', 'v1')");
+        my ($snap) = $prefixed->handle('widgets')->where({name => 'prefixed'})->bare->all;
+        $dbh->do("UPDATE widgets SET note = 'xv1' WHERE name = 'prefixed'");
+        is($prefixed->cas_update(widgets => $snap, {qty => 1}, cas => ['note']), undef, "A stale snapshot misses although its value deflates to the new one");
+        ok($prefixed->cas_update(widgets => $snap, {note => 'm'}, cas => ['qty']), "The changes are deflated");
+        is($dbh->selectrow_array("SELECT note FROM widgets WHERE name = 'prefixed'"), 'xm', "through the field's type");
+
+        # With the default row class a hashref still gives row data back, and a mark that the row was inserted in an
+        # open transaction carries over through a bare hashref.
+        my $rows = DBIx::QuickORM->new(dbh => $dbh);
+        my $replacement;
+        $rows->txn(sub {
+            my $in = $rows->insert(widgets => {name => 'txn_cas', note => 'a'});
+            my ($bare_in) = $rows->handle('widgets')->where({id => $in->field('id')})->bare->all;
+            is(ref($rows->cas_update(widgets => $bare_in, {note => 'b'})), 'HASH', "A hashref gives row data back with the default row class");
+            $replacement = $rows->find(widgets => $in->field('id'));
+            $_[0]->rollback;
+        });
+        ok(!$replacement->is_in_db, "and after a rollback the row written through a bare hashref is not in the database");
     };
 
     subtest pk_change => sub {

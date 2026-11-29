@@ -319,22 +319,25 @@ option but C<cas>, on an empty C<cas> list (an unconditional write), when the
 row is not in the database, when it has no usable primary key, or when it does
 not hold a field it compares.
 
+It calls the ORM's C<cas_update> (L<DBIx::QuickORM/"CRUD operations">), which
+does the same for row data, a C<bare> hashref included.
+
 =back
 
 =cut
 
 sub cas_update {
     my $self = shift;
-    my ($changes, %params) = @_;
+    my ($changes, @args) = @_;
     croak "cas_update() needs a hashref of changes" unless ref($changes) eq 'HASH';
+    croak "Odd number of options to cas_update()" if @args % 2;
+    my %params = @args;
     croak "cas_update() takes only the 'cas' option" if grep { $_ ne 'cas' } keys %params;
 
     $self->_require_in_db('cas_update');
     my $table = $self->_require_pk('cas_update');
     my $orm   = $self->orm;
-    croak "cas_update() needs a field to compare (an empty list would write unconditionally)" if ref($params{cas}) eq 'ARRAY' && !@{$params{cas}};
-    my $cas = $params{cas} // [keys %$changes];
-    return $orm->update_row($table, $self, $orm->connection->deflate($table, $changes), cas => $cas, enforce_canon => 0, raw => 1);
+    return $orm->cas_update($table, $self, $changes, %params);
 }
 
 =pod

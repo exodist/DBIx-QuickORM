@@ -48,6 +48,27 @@ value (`clear_cache`, `clear_cache($table)`, `clear_cache($table => $pk)`).
 Revisit if: building the options hash shows up as a measured cost on a hot
 path.
 
+## 2026-11-28 — cas_update on a hashref may lose the inserted mark
+
+**Ruling: `$orm->cas_update` on a plain or `bare` hashref carries the row's
+inserted-in-this-transaction mark from the given hashref or the row's cached
+copy. When neither carries it (say a hashref fetched again with `bare` after
+`clear_cache`), the returned row data cannot, and if a rollback undoes the
+insert it may still report being in the database. This narrow case is
+documented, and callers find the row again before relying on it.**
+
+Rejected: tracking inserted keys per transaction level so the mark survives
+without a cached copy. It needed key-change tracking and invalidation on
+deletes, bulk writes, and foreign-key cascades, still had seven edge cases
+after nine review rounds, and could wrongly report a surviving row as gone
+(a key changed by a trigger, or keys equal under a collation). Also rejected:
+continuing to chase those cases. The owner chose the simpler code with one
+clearly stated limit.
+
+Revisit if: the missing inserted mark bites real code that writes hashrefs inside
+transactions after clearing the cache.
+
+
 ## 2026-11-28 — data_only keeps the row cache, bare skips it
 
 **Ruling: `data_only` does not imply `no_cache`. Its table rows are still

@@ -1383,7 +1383,10 @@ my $ns = $row->insert_many_fk($other_table, %opts, @fields);
   write: `update_row` with `cas` on the changed fields (or the given ones) and
   `enforce_canon => 0`. On a match the row takes the new data, on a conflict
   it returns undef and the row is unchanged. It never refreshes
-  (`RULINGS.md`).
+  (`RULINGS.md`). It calls the ORM's `cas_update`, which does the same for any
+  row data, a `bare` hashref included: the row data's values (its primary key
+  too) are used as stored, as fetched, and only the changes are deflated, so a
+  hand-built hashref wraps an inflated value in `inflated()`.
 - `update` and `refresh` call the ORM's `update_row` (with `raw => 1`,
   deflating through the field's type first) and `refresh_row` with the row
   itself, which hand it the new row data (section 8).
