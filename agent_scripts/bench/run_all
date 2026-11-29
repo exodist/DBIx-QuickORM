@@ -1,0 +1,24 @@
+#!/bin/sh
+# Agent Note: dev-only. Runs bench.pl on every database, one at a time, for PASSES passes, into a results directory.
+# Usage: agent_scripts/bench/run_all OUTDIR [ITERS] [PASSES]
+set -e
+out=${1:?usage: run_all OUTDIR [ITERS] [PASSES]}
+iters=${2:-9}
+passes=${3:-2}
+here=$(dirname "$0")
+DBS=${DBS:-$(perl -I"$here" -MBenchLib=db_names -e 'print join " ", db_names')}    # override with DBS="pg sqlite"
+mkdir -p "$out"
+{
+    echo "started: $(date -Iseconds)"
+    echo "host: $(cat /proc/sys/kernel/hostname), $(nproc) cpus, $(sed -n 's/^model name\s*: //p' /proc/cpuinfo | head -1)"
+    echo "perl: $(perl -e 'print $^V')"
+    perl -e 'for (qw/DBI DBD::SQLite DBD::Pg DBD::MariaDB DBIx::Class SQL::Abstract/) { my $v = eval "require $_; \$${_}::VERSION"; print "$_ $v\n" }'
+    echo "git: $(git rev-parse --short HEAD)"
+} > "$out/env.txt"
+for pass in $(seq 1 "$passes"); do
+    for db in $DBS; do
+        echo "pass $pass $db $(date -Iseconds) load $(cut -d' ' -f1-3 /proc/loadavg)" >> "$out/progress.txt"
+        perl -Ilib "$here/bench.pl" --db "$db" --iters "$iters" --pass "$pass" > "$out/pass$pass-$db.jsonl" 2> "$out/pass$pass-$db.err"
+    done
+done
+echo "finished: $(date -Iseconds)" >> "$out/env.txt"

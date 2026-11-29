@@ -23,6 +23,7 @@ my @COVERED = qw{
     DBIx::QuickORM::Manual::Types
     DBIx::QuickORM::Manual::Dialects
     DBIx::QuickORM::Manual::DBIC
+    DBIx::QuickORM::Manual::Optimizations
     DBIx::QuickORM
     DBIx::QuickORM::Handle
     DBIx::QuickORM::Row

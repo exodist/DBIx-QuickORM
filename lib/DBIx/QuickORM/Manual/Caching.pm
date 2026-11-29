@@ -317,6 +317,11 @@ was read, use C<cas_update> with C<< cas => [...] >> naming the fields it
 depends on. A transaction alone does not stop another writer at the default
 isolation level (L<DBIx::QuickORM::Manual::Transactions/ISOLATION>).
 
+=item *
+
+Reading many rows you do not write: skip the row cache with C<no_cache> or
+C<bare> (L<DBIx::QuickORM::Manual::Optimizations/READING MANY ROWS>).
+
 =back
 
 =cut

@@ -373,6 +373,8 @@ Without omitted fields it takes two reads of one row with different
 C<fields>. See L<DBIx::QuickORM::Manual::Caching/"FIELDS LEFT OUT OF A SELECT">. A row's
 C<canon_status> says why it is not canonical, and with C<< debug => 1 >> which
 call made it so (L<DBIx::QuickORM::Manual::Caching/"WHY A ROW IS NOT CANONICAL">).
+What leaving fields out saves and costs:
+L<DBIx::QuickORM::Manual::Optimizations/"LEAVING FIELDS OUT">.
 
 =head1 ASYNC, ASIDE, AND FORKED QUERIES
 

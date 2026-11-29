@@ -477,6 +477,8 @@ For every query of a table, C<< row_classes => {posts => undef} >> when
 constructing the ORM. For every table, C<< row_class => undef >>
 (L<DBIx::QuickORM::Manual::RowClasses/HASHREFS>).
 
+L<DBIx::QuickORM::Manual::Optimizations> times both ORMs at these tasks.
+
 =head1 RELATIONSHIPS
 
 DBIx::Class:
