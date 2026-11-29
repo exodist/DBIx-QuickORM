@@ -80,6 +80,33 @@ sub cancel_async        { $_[1]->pg_cancel }
 
 =over 4
 
+=item $key = $dialect->scan_cache_key($dbh, $namespace)
+
+The base key, plus what else decides what the scan sees: the host (or socket
+directory), port, database, and user the handle resolved to, whatever the DSN
+or the libpq environment said, the server address over TCP (C<PGHOSTADDR> can
+pick another server under the same host name), the session's current user,
+its search path, and C<quote_all_identifiers> (both decide how C<format_type>
+names a type). It is undef, so nothing is cached, for a session that already
+has temporary tables, which can shadow names on its search path.
+
+=back
+
+=cut
+
+sub scan_cache_key {
+    my $self = shift;
+    my ($dbh, $namespace) = @_;
+    my @resolved = map { $dbh->{$_} } qw/pg_host pg_port pg_db pg_user/;
+    my ($temp, @session) = $dbh->selectrow_array(q{SELECT pg_my_temp_schema(), inet_server_addr(), current_user, current_setting('search_path'), current_setting('quote_all_identifiers')});
+    return undef if $temp;    # its temporary tables can shadow names on the search path for this session only
+    return join "\0" => map { $_ // '' } $self->SUPER::scan_cache_key($dbh, $namespace), @resolved, @session;
+}
+
+=pod
+
+=over 4
+
 =item $attrs = $dialect->binary_bind_attrs
 
 C<< {pg_type => PG_BYTEA} >>.

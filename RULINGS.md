@@ -18,6 +18,244 @@ See `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-11-29 — An argument with three states is a named parameter
+
+**Ruling: when a sub must tell "not given" from "given as undef" from "given
+a value", that argument is a named parameter (a hash key), never an optional
+positional. `exists` says whether it was given and `defined` says whether it
+is undef. Do not pass a list of zero or one items (`@class`), wrap one in an
+arrayref (`[$self->_class]`), or count `@_` to find it. This covers private
+subs too. Add the key to the sub's named options when it has them, or add
+named options after its ordered arguments. Flag a conversion that is hard.**
+
+The row class override needs all three states: the table's class, undef for
+row data, or a class. Passed as `@class`, it spread through `Handle::_class`,
+`_row`, `_row_builder`, `_primitive`, `_find`, `_find_or_insert`, and
+`Role::Source::results`, and every reader had to know the trick. A hash key
+says the same thing plainly. This extends "Required arguments are positional,
+optional ones are named" (2026-11-21) beyond the public API.
+
+The owner also made `row_class` a public option of the CRUD operations that
+return rows, rather than keeping it private ("C"), and changed
+`Role::Source::results` to take it as an option although it had shipped. The
+dist is experimental, so the docs describe only the new form and `Changes`
+records the change. With `data => 1` too, `data` wins.
+
+Not covered: an accessor where no argument reads and one argument writes, and
+forms that differ by argument count where undef is an error rather than a
+value (`clear_cache`, `clear_cache($table)`, `clear_cache($table => $pk)`).
+
+Revisit if: building the options hash shows up as a measured cost on a hot
+path.
+
+## 2026-11-28 — cas_update on a hashref may lose the inserted mark
+
+**Ruling: `$orm->cas_update` on a plain or `bare` hashref carries the row's
+inserted-in-this-transaction mark from the given hashref or the row's cached
+copy. When neither carries it (say a hashref fetched again with `bare` after
+`clear_cache`), the returned row data cannot, and if a rollback undoes the
+insert it may still report being in the database. This narrow case is
+documented, and callers find the row again before relying on it.**
+
+Rejected: tracking inserted keys per transaction level so the mark survives
+without a cached copy. It needed key-change tracking and invalidation on
+deletes, bulk writes, and foreign-key cascades, still had seven edge cases
+after nine review rounds, and could wrongly report a surviving row as gone
+(a key changed by a trigger, or keys equal under a collation). Also rejected:
+continuing to chase those cases. The owner chose the simpler code with one
+clearly stated limit.
+
+Revisit if: the missing inserted mark bites real code that writes hashrefs inside
+transactions after clearing the cache.
+
+## 2026-11-28 — A database is scanned once per process unless rescan is given
+
+**Ruling: the first scan of a database in a process is kept, and every later
+`new` without a `db_map` starts from a copy of it. `rescan => 1` scans again.
+The cache is keyed by which database the connection reaches and what the
+session sees of it (server, database, user, namespace, search path or active
+roles, or the database file), holds the raw scan before any argument is
+applied, and never covers an in-memory SQLite or DuckDB database.**
+
+The owner asked for "a dbmap cache that is automatically kept and used,
+unless `rescan => 1` is given to the qorm constructor, so that scan only
+happens the first time in a process, or when requested (because someone knows
+the db changed)". Building an ORM inside a running process rescanned the
+database each time, about 6 ms on PostgreSQL, where DBIx::Class only clones a
+schema it already compiled.
+
+Of the options (on by default with `rescan`, on by default with a cheap
+staleness check where a database offers one, or opt-in), the owner chose on
+by default: "if someone is writing a migration or changing tables while the
+process is running they can restart their process or add the rescan flag. A
+long running server is likely to be bounced or told to reload during an
+update or migration that changes tables, and in a migration script you can
+write the rescan in as needed. The most common case will be long running
+processes that need to reconnect due to expired connections or similar, and
+if that happens at the start of a web request the extra scan time is cost we
+do not want to pay when we are not expecting a change."
+
+Revisit if: stale maps after a schema change in a running process become a
+common report.
+
+---
+
+## 2026-11-28 — Who made row data stop being canonical, canon_status
+
+**Ruling: with `debug => 1` given to `new` (off by default), the public APIs
+that may write or replace canonical row data record their caller in a slot on
+the lookup table, set as
+`local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup &&
+!$lookup->{caller}`, so the outermost such call is the one kept, as a frame
+of package, file, line, and the call. When a hash stops being canonical, the lookup table notes the cause
+and that caller on the old hash. `$orm->canon_status($table, $row_or_data)` is
+a primitive reporting it, and `$row->canon_status` delegates to it. The
+non-canonical croak names the cause, and "Last replaced by SUB call in FILE at
+line LINE" when the caller is known. Without `debug` nothing is recorded:
+`canon_status` still gives the cause it can work out (a hash another one has
+replaced is `replaced`, with no `by`), and the croak says to construct the ORM
+with `debug => 1` to record the call.**
+
+The owner's design: "any public API that may result in row data being written
+sets it to their caller, then it clears when they go away, nested calls do not
+change it cause the outermost 'might change it' call is the one we care about"
+(likened to `Test2::API::Context`). "It is not worth it to walk the call stack
+from the point where the hash is replaced, and if something fails to write the
+tag then the error message can just omit the 'Last refreshed by SUBNAME call in
+FILE at line LINE' part of the error message." On the helper: "Can we do A and
+B, with A delegating to B treating the functionality as another primitive?"
+(A the row method, B the ORM method).
+
+Notes are written only when a hash stops being canonical, never on an ordinary
+ingest: a fieldhash write measured 0.84 µs, about 27% of a cached fetch of
+many rows. Clearing a whole table or the whole cache records its caller once
+instead of walking the entries, reported as the last clear rather than as the
+cause. A rollback records nothing, and a field fetched through `field()`
+records no caller, since its frame is the row role's own wrapper: the
+complexity auditor flagged a per-entry rollback pass and a file-based frame
+search as more machinery than the diagnostic is worth, and both were dropped.
+
+Recording moved behind `debug` after measuring its cost on writes. The owner,
+on the fixes for it: "I want 1, 2, 3, and 4, off by default opt-in with
+'debug => 1' and docs explaining the slowdown it causes and a realistic
+determination of how much that slowdown will matter in the real world." Every
+single-row update paid for the slot, a second slot set by the ORM method the
+row method calls, and a note, about 3 µs of the 9 µs an update had slowed on
+SQLite. The three no-cost fixes stay on for everyone: an update works out its
+read-back list and its row cache keys once, and a row's write sets the slot
+once. Without `debug`, a copy that was never canonical and a hash another one
+replaced cannot be told apart, so both report `replaced`.
+
+The frame is a slice of `caller(0)`, not the whole list or `[caller]`: on the
+owner's question whether to "fetch the larger caller, but only record the
+items it returns that we care about", slicing measured 0.187 µs against 0.215
+for the 11-element `[caller(0)]` (trimming afterwards with `splice` was
+slower, 0.248), and keeps the method name `[caller]` would drop.
+
+Revisit if: a common decanonization path keeps reporting `not_cached` or no
+caller with `debug` on, so the message does not help in practice, or the cost
+of `debug` grows enough that turning it on to chase a stale row changes the
+behavior being chased.
+
+## 2026-11-28 — auto_omit replaces leaving JSON out by default
+
+**Ruling: nothing is left out of default selects unless asked. `auto_omit =>
+{types => [...], db_types => [...]}` (in `new`, or `auto_omit types => [...],
+db_types => [...]` in an `orm` block) leaves out fields whose `orm_type` is or
+inherits from a named ORM type, or whose base `type` is a named database
+type. Primary, unique, and foreign key fields stay, a table without a primary
+key keeps every field, and a table named in `omit` or `default_fields` keeps
+what those say (a bare `omit;` in a table class selects every field). Types
+declare nothing about being left out.**
+
+This replaced a branch that left JSON out by default through a type method.
+The owner: "I think that we are solving the problem wrong with our omit json
+by default branch work. Lets undo it ... We should instead add an auto_omit
+new() and dsl option that allows us to specify by ORM Type, or database type
+that we automatically omit fields of that type, none by default, allowsing
+someone to opt in to things like omitting json." And: "auto_omit by orm and
+db type is probably less surprising and better than making types declare they
+omit or not." The abandoned branch is kept as `refs/backup/json-omit-final`.
+
+Rulings made on that branch that still hold, since they decide what a fetch
+holds and apply to `omit` and `default_fields` too:
+
+- **A write returns the fields it set.** Where the database has `RETURNING`,
+  `insert`, `insert_many`, and `update_row` read back the default fields plus
+  every written field, as the database stored them. Keeping the sent Perl
+  value instead was rejected: the database can normalize it (MySQL reformats
+  JSON). It covers every written field, so there is one rule.
+- **An update also reads back the fields the row held, and so does a
+  `refresh` without `fields`.** Copying the held values from the old row data
+  instead was rejected: a trigger or generated column could change them.
+- **A `cas` on a field the row has not read still croaks**, saying to read it
+  first or select it with `fields`. Fetching it just before comparing was
+  rejected, since it would compare against a value the row never saw. So was
+  quietly dropping it from the comparison.
+- **A given `db_map` keeps the default fields it carries**, including ones an
+  earlier `auto_omit` set, even when the new ORM's arguments differ. `omit` or
+  `default_fields` changes them. The owner: "fixing it would be
+  overengineering for an uncommon use case. We can do A later if people end
+  up needing it." Option A was marking automatic default fields in the map
+  and working them out again.
+
+Revisit if: users want a type to be left out wherever it is used, or the
+per-row fetch on read surprises them in loops.
+
+## 2026-11-28 — A read lacking fields the canon hash holds replaces it
+
+**Ruling: when a read returns a row whose canon hash holds a field the read
+lacks, the read's data replaces the canon hash, even when every field both
+hold agrees. Row objects holding the old hash keep their fields, but are no
+longer canon, so a write through one croaks until it is refreshed (or written
+with `cas_update`). A read holding every field the canon hash holds still
+adds its new fields in place when nothing changed. The croak says the row
+data is no longer canonical, most likely because the row was fetched again
+elsewhere, and how to go on.**
+
+Before, an unchanged read merged into the canon hash and left the fields it
+did not select in place, unverified: a value changed by another process in a
+field the read skipped stayed marked canon. Alternatives rejected: dropping
+the unverified fields from the canon hash in place ("not A"), reading back
+the fields cached copies hold on every select ("Not C"), and keeping the
+merge. The owner: "if we fetch a new copy of a row data, and it is missing
+fields the canonical copy already has, we do not merge, we replace the
+caninical copy. That way rows that already expect to have those fields still
+have the old hash that does have the fields, they are just not canonical and
+need to cas or refresh to fetch all the fields they need." Shown that a
+listing after an insert can then refuse a write through the inserted row, the
+owner kept it: "I suspect it will be very rare, documenting and giving it a
+good error message (no longer canonical, use refresh, the row data was
+fetched in code somewhere else leaving it stale here) should be sufficient."
+
+Follow-up, the same day: the review of master showed the croak in common
+sequences once `auto_omit` is on (insert a row with its JSON, list the table,
+then update the row, or read the JSON, list, then update). The owner kept the
+rule and had the Quickstart and Caching pages say so plainly, with the fixes
+(refresh, `cas_update`, or a listing whose `fields` names every field the row
+holds), instead of calling it rare. Rejected: writes reading back only the default fields (it removes
+only the first sequence and gives up reading back what was just written), and
+dropping omitted fields from the canonical copy in place (ruled out before).
+
+Revisit if: the croak keeps biting code that does not omit fields.
+
+
+## 2026-11-28 — data_only keeps the row cache, bare skips it
+
+**Ruling: `data_only` does not imply `no_cache`. Its table rows are still
+ingested, and each hashref is the lookup table's own copy. The handle
+modifier `bare` is `data_only` plus `no_cache`, for hashrefs the cache never
+sees.**
+
+A benchmark showed `data_only` reads slower than `no_cache` row objects (2.6
+against 1.5 µs a row on 1000 rows), since ingest is most of the cost. The
+owner kept `data_only` as it is ("Data_only does NOT imply no_cache, keep it
+that way, but document it more clearly") and asked for a modifier doing both,
+choosing the name `bare` over `plain`, `detached`, and `raw_rows`.
+
+Revisit if: callers keep reaching for `data_only` as the fast path and the
+documentation does not steer them to `bare`.
+
 ## 2026-11-27 — via: follow a key the map does not know
 
 **Ruling: everywhere `link` is taken, `via => {our_field => their_field}`
@@ -940,6 +1178,11 @@ and an unblessed reference that is not a hash or array; any other object
 (a `DateTime`, a value marker) is a value. The lookup table's `lookup`,
 `clear`, and `forget` take only the raw key-field hash and judge nothing.**
 
+*2026-11-28: `find` and `refresh_row` with no options and one defined plain
+value, on a table whose key is a single field with no type, skip that path and
+use the value as the lookup key directly. It is the key the path would produce,
+so the result is the same (a speedup, not a change of rule).*
+
 Callers had a scalar or a hashref depending on the method, and a compound key
 could only be given as a hash. One rule everywhere is easier to learn, and one
 normaliser keeps the croaks identical. The arrayref follows the declared key
@@ -1063,6 +1306,13 @@ keeps cached values for fields whose raw value is unchanged. The default form
 and the cache policy change by overriding `field`/`fields` and the two private
 methods `_inflation_cache` and `_inflated_value`; no options.**
 
+*2026-11-28: `field` reads a field the row holds straight from its row data
+(through `_inflated_value` when typed) for a class that keeps the role's
+`inflated_field` and `_inflated_value`, checked once per class as
+`fast_bless` is. The value is the same. Owner accepted that a method replaced
+at run time after a class's first read is not seen. `fields` still
+delegates.*
+
 A shared cached value was mutable: changing a JSON structure or calling
 `->add` on a DateTime read from a row changed what every later read returned,
 without touching the database. Copy-on-change DateTimes keep the cheap shared
@@ -1071,6 +1321,29 @@ stops an unrelated update from discarding every inflated value.
 
 Revisit if: deep-copying JSON on every read proves too costly, or a common
 custom type cannot meet the immutable-or-clone contract.
+
+## 2026-11-28 — A type may copy by inflating again, and JSON does
+
+**Ruling: a type declares `inflate_on_each_read` (role default false) when
+inflating the raw value again is cheaper than copying an inflated one. With
+`inflated_is_immutable_for_cache` false and it true, a row inflates the raw
+value for every read and caches nothing for that field. JSON declares it
+true. `inflated_is_immutable_for_cache` still wins, and `clone_inflated`
+serves types with both false.**
+
+The owner: "lets fix JSON for sure, re-decode instead of dclone the cache.
+See if any other types can benefit from this, make it generic so a type can
+choose the faster of the 2 options (dclone vs re-decode/inflate) with json
+picking re-decode since it is faster." Measured per read, decoding JSON beat
+`Storable::dclone` of the decoded data at all three measured sizes: 0.15 against 0.72 µs at
+23 bytes, 4.1 against 6.7 µs at 891 bytes, 30 against 45 µs at 6 KB
+(`Clone::clone` was slower than both past tiny values). DateTime and UUID
+keep sharing their immutable cached values, which costs next to nothing:
+inflating again would cost 1.4 µs for a DateTime (17.7 µs once used, since
+its lazy DateTime would be built again) and 0.24 µs for a binary UUID.
+
+Revisit if: a JSON decoder change makes decoding slower than copying, or a
+type cannot inflate the same value twice.
 
 ## 2026-11-22 — A root transaction layers over the cache instead of clearing it
 

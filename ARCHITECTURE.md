@@ -163,6 +163,7 @@ DBIx::QuickORM->new(
     row_class_name  => sub { ... },    # table in, class name part out (section 5.3)
     omit            => {table => \@fields},
     default_fields  => {table => \@fields},
+    auto_omit       => {types => [...], db_types => [...]},   # default none (section 5.3, step 4)
     types           => {table => {field => $type_or_undef | {class => ..., format => sub {...}, generate => $mode}}},
     type_options    => {TypeName => {format => sub {...}, generate => $mode}},   # every field of a type (sections 7.4, 8.2)
     autotype        => [...],          # default [UUID, JSON, DateTime], undef or [] = off
@@ -255,7 +256,8 @@ settings. The map does not change after construction.
 
 Construction: the Connection is built from the new handle and the settings it
 owns (`retain_cache`, `enforce_canon`, `time_zone`, `datetime_parsers`). It
-prepares the handle and, when no map is given, scans into a fresh map. The ORM
+prepares the handle and, when no map is given, takes a copy of the process's
+cached scan of that database, or scans it (section 5.2). The ORM
 then applies its map setup (section 5.3) to that map in place. A reconnect
 builds the new Connection through the same path, passing the finished map and
 the old Connection's settings, so there is one handle-preparation path. The
@@ -324,6 +326,20 @@ Each dialect scans its own catalog (`$dialect->scan($dbh)`) and returns plain
 map data. The base `Dialect` holds shared row-grouping helpers, and `Map`
 holds no database knowledge.
 
+The Connection keeps each process's first scan of a database, keyed by the
+dialect's `scan_cache_key`, and later Connections built without a map start
+from a clone of it. The default key is the driver, DSN, user name, and
+namespace. PostgreSQL adds the resolved host, port, database, and user, the
+server address, the current user, the search path, and
+`quote_all_identifiers`, and skips the cache for a session with temporary
+tables. MySQL and MariaDB add
+the server, the resolved account, the active roles, and on MySQL 8.0.30+ the
+invisible primary key setting. SQLite
+uses the file's path, DuckDB its path and namespace. `rescan => 1` on `new` scans again and refreshes the entry.
+In-memory SQLite and DuckDB databases have no key, so they are never cached.
+The cache holds the raw scan only: each ORM applies its own arguments to its
+clone (section 5.3).
+
 - Tables only. Views are post-MVP. System objects are excluded: `sqlite_*`,
   PostgreSQL `pg_catalog` and `information_schema`, MySQL-family system
   databases, DuckDB internal schemas.
@@ -379,7 +395,13 @@ applies, in order:
    becomes all fields minus the omitted ones, and `default_fields` gets the
    primary key fields added. The list is deduplicated and sorted. Croaks: both
    given for one table, a primary key field in `omit`, or nothing left. A
-   table with neither selects every mapped field by name.
+   table with neither selects every mapped field by name. Then
+   **`auto_omit`**, on each table neither names that has a primary key and no
+   `default_fields` from a given map: its fields whose `orm_type` is (or
+   inherits from) a named ORM type, or whose base `type` is a named database
+   type, are left out, except primary, unique, and foreign key fields. Nothing
+   is left out by default (`RULINGS.md`, "auto_omit replaces leaving JSON out
+   by default").
 5. **`row_classes`** into each table's `row_class`.
 6. **`row_namespace`** for each table still without a `row_class`: the class
    is the namespace plus the table name with each `_`-separated part
@@ -436,7 +458,8 @@ The lookup table is a stack of levels, and `$stack[-1]` is the top.
   it clears (section 6.5).
 - **Verified reuse:** when a read inside a transaction ingests a key the
   transaction does not hold yet, and the outside level holds that key with no
-  difference on the fields both contain, the outside hash is reused (and newly
+  difference on the fields both contain and no field the read lacks, the
+  outside hash is reused (and newly
   fetched fields added to it in place) instead of a new hash. That data has
   just been verified inside the transaction, so a pre-transaction row object
   holding that hash is canon again. Nothing is removed from the outside level.
@@ -478,11 +501,15 @@ whatever else it asks for, so every ingested row can be keyed.
 
 - **Reads** (fetch, refresh, query results) compare the new data with the
   canon hash on the fields both contain:
-  - no difference: keep the canon hash and add any newly fetched fields to it
-    in place.
-  - any difference: replace it with a new hash holding only the newly fetched
-    fields (the primary key is always among them), so every holder of the old
-    hash stops being canon and knows to drop caches built on it.
+  - no difference, and the read holds every field the canon hash holds: keep
+    the canon hash and add any newly fetched fields to it in place.
+  - any difference, or a field the canon hash holds that the read lacks:
+    replace it with a new hash holding only the newly fetched fields (the
+    primary key is always among them), so every holder of the old hash stops
+    being canon and knows to drop caches built on it. A read that lacks a
+    field cannot vouch for it, so it never leaves a held value marked canon
+    unverified (`RULINGS.md`, "A read lacking fields the canon hash holds
+    replaces it"). The holders keep their fields, and refresh before writing.
 - **Writes** through the ORM always replace the canon hash, with no "did
   anything change" check.
 - Fields added in place inside a savepoint stay visible to the parent after
@@ -509,14 +536,17 @@ Connection method turns any of them into the raw key-field hash: `Map`'s
 not a hash or array, no primary key, a single value for a compound key, an
 arrayref of the wrong length, or a missing or undef key value, while any other
 object is a value), then each value is deflated through its field's type, so a
-`DateTime` or a value marker works (`RULINGS.md`).
+`DateTime` or a value marker works (`RULINGS.md`). The one shortcut: `find`
+and `refresh_row` with no options and one defined plain value, on a table whose
+key is a single field with no type, use that value as the lookup key directly,
+since that is what this path would produce.
 
 The lookup table takes only that key-field hash (row data works). Converting
-key forms is the callers' job. It builds the key string in one place: an
-untyped key field contributes its value as it is, a typed one its type's
-`canonical_key_value` (section 7.1), so database text, an inflated value, and
-other forms of one value (a UUID in upper case or as bytes, a timestamp in any
-offset) file and find the same entry. The map records each table's key field
+key forms is the callers' job. It builds the key string the same way
+everywhere: an untyped key field contributes its value as it is, a typed one
+its type's `canonical_key_value` (section 7.1), so database text, an inflated
+value, and other forms of one value (a UUID in upper case or as bytes, a
+timestamp in any offset) file and find the same entry. The map records each table's key field
 types once, as `pk_types`, so untyped keys pay nothing. It croaks on a table
 with no primary key, a missing or undef key field, and a reference in an
 untyped key field.
@@ -536,6 +566,9 @@ data is not canon. Undef or absent picks the default: inside a transaction 1,
 outside the ORM's `enforce_canon` setting (default 1). Passing 0 inside a
 transaction bypasses the check. It is allowed but not recommended.
 
+The croak names why the data is not canon, from `canon_status` (section 6.8),
+and the call behind it when known.
+
 ### 6.7 Row state
 
 Whether a row is stored lives beside its row data, never in it: one
@@ -550,6 +583,8 @@ only when it applies (`RULINGS.md`):
   state, so unmarking that hash unmarks the copy.
 - `vivified`: built by `$orm->vivify`, never read from the database, or its
   insert was rolled back.
+- `decanon` and `deleted_by`: why and by which call the hash stopped being
+  canon, or was marked deleted (section 6.8).
 
 Nothing else is kept there: the lookup key string is built each time it is
 needed (`RULINGS.md`).
@@ -571,6 +606,63 @@ and `was_deleted` read the state, so rows gain no attribute and `fast_bless`
 is unaffected. `is_canon` is false for a row not in the database. `update`,
 `cas_update`, `delete`, and `refresh` croak on such a row, and `insert` and
 `modify` croak on a stored one.
+
+### 6.8 Who made a hash stop being canon
+
+`$orm->canon_status($table, $row_or_data)` is the primitive (the Connection
+and `LookupTable` do the work), and `$row->canon_status` calls it. It returns
+undef for canon data, otherwise `{cause => ...}` with `by` or `last_clear`
+when known (`RULINGS.md`). Recording the call is opt-in: the ORM's
+`debug => 1`, kept on the ORM (so a call checks it without reaching the
+Connection), on the Connection, and on the lookup table. Without it no slot
+is set and no note is written.
+
+- The lookup table has a `caller` slot that the public APIs which may write
+  or replace canon row data set, and modules of the distribution set it
+  directly, only with `debug`, as a frame of package, file, line, and the
+  call: `local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup &&
+  !$lookup->{caller}`, with `$lookup` false unless `debug`. A call made while
+  the slot is set builds no frame and sets nothing, so a row method that calls
+  an ORM method sets it once.
+  The outermost such call wins, as with `Test2::API::Context`, and it clears
+  when that call returns. No call stack is walked. The entry points are the
+  ORM's CRUD operations, `clear_cache`, and `txn`, the handle's CRUD
+  operations and bulk `update` and `delete`, `Txn` `commit` and `rollback`,
+  and the row's writes, `refresh`, and `insert`. Where the work happens
+  further down, the public call's `caller(0)` frame is passed down and set
+  only there, so a read of rows already collected pays nothing: a handle's
+  first read (which sends the query), a pending query's collection (through a
+  handle reader, whose frame rides in the query hash, or an iterator),
+  `follow_fk`, `insert_fk`, `insert_many_fk`, and `find_or_insert` (whose
+  error frame it is too), and a row's fetch of missing fields, unless it came
+  through another reader of the row role (`field` through `inflated_field`),
+  when no call is recorded. Building row objects from rows already read runs
+  outside the reader's frame, so a public call a row class's `init` makes is
+  recorded as itself, unless an enclosing call (a `txn`, say) already set the
+  slot.
+- A note is written only with `debug`, and only when a hash stops being
+  canon, never on an ordinary ingest (a fieldhash write costs about a quarter
+  of a cached fetch's time per row). Without `debug`, `store` and a keyed
+  `clear` look up no entry just to note it. It goes on the old hash as
+  `decanon => [$cause, $frame]`: `replaced`
+  where `_store` replaces an entry (an ingest of changed data or of fewer
+  fields, a write, a primary key change, an outside entry a transaction drops),
+  `cache_cleared` for a key cleared on its own (the hash canon for it at any
+  level, since the clear hides the levels below). `update_row` hands the
+  lookup table's `_update_entry` the old key, the old data, and the new data:
+  it carries an inserted mark and stores the new data over the entry, working
+  out each key once. Only a changed key first clears the old key (noting
+  `replaced`), and only `debug` looks up the entry being replaced.
+- Clearing a whole table or everything records the call once (per table, or
+  for everything, which resets the per-table records), reported as
+  `last_clear`. A rollback records nothing.
+- `canon_status` checks in order: `deleted` (with the marking call),
+  `not_in_db`, canon (undef), `txn` (the hash is the outside entry while a
+  transaction is open), the note, then, without `debug`, `replaced` when
+  another hash holds the key (it cannot tell a copy that was never canon),
+  then `not_cached`.
+- Nothing is removed when a hash becomes canon again (a savepoint rollback),
+  so a note can predate a later whole-table clear.
 
 ---
 
@@ -616,15 +708,22 @@ objects.
   (not necessarily an object) and returns a copy sharing nothing changeable.
   Role default: a plain value as it is, a reference through
   `Storable::dclone`, croaking when that cannot copy it.
+- `inflate_on_each_read`: false by default. True when inflating the raw value
+  again is cheaper than copying an inflated one: rows then inflate on every
+  read and cache nothing for the field. JSON is true (decoding beats
+  deep-copying the decoded data at every size measured, 23 bytes to 6 KB).
 
 The custom-type contract (`RULINGS.md`): inflate to immutable values, or to
 objects that hand out copies to change (like a Handle or a lazy DateTime), and
-declare the fact true. Otherwise, leave it false and provide `clone_inflated`
-when `dclone` is unsuitable. With the fact false every field read deep-copies
-(JSON today), so large values may prefer `raw_field` or an immutable type.
-Rows call `inflated_is_immutable_for_cache` for every typed field and
-`clone_inflated` only when it is false, so a type class that does not consume
-the role must provide the first, and the second unless the first is true.
+declare the fact true. Otherwise, declare `inflate_on_each_read` true when
+inflating again is the cheaper copy, or leave both false and provide
+`clone_inflated` when `dclone` is unsuitable. With the fact false every field
+read gets its own copy, by inflating or by cloning, so large values may prefer
+`raw_field` or an immutable type. Rows call `inflated_is_immutable_for_cache`
+for every typed field, `inflate_on_each_read` (when the class has it) only
+when that is false, and `clone_inflated` only when both are false, so a type
+class that does not consume the role must provide the first, and the last
+unless the first is true or it provides a true `inflate_on_each_read`.
 
 A type is named the same way everywhere (`types`, `autotype`,
 `append_autotype`, the DSL): a bare name gets the `DBIx::QuickORM::Type::`
@@ -774,6 +873,10 @@ The row-returning CRUD operations (`insert`, `insert_many`, `update_row`,
   matched) returns undef and leaves the row alone.
 - `data => 1`: return the row data (an arrayref of them for `insert_many`). A
   given row object still takes it.
+- `row_class => $class_or_undef`: build this call's rows with that class, or
+  return the row data for undef. `data` wins when both are given. A handle
+  passes its own `row_class` this way, and internal helpers carry it as a
+  named option, never a list of zero or one items (RULINGS.md, 2026-11-29).
 - `insert_many` returns an arrayref, never a list (`count => 1` returns the
   number inserted instead).
 - Otherwise: a new row object of the row class resolved for the table
@@ -815,7 +918,8 @@ off (`pg_server_prepare => 0`).
 
 One query method, `$conn->select($source, $sql, \@binds, %opts)`, runs SQL
 built elsewhere (the Handle) and returns the fetched rows, and the source's
-`results` ingests them. `$conn->bulk_write($source, $sql, \@binds, %opts)`
+`results` ingests them, a table's rows as one batch (`ingest_many`, which reads
+a single untyped key and the entries directly outside a transaction). `$conn->bulk_write($source, $sql, \@binds, %opts)`
 runs a Handle's bulk `UPDATE` or `DELETE`. `mark_deleted => 1` (and, without
 `RETURNING` on `DELETE`, `keys => [$select_sql, \@binds]`) serves
 `delete(mark_deleted => 1)` (section 10.2).
@@ -823,10 +927,12 @@ runs a Handle's bulk `UPDATE` or `DELETE`. `mark_deleted => 1` (and, without
 ### 8.2 After a write
 
 - Written rows come back through `RETURNING` the table's field list
-  (`default_fields`, or every field) where the backend supports it for that
-  statement: SQLite, PostgreSQL, and DuckDB for all statements, MariaDB for
-  INSERT and DELETE, and MySQL never. That is the same statement, so the new
-  canon hash is a full, fresh row.
+  (`default_fields`, or every field) plus any field the statement wrote, and
+  for an update any field the row held, where the backend supports it for
+  that statement: SQLite, PostgreSQL, and DuckDB for all statements, MariaDB
+  for INSERT and DELETE, and MySQL never. That is the same statement, so the
+  new canon hash is a fresh row. `refresh` (a `refresh_row` with no `fields`)
+  likewise reads the default fields plus those the row holds.
 - Without `RETURNING`, the new hash holds only the primary key. Every other
   field is "not fetched" and loads on demand.
 - Sent values are never copied into row data: defaults, generated columns,
@@ -1051,9 +1157,9 @@ my @data = $h->data_only->all;          # row_class(undef)
 - A handle's settings are immutable: every modifier returns a clone, and a
   clone never carries the original's query. A modifier that would return a
   clone (one setting it, or `async`, `aside`, `forked` and their `maybe_`
-  forms, `data_only`, `no_cache`, `cache`) croaks in void context, since the
-  clone would be lost. One that takes a value returns its setting when called
-  without one.
+  forms, `data_only`, `no_cache`, `cache`, `bare`) croaks in void context,
+  since the clone would be lost. One that takes a value returns its setting
+  when called without one.
 - A handle is stateless until its query is sent. Then the results are cached
   on it until `clear`. The first read (`first`, `last`, `all`, `only`,
   `ready`, `next`, `reset`, or `iter`) sends the query once, into a query
@@ -1089,13 +1195,18 @@ my @data = $h->data_only->all;          # row_class(undef)
   (`RULINGS.md`).
 - The MVP modifiers are exactly `where`, `and`, `or`, `order_by`, `limit`,
   `offset`, `fields`, `row_class`, `data_only`, `group_by`, `having`,
-  `no_cache`, `cache`, `where_builders` (section 10.4), the joins (section
-  10.7), and the background modes (section 12), plus `count`. `distinct` is post-MVP.
+  `no_cache`, `cache`, `bare`, `where_builders` (section 10.4), the joins
+  (section 10.7), and the background modes (section 12), plus `count`.
+  `distinct` is post-MVP.
 - `data_only` is `row_class(undef)`: it takes no argument, and
-  `row_class($class)` undoes it. It is the handle form of `data => 1`.
+  `row_class($class)` undoes it. It is the handle form of `data => 1`. It
+  does not imply `no_cache`: table rows are still ingested, and each hashref
+  is the lookup table's own copy (`RULINGS.md`).
 - `no_cache`: reads skip ingest, so nothing held changes. Its rows, objects or
   hashrefs, are not canonical. Writing with them croaks under `enforce_canon`.
   `cache` undoes it: reads are ingested again.
+- `bare` is `data_only` plus `no_cache`, setting the same two settings, so
+  `row_class($class)` and `cache` each undo their half.
 - `count` ignores `order_by`, `limit`, and `offset`: it counts all rows
   matching the `where`.
 - `where` replaces the handle's condition, including one `follow_fk` set.
@@ -1106,7 +1217,8 @@ my @data = $h->data_only->all;          # row_class(undef)
   conditions. Like a new `where`, they return a handle without the cached
   query.
 - `fields(\@names)` selects a subset, and the primary key is always added.
-  Rows from a subset are ingested like any other (section 6.4).
+  Rows from a subset are ingested like any other (section 6.4), so a subset
+  lacking fields the canon hash holds replaces it.
 - Aggregation is plain modifiers, not a separate method or source (section
   10.8).
 
@@ -1252,10 +1364,13 @@ $orm->handle('orders')
   resolved for the source (section 11.1, without the handle level) is
   defined, and hashrefs when it is undef. A handle `row_class` replaces
   either, as for query rows. An aggregate row holds the ORM, the source, the
-  column records, and the row data. `field(s)`, `raw_field(s)`, and
+  column records, and the row data. A handle blesses the rows it builds
+  directly while AggregateRow's `new`, `init`, and HashBase init hooks are as
+  shipped, otherwise it calls `new`. `field` reads a column straight from its record and the row data
+  while the class keeps AggregateRow's read methods. `field(s)`, `raw_field(s)`, and
   `inflated_field(s)` read as for other rows, inflating through each column's
-  record, through the row role's inflation cache and its immutable-or-clone
-  rule. No primary key: `update`, `delete`, `refresh`, and `is_canon` croak,
+  record, through the row role's inflation cache and its immutable, inflate,
+  or clone rule. No primary key: `update`, `delete`, `refresh`, and `is_canon` croak,
   and it is never ingested or cached.
 - `$agg_row->follow_fk($other_table, link => {column => 'target_field'})`:
   without `link`, the one column whose foreign key points at `$other_table`
@@ -1374,19 +1489,26 @@ my $ns = $row->insert_many_fk($other_table, %opts, @fields);
   write: `update_row` with `cas` on the changed fields (or the given ones) and
   `enforce_canon => 0`. On a match the row takes the new data, on a conflict
   it returns undef and the row is unchanged. It never refreshes
-  (`RULINGS.md`).
+  (`RULINGS.md`). It calls the ORM's `cas_update`, which does the same for any
+  row data, a `bare` hashref included: the row data's values (its primary key
+  too) are used as stored, as fetched, and only the changes are deflated, so a
+  hand-built hashref wraps an inflated value in `inflated()`.
 - `update` and `refresh` call the ORM's `update_row` (with `raw => 1`,
   deflating through the field's type first) and `refresh_row` with the row
   itself, which hand it the new row data (section 8).
 - Each field reads in two forms (`RULINGS.md`): `raw_field(s)` gives the raw
   value, never inflated, and `inflated_field(s)` inflates through the field's
   `orm_type`, giving the raw value for an untyped field (raw is both forms).
-  `field(s)` delegate to `inflated_field(s)`. No fallback: an undef inflated
+  `field(s)` delegate to `inflated_field(s)` (`field` reads a held field
+  directly for a class that keeps the role's `inflated_field` and
+  `_inflated_value`, with the same value). No fallback: an undef inflated
   value (a JSON null) stays undef. The plural forms fetch all missing fields
   at once.
 - Inflated values are cached per field. A read hands out the cached value
-  itself when the type's `inflated_is_immutable_for_cache` is true, and
-  `$type->clone_inflated($cached)` otherwise. When the row data is replaced
+  itself when the type's `inflated_is_immutable_for_cache` is true. Otherwise
+  a type whose `inflate_on_each_read` is true is inflated again from the raw
+  value for each read, with nothing cached, and any other hands out
+  `$type->clone_inflated($cached)`. When the row data is replaced
   by a new hash, cached values are kept for fields whose raw value is
   unchanged (present in both and equal by the lookup table's ingest rule:
   string equality, NULL equal only to NULL) and dropped for the rest.
@@ -1394,7 +1516,8 @@ my $ns = $row->insert_many_fk($other_table, %opts, @fields);
   default form by overriding `field`/`fields`, and the cache policy by
   overriding the private `_inflation_cache` (the cache for the current row
   data, doing the carry-over) and `_inflated_value` (the value handed out:
-  the cached original or a clone), the documented override points.
+  the cached original, a fresh inflation, or a clone), the documented override
+  points.
 - A field missing from the row data is fetched (one `refresh_row` for the
   fields asked for), in either form. If that shows the row changed, the row
   adopts the new canon hash, like `refresh`. A field not in the table, a row
@@ -1520,6 +1643,7 @@ my $orm = My::ORM->new(dbh => $dbh);
   The import croaks when the package already has a sub where a keyword would
   land.
 - **`orm` keywords:** `row_class`, `autotype`, `append_autotype`,
+  `auto_omit` (a list of `types => [...]`, `db_types => [...]`),
   `retain_cache`, `tables` (namespace or list of table classes), and
   `override(...)`, which takes any `new` argument except the connection forms.
 - **`table` keywords:** `name` (required, since package names never decide

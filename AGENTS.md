@@ -67,7 +67,9 @@ module or moving logic between modules.
 4. **This file** — project context and conventions.
 
 `PLAN.md` is a working document: it tracks progress and open decisions, and
-defines no behavior. When documents conflict, stop and flag the conflict
+defines no behavior. `AI_DOCS/` holds task guides, such as
+`AI_DOCS/updating-optimizations-manual.md` for refreshing the timings in
+DBIx::QuickORM::Manual::Optimizations. When documents conflict, stop and flag the conflict
 instead of silently following one.
 
 ---

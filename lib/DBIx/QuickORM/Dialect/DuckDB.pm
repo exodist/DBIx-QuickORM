@@ -60,6 +60,27 @@ sub bind_limit                 { 7000 }
 
 =over 4
 
+=item $key = $dialect->scan_cache_key($dbh, $namespace)
+
+The database file's path and the namespace, or undef for an in-memory
+database, which is never cached.
+
+=back
+
+=cut
+
+sub scan_cache_key {
+    my $self = shift;
+    my ($dbh, $namespace) = @_;
+    my ($path) = $dbh->selectrow_array('SELECT path FROM duckdb_databases() WHERE database_name = current_database()');
+    return undef unless defined($path) && length($path);
+    return join "\0" => 'DuckDB', $path, $namespace // '';
+}
+
+=pod
+
+=over 4
+
 =item $dialect->init_session($dbh, $time_zone)
 
 C<SET TimeZone>. DuckDB's sessions are UTF-8 already. The text conversion is

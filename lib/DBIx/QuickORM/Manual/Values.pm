@@ -52,6 +52,8 @@ The examples use PostgreSQL and this schema:
 
 =for highlighter language=perl
 
+    use DateTime;
+
     my $ann = $orm->insert(users => {
         name    => 'Ann',
         prefs   => {theme => 'dark'},
@@ -164,6 +166,8 @@ A row's C<update> takes none: mark each value instead.
         },
         raw => 1,
     );
+
+    use DateTime;
 
     my $cutoff = DateTime->new(
         year  => 2024,
