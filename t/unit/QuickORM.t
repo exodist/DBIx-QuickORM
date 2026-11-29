@@ -143,7 +143,7 @@ subtest settable_settings => sub {
     my $file = __FILE__;
     my $copy = sub { +{%{$orm->find(events => 1)->row_data}} };
     $orm->insert(events => {id => 1, at => 'soon'});
-    like(dies { $orm->update_row(events => $copy->(), {at => 'later'}) }, qr/is not canon/, "Non-canonical data croaks by default");
+    like(dies { $orm->update_row(events => $copy->(), {at => 'later'}) }, qr/is no longer canonical/, "Non-canonical data croaks by default");
 
     $orm->set_enforce_canon(0);
     is($orm->enforce_canon, 0, "set_enforce_canon(0) turns it off");
@@ -152,8 +152,8 @@ subtest settable_settings => sub {
     $orm->insert(events => {id => 1, at => 'soon'});
 
     $orm->set_enforce_canon(1);
-    like(dies { $orm->update_row(events => $copy->(), {at => 'later'}) }, qr/is not canon/, "set_enforce_canon(1) turns it back on for update_row");
-    like(dies { $orm->delete_row(events => $copy->()) },                  qr/is not canon/, "and delete_row");
+    like(dies { $orm->update_row(events => $copy->(), {at => 'later'}) }, qr/is no longer canonical/, "set_enforce_canon(1) turns it back on for update_row");
+    like(dies { $orm->delete_row(events => $copy->()) },                  qr/is no longer canonical/, "and delete_row");
 
     my $first  = sub { DateTime->new(year => 2001) };
     my $second = sub { DateTime->new(year => 2002) };

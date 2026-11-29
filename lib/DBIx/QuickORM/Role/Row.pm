@@ -322,6 +322,10 @@ not hold a field it compares.
 It calls the ORM's C<cas_update> (L<DBIx::QuickORM/"CRUD operations">), which
 does the same for row data, a C<bare> hashref included.
 
+A field left out of the row's select (C<omit> or C<default_fields>) must be
+read first (C<< $row->field('prefs') >>), or selected
+with C<fields>, before C<cas_update> compares it.
+
 =back
 
 =cut

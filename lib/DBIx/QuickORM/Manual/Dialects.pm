@@ -105,7 +105,8 @@ dialect tells them apart by the server's version.
 =head1 RETURNING
 
 With C<RETURNING>, C<insert> and a row's C<update> hand back the written row
-(its default fields), so the row object holds them. PostgreSQL, SQLite, and
+(its default fields and the fields written, and for an update the fields the
+row held), so the row object holds them. PostgreSQL, SQLite, and
 DuckDB have it on every statement. MariaDB has it on C<INSERT> and
 C<DELETE>, not C<UPDATE>. MySQL never does.
 

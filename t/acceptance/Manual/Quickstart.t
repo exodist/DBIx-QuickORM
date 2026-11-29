@@ -331,7 +331,7 @@ SQL
             dies {
                 $orm->txn(sub { $post->update({views => 5}) })
             },
-            qr/is not canon \(not the ORM's current copy/,
+            qr/is no longer canonical: the row was likely fetched again elsewhere/,
             "a plain update of a row read before the transaction croaks there"
         );
         is($views->(), 2, "leaving the row alone");
@@ -390,6 +390,26 @@ SQL
     );
     is($post->field('views'), 11, "leaving the row alone");
     $post->refresh->update({views => 10});
+
+    # LEAVING FIELDS OUT
+    {
+        my $first  = $orm->find(users => $id);                                             # every field, prefs included
+        my $second = $orm->handle('users')->fields(['name'])->where({id => $id})->only;    # the same row, without prefs
+
+        my $canon = $first->is_canon;                                                      # false: the second read replaced the ORM's copy
+
+        # true: the write croaks, and $@ says the row data is no longer canonical
+        my $refused = !eval { $first->update({name => 'Alice S.'}); 1 };
+
+        $first->refresh;                                                                   # reads the row again, prefs included
+        $first->update({name => 'Alice S.'});
+
+        ok(!$canon,  "the earlier row object is no longer canonical after the narrower read");
+        ok($refused, "so a write through it croaks");
+        is($first->field('name'),  'Alice S.',        "after a refresh it writes");
+        is($first->field('prefs'), {theme => 'dark'}, "keeping the field it holds");
+        $first->update({name => 'Alice Smith'});
+    }
 
     # ASYNC, ASIDE, AND FORKED QUERIES
     my $later = $orm->handle('posts')->async->iter;    # starts the query and returns at once

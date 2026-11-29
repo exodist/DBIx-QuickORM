@@ -352,7 +352,7 @@ SQL
         is($orm->handle('users')->where({name => ['Fay', 'Gus']})->count, 2,      "a void insert_many inserts");
         is([$changed, $removed],                                          [1, 0], "bulk writes return counts");
         ok(!$post->is_canon, "a bulk update leaves the rows you hold not canonical");
-        like(dies { $post->update({title => 'Changed'}) }, qr/not canon/, "so writing through one croaks");
+        like(dies { $post->update({title => 'Changed'}) }, qr/no longer canonical/, "so writing through one croaks");
         is($post->refresh->field('views'), 1, "until refresh, which reads the new data");
     }
 

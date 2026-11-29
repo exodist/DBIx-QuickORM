@@ -73,7 +73,8 @@ empties the outside level.
 =item *
 
 An C<ingest()> of a key the transaction lacks reuses the outside hash when it
-agrees on every field both hold. New fields are added to it in place, and it
+agrees on every field both hold and holds no field the read lacks. New fields
+are added to it in place, and it
 stays outside too, so an object holding it from before the transaction is
 canon again.
 
@@ -353,9 +354,12 @@ sub lookup {
 
 Takes in a row read from the database and returns the canon hash.
 
-When an entry exists and agrees on every field both hashes hold (NULL and
-missing differ), new fields are added to it and it is returned. Otherwise the
-given hash becomes the entry and is returned.
+When an entry exists, holds no field the given hash lacks, and agrees on
+every field both hold (NULL and missing differ), new fields are added to it
+and it is returned. Otherwise the given hash becomes the entry and is
+returned. A read of fewer fields than the entry holds therefore replaces it:
+rows holding the old hash keep those fields but are no longer canon, and need
+a refresh (or C<cas>) before a write.
 
 Inside a transaction, a key no transaction level holds is compared the same
 way with the outside level's entry, which is reused in the top level when it
@@ -382,6 +386,13 @@ sub ingest {
             return $self->_store($table, $data, $key);
         }
         push @new => $field;
+    }
+
+    # A read lacking fields the entry holds cannot vouch for them, so it replaces the entry. Rows holding the old
+    # hash keep their fields, but are no longer canon. The same row, so a mark that it was inserted carries over.
+    if (grep { !exists $data->{$_} } keys %$canon) {
+        $self->carry_inserted($canon, $data);
+        return $self->_store($table, $data, $key);
     }
 
     $canon->{$_} = $data->{$_} for @new;

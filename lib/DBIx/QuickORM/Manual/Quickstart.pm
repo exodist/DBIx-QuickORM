@@ -331,6 +331,35 @@ before a transaction:
 
 See L<DBIx::QuickORM::Manual::Caching> for which rows are canonical.
 
+=head1 LEAVING FIELDS OUT
+
+C<omit> and C<default_fields> choose the fields a table's queries select by
+default, and a handle's C<fields> selects a subset. A row fetches a field left
+out the first time it reads it (L<DBIx::QuickORM/"PUBLIC METHODS">).
+
+A read of a row that lacks a field the ORM's copy of that row holds replaces
+the copy. Earlier row objects keep their fields, but are no longer canonical:
+
+    my $first  = $orm->find(users => $id);    # every field, prefs included
+    my $second = $orm->handle('users')->fields(['name'])->where({id => $id})->only;    # the same row, without prefs
+
+    my $canon = $first->is_canon;    # false: the second read replaced the ORM's copy
+
+    # true: the write croaks, and $@ says the row data is no longer canonical
+    my $refused = !eval { $first->update({name => 'Alice S.'}); 1 };
+
+    $first->refresh;    # reads the row again, prefs included
+    $first->update({name => 'Alice S.'});
+
+With C<omit> or C<default_fields> this is common. A row holding an omitted
+field, because a write read it back or the row read it, stops being canonical
+when a default listing reads it again. Insert a row with its JSON, list the
+table, then update that row, and the update croaks. Refresh the row, write it
+with C<cas_update>, or give the listing a C<fields> naming every field the row
+holds (C<fields> replaces the default fields). Without omitted fields it takes
+two reads of one row with different C<fields>. See
+L<DBIx::QuickORM::Manual::Caching/"FIELDS LEFT OUT OF A SELECT">.
+
 =head1 ASYNC, ASIDE, AND FORKED QUERIES
 
     my $later = $orm->handle('posts')->async->iter;    # starts the query and returns at once

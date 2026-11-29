@@ -6,6 +6,7 @@ our $VERSION = '0.000032';
 
 use Carp qw/croak confess/;
 use Scalar::Util qw/blessed refaddr weaken/;
+use List::Util qw/first/;
 
 use DBIx::QuickORM::Dialect();
 use DBIx::QuickORM::Exception::DB();
@@ -29,6 +30,7 @@ use Object::HashBase qw{
     +txn_count
     +busy
     +statements
+    +defaults
 };
 
 # Connections with an async query pending, so a forked child can release them at exit (see END).
@@ -313,7 +315,7 @@ sub insert {
         $shape,
         sub {
             my $sql = 'INSERT INTO ' . $dialect->quote_identifier($table) . ' (' . join(', ' => map { $dialect->quote_identifier($_) } @names) . ') VALUES (' . join(', ' => @$places) . ')';
-            $returning ? $sql . $self->_returning_sql($table, $as_given ? $pk : undef) : $sql;
+            $returning ? $sql . $self->_returning_sql($as_given ? $pk : $self->_read_back_fields($table, @names)) : $sql;
         }
     );
     my $sth = $self->_run($t->{fields}, $sql, $binds, undef, defined $shape);
@@ -426,7 +428,7 @@ sub insert_many {
         my ($count, @got) = (0);
         for my $batch (@batches) {
             my ($places, $binds) = @$batch;
-            my $sth = $self->_run($t->{fields}, $into . join(', ' => @$places) . ($sql_ret ? $self->_returning_sql($table) : ''), $binds);
+            my $sth = $self->_run($t->{fields}, $into . join(', ' => @$places) . ($sql_ret ? $self->_returning_sql($self->_read_back_fields($table, @names)) : ''), $binds);
             if ($sql_ret) { push @got => @{$self->_fetch($t->{fields}, $sth)} }
             else          { $count += $sth->rows }
         }
@@ -461,6 +463,9 @@ primary key changed. Undef leaves the lookup table alone. At least one change
 is required. Setting a primary key field with C<sql()> croaks on a database
 without C<RETURNING> for C<UPDATE>, since the new key could not be known.
 
+With C<RETURNING>, the new row data holds the default fields, the fields
+changed, and the fields the old row data held, as the database returns them.
+
 The options C<enforce_canon>, C<cas>, and C<auto_cas> are as
 L<DBIx::QuickORM/"CRUD operations"> describes for C<update_row>. Each C<cas>
 field must be in the row data.
@@ -491,14 +496,22 @@ sub update_row {
     my @sql_pk    = grep { $self->_is_sql($changes->{$_}) } keys %$pk;
     confess "update_row() cannot set the primary key of '$table' with sql() on a database without RETURNING for UPDATE, since the new key could not be known" if @sql_pk && !$returning;
 
+    # Fields the row already holds come back too, so an update keeps what the row read (its JSON, say). When the
+    # row holds and writes only default fields, that is the default list itself.
+    my $back = [];
+    if ($returning) {
+        my $default = $self->_default_field_set($table);
+        $back = defined(first { !$default->{$_} } @set, keys %$data) ? $self->_read_back_fields($table, @set, sort grep { $t->{fields}->{$_} } keys %$data) : $self->_default_fields($table);
+    }
+
     my ($where_sql, $where_binds, $where_marked) = $self->_where_sql($where);
     my ($places, $set_binds, $marked)            = $self->_value_sql($changes, @set);
-    my $shape = $marked || $where_marked ? undef : join("\0" => 'update', $table, @set, $where_sql);
+    my $shape = $marked || $where_marked ? undef : join("\0" => 'update', $table, @set, $where_sql, 'returning', @$back);
     my $sql   = $self->_statement(
         $shape,
         sub {
             my $sql = 'UPDATE ' . $dialect->quote_identifier($table) . ' SET ' . join(', ' => map { $dialect->quote_identifier($set[$_]) . " = $places->[$_]" } 0 .. $#set) . " WHERE $where_sql";
-            $returning ? $sql . $self->_returning_sql($table) : $sql;
+            $returning ? $sql . $self->_returning_sql($back) : $sql;
         }
     );
     my $sth = $self->_run($t->{fields}, $sql, [@$set_binds, @$where_binds], undef, defined $shape);
@@ -563,6 +576,9 @@ The canon row data for the primary key, or undef when there is no such row.
 C<$pk> is the key in any form C<_pk_values> takes, so row data works and its
 other fields are ignored. This is also C<find>.
 
+Without C<fields> it reads the default fields and the fields the given row
+data holds, so a refreshed row keeps what it read.
+
 C<fields> must be fields of the table. C<cache>, C<db>, and C<fields> are as
 L<DBIx::QuickORM/"CRUD operations"> describes for C<refresh_row>: the lookup
 table's entry when it holds every field asked for, otherwise those fields read
@@ -593,8 +609,10 @@ sub refresh_row {
     confess "'fields' must be an arrayref of field names" if defined($fields) && ref($fields) ne 'ARRAY';
     $self->_check_fields($table, @$fields)                if $fields;
 
+    # Without 'fields', the fields the given row data holds are read too, so a refresh keeps what the row read.
+    my $given = blessed($data) && $data->can('row_data') ? $data->row_data : ref($data) eq 'HASH' ? $data : undef;
     my %seen;
-    my @select = $fields ? grep { !$seen{$_}++ } sort(@$fields, @{$t->{pk}}) : @{$self->_default_fields($table)};
+    my @select = $fields ? grep { !$seen{$_}++ } sort(@$fields, @{$t->{pk}}) : @{$self->_read_back_fields($table, sort grep { $t->{fields}->{$_} } keys %{$given // {}})};
 
     my $lookup = $self->lookup;
     if ($cache) {
@@ -612,8 +630,7 @@ sub refresh_row {
         }
     );
 
-    my $row   = $self->_fetch($t->{fields}, $self->_run($t->{fields}, $sql, $where_binds, undef, !$marked))->[0];
-    my $given = blessed($data) && $data->can('row_data') ? $data->row_data : ref($data) eq 'HASH' ? $data : undef;
+    my $row = $self->_fetch($t->{fields}, $self->_run($t->{fields}, $sql, $where_binds, undef, !$marked))->[0];
     if ($row) {
         my $canon = $lookup->ingest($table, $row);
         $lookup->carry_inserted($given, $canon) if $given;
@@ -1378,6 +1395,8 @@ sub _check_datetime_parsers {
 =item $conn->_enforce_canon($table, \%data, $flag)
 
 Croaks unless the data is canon, when C<$flag> (or its default) says to check.
+The message says the row is no longer canonical, most likely because the row
+was fetched again elsewhere, and how to go on.
 
 =back
 
@@ -1391,7 +1410,7 @@ sub _enforce_canon {
     $flag //= $lookup->in_txn ? 1 : $self->{+ENFORCE_CANON};
     return unless $flag;
     return if $lookup->is_canon($table, $data);
-    confess "The row data for '$table' is not canon (not the ORM's current copy of that row); refresh the row, or pass enforce_canon => 0; for an update, a row's cas_update() writes only while the database still holds what the row read";
+    confess "The row data for '$table' is no longer canonical: the row was likely fetched again elsewhere in the code, leaving this copy stale. Refresh the row (\$row->refresh), update it with cas_update(), which writes only while the database still holds what the row read, or pass enforce_canon => 0";
 }
 
 =pod
@@ -1417,7 +1436,7 @@ sub _cas_values {
     $self->_check_fields($table, @fields);
 
     for my $field (@fields) {
-        confess "The 'cas' field '$field' is not in the row data" unless exists $data->{$field};
+        confess "The 'cas' field '$field' is not in the row data: read it first (\$row->field('$field')), or select it with fields" unless exists $data->{$field};
     }
 
     return map { $_ => $data->{$_} } @fields;
@@ -1443,39 +1462,72 @@ sub _map { $_[0]->{+DB_MAP} }
 
 =item \@fields = $conn->_default_fields($table)
 
-The fields a table's queries select: C<default_fields>, or every field.
+The fields a table's queries select: C<default_fields>, or every field. The
+list is shared, so callers never change it.
+
+=item \%set = $conn->_default_field_set($table)
+
+The same fields as a hash of field name to true.
 
 =back
 
+Both are worked out once per table, when first asked for. The map does not
+change once the ORM is built, and a forked child's new Connection works them
+out again.
+
 =cut
 
-sub _default_fields {
+sub _default_fields    { ($_[0]->{+DEFAULTS}->{$_[1]} // $_[0]->_defaults($_[1]))->[0] }
+sub _default_field_set { ($_[0]->{+DEFAULTS}->{$_[1]} // $_[0]->_defaults($_[1]))->[1] }
+
+sub _defaults {
     my $self    = shift;
     my ($table) = @_;
     my $t       = $self->_map->table($table);
-    return $t->{default_fields} // [sort keys %{$t->{fields}}];
+    my $list    = $t->{default_fields} // [sort keys %{$t->{fields}}];
+    return $self->{+DEFAULTS}->{$table} = [$list, {map { $_ => 1 } @$list}];
 }
 
 =pod
 
 =over 4
 
-=item $sql = $conn->_returning_sql($table)
+=item $sql = $conn->_returning_sql(\@fields)
 
-=item $sql = $conn->_returning_sql($table, \@fields)
-
-A C<RETURNING> clause, with a leading space, naming the fields, or the
-table's default fields, quoted.
+A C<RETURNING> clause, with a leading space, naming the fields, quoted.
 
 =back
 
 =cut
 
 sub _returning_sql {
+    my $self     = shift;
+    my ($fields) = @_;
+    my $dialect  = $self->{+DIALECT};
+    return ' RETURNING ' . join(', ' => map { $dialect->quote_identifier($_) } @$fields);
+}
+
+=pod
+
+=over 4
+
+=item \@fields = $conn->_read_back_fields($table, @names)
+
+What a write or refresh reads back: the table's default fields, then each of
+C<@names> they leave out. Writes pass the fields written, so a row holds what
+it just wrote (a JSON field, say). Updates and C<refresh_row> also pass the
+fields the row held.
+
+=back
+
+=cut
+
+sub _read_back_fields {
     my $self = shift;
-    my ($table, $fields) = @_;
-    my $dialect = $self->{+DIALECT};
-    return ' RETURNING ' . join(', ' => map { $dialect->quote_identifier($_) } @{$fields // $self->_default_fields($table)});
+    my ($table, @names) = @_;
+    my $default = $self->_default_fields($table);
+    my %seen    = map { $_ => 1 } @$default;
+    return [@$default, grep { !$seen{$_}++ } @names];
 }
 
 =pod

@@ -637,12 +637,15 @@ C<< $class->new(row_data => \%data, orm => $orm, table => $table) >>, or
 blessed from those directly when the class's C<fast_bless> is true.
 
 Writes replace the canonical copy for that primary key. A read keeps the
-canonical copy when every fetched value matches it, adding any new fields.
-Otherwise the read replaces it.
+canonical copy when every fetched value matches it and it fetched every field
+the copy holds, adding any new fields. Otherwise the read replaces it, and
+row objects holding the old copy are no longer canonical
+(L<DBIx::QuickORM::Manual::Caching/"FIELDS LEFT OUT OF A SELECT">).
 
 A row written through C<RETURNING> comes back with the table's default
-fields. Without C<RETURNING> (MySQL always, MariaDB for updates) it holds only
-the primary key.
+fields, the fields written, and for an update the fields the row held.
+Without C<RETURNING> (MySQL always, MariaDB for updates) it holds only the
+primary key.
 
 Values sent are never copied into the returned row data (except with
 C<insert>'s C<as_given>): defaults, triggers, and generated columns can change
@@ -969,7 +972,8 @@ hashref).
 
 A row object given follows the rule in L</"CRUD operations">.
 
-It reads C<fields> plus the primary key, or the table's default fields.
+It reads C<fields> plus the primary key, or the table's default fields plus
+the fields the given row data holds.
 
 By default it returns the canonical copy when that has every field asked for,
 and reads the database otherwise. C<< cache => 0 >> always reads the database.
@@ -1873,7 +1877,7 @@ sub _follow_fk {
     $data = $data->row_data if blessed($data) && $data->can('row_data');
     _croak_at($frame, "follow_fk() needs row data (a hashref) or a row object") unless ref($data) eq 'HASH';
     if (my @missing = grep { !exists $data->{$_} } sort keys %$link) {
-        $data = $conn->refresh_row($table, $data, fields => \@missing) or _croak_at($frame, "Cannot follow the foreign key: the row is no longer in the table '$table'");
+        $data = $conn->refresh_row($table, $data, fields => $self->_with_held($table, $data, @missing)) or _croak_at($frame, "Cannot follow the foreign key: the row is no longer in the table '$table'");
     }
 
     return $self->_fk_handle($other, {map { ($link->{$_} => $data->{$_}) } keys %$link});
@@ -1924,7 +1928,7 @@ sub _insert_fk {
     _croak_at($frame, "$name() needs row data (a hashref) or a row object") unless ref($data) eq 'HASH';
     _croak_at($frame, "Cannot insert rows linked to a '$table' row that is not in the database") if DBIx::QuickORM::LookupTable->row_state($data);
     if (my @missing = grep { !exists $data->{$_} } sort keys %$link) {
-        $data = $conn->refresh_row($table, $data, fields => \@missing) or _croak_at($frame, "Cannot insert linked rows: the row is no longer in the table '$table'");
+        $data = $conn->refresh_row($table, $data, fields => $self->_with_held($table, $data, @missing)) or _croak_at($frame, "Cannot insert linked rows: the row is no longer in the table '$table'");
     }
     my %values = map { ($link->{$_} => $data->{$_}) } keys %$link;
     if (my @null = sort grep { !defined $values{$_} } keys %values) {
@@ -2081,6 +2085,27 @@ sub _table_fields {
 
     $self->connection unless $self->{+CONNECTION}->pid == $$;
     return $self->{+TABLE_FIELDS}->{$table} //= $self->db_map->table($table)->{fields};
+}
+
+=pod
+
+=over 4
+
+=item \@fields = $orm->_with_held($table, \%data, @missing)
+
+The fields the row data holds, then C<@missing>: what to read so that a read
+of missing fields holds everything the row already had, and so cannot
+replace its canonical copy with a narrower one.
+
+=back
+
+=cut
+
+sub _with_held {
+    my $self = shift;
+    my ($table, $data, @missing) = @_;
+    my $fields = $self->_table_fields($table);
+    return [(sort grep { $fields->{$_} } keys %$data), @missing];
 }
 
 =pod

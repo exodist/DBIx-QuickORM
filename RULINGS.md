@@ -68,6 +68,34 @@ clearly stated limit.
 Revisit if: the missing inserted mark bites real code that writes hashrefs inside
 transactions after clearing the cache.
 
+## 2026-11-28 — A read lacking fields the canon hash holds replaces it
+
+**Ruling: when a read returns a row whose canon hash holds a field the read
+lacks, the read's data replaces the canon hash, even when every field both
+hold agrees. Row objects holding the old hash keep their fields, but are no
+longer canon, so a write through one croaks until it is refreshed (or written
+with `cas_update`). A read holding every field the canon hash holds still
+adds its new fields in place when nothing changed. The croak says the row
+data is no longer canonical, most likely because the row was fetched again
+elsewhere, and how to go on.**
+
+Before, an unchanged read merged into the canon hash and left the fields it
+did not select in place, unverified: a value changed by another process in a
+field the read skipped stayed marked canon. Alternatives rejected: dropping
+the unverified fields from the canon hash in place ("not A"), reading back
+the fields cached copies hold on every select ("Not C"), and keeping the
+merge. The owner: "if we fetch a new copy of a row data, and it is missing
+fields the canonical copy already has, we do not merge, we replace the
+caninical copy. That way rows that already expect to have those fields still
+have the old hash that does have the fields, they are just not canonical and
+need to cas or refresh to fetch all the fields they need." Shown that a
+listing after an insert can then refuse a write through the inserted row, the
+owner kept it: "I suspect it will be very rare, documenting and giving it a
+good error message (no longer canonical, use refresh, the row data was
+fetched in code somewhere else leaving it stale here) should be sufficient."
+
+Revisit if: the croak shows up in common code paths rather than rare ones.
+
 
 ## 2026-11-28 — data_only keeps the row cache, bare skips it
 

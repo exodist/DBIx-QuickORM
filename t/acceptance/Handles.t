@@ -52,7 +52,7 @@ do_for_all_dbs {
         while (my $r = $it->next) { push @seen => $r->{id} }
         is(\@seen, [1 .. 5], "iter walks every row");
 
-        is($people->fields(['name'])->where({id => 1})->only, {id => 1, name => 'p1', age => 10}, "A subset of fields is ingested into the held row");
+        is($people->fields(['name'])->where({id => 1})->only, {id => 1, name => 'p1'}, "A subset lacking fields the held row has replaces it");
         $orm->clear_cache;
         is($people->fields(['bio'])->where({id => 1})->only, {id => 1, bio => 'bio 1'}, "fields selects only those, with the primary key");
     };
@@ -239,13 +239,13 @@ do_for_all_dbs {
         ok(!$orm->is_canon(people => $row),  "which are not current");
         ok($orm->is_canon(people  => $held), "and leaves the held row current");
         is($held->{name}, 'p2', "and unchanged");
-        like(dies { $people->update_row($row, {age => 1}) }, qr/is not canon/, "Writing with a no_cache row croaks under enforce_canon");
+        like(dies { $people->update_row($row, {age => 1}) }, qr/is no longer canonical/, "Writing with a no_cache row croaks under enforce_canon");
 
         my $obj = $people->row_class('DBIx::QuickORM::Row')->no_cache->where({id => 2})->only;
         isa_ok($obj, ['DBIx::QuickORM::Row'], "Row objects work too");
         is($obj->field('name'), 'changed', "over the fetched data");
         ok(!$orm->is_canon(people => $obj), "and are not current either");
-        like(dies { $obj->update({age => 1}) }, qr/is not canon/, "so they cannot write");
+        like(dies { $obj->update({age => 1}) }, qr/is no longer canonical/, "so they cannot write");
 
         like(dies { $people->no_cache(1) }, qr/^no_cache\(\) takes no arguments/,                                 "no_cache takes no argument");
         like(dies { $people->no_cache; 1 }, qr/^no_cache\(\) returns a new handle and leaves this one unchanged/, "and croaks in void context");
@@ -290,7 +290,7 @@ do_for_all_dbs {
         ok(!$objects->is_canon(people => $row), "which are not canonical");
         is($held->field('name'), $before, "and leaves the held row unchanged");
         ok($objects->is_canon(people => $held), "and canonical");
-        like(dies { $users->update_row($row, {age => 1}) }, qr/is not canon/, "Writing with one croaks under enforce_canon");
+        like(dies { $users->update_row($row, {age => 1}) }, qr/is no longer canonical/, "Writing with one croaks under enforce_canon");
 
         my @some = $users->bare->where({id => {'<=' => 3}})->fields(['name'])->order_by({-desc => 'id'})->all;
         is([map { [sort keys %$_] } @some], [([qw/id name/]) x 3], "It composes with fields");
