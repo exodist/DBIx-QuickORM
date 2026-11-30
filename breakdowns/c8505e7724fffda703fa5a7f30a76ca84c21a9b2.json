@@ -1,0 +1,202 @@
+[
+   {
+      "doc_lines" : [
+         [
+            19,
+            26
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            27,
+            39
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            40,
+            48
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            49,
+            63
+         ]
+      ],
+      "name" : "ATTRIBUTES"
+   },
+   {
+      "first_line" : "sub init {",
+      "lines" : [
+         [
+            65,
+            73
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            75,
+            78
+         ],
+         [
+            82,
+            82
+         ],
+         [
+            88,
+            88
+         ],
+         [
+            93,
+            96
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            79,
+            81
+         ]
+      ],
+      "first_line" : "sub handle {",
+      "lines" : [
+         [
+            98,
+            102
+         ]
+      ],
+      "name" : "handle"
+   },
+   {
+      "doc_lines" : [
+         [
+            83,
+            87
+         ]
+      ],
+      "first_line" : "sub drop {",
+      "lines" : [
+         [
+            104,
+            108
+         ]
+      ],
+      "name" : "drop"
+   },
+   {
+      "doc_lines" : [
+         [
+            89,
+            92
+         ]
+      ],
+      "first_line" : "sub is_live {",
+      "lines" : [
+         [
+            110,
+            115
+         ]
+      ],
+      "name" : "is_live"
+   },
+   {
+      "doc_lines" : [
+         [
+            117,
+            120
+         ],
+         [
+            125,
+            125
+         ],
+         [
+            130,
+            133
+         ]
+      ],
+      "name" : "PRIVATE METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            121,
+            124
+         ]
+      ],
+      "first_line" : "sub _check {",
+      "lines" : [
+         [
+            135,
+            145
+         ]
+      ],
+      "name" : "_check"
+   },
+   {
+      "doc_lines" : [
+         [
+            126,
+            129
+         ]
+      ],
+      "first_line" : "sub _mine {",
+      "lines" : [
+         [
+            147,
+            152
+         ]
+      ],
+      "name" : "_mine"
+   },
+   {
+      "doc_lines" : [
+         [
+            158,
+            162
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            163,
+            170
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            171,
+            178
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            179,
+            188
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

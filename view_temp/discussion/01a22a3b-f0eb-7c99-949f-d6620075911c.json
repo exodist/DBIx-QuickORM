@@ -1,0 +1,11 @@
+{
+   "anchor" : {
+      "blob" : "85c4f91da361d5fb6ea6d34eb97df21a87120c13",
+      "block" : "TEMPORARY TABLES",
+      "path" : "lib/DBIx/QuickORM/Manual/TempTables.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "need example of using references to do foreign keys.",
+   "kind" : "comment",
+   "time" : 1796004901
+}

@@ -1,0 +1,6 @@
+{
+   "detail" : "Expect small whitespace-only hunks in Connection.pm, QuickORM.pm and some tests that are not part of the feature.",
+   "kind" : "other",
+   "sentence" : "perltidy reformatted a few untouched lines in files this branch edited, as the style guide requires for edited files.",
+   "time" : 1796002270
+}

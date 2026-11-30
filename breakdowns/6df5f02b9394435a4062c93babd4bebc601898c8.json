@@ -1,0 +1,419 @@
+[
+   {
+      "doc_lines" : [
+         [
+            9,
+            16
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            17,
+            26
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            27,
+            30
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            31,
+            34
+         ],
+         [
+            38,
+            38
+         ],
+         [
+            43,
+            43
+         ],
+         [
+            50,
+            53
+         ],
+         [
+            59,
+            62
+         ],
+         [
+            67,
+            70
+         ],
+         [
+            80,
+            83
+         ],
+         [
+            88,
+            91
+         ],
+         [
+            99,
+            102
+         ],
+         [
+            107,
+            110
+         ],
+         [
+            118,
+            121
+         ],
+         [
+            129,
+            132
+         ],
+         [
+            140,
+            143
+         ],
+         [
+            152,
+            155
+         ],
+         [
+            178,
+            181
+         ],
+         [
+            203,
+            206
+         ],
+         [
+            260,
+            263
+         ],
+         [
+            268,
+            271
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            35,
+            37
+         ]
+      ],
+      "first_line" : "sub supports_savepoints        { 0 }",
+      "lines" : [
+         [
+            55,
+            55
+         ]
+      ],
+      "name" : "supports_savepoints"
+   },
+   {
+      "doc_lines" : [
+         [
+            39,
+            42
+         ]
+      ],
+      "first_line" : "sub supports_second_connection { 0 }",
+      "lines" : [
+         [
+            56,
+            56
+         ]
+      ],
+      "name" : "supports_second_connection"
+   },
+   {
+      "doc_lines" : [
+         [
+            44,
+            49
+         ]
+      ],
+      "first_line" : "sub bind_limit                 { 7000 }",
+      "lines" : [
+         [
+            57,
+            57
+         ]
+      ],
+      "name" : "bind_limit"
+   },
+   {
+      "doc_lines" : [
+         [
+            63,
+            66
+         ]
+      ],
+      "first_line" : "sub scan_cache_key {",
+      "lines" : [
+         [
+            72,
+            78
+         ]
+      ],
+      "name" : "scan_cache_key"
+   },
+   {
+      "doc_lines" : [
+         [
+            84,
+            87
+         ]
+      ],
+      "first_line" : "sub init_session {",
+      "lines" : [
+         [
+            93,
+            97
+         ]
+      ],
+      "name" : "init_session"
+   },
+   {
+      "doc_lines" : [
+         [
+            103,
+            106
+         ]
+      ],
+      "first_line" : "sub text_from_db {",
+      "lines" : [
+         [
+            112,
+            116
+         ]
+      ],
+      "name" : "text_from_db"
+   },
+   {
+      "doc_lines" : [
+         [
+            122,
+            128
+         ]
+      ],
+      "first_line" : "sub text_to_db {",
+      "lines" : [
+         [
+            134,
+            138
+         ]
+      ],
+      "name" : "text_to_db"
+   },
+   {
+      "doc_lines" : [
+         [
+            144,
+            151
+         ]
+      ],
+      "first_line" : "sub error_kind {",
+      "lines" : [
+         [
+            166,
+            176
+         ]
+      ],
+      "name" : "error_kind"
+   },
+   {
+      "doc_lines" : [
+         [
+            182,
+            202
+         ]
+      ],
+      "first_line" : "sub tables_sql {",
+      "lines" : [
+         [
+            208,
+            224
+         ]
+      ],
+      "name" : "tables_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            184,
+            202
+         ]
+      ],
+      "first_line" : "sub fields_sql {",
+      "lines" : [
+         [
+            226,
+            236
+         ]
+      ],
+      "name" : "fields_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            186,
+            202
+         ]
+      ],
+      "first_line" : "sub pk_sql {",
+      "lines" : [
+         [
+            238,
+            247
+         ]
+      ],
+      "name" : "pk_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            188,
+            202
+         ]
+      ],
+      "first_line" : "sub unique_sql {",
+      "lines" : [
+         [
+            249,
+            258
+         ]
+      ],
+      "name" : "unique_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            264,
+            267
+         ]
+      ],
+      "first_line" : "sub unique_index_sql {",
+      "lines" : [
+         [
+            273,
+            282
+         ]
+      ],
+      "name" : "unique_index_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            190,
+            202
+         ]
+      ],
+      "first_line" : "sub fk_sql {",
+      "lines" : [
+         [
+            284,
+            293
+         ]
+      ],
+      "name" : "fk_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            295,
+            298
+         ],
+         [
+            308,
+            311
+         ],
+         [
+            330,
+            333
+         ],
+         [
+            339,
+            342
+         ]
+      ],
+      "name" : "PRIVATE METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            299,
+            307
+         ]
+      ],
+      "first_line" : "sub _unique_rows {",
+      "lines" : [
+         [
+            316,
+            328
+         ]
+      ],
+      "name" : "_unique_rows"
+   },
+   {
+      "doc_lines" : [
+         [
+            334,
+            338
+         ]
+      ],
+      "first_line" : "sub _scope {",
+      "lines" : [
+         [
+            344,
+            349
+         ]
+      ],
+      "name" : "_scope"
+   },
+   {
+      "doc_lines" : [
+         [
+            355,
+            359
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            360,
+            367
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            368,
+            375
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            376,
+            385
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

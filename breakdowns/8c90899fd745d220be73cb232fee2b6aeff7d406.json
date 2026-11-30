@@ -1,0 +1,162 @@
+[
+   {
+      "first_line" : "sub dbh { DBI->connect('dbi:SQLite::memory:', '', '', {RaiseError => 1, @_}) }",
+      "lines" : [
+         [
+            14,
+            14
+         ]
+      ],
+      "name" : "dbh"
+   },
+   {
+      "first_line" : "subtest forms_and_defaults => sub {",
+      "lines" : [
+         [
+            16,
+            82
+         ]
+      ],
+      "name" : "forms_and_defaults"
+   },
+   {
+      "first_line" : "subtest lookup_table => sub {",
+      "lines" : [
+         [
+            84,
+            142
+         ]
+      ],
+      "name" : "lookup_table"
+   },
+   {
+      "first_line" : "subtest settable_settings => sub {",
+      "lines" : [
+         [
+            144,
+            193
+         ]
+      ],
+      "name" : "settable_settings"
+   },
+   {
+      "first_line" : "subtest find => sub {",
+      "lines" : [
+         [
+            195,
+            226
+         ]
+      ],
+      "name" : "find"
+   },
+   {
+      "first_line" : "subtest fresh_lookup_after_fork => sub {",
+      "lines" : [
+         [
+            228,
+            246
+         ]
+      ],
+      "name" : "fresh_lookup_after_fork"
+   },
+   {
+      "first_line" : "subtest in_memory_fork => sub {",
+      "lines" : [
+         [
+            248,
+            258
+         ]
+      ],
+      "name" : "in_memory_fork"
+   },
+   {
+      "first_line" : "subtest field_read_after_fork => sub {",
+      "lines" : [
+         [
+            260,
+            274
+         ]
+      ],
+      "name" : "field_read_after_fork"
+   },
+   {
+      "first_line" : "subtest no_cycle => sub {",
+      "lines" : [
+         [
+            276,
+            286
+         ]
+      ],
+      "name" : "no_cycle"
+   },
+   {
+      "first_line" : "subtest dbh_form_connector => sub {",
+      "lines" : [
+         [
+            288,
+            293
+         ]
+      ],
+      "name" : "dbh_form_connector"
+   },
+   {
+      "first_line" : "subtest connection_forms => sub {",
+      "lines" : [
+         [
+            295,
+            317
+         ]
+      ],
+      "name" : "connection_forms"
+   },
+   {
+      "first_line" : "subtest sql_builder => sub {",
+      "lines" : [
+         [
+            319,
+            324
+         ]
+      ],
+      "name" : "sql_builder"
+   },
+   {
+      "first_line" : "subtest where_builders => sub {",
+      "lines" : [
+         [
+            326,
+            347
+         ]
+      ],
+      "name" : "where_builders"
+   },
+   {
+      "first_line" : "subtest argument_checks => sub {",
+      "lines" : [
+         [
+            349,
+            378
+         ]
+      ],
+      "name" : "argument_checks"
+   },
+   {
+      "first_line" : "subtest driver_rejection => sub {",
+      "lines" : [
+         [
+            380,
+            387
+         ]
+      ],
+      "name" : "driver_rejection"
+   },
+   {
+      "first_line" : "subtest loading => sub {",
+      "lines" : [
+         [
+            389,
+            402
+         ]
+      ],
+      "name" : "loading"
+   }
+]

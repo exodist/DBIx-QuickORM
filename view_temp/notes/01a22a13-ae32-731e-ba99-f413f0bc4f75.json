@@ -1,0 +1,28 @@
+{
+  "anchors": [
+    {
+      "blob": "550eea4d0c7eb324264dccbc4fc7c498929b4c88",
+      "lines": [
+        [
+          2608,
+          2625
+        ]
+      ],
+      "path": "lib/DBIx/QuickORM/Connection.pm"
+    },
+    {
+      "blob": "831be682c2e7e986d4fda9735c0d9d0e83093652",
+      "lines": [
+        [
+          2594,
+          2611
+        ]
+      ],
+      "path": "lib/DBIx/QuickORM/Connection.pm"
+    }
+  ],
+  "detail": "Measured 2026-11-29: on PostgreSQL, SQLite and DuckDB a rollback removes a temporary table created in it and restores one dropped in it. On MySQL and MariaDB neither happens. The Connection sends DROP TEMPORARY TABLE after a rollback for what the lost levels created, and holds back drops until the outermost commit (_temps_committed). The owner chose this consistency over documenting the difference. Unknown outcomes end everything the lost levels touched, with a best-effort drop.",
+  "kind": "note",
+  "sentence": "MySQL and MariaDB temporary DDL ignores transactions, so the Connection undoes it by hand to match the other databases.",
+  "time": 1796002262
+}

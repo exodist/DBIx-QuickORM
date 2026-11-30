@@ -1,0 +1,32 @@
+[
+   {
+      "first_line" : "subtest scanned => sub {",
+      "lines" : [
+         [
+            19,
+            28
+         ]
+      ],
+      "name" : "scanned"
+   },
+   {
+      "first_line" : "subtest declared_pk => sub {",
+      "lines" : [
+         [
+            30,
+            40
+         ]
+      ],
+      "name" : "declared_pk"
+   },
+   {
+      "first_line" : "subtest materialized => sub {",
+      "lines" : [
+         [
+            42,
+            49
+         ]
+      ],
+      "name" : "materialized"
+   }
+]

@@ -1,0 +1,142 @@
+[
+   {
+      "first_line" : "## 1. Principles and scope",
+      "lines" : [
+         [
+            21,
+            67
+         ]
+      ],
+      "name" : "1. Principles and scope"
+   },
+   {
+      "first_line" : "## 2. Toolchain and dependencies",
+      "lines" : [
+         [
+            69,
+            98
+         ]
+      ],
+      "name" : "2. Toolchain and dependencies"
+   },
+   {
+      "first_line" : "## 3. Modules",
+      "lines" : [
+         [
+            100,
+            150
+         ]
+      ],
+      "name" : "3. Modules"
+   },
+   {
+      "first_line" : "## 4. Construction and connection",
+      "lines" : [
+         [
+            152,
+            274
+         ]
+      ],
+      "name" : "4. Construction and connection"
+   },
+   {
+      "first_line" : "## 5. The map",
+      "lines" : [
+         [
+            276,
+            442
+         ]
+      ],
+      "name" : "5. The map"
+   },
+   {
+      "first_line" : "## 6. Row lookup table and canon",
+      "lines" : [
+         [
+            444,
+            685
+         ]
+      ],
+      "name" : "6. Row lookup table and canon"
+   },
+   {
+      "first_line" : "## 7. Types",
+      "lines" : [
+         [
+            687,
+            845
+         ]
+      ],
+      "name" : "7. Types"
+   },
+   {
+      "first_line" : "## 8. CRUD operations",
+      "lines" : [
+         [
+            847,
+            1070
+         ]
+      ],
+      "name" : "8. CRUD operations"
+   },
+   {
+      "first_line" : "## 9. Errors",
+      "lines" : [
+         [
+            1072,
+            1091
+         ]
+      ],
+      "name" : "9. Errors"
+   },
+   {
+      "first_line" : "## 10. Transactions, handles, iterators",
+      "lines" : [
+         [
+            1093,
+            1538
+         ]
+      ],
+      "name" : "10. Transactions, handles, iterators"
+   },
+   {
+      "first_line" : "## 11. Rows",
+      "lines" : [
+         [
+            1540,
+            1648
+         ]
+      ],
+      "name" : "11. Rows"
+   },
+   {
+      "first_line" : "## 12. Async, aside, and forked",
+      "lines" : [
+         [
+            1650,
+            1699
+         ]
+      ],
+      "name" : "12. Async, aside, and forked"
+   },
+   {
+      "first_line" : "## 13. Class-based definition",
+      "lines" : [
+         [
+            1701,
+            1784
+         ]
+      ],
+      "name" : "13. Class-based definition"
+   },
+   {
+      "first_line" : "## 14. Testing",
+      "lines" : [
+         [
+            1786,
+            1801
+         ]
+      ],
+      "name" : "14. Testing"
+   }
+]

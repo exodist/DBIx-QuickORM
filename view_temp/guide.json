@@ -1,0 +1,94 @@
+[
+  {
+    "commentary": "This branch lets the ORM create temporary tables and views, and use them like any other table. It also scans the database's own views and lets a type say which column type it needs. The two commits follow that split, views and types first.",
+    "target": {}
+  },
+  {
+    "commentary": "Start with the promise to users. A temporary table or view belongs to one connection, and a rollback undoes creating or dropping it on every database. MySQL and MariaDB have no temporary views, so asking for one there croaks.",
+    "target": {
+      "block": "DESCRIPTION",
+      "mode": "asis",
+      "path": "lib/DBIx/QuickORM/Manual/TempTables.pm"
+    }
+  },
+  {
+    "commentary": "This is what kept the fast paths untouched. Each connection now holds its own copy of the table list, sharing the table records themselves. Temporary tables go only into that copy, so every existing lookup by name simply finds them.",
+    "target": {
+      "block": "shallow_copy",
+      "path": "lib/DBIx/QuickORM/Map.pm",
+      "view": "diff"
+    }
+  },
+  {
+    "commentary": "The scan now picks up views too. It can also scan one temporary name, so a freshly made table is read back from the database the same way real tables are, instead of trusting what we asked for.",
+    "target": {
+      "block": "scan",
+      "path": "lib/DBIx/QuickORM/Dialect.pm",
+      "view": "diff"
+    }
+  },
+  {
+    "commentary": "Every way of making a temporary table ends here. Notice it runs only the per table setup, such as automatic types and the builder's own choices. Settings meant for the whole ORM never reach a table with a made up name.",
+    "target": {
+      "block": "_setup_temp",
+      "path": "lib/DBIx/QuickORM.pm",
+      "view": "diff"
+    }
+  },
+  {
+    "commentary": "The create statement is written once, in the base dialect, under a general name that schema building will reuse. For now it only builds temporary tables. Each database overrides only what truly differs, like MySQL putting its indexes inside the create so the open transaction survives.",
+    "target": {
+      "block": "create_table_sql",
+      "path": "lib/DBIx/QuickORM/Dialect.pm",
+      "view": "diff"
+    }
+  },
+  {
+    "commentary": "The connection remembers which transaction level made each temporary object, and later which level dropped it. That small record is what lets a rollback undo the work.",
+    "target": {
+      "block": "create_temp",
+      "path": "lib/DBIx/QuickORM/Connection.pm",
+      "view": "diff"
+    }
+  },
+  {
+    "commentary": "Here is the rollback side. Objects made inside the lost levels end, and ones dropped there come back. On MySQL the database ignores this, so the connection sends the drop itself.",
+    "target": {
+      "block": "_temps_rolled_back",
+      "path": "lib/DBIx/QuickORM/Connection.pm",
+      "view": "diff"
+    }
+  },
+  {
+    "commentary": "A handle can build a temporary table from its own query and keep it. Asking again returns that same object even after it is gone, so nobody silently works on a different table. Building it again is an explicit option.",
+    "target": {
+      "block": "_temp",
+      "path": "lib/DBIx/QuickORM/Handle.pm",
+      "view": "diff"
+    }
+  },
+  {
+    "commentary": "What you get back is itself a table source, so a handle reads from it directly. Notice how it knows its own table: by the exact map record it was made for. A newer table with the same name has a new record, so an old object refuses instead of touching it.",
+    "target": {
+      "block": "_check",
+      "mode": "asis",
+      "path": "lib/DBIx/QuickORM/Source/Table/Temp.pm"
+    }
+  },
+  {
+    "commentary": "This closes the worry the review raised. Every handle over a temporary table uses this source, and each use checks first. Once the table is gone, or its name belongs to a newer one, it refuses with a clear reason. Plain tables never pay for the check.",
+    "target": {
+      "block": "pk",
+      "path": "lib/DBIx/QuickORM/Source/Table/Temp.pm",
+      "view": "diff"
+    }
+  },
+  {
+    "commentary": "Finally the tests. Each scenario runs on every database the suite can start, so the MySQL rollback handling and savepoints are checked against the real servers.",
+    "target": {
+      "block": "transactions",
+      "mode": "asis",
+      "path": "t/acceptance/TempTables.t"
+    }
+  }
+]

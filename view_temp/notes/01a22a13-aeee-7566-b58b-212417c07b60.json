@@ -1,0 +1,38 @@
+{
+  "anchors": [
+    {
+      "blob": "3f1b9d620409ac0574f07220830e391cfbd59694",
+      "lines": [
+        [
+          2658,
+          2666
+        ]
+      ],
+      "path": "lib/DBIx/QuickORM.pm"
+    },
+    {
+      "blob": "29f14fc23b87bf6cea80e37b4a3a29242f8e360f",
+      "lines": [
+        [
+          2688,
+          2696
+        ]
+      ],
+      "path": "lib/DBIx/QuickORM.pm"
+    },
+    {
+      "blob": "d86686d7b3653262ce041fa270bebcc5a492b27f",
+      "lines": [
+        [
+          2690,
+          2699
+        ]
+      ],
+      "path": "lib/DBIx/QuickORM.pm"
+    }
+  ],
+  "detail": "Real tables still cache on first use, so the hot paths are unchanged. The Connection forgets its own statement, find-key and default-field caches for a name when its temporary table ends (_end_temp).",
+  "kind": "note",
+  "sentence": "The ORM caches no table source or field record for a temporary name, since a name can be reused for another table.",
+  "time": 1796002262
+}

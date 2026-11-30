@@ -1,0 +1,43 @@
+{
+  "anchors": [
+    {
+      "blob": "1a1911aa83f5ef7db00df0d99d350dacdad11e42",
+      "lines": [
+        [
+          208,
+          217
+        ]
+      ],
+      "path": "lib/DBIx/QuickORM/TempTable.pm"
+    },
+    {
+      "blob": "c41e67e809e3422d057c37176e31390fa8e54143",
+      "lines": [
+        [
+          210,
+          220
+        ]
+      ],
+      "path": "lib/DBIx/QuickORM/TempTable.pm"
+    },
+    {
+      "blob": "8314538912e580b1fc3a6854374d34cb72f4c290",
+      "lines": [
+        [
+          210,
+          220
+        ]
+      ],
+      "path": "lib/DBIx/QuickORM/SchemaBuilder/Table.pm"
+    }
+  ],
+  "detail": "Index types (USING btree/hash), partial and expression indexes are left out until asked. Recorded as a PLAN post-MVP item and a Manual caveat.",
+  "kind": "deviation",
+  "resolved": {
+    "color": "yellow",
+    "reason": "Owner ruled B: 8d2bb68e adds using => $type on PostgreSQL and MySQL, croaking on SQLite and DuckDB. Groundwork for the DSL schema/deploy work.",
+    "time": 1796004756
+  },
+  "sentence": "add_index takes only name and unique, narrower than the proposal, which mentioned picking an index type.",
+  "time": 1796002240
+}

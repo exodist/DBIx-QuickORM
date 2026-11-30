@@ -1,0 +1,28 @@
+{
+  "anchors": [
+    {
+      "blob": "c8505e7724fffda703fa5a7f30a76ca84c21a9b2",
+      "lines": [
+        [
+          147,
+          152
+        ]
+      ],
+      "path": "lib/DBIx/QuickORM/Temp.pm"
+    },
+    {
+      "blob": "91ac325b569ae75824151beab71d2d7dc56201ca",
+      "lines": [
+        [
+          169,
+          181
+        ]
+      ],
+      "path": "lib/DBIx/QuickORM/Source/Table/Temp.pm"
+    }
+  ],
+  "detail": "Found by the GPT documentation review. Before the fix, after dropping and rebuilding a named table, the old object reported is_live true and its drop removed the rebuilt table. First fixed with a per-object serial (e31f6530); 65e1162f replaced the serial with the map record the object was made for, once the object became DBIx::QuickORM::Source::Table::Temp, a real table source. Table handles got the same check (the review's red flag, fixed in 8d2bb68e and folded into that class).",
+  "kind": "self-review",
+  "sentence": "An old temp object could drop a newer table that reused its name; it now knows its table by the map record it was made for.",
+  "time": 1796002262
+}

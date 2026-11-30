@@ -1,0 +1,43 @@
+{
+  "anchors": [
+    {
+      "blob": "a87eeff05b083f69db6c3ce5a6d5fc0dcd2d35be",
+      "lines": [
+        [
+          123,
+          137
+        ]
+      ],
+      "path": "lib/DBIx/QuickORM/Source/Table.pm"
+    },
+    {
+      "blob": "7b0d8b931aefa7693c2cc5914cf9223fe96dd136",
+      "lines": [
+        [
+          134,
+          149
+        ]
+      ],
+      "path": "lib/DBIx/QuickORM/Source/Table.pm"
+    },
+    {
+      "blob": "91ac325b569ae75824151beab71d2d7dc56201ca",
+      "lines": [
+        [
+          169,
+          181
+        ]
+      ],
+      "path": "lib/DBIx/QuickORM/Source/Table/Temp.pm"
+    }
+  ],
+  "detail": "Found in review (Gemini noted it, confirmed on SQLite). After $t->drop, a handle made earlier from $t->handle runs ->all and dies with \"Can not use an undefined value as a HASH reference at Source/Table.pm line 102\": the table source looks its record up in the map by name and gets undef. If a new temporary table later takes the same name, that old handle quietly reads the new table instead, the identity surprise the owner ruled out for Temp objects (fixed there with a serial). $orm->handle($name) and the CRUD calls croak clearly. Unsolved: the source could carry the temp serial, or check the map record and croak with the Connection gone note. Owner to decide.",
+  "kind": "note",
+  "resolved": {
+    "color": "red",
+    "reason": "Fixed in 8d2bb68e (owner ruling B): table and join sources over a temporary table remember its map record and croak before use once it is gone or the name points at a newer one. Tested on every backend (TempTables.t stale_handles).",
+    "time": 1796004756
+  },
+  "sentence": "A handle made before its temporary table ended dies with a raw Perl error, or silently reads a newer table that reuses the name.",
+  "time": 1796002240
+}

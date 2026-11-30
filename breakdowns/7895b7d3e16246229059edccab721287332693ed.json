@@ -1,0 +1,112 @@
+[
+   {
+      "first_line" : "sub dbh {",
+      "lines" : [
+         [
+            12,
+            21
+         ]
+      ],
+      "name" : "dbh"
+   },
+   {
+      "first_line" : "sub load {",
+      "lines" : [
+         [
+            24,
+            27
+         ]
+      ],
+      "name" : "load"
+   },
+   {
+      "first_line" : "subtest namespace => sub {",
+      "lines" : [
+         [
+            29,
+            49
+         ]
+      ],
+      "name" : "namespace"
+   },
+   {
+      "first_line" : "subtest list => sub {",
+      "lines" : [
+         [
+            51,
+            57
+         ]
+      ],
+      "name" : "list"
+   },
+   {
+      "first_line" : "subtest precedence => sub {",
+      "lines" : [
+         [
+            59,
+            87
+         ]
+      ],
+      "name" : "precedence"
+   },
+   {
+      "first_line" : "subtest deep_merge => sub {",
+      "lines" : [
+         [
+            89,
+            105
+         ]
+      ],
+      "name" : "deep_merge"
+   },
+   {
+      "first_line" : "subtest view_pk => sub {",
+      "lines" : [
+         [
+            107,
+            113
+         ]
+      ],
+      "name" : "view_pk"
+   },
+   {
+      "first_line" : "subtest override_where_builders => sub {",
+      "lines" : [
+         [
+            115,
+            118
+         ]
+      ],
+      "name" : "override_where_builders"
+   },
+   {
+      "first_line" : "subtest override_row_namespace => sub {",
+      "lines" : [
+         [
+            120,
+            130
+         ]
+      ],
+      "name" : "override_row_namespace"
+   },
+   {
+      "first_line" : "subtest override_time_zone => sub {",
+      "lines" : [
+         [
+            132,
+            140
+         ]
+      ],
+      "name" : "override_time_zone"
+   },
+   {
+      "first_line" : "subtest croaks => sub {",
+      "lines" : [
+         [
+            142,
+            166
+         ]
+      ],
+      "name" : "croaks"
+   }
+]

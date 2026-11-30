@@ -1,0 +1,28 @@
+{
+  "anchors": [
+    {
+      "blob": "550eea4d0c7eb324264dccbc4fc7c498929b4c88",
+      "lines": [
+        [
+          1308,
+          1334
+        ]
+      ],
+      "path": "lib/DBIx/QuickORM/Connection.pm"
+    },
+    {
+      "blob": "831be682c2e7e986d4fda9735c0d9d0e83093652",
+      "lines": [
+        [
+          1294,
+          1320
+        ]
+      ],
+      "path": "lib/DBIx/QuickORM/Connection.pm"
+    }
+  ],
+  "detail": "Each temp record keeps the level that created or dropped it, moved on savepoint commit and ended or restored on rollback. RULINGS 2026-11-29 records the acceptance. Keep it to that record and its transitions.",
+  "kind": "note",
+  "sentence": "Transaction management grew temporary-object tracking, which ARCHITECTURE section 1 calls drift; the owner accepted it.",
+  "time": 1796002262
+}

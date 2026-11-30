@@ -1,0 +1,6 @@
+{
+   "detail" : "Auditor flags: a TEMP/TEMPORARY hook dropped, MySQL quote_binary croaks, setup steps clarified, row_class tri-state fixed, from_handle made private. Doc reviews fixed the misplaced sync POD, the Quickstart MySQL view claim, the cleanup loop order, missing schema for the scanned view example, column-type and pk wording, and found the Temp name-reuse bug.",
+   "kind" : "note",
+   "sentence" : "Reviewed by a complexity auditor throughout (five flags, all fixed) and by GPT, Gemini and a Haiku comprehension check on the docs.",
+   "time" : 1796002270
+}

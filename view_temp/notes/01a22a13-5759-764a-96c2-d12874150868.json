@@ -1,0 +1,33 @@
+{
+  "anchors": [
+    {
+      "blob": "550eea4d0c7eb324264dccbc4fc7c498929b4c88",
+      "lines": [
+        [
+          1308,
+          1334
+        ]
+      ],
+      "path": "lib/DBIx/QuickORM/Connection.pm"
+    },
+    {
+      "blob": "831be682c2e7e986d4fda9735c0d9d0e83093652",
+      "lines": [
+        [
+          1294,
+          1320
+        ]
+      ],
+      "path": "lib/DBIx/QuickORM/Connection.pm"
+    }
+  ],
+  "detail": "The Connection keeps one record per name, and a rollback must bring the dropped entry back, so creating a new temporary object under that name in the same transaction croaks everywhere. The spec had called this a MySQL-only leftover difference. Blocking everywhere is the simpler, consistent rule. Docs (Manual, ARCHITECTURE 10.9) say every backend.",
+  "kind": "deviation",
+  "resolved": {
+    "color": "yellow",
+    "reason": "Owner ruled A: keep the name reserved on every backend, one rule everywhere, as built and documented.",
+    "time": 1796004756
+  },
+  "sentence": "A name dropped inside an open transaction stays reserved until it ends on every backend, not only MySQL as the spec first said.",
+  "time": 1796002240
+}

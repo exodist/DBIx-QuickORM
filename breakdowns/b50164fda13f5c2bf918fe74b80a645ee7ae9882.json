@@ -1,0 +1,42 @@
+[
+   {
+      "first_line" : "## Trigger",
+      "lines" : [
+         [
+            8,
+            13
+         ]
+      ],
+      "name" : "Trigger"
+   },
+   {
+      "first_line" : "## Measured backend behavior (2026-11-29)",
+      "lines" : [
+         [
+            15,
+            34
+         ]
+      ],
+      "name" : "Measured backend behavior (2026-11-29)"
+   },
+   {
+      "first_line" : "## Decisions and roads not taken",
+      "lines" : [
+         [
+            36,
+            98
+         ]
+      ],
+      "name" : "Decisions and roads not taken"
+   },
+   {
+      "first_line" : "## Follow-ups",
+      "lines" : [
+         [
+            100,
+            105
+         ]
+      ],
+      "name" : "Follow-ups"
+   }
+]

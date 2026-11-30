@@ -1,0 +1,38 @@
+{
+  "anchors": [
+    {
+      "blob": "3f1b9d620409ac0574f07220830e391cfbd59694",
+      "lines": [
+        [
+          3126,
+          3136
+        ]
+      ],
+      "path": "lib/DBIx/QuickORM.pm"
+    },
+    {
+      "blob": "29f14fc23b87bf6cea80e37b4a3a29242f8e360f",
+      "lines": [
+        [
+          3156,
+          3166
+        ]
+      ],
+      "path": "lib/DBIx/QuickORM.pm"
+    },
+    {
+      "blob": "d86686d7b3653262ce041fa270bebcc5a492b27f",
+      "lines": [
+        [
+          3159,
+          3169
+        ]
+      ],
+      "path": "lib/DBIx/QuickORM.pm"
+    }
+  ],
+  "detail": "The lookup table clears rows by table name. A write to a base table does not clear rows read through a view of it, and the reverse. Documented in the pks POD and Manual::TempTables. Linking views to base tables is a PLAN post-MVP item. RULINGS 2026-11-29.",
+  "kind": "note",
+  "sentence": "A declared view key lets view rows go stale in the cache: the owner chose this over waiting for a caller.",
+  "time": 1796002262
+}

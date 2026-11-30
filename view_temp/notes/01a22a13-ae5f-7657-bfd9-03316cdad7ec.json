@@ -1,0 +1,38 @@
+{
+  "anchors": [
+    {
+      "blob": "955ecc8742d581123c42f71c48231d3961a84021",
+      "lines": [
+        [
+          487,
+          497
+        ]
+      ],
+      "path": "lib/DBIx/QuickORM/Dialect/MySQL.pm"
+    },
+    {
+      "blob": "c0b7ebde97c7c09ca35b1776da139fa12f665479",
+      "lines": [
+        [
+          493,
+          504
+        ]
+      ],
+      "path": "lib/DBIx/QuickORM/Dialect/MySQL.pm"
+    },
+    {
+      "blob": "6ce83b85880b2510ceddee2cd4f0c98af1b7d2b7",
+      "lines": [
+        [
+          498,
+          509
+        ]
+      ],
+      "path": "lib/DBIx/QuickORM/Dialect/MySQL.pm"
+    }
+  ],
+  "detail": "Measured on MySQL 8.0/8.4 and MariaDB 11.8/13.2: CREATE INDEX on a temporary table commits, while CREATE/DROP TEMPORARY TABLE do not. Hence the inline index definitions here and DROP TEMPORARY TABLE in drop_temp_sql (a plain DROP TABLE would commit too).",
+  "kind": "note",
+  "sentence": "MySQL declares temporary indexes inside CREATE TEMPORARY TABLE because a separate CREATE INDEX commits the open transaction.",
+  "time": 1796002262
+}

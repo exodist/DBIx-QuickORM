@@ -1,0 +1,38 @@
+{
+  "anchors": [
+    {
+      "blob": "3f1b9d620409ac0574f07220830e391cfbd59694",
+      "lines": [
+        [
+          2596,
+          2627
+        ]
+      ],
+      "path": "lib/DBIx/QuickORM.pm"
+    },
+    {
+      "blob": "29f14fc23b87bf6cea80e37b4a3a29242f8e360f",
+      "lines": [
+        [
+          2626,
+          2657
+        ]
+      ],
+      "path": "lib/DBIx/QuickORM.pm"
+    },
+    {
+      "blob": "d86686d7b3653262ce041fa270bebcc5a492b27f",
+      "lines": [
+        [
+          2626,
+          2657
+        ]
+      ],
+      "path": "lib/DBIx/QuickORM.pm"
+    }
+  ],
+  "detail": "Autotype, the builder types, row class, map-only references, a declared key, then the key-type and passthrough derivations (needed for a UUID-keyed temp table to cache correctly). The complexity auditor questioned key types and passthrough; they only derive data from each field type. An earlier cut wrapped the builder row_class in an arrayref for tri-state, against the 2026-11-29 ruling; it is now a plain spec key read with exists.",
+  "kind": "self-review",
+  "sentence": "Temp record setup runs only the per-table steps; ORM-wide types, omit, and row_namespace never reach temporary tables.",
+  "time": 1796002262
+}

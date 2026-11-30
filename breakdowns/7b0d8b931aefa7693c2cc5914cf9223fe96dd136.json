@@ -1,0 +1,258 @@
+[
+   {
+      "doc_lines" : [
+         [
+            19,
+            26
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            27,
+            32
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            33,
+            41
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            42,
+            56
+         ]
+      ],
+      "name" : "ATTRIBUTES"
+   },
+   {
+      "first_line" : "sub init {",
+      "lines" : [
+         [
+            58,
+            66
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            68,
+            71
+         ],
+         [
+            79,
+            79
+         ],
+         [
+            83,
+            86
+         ],
+         [
+            96,
+            99
+         ],
+         [
+            104,
+            107
+         ],
+         [
+            118,
+            121
+         ],
+         [
+            129,
+            132
+         ],
+         [
+            151,
+            154
+         ],
+         [
+            158,
+            161
+         ],
+         [
+            170,
+            173
+         ],
+         [
+            182,
+            185
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            72,
+            78
+         ]
+      ],
+      "first_line" : "sub pk {",
+      "lines" : [
+         [
+            88,
+            92
+         ]
+      ],
+      "name" : "pk"
+   },
+   {
+      "doc_lines" : [
+         [
+            80,
+            82
+         ]
+      ],
+      "first_line" : "sub query_sql { () }",
+      "lines" : [
+         [
+            94,
+            94
+         ]
+      ],
+      "name" : "query_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            100,
+            103
+         ]
+      ],
+      "first_line" : "sub field_records {",
+      "lines" : [
+         [
+            109,
+            116
+         ]
+      ],
+      "name" : "field_records"
+   },
+   {
+      "doc_lines" : [
+         [
+            122,
+            128
+         ]
+      ],
+      "first_line" : "sub select_fields {",
+      "lines" : [
+         [
+            134,
+            149
+         ]
+      ],
+      "name" : "select_fields"
+   },
+   {
+      "doc_lines" : [
+         [
+            155,
+            157
+         ]
+      ],
+      "first_line" : "sub from_sql {",
+      "lines" : [
+         [
+            163,
+            168
+         ]
+      ],
+      "name" : "from_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            174,
+            181
+         ]
+      ],
+      "first_line" : "sub results {",
+      "lines" : [
+         [
+            187,
+            200
+         ]
+      ],
+      "name" : "results"
+   },
+   {
+      "doc_lines" : [
+         [
+            202,
+            205
+         ],
+         [
+            210,
+            213
+         ]
+      ],
+      "name" : "PRIVATE METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            206,
+            209
+         ]
+      ],
+      "first_line" : "sub _check_temp {",
+      "lines" : [
+         [
+            215,
+            221
+         ]
+      ],
+      "name" : "_check_temp"
+   },
+   {
+      "doc_lines" : [
+         [
+            227,
+            231
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            232,
+            239
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            240,
+            247
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            248,
+            257
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

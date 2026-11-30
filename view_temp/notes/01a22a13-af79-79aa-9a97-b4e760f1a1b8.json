@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "4c4c833898ea7ae205ea1e533dde84dd2f11eebd",
+         "lines" : [
+            [
+               1407,
+               1417
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Handle.pm"
+      }
+   ],
+   "detail" : "Their second connection cannot see the session temporary objects. A table or join source is checked; raw SQL naming a temp table runs on the second connection and fails there with the database error. Documented.",
+   "kind" : "note",
+   "sentence" : "aside and forked croak on a temporary table or view source, but a query source SQL is not looked into.",
+   "time" : 1796002262
+}

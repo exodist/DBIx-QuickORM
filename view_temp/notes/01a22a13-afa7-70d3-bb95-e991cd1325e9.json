@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "4c4c833898ea7ae205ea1e533dde84dd2f11eebd",
+         "lines" : [
+            [
+               1362,
+               1390
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Handle.pm"
+      }
+   ],
+   "detail" : "Owner ruling: a user should not be surprised by operating on a different table than the one they created. Arguments croak while the kept one is live, rebuild => 1 makes it again with the options that created it, clones keep nothing, clear leaves it. The Temp hint flag reaches the ORM through private _temp_table/_temp_view so the public options stay name and pk.",
+   "kind" : "note",
+   "sentence" : "A handle keeps the temporary table or view it made and returns that object even after it is gone, never a silent rebuild.",
+   "time" : 1796002262
+}

@@ -1,0 +1,310 @@
+[
+   {
+      "doc_lines" : [
+         [
+            21,
+            28
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            29,
+            36
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            37,
+            48
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            49,
+            61
+         ]
+      ],
+      "name" : "ATTRIBUTES"
+   },
+   {
+      "first_line" : "sub init {",
+      "lines" : [
+         [
+            67,
+            73
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            75,
+            78
+         ],
+         [
+            135,
+            138
+         ],
+         [
+            174,
+            177
+         ],
+         [
+            184,
+            184
+         ],
+         [
+            188,
+            188
+         ],
+         [
+            192,
+            192
+         ],
+         [
+            203,
+            206
+         ],
+         [
+            244,
+            247
+         ],
+         [
+            253,
+            253
+         ],
+         [
+            259,
+            262
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            79,
+            134
+         ]
+      ],
+      "first_line" : "sub add_field {",
+      "lines" : [
+         [
+            140,
+            172
+         ]
+      ],
+      "name" : "add_field"
+   },
+   {
+      "doc_lines" : [
+         [
+            178,
+            183
+         ]
+      ],
+      "first_line" : "sub add_index {",
+      "lines" : [
+         [
+            208,
+            217
+         ]
+      ],
+      "name" : "add_index"
+   },
+   {
+      "doc_lines" : [
+         [
+            185,
+            187
+         ]
+      ],
+      "first_line" : "sub primary_key {",
+      "lines" : [
+         [
+            219,
+            225
+         ]
+      ],
+      "name" : "primary_key"
+   },
+   {
+      "doc_lines" : [
+         [
+            189,
+            191
+         ]
+      ],
+      "first_line" : "sub row_class {",
+      "lines" : [
+         [
+            227,
+            233
+         ]
+      ],
+      "name" : "row_class"
+   },
+   {
+      "doc_lines" : [
+         [
+            193,
+            202
+         ]
+      ],
+      "first_line" : "sub fill {",
+      "lines" : [
+         [
+            235,
+            242
+         ]
+      ],
+      "name" : "fill"
+   },
+   {
+      "doc_lines" : [
+         [
+            248,
+            252
+         ]
+      ],
+      "first_line" : "sub build {",
+      "lines" : [
+         [
+            264,
+            271
+         ]
+      ],
+      "name" : "build"
+   },
+   {
+      "doc_lines" : [
+         [
+            254,
+            258
+         ]
+      ],
+      "first_line" : "sub spec {",
+      "lines" : [
+         [
+            273,
+            289
+         ]
+      ],
+      "name" : "spec"
+   },
+   {
+      "doc_lines" : [
+         [
+            291,
+            294
+         ],
+         [
+            298,
+            298
+         ],
+         [
+            302,
+            302
+         ],
+         [
+            306,
+            309
+         ]
+      ],
+      "name" : "PRIVATE METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            295,
+            297
+         ]
+      ],
+      "first_line" : "sub _check_open {",
+      "lines" : [
+         [
+            311,
+            315
+         ]
+      ],
+      "name" : "_check_open"
+   },
+   {
+      "doc_lines" : [
+         [
+            303,
+            305
+         ]
+      ],
+      "first_line" : "sub _fill { $_[0]->{+FILL} }",
+      "lines" : [
+         [
+            317,
+            317
+         ]
+      ],
+      "name" : "_fill"
+   },
+   {
+      "doc_lines" : [
+         [
+            299,
+            301
+         ]
+      ],
+      "first_line" : "sub _is_sql { blessed($_[1]) && $_[1]->isa('DBIx::QuickORM::Value') && $_[1]->kind eq 'sql' ? 1 : 0 }",
+      "lines" : [
+         [
+            319,
+            319
+         ]
+      ],
+      "name" : "_is_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            325,
+            329
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            330,
+            337
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            338,
+            345
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            346,
+            355
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

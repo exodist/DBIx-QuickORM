@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Added in eab80636. The Foreign keys section of this page now has a worked example: a temporary roster table whose fields reference an ordinary table (users) and another temporary table (teams), then follow_fk from a roster row to each, a join, and the text says the database is not told so it enforces nothing. The example is copied into t/acceptance/Manual/TempTables.t, which also checks the key can be followed back from a team to its roster rows.",
+   "parent" : "01a22a3b-f0eb-7c99-949f-d6620075911c",
+   "time" : 1796006120
+}

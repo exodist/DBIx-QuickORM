@@ -1,0 +1,32 @@
+[
+   {
+      "first_line" : "subtest construction => sub {",
+      "lines" : [
+         [
+            10,
+            13
+         ]
+      ],
+      "name" : "construction"
+   },
+   {
+      "first_line" : "subtest spec => sub {",
+      "lines" : [
+         [
+            15,
+            44
+         ]
+      ],
+      "name" : "spec"
+   },
+   {
+      "first_line" : "subtest croaks => sub {",
+      "lines" : [
+         [
+            46,
+            60
+         ]
+      ],
+      "name" : "croaks"
+   }
+]

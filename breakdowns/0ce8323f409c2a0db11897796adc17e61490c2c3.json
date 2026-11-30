@@ -1,0 +1,252 @@
+[
+   {
+      "doc_lines" : [
+         [
+            12,
+            19
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            20,
+            192
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            193,
+            226
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            227,
+            241
+         ]
+      ],
+      "name" : "REQUIRED METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            245,
+            248
+         ],
+         [
+            256,
+            259
+         ],
+         [
+            263,
+            266
+         ],
+         [
+            275,
+            278
+         ],
+         [
+            282,
+            285
+         ],
+         [
+            293,
+            296
+         ],
+         [
+            300,
+            303
+         ],
+         [
+            311,
+            314
+         ],
+         [
+            318,
+            321
+         ],
+         [
+            332,
+            335
+         ],
+         [
+            339,
+            342
+         ],
+         [
+            351,
+            354
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            249,
+            255
+         ]
+      ],
+      "first_line" : "sub is_inflated { undef }",
+      "lines" : [
+         [
+            261,
+            261
+         ]
+      ],
+      "name" : "is_inflated"
+   },
+   {
+      "doc_lines" : [
+         [
+            267,
+            274
+         ]
+      ],
+      "first_line" : "sub db_type_for { undef }",
+      "lines" : [
+         [
+            280,
+            280
+         ]
+      ],
+      "name" : "db_type_for"
+   },
+   {
+      "doc_lines" : [
+         [
+            286,
+            292
+         ]
+      ],
+      "first_line" : "sub inflated_is_immutable_for_cache { 0 }",
+      "lines" : [
+         [
+            298,
+            298
+         ]
+      ],
+      "name" : "inflated_is_immutable_for_cache"
+   },
+   {
+      "doc_lines" : [
+         [
+            304,
+            310
+         ]
+      ],
+      "first_line" : "sub inflate_on_each_read { 0 }",
+      "lines" : [
+         [
+            316,
+            316
+         ]
+      ],
+      "name" : "inflate_on_each_read"
+   },
+   {
+      "doc_lines" : [
+         [
+            322,
+            331
+         ]
+      ],
+      "first_line" : "sub inflate_is_identity { 0 }",
+      "lines" : [
+         [
+            337,
+            337
+         ]
+      ],
+      "name" : "inflate_is_identity"
+   },
+   {
+      "doc_lines" : [
+         [
+            343,
+            350
+         ]
+      ],
+      "first_line" : "sub clone_inflated {",
+      "lines" : [
+         [
+            356,
+            364
+         ]
+      ],
+      "name" : "clone_inflated"
+   },
+   {
+      "doc_lines" : [
+         [
+            366,
+            369
+         ],
+         [
+            375,
+            378
+         ]
+      ],
+      "name" : "PRIVATE METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            370,
+            374
+         ]
+      ],
+      "first_line" : "sub _for_field {",
+      "lines" : [
+         [
+            380,
+            385
+         ]
+      ],
+      "name" : "_for_field"
+   },
+   {
+      "doc_lines" : [
+         [
+            391,
+            395
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            396,
+            403
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            404,
+            411
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            412,
+            421
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

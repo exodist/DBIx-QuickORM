@@ -1,0 +1,43 @@
+{
+  "anchors": [
+    {
+      "blob": "1a1911aa83f5ef7db00df0d99d350dacdad11e42",
+      "lines": [
+        [
+          235,
+          242
+        ]
+      ],
+      "path": "lib/DBIx/QuickORM/TempTable.pm"
+    },
+    {
+      "blob": "c41e67e809e3422d057c37176e31390fa8e54143",
+      "lines": [
+        [
+          238,
+          245
+        ]
+      ],
+      "path": "lib/DBIx/QuickORM/TempTable.pm"
+    },
+    {
+      "blob": "8314538912e580b1fc3a6854374d34cb72f4c290",
+      "lines": [
+        [
+          238,
+          245
+        ]
+      ],
+      "path": "lib/DBIx/QuickORM/SchemaBuilder/Table.pm"
+    }
+  ],
+  "detail": "fill(\\[$sql, @binds]) shares the code path with temp_table from a SELECT, so it costs almost nothing. Columns match by position: a table handle always adds its primary key to fields, and a handle without fields selects sorted fields, so the docs point to bound SQL for an exact column list. Confirm both.",
+  "kind": "deviation",
+  "resolved": {
+    "color": "yellow",
+    "reason": "Owner ruled B: 8d2bb68e makes a handle's fill insert by column name (a field the table lacks croaks, a join croaks); bound SQL stays positional and stays accepted.",
+    "time": 1796004756
+  },
+  "sentence": "fill accepts a bound SELECT as well as the handle the owner approved, and matches columns by position.",
+  "time": 1796002240
+}

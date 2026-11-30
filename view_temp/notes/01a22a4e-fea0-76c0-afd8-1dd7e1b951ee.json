@@ -1,0 +1,12 @@
+{
+   "anchors" : [
+      {
+         "blob" : "91ac325b569ae75824151beab71d2d7dc56201ca",
+         "path" : "lib/DBIx/QuickORM/Source/Table/Temp.pm"
+      }
+   ],
+   "detail" : "Owner rulings after the first review round (RULINGS 2026-11-29): no DBIx::QuickORM::Temp / ::TempTable pair, names that survive schema building (the future DSL :schema tag, never called deploy). The returned object became a subclass of Source::Table, so a handle reads from it directly. The dialect DDL methods took general names with temp => 1 and croak without it, since ordinary-table SQL is left for schema building.",
+   "kind" : "deviation",
+   "sentence" : "The temp classes were renamed for schema building: SchemaBuilder::Table, SchemaBuilder::Table::Temp, and Source::Table::Temp.",
+   "time" : 1796006149
+}

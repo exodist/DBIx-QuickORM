@@ -1,0 +1,33 @@
+{
+  "anchors": [
+    {
+      "blob": "c8505e7724fffda703fa5a7f30a76ca84c21a9b2",
+      "lines": [
+        [
+          110,
+          115
+        ]
+      ],
+      "path": "lib/DBIx/QuickORM/Temp.pm"
+    },
+    {
+      "blob": "91ac325b569ae75824151beab71d2d7dc56201ca",
+      "lines": [
+        [
+          125,
+          131
+        ]
+      ],
+      "path": "lib/DBIx/QuickORM/Source/Table/Temp.pm"
+    }
+  ],
+  "detail": "Added because a rollback can end a temporary table without the caller doing anything, and the owner later built the rebuild idiom on it: $h->temp_table->is_live ? $h->temp_table : $h->temp_table(rebuild => 1). Confirm it should stay public.",
+  "kind": "deviation",
+  "resolved": {
+    "color": "yellow",
+    "reason": "Owner ruled A: is_live stays public; the approved rebuild idiom uses it.",
+    "time": 1796004756
+  },
+  "sentence": "Temp gained a public is_live method that the spec did not list.",
+  "time": 1796002240
+}
