@@ -18,6 +18,28 @@ See `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-11-30 — Every non-trivial documented method gets a code example
+
+**Ruling: every documented public method or export whose use is not
+self-evident from its `=item` line gets a tested code example. That means
+several calling conventions, more than two `=item` forms, options that change
+behavior, or different uses in different situations. Plain getters and setters,
+even ones with a default, need none. Scope: user-facing modules,
+extension-author APIs (`Dialect` and its subclasses, `Role::Type`,
+`Role::SQLBuilder`, `Role::WhereBuilder`, `SQLBuilder::SQLAbstract`, the where
+builders), `DBIx::QuickORM::Connection`, and the lookup table classes. Other
+internal plumbing (`Connection::Offline`, `Process::BuildSchema`, `Map`,
+`Role::Source`, `Source::Table`, `Source::Query`, `Source::Join`) stays
+without. Examples are still copied into tests as the 2026-11-23 ruling below
+says.** This replaces that ruling's "not for rarely used one-liners or
+internal modules" bar.
+
+The owner: "Code examples speak louder than text." New examples are checked
+for clarity by a small model (Haiku) and reviewed by Gemini and Codex.
+
+Revisit if: the examples' upkeep outgrows their value for a module whose
+readers are few.
+
 ## 2026-11-30 — Schema DSL redesign (after the old DSL review)
 
 **Ruling: the schema DSL takes the old (archive old/old1) DSL's column style,
