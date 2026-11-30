@@ -174,6 +174,9 @@ sub _run_set {
             # QuickDB's viable() ignores the dbd_driver asked for, and passes on DBD::mysql alone.
             skip_all "DBD::MariaDB is not installed" if $spec{dbd_driver} && !eval { require DBD::MariaDB; 1 };
             my $db = Test2::Tools::QuickDB::get_db_or_skipall(\%spec);
+            require DBIx::QuickORM::Dialect;
+            my $why = DBIx::QuickORM::Dialect->for_dbh($db->connect)->unsupported;
+            skip_all $why if $why;
             $code->($db, {%$set});
         };
         1;

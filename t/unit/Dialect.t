@@ -1,6 +1,9 @@
 # Test origin: AI
 use Test2::V0;
 
+use lib 't/lib';
+use DBIx::QuickORM::Test::SQLite;
+
 use DBI;
 use DBIx::QuickORM::Dialect;
 
@@ -199,6 +202,21 @@ subtest scan => sub {
         },
         "The scan queries become map data; rows for tables not scanned are ignored",
     );
+};
+
+subtest unsupported => sub {
+    my $old = DBIx::QuickORM::Dialect->for_name('mariadb', '10.4.3');
+    is($old->unsupported, 'QuickORM needs MariaDB 10.5 or later for RETURNING, found 10.4.3', "MariaDB before 10.5 is unsupported");
+    is(DBIx::QuickORM::Dialect->for_name('mariadb', '10.5.0')->unsupported, undef, "10.5 is fine");
+    is(DBIx::QuickORM::Dialect->for_name('sqlite', '3.34.1')->unsupported, 'QuickORM needs SQLite 3.35 or later for RETURNING, found 3.34.1', "SQLite before 3.35 is unsupported");
+    is(DBIx::QuickORM::Dialect->for_name('sqlite', '3.35.0')->unsupported, undef, "3.35 is fine");
+    is(DBIx::QuickORM::Dialect->for_name($_, '1.0.0')->unsupported, undef, "$_ has no minimum") for qw/postgresql mysql duckdb/;
+    is(DBIx::QuickORM::Dialect::MariaDB->unsupported, undef, "a class has no version to check");
+
+    my $dbh = DBI->connect('dbi:SQLite::memory:', '', '', {RaiseError => 1});
+    require DBIx::QuickORM::Connection;
+    my $mock = mock 'DBIx::QuickORM::Dialect::SQLite' => (override => [unsupported => sub { 'too old' }]);
+    like(dies { DBIx::QuickORM::Connection->new(dbh => $dbh) }, qr/^too old/, "connecting croaks with the reason");
 };
 
 done_testing;

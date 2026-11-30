@@ -50,6 +50,7 @@ The DateTime type then writes values itself, keeping the colon in an offset
 =cut
 
 sub namespace       { 'main' }
+sub unsupported     { $_[0]->_too_old(3_035_000, 'SQLite 3.35', 'RETURNING') }
 sub datetime_format { ('DateTime::Format::Pg', undef) }
 
 =pod

@@ -218,6 +218,12 @@ subtest postgresql => sub { do_for_pg {
     }
 
     {
+        my $why = $dialect->unsupported;    # undef
+
+        is($why, undef, "this server is supported");
+    }
+
+    {
         my @plain = $dialect->begin_sql;                    # ('BEGIN')
         my @level = $dialect->begin_sql('SERIALIZABLE');    # ('BEGIN ISOLATION LEVEL SERIALIZABLE')
 

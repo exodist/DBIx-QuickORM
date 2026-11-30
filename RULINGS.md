@@ -18,6 +18,25 @@ See `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-11-30 — Minimum MariaDB 10.5 and SQLite 3.35, checked at connect
+
+**Ruling: QuickORM needs MariaDB 10.5 or later and an SQLite library of 3.35
+or later, for `RETURNING`. The Dialects manual states both, and connecting to
+an older server or library croaks with the version found. Tests skip a set
+whose server or library is too old instead of dying. No version-gated
+fallback to the MySQL path.** MariaDB 10.5 shipped 2020-06-24 and reached end
+of life in June 2025. SQLite 3.35.0 shipped 2021-03-12. The required
+DBD::SQLite 1.70 bundles 3.36.0, but a DBD::SQLite built against an older
+system library (as some distribution packages are, e.g. Debian 11 with 3.34.1)
+has none, hence the check.
+
+Rules out: supporting older servers through a fallback we cannot test.
+
+Revisit if: someone needs an older MariaDB or SQLite and the test matrix can
+cover it.
+
+---
+
 ## 2026-11-30 — Every non-trivial documented method gets a code example
 
 **Ruling: every documented public method or export whose use is not

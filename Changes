@@ -1,4 +1,5 @@
 {{$NEXT}}
+    - Connecting to MariaDB before 10.5, or through an SQLite library before 3.35, croaks and names the version found.
     - Connection's create_temp() croaks before creating anything when given no setup code.
     - fill() and row_class() in a schema block croak: both are for temporary tables only.
     - Document every non-trivial method and export with a tested code example, and list every database difference and what the ORM hides in the Dialects manual.

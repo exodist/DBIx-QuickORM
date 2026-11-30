@@ -256,6 +256,7 @@ sub init {
     $dbh->{AutoInactiveDestroy} = 1;
 
     my $dialect = $self->{+DIALECT} = DBIx::QuickORM::Dialect->for_dbh($dbh);
+    if (my $why = $dialect->unsupported) { croak $why }
     $dbh->{HandleError} = $self->_error_handler($dialect, $self->{+TXNS} = []);
     $dialect->init_session($dbh, $self->{+TIME_ZONE});
 

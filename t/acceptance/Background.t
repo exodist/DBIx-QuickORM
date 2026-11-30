@@ -1,6 +1,7 @@
 # Test origin: AI
 use Test2::V0;
 use lib 't/lib';
+use DBIx::QuickORM::Test::SQLite();
 
 use POSIX();
 use Time::HiRes qw/sleep time/;
@@ -502,7 +503,7 @@ do_for_all_dbs {
 };
 
 # An in-memory SQLite database: forked cannot reach it, even through connect.
-{
+unless (DBIx::QuickORM::Test::SQLite::too_old()) {
     require DBI;
     my $mem = DBIx::QuickORM->new(
         connect => sub {

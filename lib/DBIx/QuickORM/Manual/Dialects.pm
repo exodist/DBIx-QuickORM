@@ -160,8 +160,11 @@ may be deleted unmarked (L<DBIx::QuickORM::Handle/Writing>).
 
 =back
 
-QuickORM sends C<RETURNING> without checking the server version, so it needs
-MariaDB 10.5 or later (C<INSERT ... RETURNING>) and SQLite 3.35 or later.
+QuickORM needs MariaDB 10.5 or later (C<INSERT ... RETURNING>) and an SQLite
+library of 3.35 or later. Connecting to an older one croaks, naming the
+version found. The DBD::SQLite QuickORM requires bundles a newer SQLite, but a
+DBD::SQLite built against an older system library (as some operating system
+packages are) is refused.
 
 =head1 TRANSACTIONS
 

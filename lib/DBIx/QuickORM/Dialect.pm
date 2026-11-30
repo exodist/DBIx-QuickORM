@@ -293,12 +293,23 @@ C<schema_sql> or C<view_sql> entry) is looked up by, in order.
 The lowercased C<name>, then C<any> by default. The MySQL family puts
 C<any_mysql> between.
 
+=item $why = $dialect->unsupported
+
+Why QuickORM cannot use this server, or undef when it can. Connecting croaks
+with it.
+
+    my $why = $dialect->unsupported;    # undef
+
+MariaDB needs 10.5 and SQLite 3.35, the first versions with C<RETURNING>.
+Undef for every other database, and for a dialect with no server version.
+
 =back
 
 =cut
 
 sub name                      { ((ref($_[0]) || $_[0]) =~ m/(\w+)$/)[0] }
 sub dialect_for_dbh           { $_[0] }
+sub unsupported               { undef }
 sub quote_char                { '"' }
 sub supports_savepoints       { 1 }
 sub supports_isolation        { 0 }
@@ -1783,6 +1794,12 @@ C<PRIMARY KEY> clause. None by default.
 Croaks unless C<%opts> has a true C<temp>: the table and view statements
 build temporary objects only, for now.
 
+=item $why = $dialect->_too_old($minimum, $needs, $for)
+
+For C<unsupported>: a message when C<server_version> is below C<$minimum>
+(C<$needs> names that version, C<$for> the reason), otherwise undef. Undef
+when the version is unknown.
+
 =item $sql = $dialect->_column_sql($table, \%column, \%inline)
 
 One column of C<create_table_sql>, or a column given as SQL (C<sql>, a
@@ -1830,6 +1847,15 @@ C<generated>, or C<check>, or the SQL of a column given as SQL.
 =cut
 
 sub _inline_pk { () }
+
+sub _too_old {
+    my $self = shift;
+    my ($minimum, $needs, $for) = @_;
+    my $version = ref($self) ? $self->{+SERVER_VERSION} : undef;
+    return undef if !defined($version) || $version >= $minimum;
+    my $have = join '.' => int($version / 1_000_000), int($version / 1_000) % 1_000, $version % 1_000;
+    return "QuickORM needs $needs or later for $for, found $have";
+}
 
 sub _only_temp {
     my $self = shift;

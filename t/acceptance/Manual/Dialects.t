@@ -11,6 +11,7 @@ use DBIx::QuickORM::Dialect;
 use DBIx::QuickORM::Value();
 use DBIx::QuickORM::Test qw/do_for_all_dbs db_sets/;
 use DBIx::QuickORM::Test::Examples;
+use DBIx::QuickORM::Test::SQLite();
 
 BEGIN {
     $INC{"My/ORM$_.pm"}   = 1 for '', '/Feelings';
@@ -57,17 +58,19 @@ do_for_pg {
     is($whole, 'the row', "PostgreSQL returns updated rows");
     isa_ok($dialect, ['DBIx::QuickORM::Dialect::PostgreSQL', 'DBIx::QuickORM::Dialect']);
 
-    # BACKGROUND QUERIES AND FORKING
-    my $memory = DBIx::QuickORM->new(
-        connect => sub { DBI->connect('dbi:SQLite:dbname=:memory:', '', '', {RaiseError => 1}) },
-    );
-    # croaks: no second connection can reach this SQLite database
-    my $ok = eval { $memory->handle(\'SELECT 1 AS one')->forked->iter; 1 };
+    unless (DBIx::QuickORM::Test::SQLite::too_old()) {
+        # BACKGROUND QUERIES AND FORKING
+        my $memory = DBIx::QuickORM->new(
+            connect => sub { DBI->connect('dbi:SQLite:dbname=:memory:', '', '', {RaiseError => 1}) },
+        );
+        # croaks: no second connection can reach this SQLite database
+        my $ok = eval { $memory->handle(\'SELECT 1 AS one')->forked->iter; 1 };
 
-    ok(!$ok, "forked croaks on an in-memory SQLite database");
-    like($@, qr/No second connection can reach this SQLite database, so forked\(\) cannot run/, "saying why");
-    is($memory->connection->dialect->supports_second_connection($memory->connection->dbh), 0, "the dialect reports it");
-    is($orm->connection->dialect->supports_second_connection($orm->connection->dbh),       1, "PostgreSQL allows one");
+        ok(!$ok, "forked croaks on an in-memory SQLite database");
+        like($@, qr/No second connection can reach this SQLite database, so forked\(\) cannot run/, "saying why");
+        is($memory->connection->dialect->supports_second_connection($memory->connection->dbh), 0, "the dialect reports it");
+        is($orm->connection->dialect->supports_second_connection($orm->connection->dbh),       1, "PostgreSQL allows one");
+    }
 
     # TIME ZONES
     my $ny = DBIx::QuickORM->new(
