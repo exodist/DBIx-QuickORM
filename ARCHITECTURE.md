@@ -465,10 +465,12 @@ The Connection talks to its lookup table through
 `DBIx::QuickORM::LookupTable::` prefix, `+` marks a full class, the class is
 loaded when needed and must compose the role). The default, `Identity`, is
 what this section describes. The role is the contract: the transaction events
-the Connection sends after its own stack changes (`begin_root`, `push_level`,
-`commit_level`, `rollback_level`, `clear_txn_levels`), the reads and writes
-(`ingest`, `ingest_many`, `store`, `update_entry`, `lookup`, `gone`, `forget`,
-`clear`, `remove_table`), `is_canon`, `canon_status`, and `caches`, which is
+the Connection sends once the database has changed (`begin_root`,
+`push_level`, `commit_level`, `rollback_level`, `clear_txn_levels`: a begin
+before `txns` lists the new transaction, a commit or rollback after it left
+`txns`, and `clear_txn_levels` when an outcome is unknown), the reads and
+writes (`ingest`, `ingest_many`, `store`, `update_entry`, `lookup`, `gone`,
+`forget`, `clear`, `remove_table`), `is_canon`, `canon_status`, and `caches`, which is
 false for a lookup table that finds no rows by key: its `lookup` and
 `lookup_value` always give undef, so `cache` options miss, and `retain_cache`
 croaks. Whether a transaction is open is
