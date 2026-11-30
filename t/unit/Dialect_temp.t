@@ -100,7 +100,7 @@ subtest quote_binary => sub {
     is($D{PostgreSQL}->quote_binary($dbh, $bytes), q{'\x00ff41'::bytea}, "PostgreSQL: bytea hex");
     is($D{SQLite}->quote_binary($dbh, $bytes), q{X'00ff41'},            "SQLite: a blob literal");
     is($D{DuckDB}->quote_binary($dbh, $bytes), q{'\x00\xFF\x41'::BLOB}, "DuckDB: byte escapes");
-    like(dies { $D{MySQL}->quote_binary($dbh, $bytes) }, qr/cannot write a binary value into SQL/, "MySQL has no temporary views to need one");
+    is($D{MySQL}->quote_binary($dbh, $bytes), q{X'00ff41'},            "MySQL: a hex literal");
 };
 
 done_testing;

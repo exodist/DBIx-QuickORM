@@ -228,6 +228,12 @@ the `utf8mb4` session the ORM sets.**
   connection appears. The owner: "I do not like it, but without a reasonable
   way to access the C implementation I think it is out only choice."
 
+Superseded 2026-11-30 for connected dialects: the owner chose to quote
+through the connection's `$dbh->quote` online (the dialect holds a weak
+handle), keeping the Perl mirror offline. Online SQL runs on that session, so
+it must follow its `sql_mode`, and the two paths agree wherever the mirror is
+right (the default mode). Offline SQL still assumes the default mode.
+
 ---
 
 ## 2026-11-30 — Per-dialect SQL in schema building
@@ -1530,6 +1536,12 @@ the version on the dialect gives every backend one place to branch on it.
 
 Revisit if: a dialect needs more server facts than the version, or the
 version must be refreshed without reconnecting.
+
+Amended 2026-11-30: the dialect object also holds a weak reference to its
+connection's handle, so the MySQL family's `quote_literal` can quote through
+`$dbh->quote` and follow the session's `sql_mode` (`NO_BACKSLASH_ESCAPES`).
+An offline dialect (`for_name`) has no handle and assumes the default mode.
+The owner chose this over passing a handle through every SQL-building method.
 
 ## 2026-11-23 — Primary-key arguments take four forms; the lookup table takes raw row data
 

@@ -5,12 +5,13 @@ use warnings;
 our $VERSION = '0.000033';
 
 use Carp qw/croak/;
-use Scalar::Util qw/blessed/;
+use Scalar::Util qw/blessed weaken/;
 use DBI();
 use POSIX();
 
 use Object::HashBase qw{
     <server_version
+    <dbh
 };
 
 =pod
@@ -28,9 +29,9 @@ savepoints, C<RETURNING>, bind limits, error codes, session setup, and how to
 scan the schema. Each supported database has one under
 C<DBIx::QuickORM::Dialect::>. C<for_dbh> picks the one for a handle.
 
-C<for_dbh> returns a dialect object for one connection. Its only state is the
+C<for_dbh> returns a dialect object for one connection. It holds the
 server's version (C<server_version>), read once at connect, so a method can
-depend on it. Methods that need no server fact also work on the class.
+depend on it, and a weak reference to the handle (C<dbh>). Methods that need no server fact also work on the class.
 
 This base class holds the defaults most databases share: double-quoted
 identifiers, savepoints, C<RETURNING> on every statement, and
@@ -74,6 +75,11 @@ from the server's version string (C<8.0.36> is C<8000036>).
 =back
 
 Undef when the server's version string cannot be read.
+
+=item $dbh = $dialect->dbh
+
+The handle C<for_dbh> was given, held weakly. Undef for a dialect from
+C<for_name>, which has no connection.
 
 =back
 
@@ -120,7 +126,9 @@ sub for_dbh {
 
     require "DBIx/QuickORM/Dialect/$name.pm";
     my $dialect = "DBIx::QuickORM::Dialect::$name"->dialect_for_dbh($dbh);
-    return $dialect->new(server_version => $dialect->_server_version($dbh));
+    my $self = $dialect->new(server_version => $dialect->_server_version($dbh), dbh => $dbh);
+    weaken($self->{+DBH});
+    return $self;
 }
 
 =pod
@@ -1210,8 +1218,8 @@ sub drop_sql {
 
 =item $sql = $dialect->quote_binary($dbh, $bytes)
 
-C<$bytes> as a literal for a temporary view's SQL. The base croaks: each
-dialect that has temporary views provides its own.
+C<$bytes> as a literal for a view's SQL. The base croaks: each
+dialect provides its own.
 
     my $literal = $dialect->quote_binary($dbh, "\xDE\xAD");    # '\xdead'::bytea
     my ($bytes) = $dbh->selectrow_array("SELECT $literal");    # "\xDE\xAD"

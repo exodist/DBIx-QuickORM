@@ -53,11 +53,46 @@ local $ENV{QORM_TEST_SETS} = join ',' => sort keys %family;
 
     {
         my $text = $dialect->quote_literal("it's C:\\temp");    # 'it\'s C:\\temp'
-        my $same = $dbh->quote("it's C:\\temp");               # 'it\'s C:\\temp', from the server's library
 
         is($text, q{'it\'s C:\\\\temp'}, "the quote and the backslash escaped");
-        is($text, $same,                 "as the server's library escapes them");
-        is($dialect->quote_literal("\0\n\r\"\x1a"), $dbh->quote("\0\n\r\"\x1a"), "and every other character it escapes");
+        is($text, $dbh->quote("it's C:\\temp"), "by the handle's quote");
+        is($dialect->quote_literal("\0\n\r\"\x1a"), $dbh->quote("\0\n\r\"\x1a"), "every other character too");
+
+        my $offline = DBIx::QuickORM::Dialect->for_name(lc $set->{family});
+        is($offline->dbh, undef, "a dialect from for_name has no handle");
+        is($offline->quote_literal("it's C:\\temp"), $text, "and escapes as the default SQL mode does");
+        is($offline->quote_literal("\0\n\r\"\x1a"), $dbh->quote("\0\n\r\"\x1a"), "every character");
+    }
+
+    {
+        my $literal = $dialect->quote_binary($dbh, "\xDE\xAD");    # X'dead'
+
+        is($literal, q{X'dead'}, "a hex literal");
+        is(($dbh->selectrow_array("SELECT $literal"))[0], "\xDE\xAD", "the server reads the bytes back");
+    }
+
+    {
+        # A session with NO_BACKSLASH_ESCAPES: the handle's quote follows it, so literals still read back as written
+        my $text = "it's C:\\temp";
+        my $orm2 = DBIx::QuickORM->new(connect => sub { my $h = $db->connect; $h->do(q{SET SESSION sql_mode = CONCAT(@@sql_mode, ',NO_BACKSLASH_ESCAPES')}); $h });
+        my $d2   = $orm2->connection->dialect;
+        my $h2   = $orm2->connection->dbh;
+        is($d2->quote_literal($text), q{'it''s C:\\temp'}, "the quote doubled and the backslash left alone");
+        is(($h2->selectrow_array('SELECT ' . $d2->quote_literal($text)))[0], $text, "the server reads it back as written");
+
+        my $t = $orm2->temp_table(sub {
+            my $b = shift;
+            $b->add_column('id', {db_type => 'integer', primary_key => 1});
+            $b->add_column('note', {db_type => 'varchar(50)', default => $text});
+            $b->add_column('mood', {enum => ["it's", 'C:\\'], default => "it's"});
+        });
+        $h2->do("INSERT INTO " . $t->name . " (id) VALUES (1)");
+        is(
+            [$h2->selectrow_array("SELECT note, mood FROM " . $t->name)],
+            [$text, "it's"],
+            "a temporary table's default and enum values arrive as written",
+        );
+        ok(lives { $h2->do("INSERT INTO " . $t->name . " (id, mood) VALUES (2, 'C:\\')") }, "the backslash enum value too");
     }
 
     {

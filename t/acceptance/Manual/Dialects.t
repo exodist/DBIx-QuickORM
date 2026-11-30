@@ -584,12 +584,12 @@ do_for_all_dbs {
 }
 
 # SCHEMA BUILDING: a binary value cannot be written into SQL on the MySQL family.
-like(dies { DBIx::QuickORM::Dialect->for_name($_)->quote_binary(undef, "\x01") }, qr/cannot write a binary value into SQL/, "$_: no binary literal") for qw/mysql mariadb/;
+is(DBIx::QuickORM::Dialect->for_name($_)->quote_binary(undef, "\xab\xcd"), q{X'abcd'}, "$_: a hex literal") for qw/mysql mariadb/;
 is(DBIx::QuickORM::Dialect->for_name('postgresql')->quote_binary(undef, "\xab\xcd"), q{'\xabcd'::bytea},       "PostgreSQL's binary literal");
 is(DBIx::QuickORM::Dialect->for_name('sqlite')->quote_binary(undef, "\xab\xcd"),     q{X'abcd'},             "SQLite's");
 is(DBIx::QuickORM::Dialect->for_name('duckdb')->quote_binary(undef, "\xab\xcd"),     q{'\xAB\xCD'::BLOB},  "DuckDB's");
 
-# A view built from a handle with a binary bind: no binary literal on the MySQL family.
+# A view built from a handle with a binary bind: the bytes as a literal.
 {
 
     package My::Blobs::Items;
@@ -611,12 +611,11 @@ is(DBIx::QuickORM::Dialect->for_name('duckdb')->quote_binary(undef, "\xab\xcd"),
 
     package main;
 
-    my %literal = (postgresql => q{'\x01'::bytea}, sqlite => q{X'01'}, duckdb => q{'\x01'::BLOB});
+    my %literal = (postgresql => q{'\x01'::bytea}, sqlite => q{X'01'}, duckdb => q{'\x01'::BLOB}, mysql => q{X'01'}, mariadb => q{X'01'});
     for my $d (sort keys %literal) {
         my @sql = My::Blobs->build_sql(dialect => $d);
         like($sql[-1], qr/= \Q$literal{$d}\E/, "$d: the view writes the bytes as a literal");
     }
-    like(dies { My::Blobs->build_sql(dialect => $_) }, qr/cannot write a binary value into SQL/, "$_: a binary bind in a view croaks") for qw/mysql mariadb/;
 }
 
 done_testing;

@@ -341,12 +341,6 @@ are written as given.
 
 =item *
 
-A view built from a handle writes its binds into its SQL. A binary value
-croaks on MySQL and MariaDB: their dialect writes no binary literal, though
-the databases take C<X'...'>.
-
-=item *
-
 A per-database value (C<db_type>, C<collate>, C<indexed>, C<schema_sql>,
 C<view_sql>) is looked up by the exact dialect, then C<any_mysql> (MySQL and
 MariaDB), then C<any>. So C<mysql> is MySQL's alone, and C<mariadb>
@@ -503,9 +497,10 @@ On MySQL and MariaDB give it a name no grouped column has, since a grouped
 column of the same name can win.
 
 On MySQL and MariaDB, values the ORM writes into SQL (an enum value, a
-default, a view's bind) are escaped with backslashes. Under the server mode
-C<NO_BACKSLASH_ESCAPES> such a value holding a backslash or a quote comes out
-wrong.
+default, a view's bind) are quoted by the connection's handle, which follows
+the session's SQL mode, C<NO_BACKSLASH_ESCAPES> included. SQL built with no
+connection (C<build_sql>) escapes with backslashes, as the default mode does,
+so it is wrong on a server running C<NO_BACKSLASH_ESCAPES>.
 
 =head1 BULK INSERTS
 
@@ -798,9 +793,8 @@ literal form.
 
 QuickORM binds a field of C<binary> affinity, or a C<binary()> marker, with
 the driver's type (C<bytea> on PostgreSQL, C<SQL_BLOB> elsewhere). A view
-writes bytes as PostgreSQL's C<'\x...'::bytea>, SQLite's C<X'...'>, or
-DuckDB's C<'\xAB\xCD'::BLOB>, and croaks on MySQL and MariaDB
-(L</SCHEMA BUILDING>).
+writes bytes as PostgreSQL's C<'\x...'::bytea>, C<X'...'> on SQLite, MySQL,
+and MariaDB, or DuckDB's C<'\xAB\xCD'::BLOB>.
 
 =head2 Identity columns
 
@@ -829,9 +823,12 @@ file's path), and an in-memory SQLite or DuckDB database is never cached.
 
 PostgreSQL, SQLite, and DuckDB quote names with double quotes, MySQL and
 MariaDB with backticks. A string literal doubles a quote, but MySQL and
-MariaDB by default escape with a backslash.
+MariaDB by default escape with a backslash, and with C<NO_BACKSLASH_ESCAPES>
+double it too.
 
-QuickORM quotes and escapes for the dialect in use (L</SQL YOU WRITE>).
+QuickORM quotes and escapes for the dialect in use. On a connection to MySQL
+or MariaDB it quotes through the handle, so it follows the session's SQL mode
+(L</SQL YOU WRITE>).
 
 =head2 Settings and extensions
 

@@ -124,19 +124,21 @@ C<mysql>, then C<any_mysql>, then C<any>.
 
 =item $sql = $dialect->quote_literal($value)
 
-A string literal escaped as C<mysql_real_escape_string> escapes it.
+A string literal: the handle's C<quote> on a connected dialect, so it follows
+the session's SQL mode, including C<NO_BACKSLASH_ESCAPES>.
 
     my $text = $dialect->quote_literal("it's C:\\temp");    # 'it\'s C:\\temp'
-    my $same = $dbh->quote("it's C:\\temp");               # 'it\'s C:\\temp', from the server's library
 
-That is what the handle's C<quote> calls: C<\0>, C<\n>, C<\r>, C<\\>, C<\'>,
-C<\">, and C<\Z>, so the result matches C<quote> under the default SQL
-mode. The C function needs a connection, so this mirrors it for the
-C<utf8mb4> session the ORM sets, where no character's bytes hold a
-backslash.
+A dialect with no live handle (one from C<for_name>, for C<build_sql>)
+escapes as the default SQL mode does: C<\0>, C<\n>, C<\r>, C<\\>, C<\'>,
+C<\">, and C<\Z>. SQL built that way is wrong on a server running
+C<NO_BACKSLASH_ESCAPES>, which treats a backslash as an ordinary character.
 
-It is wrong under the server mode C<NO_BACKSLASH_ESCAPES>, which treats a
-backslash as an ordinary character.
+=item $sql = $dialect->quote_binary($dbh, $bytes)
+
+A hex literal, which every SQL mode reads the same way.
+
+    my $literal = $dialect->quote_binary($dbh, "\xDE\xAD");    # X'dead'
 
 =item $sql = $dialect->index_using_sql($type)
 
@@ -169,7 +171,18 @@ sub create_enum_sql           { () }
 sub enum_column               { ('ENUM(' . join(', ' => map { $_[0]->quote_literal($_) } @{$_[3]}) . ')', undef) }
 my %ESCAPE = ("\0" => '\\0', "\n" => '\\n', "\r" => '\\r', "\\" => '\\\\', "'" => "\\'", '"' => '\\"', "\x1a" => '\\Z');
 
-sub quote_literal       { defined($_[1]) ? "'" . ($_[1] =~ s/([\0\n\r\\'"\x1a])/$ESCAPE{$1}/gr) . "'" : 'NULL' }
+# The handle's quote follows the session's sql_mode (NO_BACKSLASH_ESCAPES), so prefer it when there is one.
+sub quote_literal {
+    my $self = shift;
+    my ($value) = @_;
+    return 'NULL' unless defined $value;
+    my $dbh = ref($self) && $self->dbh;
+    return $dbh->quote($value) if $dbh && $dbh->{Active};
+    return "'" . ($value =~ s/([\0\n\r\\'"\x1a])/$ESCAPE{$1}/gr) . "'";
+}
+
+sub quote_binary { "X'" . unpack('H*', $_[2]) . "'" }
+
 sub async_prepare_attrs { {mariadb_async => 1} }
 sub async_ready         { $_[2]->mariadb_async_ready }
 sub async_result        { $_[2]->mariadb_async_result }
