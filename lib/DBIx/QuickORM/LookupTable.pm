@@ -44,8 +44,12 @@ writes and re-reads replacing it, inside and outside transactions.
 =item L<DBIx::QuickORM::LookupTable::Scoped>
 
 No cache, and every copy of a row canonical, except across a transaction
-boundary: row data from outside a transaction, or from one that rolled back,
-cannot write in it.
+boundary: row data from outside a transaction cannot write in it, and row data
+from one that rolled back cannot write anywhere.
+
+=item L<DBIx::QuickORM::LookupTable::Unchecked>
+
+No cache, and all row data canonical: no checks at all.
 
 =back
 

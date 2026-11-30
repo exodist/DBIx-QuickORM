@@ -114,6 +114,7 @@ Keep the set small. Add a module only when a real need appears.
 | `DBIx::QuickORM::LookupTable` | Base class: the weakly held connection and the settings taken from it (section 6). |
 | `DBIx::QuickORM::LookupTable::Identity` | The default lookup table: levels, canon checks, ingest rules, cache clearing (section 6). |
 | `DBIx::QuickORM::LookupTable::Scoped` | No cache, canon only within the transaction boundary (section 6). |
+| `DBIx::QuickORM::LookupTable::Unchecked` | No cache and no canon checks (section 6). |
 | `DBIx::QuickORM::Debug` | What `debug => 1` records: the caller slot, why hashes stopped being canon, the last clears (section 6.8). |
 | `DBIx::QuickORM::RowState` | Whether a row hash is stored (deleted, vivified), and the per-transaction undo of those marks (section 6.7). |
 | `DBIx::QuickORM::Txn` | A transaction or savepoint: commit, rollback. |
@@ -490,6 +491,10 @@ check at all outside a transaction (stale copies, rows inherited across a
 fork, raw hashes from another connection), and row data from before a
 transaction is canon again after it, even after a commit that changed the
 row.
+
+`Unchecked` caches nothing and checks nothing: every method of the role does
+nothing, `is_canon` is true, and `canon_status` is undef. Row state still
+applies, through the Connection and the row methods.
 
 Identity's merge policy is one hook, `merge_or_replace($table, $canon,
 $data)`, returning `merge` or `replace` (section 6.4), and its mechanics stay

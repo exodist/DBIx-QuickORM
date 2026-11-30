@@ -835,16 +835,18 @@ sub set_datetime_parsers {
 
 =head2 The row cache
 
-The ORM caches one canonical copy of each row's data, by primary key. A row
-is canonical when its data is that copy. That does not mean it matches the
-database right now.
+With the default lookup table, the ORM caches one canonical copy of each
+row's data, by primary key. A row is canonical when its data is that copy.
+That does not mean it matches the database right now. Other lookup tables
+decide what is canonical differently (see
+L<< lookup_class|/"$class = $orm->lookup_class" >>).
 
 =over 4
 
 =item $bool = $orm->is_canon($table, $row_or_data)
 
-True when the row data (or a row object's C<row_data>) is the canonical copy
-for its primary key.
+True when the row data (or a row object's C<row_data>) is canonical: with
+the default lookup table, the copy the row cache holds for its primary key.
 
     my $user = $orm->find(users => $id);
     my $obj  = $orm->is_canon(users => $user);              # a row object: true
@@ -857,15 +859,41 @@ for its primary key.
         ->all;
     my $other = $orm->is_canon(users => $bare);
 
-False when it is not, when the row cache has no copy for that key, and for row
-data that is deleted or not in the database (a new row from C<vivify>, say),
-key or no key. Otherwise croaks when the primary key cannot be determined.
+With the default, false when it is not that copy, when the row cache has no
+copy for that key, and for row data that is deleted or not in the database (a
+new row from C<vivify>, say), key or no key. Otherwise croaks when the primary
+key cannot be determined.
+
+The lookup table decides, so the others behave differently:
+
+=over 4
+
+=item L<DBIx::QuickORM::LookupTable::Identity/is_canon>
+
+The default, described above.
+
+=item L<DBIx::QuickORM::LookupTable::Scoped/canon_status>
+
+No row cache: every copy is canonical, except across a transaction boundary,
+or once deleted or not in the database.
+
+=item L<DBIx::QuickORM::LookupTable::Unchecked/DESCRIPTION>
+
+All row data is canonical.
+
+=back
 
 =item $status = $orm->canon_status($table, $row_or_data)
 
-Why the row data (or a row object's C<row_data>) is not the canonical copy:
-undef while it is, otherwise a hashref with its C<cause>. A row's own
+Why the row data (or a row object's C<row_data>) is not canonical: undef
+while it is, otherwise a hashref with its C<cause>. A row's own
 C<canon_status> calls this.
+
+The lookup table gives the cause:
+L<DBIx::QuickORM::LookupTable::Identity/canon_status> (the default),
+L<DBIx::QuickORM::LookupTable::Scoped/canon_status>, or
+L<DBIx::QuickORM::LookupTable::Unchecked/DESCRIPTION> (always undef). The
+causes the shipped lookup tables give:
 
 =over 4
 

@@ -45,6 +45,33 @@ do_for_all_dbs {
 
         like(dies { DBIx::QuickORM->new(dbh => $db->connect, lookup => 'Scoped', retain_cache => 1) }, qr/'retain_cache' needs a lookup table that caches/, "retain_cache croaks");
     };
+
+    subtest unchecked => sub {
+        my $orm = DBIx::QuickORM->new(dbh => $dbh, lookup => 'Unchecked');
+
+        my $before = $orm->find(people => 4);
+        my $lost;
+        $orm->txn(sub {
+            ok(lives { $before->update({name => 'in'}) }, "A row from before a transaction writes in it");
+            $lost = $orm->find(people => 5);
+            $_[0]->rollback;
+        });
+        ok(lives { $lost->update({name => 'after'}) }, "A row read in a transaction that rolled back writes after it");
+        is($orm->find(people => 5)->field('name'), 'after', "and the write lands");
+
+        my $made;
+        $orm->txn(sub {
+            $made = $orm->insert(people => {id => 20, name => 'new'});
+            $_[0]->rollback;
+        });
+        ok(!$made->is_in_db, "Row state still follows a rolled-back insert");
+        like(dies { $made->update({name => 'x'}) }, qr/not in the database/, "so updating it croaks");
+
+        my $gone = $orm->find(people => 6);
+        $gone->delete;
+        ok($orm->is_canon(people => $gone->row_data), "Deleted row data is still canonical to the lookup table");
+        ok(!$gone->is_canon && $gone->was_deleted,    "though the row, which was deleted, is not canonical itself");
+    };
 };
 
 done_testing;
