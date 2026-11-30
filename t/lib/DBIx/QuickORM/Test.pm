@@ -171,6 +171,8 @@ sub _run_set {
     my $ok = eval {
         require Test2::Tools::QuickDB;
         subtest_buffered $set->{name} => sub {
+            # QuickDB's viable() ignores the dbd_driver asked for, and passes on DBD::mysql alone.
+            skip_all "DBD::MariaDB is not installed" if $spec{dbd_driver} && !eval { require DBD::MariaDB; 1 };
             my $db = Test2::Tools::QuickDB::get_db_or_skipall(\%spec);
             $code->($db, {%$set});
         };

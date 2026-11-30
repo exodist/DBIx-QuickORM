@@ -1,4 +1,5 @@
 {{$NEXT}}
+    - The tests skip the MySQL, MariaDB, and Percona sets when DBD::MariaDB is not installed, instead of failing where only DBD::mysql is.
 
 0.000032  2026-11-29 15:32:58-08:00 America/Los_Angeles
     - The main documentation says up front that the distribution is experimental until 1.x, and states the project's AI/LLM policy, with the full policy in AI_AND_LLM_POLICY.md.
