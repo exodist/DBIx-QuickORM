@@ -32,6 +32,8 @@ use Object::HashBase qw{
     +columns
     +no_cache
     +where_builders
+    +temp_table
+    +temp_view
 };
 
 =pod
@@ -527,6 +529,12 @@ C<aside> and C<forked> see committed data only.
 Everything else (C<iter>, C<ready>, C<all>, C<count>) works the same either
 way.
 
+=item $h2 = $h->sync
+
+A new handle with the same query and no background mode: its reads run on the
+ORM's connection when asked for. Like any modifier, it keeps no cached rows,
+and void context croaks.
+
 =back
 
 =head2 Joins
@@ -627,6 +635,12 @@ sub can_forked { $_[0]->_cannot_run('forked') ? 0 : 1 }
 sub maybe_async  { $_[0]->_run_mode('async',  1) }
 sub maybe_aside  { $_[0]->_run_mode('aside',  1) }
 sub maybe_forked { $_[0]->_run_mode('forked', 1) }
+
+sub sync {
+    my $self = shift;
+    croak "sync() takes no arguments" if @_;
+    return $self->_modify(sync => MODE(), undef);
+}
 
 sub join       { shift->_join([caller], join       => @_) }
 sub inner_join { shift->_join([caller], inner_join => @_) }
@@ -766,6 +780,56 @@ table is untouched. C<clear_cache> on the ORM clears that.
 =cut
 
 sub clear { delete $_[0]->{+ITERATOR}; return }
+
+=pod
+
+=over 4
+
+=item $temp = $h->temp_table(name => $name, pk => \@fields)
+
+=item $temp = $h->temp_table
+
+=item $temp = $h->temp_table(rebuild => 1)
+
+=item $temp = $h->temp_view(...)
+
+A temporary table (or view) made from the handle's query, as
+C<< $orm->temp_table($h, ...) >> and C<< $orm->temp_view($h, ...) >> make one,
+kept on this handle. C<name> and C<pk> are optional.
+
+=over 4
+
+=item *
+
+The first call creates it. A call without arguments returns the one kept,
+even once it no longer exists, so the caller always knows which table it
+holds.
+
+=item *
+
+A call with C<name> or C<pk> croaks while the kept one exists. Once it no
+longer does (dropped, rolled back, or its connection replaced), such a call
+creates and keeps a new one.
+
+=item *
+
+C<< rebuild => 1 >> creates the kept one again, with the options that created
+it. It croaks while the kept one still exists, on a handle that kept
+none, and with C<name> or C<pk>.
+
+=back
+
+    my $t = $h->temp_table->is_live ? $h->temp_table : $h->temp_table(rebuild => 1);
+
+A new handle from a modifier does not keep this handle's table or view.
+C<clear> leaves it kept.
+
+=back
+
+=cut
+
+sub temp_table { my $self = shift; $self->_temp(table => @_) }
+sub temp_view  { my $self = shift; $self->_temp(view  => @_) }
 
 =pod
 
@@ -1155,7 +1219,7 @@ sub _modify {
     croak "row_class() takes a class name or undef"                                    if $key eq ROW_CLASS() && ref($value);
 
     my %clone = (%$self, $key => $value);
-    delete $clone{+ITERATOR};
+    delete @clone{+ITERATOR, +TEMP_TABLE, +TEMP_VIEW};
     delete $clone{+STATE} if $key eq WHERE() || $key eq SOURCE();
     delete $clone{+COLUMNS} if $key eq FIELDS() || $key eq SOURCE() || $key eq GROUP_BY();
 
@@ -1268,6 +1332,87 @@ sub _cannot_run {
     return "The $name dialect has no async queries, so $mode() cannot run"                     if $mode ne 'forked' && !$dialect->supports_async;
     return "No second connection can reach this $name database, so $mode() cannot run"         if $mode ne 'async'  && !$dialect->supports_second_connection($conn->dbh);
     return "This ORM was given a 'dbh', so it cannot open the second connection $mode() needs" if $mode ne 'async'  && !$self->{+ORM}->_can_connect;
+    if ($mode ne 'async' && (my $temp = $self->_temp_source)) {
+        return "The temporary table or view '$temp' exists only on this connection, so the second connection $mode() needs cannot read it";
+    }
+    return undef;
+}
+
+=pod
+
+=over 4
+
+=item $temp = $h->_temp($kind, %opts)
+
+C<temp_table> and C<temp_view>, for C<$kind> C<table> or C<view>. The kept
+one and its first call's options sit in the handle's C<temp_table> or
+C<temp_view> slot as C<[$temp, \%opts]>.
+
+=item %row_class = $h->_temp_row_class
+
+C<< (row_class => $class_or_undef) >> when the handle set a row class itself
+(C<row_class>, C<data_only>, C<bare>), else an empty list.
+
+=back
+
+=cut
+
+my %TEMP_ARGS = map { $_ => 1 } qw/name pk rebuild/;
+
+sub _temp {
+    my $self = shift;
+    my ($kind, %opts) = @_;
+    my $method = "temp_$kind";
+    my @bad    = sort grep { !$TEMP_ARGS{$_} } keys %opts;
+    croak "$method() got unknown option(s): " . CORE::join(', ' => @bad) if @bad;
+
+    my $slot = $kind eq 'table' ? TEMP_TABLE() : TEMP_VIEW();
+    my $kept = $self->{$slot};
+    my $live = $kept && $kept->[0]->is_live;
+
+    if (delete $opts{rebuild}) {
+        croak "$method(rebuild => 1) takes no 'name' or 'pk': it builds the kept temporary $kind again as it was" if %opts;
+        croak "$method(rebuild => 1): this handle has no temporary $kind to rebuild" unless $kept;
+        croak "$method(rebuild => 1): the temporary $kind '" . $kept->[0]->name . "' still exists" if $live;
+        %opts = %{$kept->[1]};
+    }
+    elsif (!%opts) {
+        return $kept->[0] if $kept;
+    }
+    elsif ($live) {
+        croak "$method(): this handle already keeps the temporary $kind '" . $kept->[0]->name . "', which still exists";
+    }
+
+    my $internal = "_$method";
+    my $temp     = $self->{+ORM}->$internal(1, $self, %opts);
+    $self->{$slot} = [$temp, {%opts}];
+    return $temp;
+}
+
+sub _temp_row_class { exists($_[0]->{+ROW_CLASS}) ? (row_class => $_[0]->{+ROW_CLASS}) : () }
+
+=pod
+
+=over 4
+
+=item $name = $h->_temp_source
+
+The first temporary table or view the handle's source reads (its table, or a
+join's components), or undef. A query source's SQL is not looked into.
+
+=back
+
+=cut
+
+sub _temp_source {
+    my $self   = shift;
+    my $source = $self->{+SOURCE};
+    my $map    = $self->{+ORM}->db_map;
+    my @tables = $source->isa('DBIx::QuickORM::Source::Join') ? $source->tables : ($source->table);
+    for my $table (grep { defined } @tables) {
+        my $t = $map->table($table);
+        return $table if $t && $t->{temp};
+    }
     return undef;
 }
 

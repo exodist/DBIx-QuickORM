@@ -1,0 +1,82 @@
+Primary goal: Create temporary views and tables within the ORM, we generate create table statements and track the temp tables, and which (if any) transactions they are one.
+
+Notes:
+ * Interface for easily creating them
+ * Track if they are part of a transaction or not (do temp tables go away when transaction ends if they are created under a txn?)
+ * Also temporary views
+ * Work across all dialects, so probably need dialect specific code for it
+
+Interface proposal:
+
+    my $t = $orm->temp_table(sub {
+        my $t = shift;
+        $t->add_field(
+            "name",
+            db_type => ...,
+            orm_type => ...,
+            length => ...,
+            references => {table => 'field'},
+            unique => $bool,
+            primary_key => $bool, # If multiple rows given this it is compound key
+            identity => $bool, # (or auto_increment => $bool)
+            generated => ...?,
+            default => $value // \"sql" // sql()
+            ...?
+        );
+
+        $t->add_field(\"sql");
+        $t->add_field(sql(...));
+
+        $t->add_index(@fields);
+        $t->add_index(\@fields, %opts); # Naming the index, picking index type, etc.
+
+        $t->primary_key(@fields); # Alternate way to specify primary key
+    }); # $t->build is called/used to create the table and make it useable once the sub callback ends.
+
+Alternate interfaces:
+
+    my $t = $orm->temp_table->add_field(...)->add_field(...)->build;
+    my $t = $orm->temp_table($name => \$sql); # Provide table building sql, we must also provide the name to avoid parsing it out of the sql.
+
+temp_table will generate a random table name (uuid? other) that is unlikely to conflict (include pid?) or you can provide one:
+
+    my $t = $orm->temp_table($name => sub { ... });
+    my $t = $orm->temp_table($name)->...->build;
+
+We need a similar interface for temp views, propose.
+
+Any features not supported by a specific dialect can croak when we attempt to
+use them, like if they do not support temp tables, temp views, indexes on temp
+tables, etc.
+
+Bonus if feasible:
+
+Ability to define tables and do what DBIx::Class calls 'deploy':
+
+    package My::ORM::TableFoo;
+    use DBIx::QuickORM::DSL :Table :Row :Schema;
+
+    schema {
+        add_field(...);
+        add_index(...);
+        primary_key(...);
+    };
+
+    # Or
+    schema_sql <<EOT
+        ...
+    EOT
+
+Can re-use the same table/view builder objects.
+
+Can also use a view like a table, does that "just work" or do we need to add support for views in general?
+
+temp table and view objects can be used in handles:
+
+$orm->handle($t);
+# Or shorter:
+$t->handle()->... # Fails if build() was never called and temp table is not available. OR if temp table is gone due to tansaction ending, etc.
+# For the above to work the temp tables need to reference the ORM.
+
+The temp tables and views do not enter the normal db_map, they exist seperate from it, which means they might need to be passed along to the right places for some operations to work. Given how some of that has changed in the 'optimization' branch we may want to rebase on it, or on master once it merges before completing any work, but we can at least spec out how things will work using our current base.
+

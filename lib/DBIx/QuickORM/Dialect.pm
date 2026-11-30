@@ -5,6 +5,7 @@ use warnings;
 our $VERSION = '0.000033';
 
 use Carp qw/croak/;
+use Scalar::Util qw/blessed/;
 use DBI();
 use POSIX();
 
@@ -173,6 +174,22 @@ itself.
 C<%instants> holds the base types without a zone in their name that still
 store an instant, such as C<< {timestamp => 1} >>. None by default.
 
+=item $bool = $dialect->supports_temp_views
+
+Whether the database has temporary views. True by default.
+
+=item $bool = $dialect->temp_ddl_transactional
+
+Whether a rollback undoes creating or dropping a temporary table, as it does
+other work. True by default. Where it is false (the MySQL family) the
+Connection drops a rolled-back temporary table itself, and holds back a drop
+until the outermost transaction commits.
+
+=item @keys = $dialect->db_type_keys
+
+The keys a temporary table field's C<db_type> hash is searched by, in order:
+the lowercased C<name> by default.
+
 =back
 
 =cut
@@ -188,6 +205,9 @@ sub supports_returning_delete { 1 }
 sub having_uses_alias         { 0 }
 sub bind_limit                { 999 }
 sub datetime_format           { ('DateTime::Format::Pg', 'DateTime::Format::Pg') }
+sub supports_temp_views       { 1 }
+sub temp_ddl_transactional    { 1 }
+sub db_type_keys              { lc $_[0]->name }
 
 =pod
 
@@ -458,6 +478,168 @@ sub error_kind {
     $kind //= $STATE_KIND{$state} if defined $state;
     return $kind;
 }
+
+# {{{ Temporary tables and views
+
+=pod
+
+=over 4
+
+=item @sql = $dialect->create_table_sql($dbh, $name, \%spec, temp => 1)
+
+The statements that create a table. Only C<< temp => 1 >> is supported yet:
+building ordinary tables is planned, and this croaks without it. C<%spec> is
+a L<DBIx::QuickORM::SchemaBuilder::Table> spec with every field's C<db_type>
+resolved to a string:
+
+=for highlighter language=perl
+
+    {
+        fields  => [{name => 'id', db_type => 'integer', primary_key => 1, identity => 1}, {sql => \'note text'}, ...],
+        pk      => ['id'],                                # undef for none
+        indexes => [{fields => ['a', 'b'], name => 'ab', unique => 1}, ...],
+    }
+
+A field's C<default> is a plain value (quoted through C<$dbh>), a reference
+to literal SQL, or an C<sql()> marker (its binds written in as literals). A
+field's C<generated> is literal SQL in the same forms. Its C<references> make
+no SQL: they are links in the map only.
+
+Indexes follow the C<CREATE TABLE> as C<CREATE INDEX> statements, named
+C<${name}_idx_N> unless given a name.
+
+=back
+
+=cut
+
+sub create_table_sql {
+    my $self = shift;
+    my ($dbh, $name, $spec, %opts) = @_;
+    $self->_only_temp(create_table_sql => %opts);
+
+    my $q      = $self->quote_identifier($name);
+    my %inline = map { $_ => 1 } $self->_inline_pk($spec);
+    my @cols   = map { $self->_temp_column_sql($dbh, $name, $_, \%inline) } @{$spec->{fields}};
+    push @cols => 'PRIMARY KEY (' . join(', ' => map { $self->quote_identifier($_) } @{$spec->{pk}}) . ')' if $spec->{pk} && !%inline;
+
+    my @indexes = $self->_temp_index_sql($name, $spec->{indexes} // []);
+    push @cols => @{shift @indexes} if ref($indexes[0]);
+
+    return ($self->_temp_sequence_sql($name, $spec), "CREATE TEMPORARY TABLE $q (" . join(', ' => @cols) . ")", @indexes);
+}
+
+=pod
+
+=over 4
+
+=item $sql = $dialect->create_view_sql($name, $select_sql, temp => 1)
+
+C<CREATE TEMPORARY VIEW>. Croaks where the database has no temporary views,
+and without C<< temp => 1 >>.
+
+=item $sql = $dialect->create_table_as_sql($name, $select_sql, temp => 1)
+
+=item $sql = $dialect->insert_select_sql($name, $select_sql, \@columns)
+
+C<CREATE TEMPORARY TABLE ... AS> the query (croaking without
+C<< temp => 1 >>), and C<INSERT INTO> the table from it, into C<@columns>
+when given. The query keeps its placeholders: both take binds.
+
+=item @sql = $dialect->drop_sql($name, $kind, \%spec, temp => 1)
+
+The statements that drop a temporary table (C<$kind> C<table>, with its
+builder's spec when it had one, or undef) or view (C<view>): one C<DROP> by
+default. Croaks without C<< temp => 1 >>.
+
+=back
+
+=cut
+
+sub create_table_as_sql {
+    my $self = shift;
+    my ($name, $select, %opts) = @_;
+    $self->_only_temp(create_table_as_sql => %opts);
+    return "CREATE TEMPORARY TABLE " . $self->quote_identifier($name) . " AS $select";
+}
+
+sub insert_select_sql {
+    my $self = shift;
+    my ($name, $select, $columns) = @_;
+    my $list = $columns ? ' (' . join(', ' => map { $self->quote_identifier($_) } @$columns) . ')' : '';
+    return "INSERT INTO " . $self->quote_identifier($name) . "$list $select";
+}
+
+sub create_view_sql {
+    my $self = shift;
+    my ($name, $select, %opts) = @_;
+    $self->_only_temp(create_view_sql => %opts);
+    croak "The " . $self->name . " dialect has no temporary views" unless $self->supports_temp_views;
+    return "CREATE TEMPORARY VIEW " . $self->quote_identifier($name) . " AS $select";
+}
+
+sub drop_sql {
+    my $self = shift;
+    my ($name, $kind, $spec, %opts) = @_;
+    $self->_only_temp(drop_sql => %opts);
+    return "DROP " . uc($kind) . " " . $self->quote_identifier($name);
+}
+
+=pod
+
+=over 4
+
+=item $sql = $dialect->quote_binary($dbh, $bytes)
+
+C<$bytes> as a literal for a temporary view's SQL. The base croaks: each
+dialect that has temporary views provides its own.
+
+=back
+
+=cut
+
+sub quote_binary {
+    my $self = shift;
+    croak "The " . $self->name . " dialect cannot write a binary value into SQL";
+}
+
+=pod
+
+=over 4
+
+=item $sql = $dialect->identity_sql($table, \%field, $inline_pk)
+
+The clause that makes a column an identity (C<identity> in its spec), or
+undef when declaring the column is enough. C<$inline_pk> is true when the
+column declares the primary key itself (see C<_inline_pk>). Croaks by
+default.
+
+=item $sql = $dialect->generated_sql($expression)
+
+The clause that makes a column generated from C<$expression>:
+C<GENERATED ALWAYS AS ($expression) STORED> by default.
+
+=item $sql = $dialect->index_using_sql($type)
+
+The clause that picks an index type, for C<add_index>'s C<using>. Croaks by
+default: SQLite and DuckDB have no index types.
+
+=back
+
+=cut
+
+sub identity_sql {
+    my $self = shift;
+    croak "The " . $self->name . " dialect cannot make an identity column in a temporary table";
+}
+
+sub generated_sql { "GENERATED ALWAYS AS ($_[1]) STORED" }
+
+sub index_using_sql {
+    my $self = shift;
+    croak "The " . $self->name . " dialect has no index types, so add_index() cannot take 'using'";
+}
+
+# }}} Temporary tables and views
 
 =pod
 
@@ -882,6 +1064,93 @@ sub _add_fks {
 
         $t->{fk} = {map { my $l = $links{$_}; ($_ => [@{$l}{sort keys %$l}]) } keys %links};
     }
+}
+
+=pod
+
+=over 4
+
+=item @fields = $dialect->_inline_pk(\%spec)
+
+The primary key fields to declare on their column instead of in a
+C<PRIMARY KEY> clause. None by default.
+
+=item $dialect->_only_temp($method, %opts)
+
+Croaks unless C<%opts> has a true C<temp>: the table and view statements
+build temporary objects only, for now.
+
+=item $sql = $dialect->_temp_column_sql($dbh, $table, \%field, \%inline)
+
+One column of C<create_table_sql>, or a literal column (C<sql>, a
+reference to SQL or an C<sql()> marker) as given.
+C<%inline> holds the fields C<_inline_pk> named.
+
+=item @sql = $dialect->_temp_index_sql($table, \@indexes)
+
+The index statements that follow the C<CREATE TABLE>. A dialect that declares
+indexes inside it returns one arrayref of the definitions instead.
+
+=item @sql = $dialect->_temp_sequence_sql($table, \%spec)
+
+Statements to run before the C<CREATE TABLE>: none by default.
+
+=item $sql = $dialect->_literal_sql($dbh, $what)
+
+Literal SQL from a reference to a string or an C<sql()> marker (its binds
+written in as literals), for a field's C<default> or C<generated>.
+
+=back
+
+=cut
+
+sub _inline_pk { () }
+
+sub _only_temp {
+    my $self = shift;
+    my ($method, %opts) = @_;
+    croak "$method() builds temporary tables and views only (pass temp => 1); building ordinary tables is not supported yet" unless $opts{temp};
+}
+
+sub _temp_column_sql {
+    my $self = shift;
+    my ($dbh, $table, $field, $inline) = @_;
+    return $self->_literal_sql($dbh, $field->{sql}) if exists $field->{sql};
+
+    my $sql = $self->quote_identifier($field->{name}) . " $field->{db_type}";
+    $sql .= ' PRIMARY KEY' if $inline->{$field->{name}};
+    if ($field->{identity}) {
+        my $identity = $self->identity_sql($table, $field, $inline->{$field->{name}} ? 1 : 0);
+        $sql .= " $identity" if defined $identity;
+    }
+    $sql .= ' ' . $self->generated_sql($self->_literal_sql($dbh, $field->{generated}))                                             if defined $field->{generated};
+    $sql .= ' DEFAULT ' . (ref($field->{default}) ? $self->_literal_sql($dbh, $field->{default}) : $dbh->quote($field->{default})) if exists $field->{default};
+    $sql .= ' UNIQUE'                                                                                                              if $field->{unique};
+    return $sql;
+}
+
+sub _temp_index_sql {
+    my $self = shift;
+    my ($table, $indexes) = @_;
+    my $i = 0;
+    return map {
+        my $name  = $_->{name} // "${table}_idx_" . ++$i;
+        my $using = defined($_->{using}) ? ' ' . $self->index_using_sql($_->{using}) : '';
+        "CREATE " . ($_->{unique} ? 'UNIQUE ' : '') . "INDEX " . $self->quote_identifier($name) . " ON " . $self->quote_identifier($table) . "$using (" . join(', ' => map { $self->quote_identifier($_) } @{$_->{fields}}) . ")";
+    } @$indexes;
+}
+
+sub _temp_sequence_sql { () }
+
+sub _literal_sql {
+    my $self = shift;
+    my ($dbh, $what) = @_;
+    return $$what if ref($what) eq 'SCALAR';
+    croak "Literal SQL must be a reference to a string or an sql() marker" unless blessed($what) && $what->isa('DBIx::QuickORM::Value') && $what->kind eq 'sql';
+    my ($sql, @binds) = ($what->value, @{$what->binds // []});
+    $sql =~ s/\?/@binds ? $dbh->quote(shift @binds) : croak "The sql() marker has fewer binds than placeholders"/ge;
+    croak "The sql() marker has more binds than placeholders" if @binds;
+    return $sql;
 }
 
 1;

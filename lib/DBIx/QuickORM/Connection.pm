@@ -34,6 +34,8 @@ use Object::HashBase qw{
     +find_keys
     +defaults
     +rescan
+    +temps
+    +gone_temps
 };
 
 # Scans by scan_cache_key, as maps that are only ever cloned (see "The scan cache").
@@ -1184,6 +1186,7 @@ sub commit_txn {
 
     pop @{$self->{+TXNS}};
     $self->lookup->commit_level;
+    $self->_temps_committed($txn->depth) if $self->{+TEMPS};
     return 1;
 }
 
@@ -1195,6 +1198,189 @@ sub rollback_txn {
     $self->_unwind($txn);
     return 1;
 }
+
+# {{{ Temporary tables and views
+
+=pod
+
+=head2 Temporary tables and views
+
+The Connection tracks the temporary tables and views it created, by name, in
+its own map. Each remembers the transaction level that created it, and the
+level that dropped it while that level is still open. Their life follows the
+transactions:
+
+=over 4
+
+=item *
+
+Created in a transaction or savepoint that rolls back: gone. Where the
+dialect's C<temp_ddl_transactional> is false (the MySQL family) the
+Connection drops it after the rollback.
+
+=item *
+
+Dropped in a transaction: hidden from the map at once. A rollback of that
+level shows it again. The outermost commit makes the drop final. Where the
+dialect's C<temp_ddl_transactional> is false the C<DROP> is held back until
+then, so a rollback has nothing to undo.
+
+=item *
+
+A savepoint that commits hands both levels to the enclosing one.
+
+=item *
+
+A transaction whose outcome is unknown (see L<DBIx::QuickORM::Txn>) ends
+every temporary table or view it created or dropped, with a best-effort
+C<DROP>.
+
+=back
+
+When one ends, it leaves the map, its rows leave the lookup table, and the
+statements cached for it are forgotten. Its name is remembered with the
+reason (C<temp_gone>), for errors that name it.
+
+=over 4
+
+=item \%table = $conn->create_temp($name, $kind, \@create_sql, \@drop_sql, \&setup)
+
+Runs C<@create_sql>, where each item is a statement, or
+C<[$source, $sql, \@binds]> for one holding binds (bound for the source's
+fields as a query's are), reads the new table or view back (the dialect's
+C<scan_temp>), passes its map record to C<setup> to adjust in place, and adds
+it to the map. C<$kind> is C<table> or C<view>. C<@drop_sql> is what drops it
+later. Returns the record.
+
+Croaks when C<$name> is in the map already, or names one dropped in a
+transaction still open. When reading it back or C<setup> fails, it is dropped
+again and the error rethrown.
+
+=item $conn->drop_temp($name)
+
+Drops a temporary table or view this Connection created, as described above.
+Croaks for any other name.
+
+=item @names = $conn->temp_names
+
+The temporary tables and views in the map, sorted.
+
+=item $kind = $conn->temp_kind($name)
+
+C<table> or C<view> for one in the map, else undef.
+
+=item $reason = $conn->temp_gone($name)
+
+Why a temporary table or view of that name ended (C<dropped>,
+C<rolled back>, or C<outcome unknown>), or undef when none did, or one of that
+name exists again.
+
+=back
+
+=cut
+
+sub temp_names {
+    sort grep { !defined $_[0]->{+TEMPS}->{$_}->{dropped} } keys %{$_[0]->{+TEMPS} // {}};
+}
+sub temp_gone { $_[0]->{+GONE_TEMPS}->{$_[1]} }
+
+sub temp_kind {
+    my $self   = shift;
+    my ($name) = @_;
+    my $entry  = $self->{+TEMPS}->{$name} or return undef;
+    return defined($entry->{dropped}) ? undef : $entry->{kind};
+}
+
+sub create_temp {
+    my $self = shift;
+    my ($name, $kind, $create, $drop, $setup) = @_;
+
+    my $map = $self->{+DB_MAP};
+    croak "'$name' is already a table or view in the database map"                                                                                         if $map->table($name);
+    croak "The temporary $self->{+TEMPS}->{$name}->{kind} '$name' was dropped in a transaction still open, so the name cannot be used again until it ends" if $self->{+TEMPS}->{$name};
+
+    $self->_create_statement($_) for @$create;
+
+    my $record;
+    my $ok = eval {
+        $record = $self->{+DIALECT}->scan_temp($self->{+DBH}, $name) or die "The temporary $kind '$name' was created but cannot be found\n";
+        $setup->($record);
+        1;
+    };
+    unless ($ok) {
+        my $err = $@;
+        eval { $self->_do($_) for @$drop; 1 } or warn "Dropping the temporary $kind '$name' after its setup failed also failed: $@";
+        die $err;
+    }
+
+    $map->add_table($name, $record);
+    $self->{+TEMPS}->{$name} = {kind => $kind, created => scalar(@{$self->{+TXNS}}), dropped => undef, drop => [@$drop]};
+    delete $self->{+GONE_TEMPS}->{$name};
+    return $record;
+}
+
+sub drop_temp {
+    my $self = shift;
+    my ($name) = @_;
+
+    my $entry = $self->{+TEMPS}->{$name};
+    croak "'$name' is not a temporary table or view of this connection" unless $entry && !defined $entry->{dropped};
+
+    my $depth = @{$self->{+TXNS}};
+    $self->_do($_) for $depth && !$self->{+DIALECT}->temp_ddl_transactional ? () : @{$entry->{drop}};
+    return $self->_end_temp($name, 'dropped') unless $depth;
+
+    # Hidden, not ended: a rollback of this level brings it back.
+    $entry->{dropped} = $depth;
+    $entry->{record}  = $self->{+DB_MAP}->table($name);
+    $self->{+DB_MAP}->remove_table($name);
+    return;
+}
+
+=pod
+
+=over 4
+
+=item $sql = $conn->inline_binds($source, $sql, \@binds)
+
+C<$sql> with each C<?> replaced by its bind as a literal, for a temporary
+view, which cannot hold placeholders. The binds are C<[$name, $value]> pairs,
+as a SQL builder gives them, deflated for the source's fields as a query's
+would be. A binary value (a C<binary()> marker or a field of C<binary>
+affinity) goes through the dialect's C<quote_binary>, others through the
+handle's C<quote>.
+
+Each C<?> in the SQL is taken for a placeholder, so literal SQL holding a
+question mark in a string cannot be inlined. Croaks when the counts differ.
+
+=back
+
+=cut
+
+sub inline_binds {
+    my $self = shift;
+    my ($source, $sql, $binds) = @_;
+    my ($dbh, $dialect) = @{$self}{+DBH, +DIALECT};
+    my $fields = $source->field_records;
+
+    my @literals;
+    for my $bind (@{$self->_resolve_binds($source, $binds)}) {
+        my ($name, $value) = @$bind;
+        my $binary = defined($name) && $fields->{$name} && ($fields->{$name}->{affinity} // '') eq 'binary';
+        if (ref($value) && $self->_is_marker($value)) {
+            confess "A " . $value->kind . "() marker cannot be written into a view" unless $value->kind eq 'binary';
+            ($binary, $value) = (1, $value->value);
+        }
+        push @literals => !defined($value) ? 'NULL' : $binary ? $dialect->quote_binary($dbh, $value) : $dbh->quote($value);
+    }
+
+    my $count = () = $sql =~ m/\?/g;
+    croak "The query has $count placeholder(s) but " . @literals . " bind(s), so its binds cannot be written in" unless $count == @literals;
+    $sql =~ s/\?/shift @literals/ge;
+    return $sql;
+}
+
+# }}} Temporary tables and views
 
 =pod
 
@@ -1605,7 +1791,7 @@ sub _table {
     my $self = shift;
     my ($table) = @_;
     confess "A table name is required" unless defined($table) && length($table);
-    return $self->_map->table($table) // confess "The table '$table' is not in the database map";
+    return $self->_map->table($table) // confess "The table '$table' is not in the database map" . $self->_gone_note($table);
 }
 
 =pod
@@ -2307,8 +2493,12 @@ sub _unwind {
 
 =item $conn->_drop_levels($txn)
 
+=item $conn->_drop_levels($txn, $unknown)
+
 Drops the transaction, and every transaction open inside it, from the stack
-and the lookup table, without SQL.
+and the lookup table, and ends or restores their temporary tables and views
+(C<_temps_rolled_back>). Sends no SQL but that of the MySQL family's
+temporary table drops.
 
 =back
 
@@ -2316,13 +2506,15 @@ and the lookup table, without SQL.
 
 sub _drop_levels {
     my $self = shift;
-    my ($txn) = @_;
+    my ($txn, $unknown) = @_;
 
     my $txns   = $self->{+TXNS};
     my $lookup = $self->lookup;
     while (@$txns >= $txn->depth) {
+        my $level = @$txns;
         pop @$txns;
         $lookup->rollback_level;
+        $self->_temps_rolled_back($level, $unknown) if $self->{+TEMPS};
     }
 }
 
@@ -2332,8 +2524,8 @@ sub _drop_levels {
 
 =item $conn->_abandon($txn)
 
-For a transaction whose outcome is unknown: drops it as C<_drop_levels> does,
-then empties every remaining transaction lookup level, so no row held from
+For a transaction whose outcome is unknown: drops it as C<_drop_levels> does
+(ending the temporary tables and views it touched), then empties every remaining transaction lookup level, so no row held from
 inside the transaction is canon. The outside level is kept.
 
 =back
@@ -2343,8 +2535,117 @@ inside the transaction is canon. The outside level is kept.
 sub _abandon {
     my $self = shift;
     my ($txn) = @_;
-    $self->_drop_levels($txn);
+    $self->_drop_levels($txn, 1);
     $self->lookup->clear_txn_levels;
+}
+
+=pod
+
+=over 4
+
+=item $conn->_temps_committed($depth)
+
+=item $conn->_temps_rolled_back($level, $unknown)
+
+The temporary table and view transitions when the transaction at C<$depth>
+commits, or the one at C<$level> rolls back (C<$unknown> when its outcome is
+unknown), as L</"Temporary tables and views"> describes.
+
+=item $conn->_end_temp($name, $reason)
+
+Forgets a temporary table or view that no longer exists: its map entry, its
+rows in the lookup table, and the statements cached for it.
+
+=item $conn->_create_statement($statement)
+
+One item of C<create_temp>'s C<@create_sql>.
+
+=item $note = $conn->_gone_note($name)
+
+For a "not in the database map" error: why a temporary table or view of that
+name ended, as a parenthesized note, or an empty string.
+
+=item $conn->_drop_quietly($name)
+
+Sends a temporary table's or view's C<DROP> statements, warning instead of
+dying when they fail, for drops nothing can undo or report.
+
+=back
+
+=cut
+
+sub _temps_committed {
+    my $self    = shift;
+    my ($depth) = @_;
+    my $temps   = $self->{+TEMPS};
+    for my $name (sort keys %$temps) {
+        my $entry = $temps->{$name};
+        $entry->{created} = $depth - 1 if $entry->{created} == $depth;
+        next unless defined($entry->{dropped}) && $entry->{dropped} == $depth;
+        if ($depth > 1) {
+            $entry->{dropped} = $depth - 1;
+            next;
+        }
+        $self->_drop_quietly($name) unless $self->{+DIALECT}->temp_ddl_transactional;
+        $self->_end_temp($name, 'dropped');
+    }
+}
+
+sub _temps_rolled_back {
+    my $self = shift;
+    my ($level, $unknown) = @_;
+    my $temps = $self->{+TEMPS};
+    my $dbs   = $self->{+DIALECT}->temp_ddl_transactional;
+    for my $name (sort keys %$temps) {
+        my $entry   = $temps->{$name};
+        my $created = $entry->{created} >= $level;
+        next unless $created || (defined($entry->{dropped}) && $entry->{dropped} >= $level);
+        if ($unknown || $created) {
+            $self->_drop_quietly($name) if $unknown || !$dbs;
+            $self->_end_temp($name, $unknown ? 'outcome unknown' : 'rolled back');
+            next;
+        }
+        $self->{+DB_MAP}->add_table($name, delete $entry->{record});
+        $entry->{dropped} = undef;
+    }
+}
+
+sub _create_statement {
+    my $self = shift;
+    my ($statement) = @_;
+    return $self->_do($statement) unless ref($statement);
+    my ($source, $sql, $binds) = @$statement;
+    $self->_run($source->field_records, $sql, $self->_resolve_binds($source, $binds));
+    return;
+}
+
+sub _end_temp {
+    my $self = shift;
+    my ($name, $reason) = @_;
+    delete $self->{+TEMPS}->{$name};
+    $self->{+DB_MAP}->remove_table($name);
+    $self->{+GONE_TEMPS}->{$name} = $reason;
+    $self->{+LOOKUP}->remove_table($name) if $self->{+LOOKUP};
+    delete $self->{+FIND_KEYS}->{$name}   if $self->{+FIND_KEYS};
+    delete $self->{+DEFAULTS}->{$name}    if $self->{+DEFAULTS};
+    my $statements = $self->{+STATEMENTS} // {};
+    delete @{$statements}{grep { (split /\0/ => $_, 3)[1] eq $name } keys %$statements};
+    return;
+}
+
+sub _gone_note {
+    my $self   = shift;
+    my ($name) = @_;
+    my $reason = $self->{+GONE_TEMPS} && $self->{+GONE_TEMPS}->{$name} or return '';
+    return " (it was a temporary table or view, which ended: $reason)";
+}
+
+sub _drop_quietly {
+    my $self   = shift;
+    my ($name) = @_;
+    my $entry  = $self->{+TEMPS}->{$name} or return;
+    local $@;
+    eval { $self->_do($_) for @{$entry->{drop}}; 1 } or warn "Dropping the temporary $entry->{kind} '$name' failed: $@";
 }
 
 sub DESTROY {

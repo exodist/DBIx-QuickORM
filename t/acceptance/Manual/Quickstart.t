@@ -439,6 +439,26 @@ SQL
 
     is(scalar(@found), 2 * $users->count, "aside and forked queries return their rows");
 
+    # TEMPORARY TABLES AND VIEWS
+    {
+        # a temporary table holding a query's rows, with id as its key for the ORM
+        my $popular = $orm->temp_table($orm->handle('posts')->where({views => {'>' => 1}}), pk => ['id']);
+        my @titles  = map { $_->field('title') } $popular->handle->all;
+
+        # a temporary table you describe yourself
+        my $scores = $orm->temp_table(sub {
+            my $t = shift;
+            $t->add_field(user_id => db_type => 'integer', primary_key => 1);
+            $t->add_field(score   => db_type => 'integer');
+        });
+        $scores->handle->insert({user_id => $alice->field('id'), score => 10});
+
+        $_->drop for $popular, $scores;
+
+        is(scalar(@titles),     $orm->handle('posts')->where({views => {'>' => 1}})->count, "the temporary table held the query's rows");
+        is([$orm->temp_tables], [],                                                         "both are dropped");
+    }
+
     # DEFINING THE ORM IN PACKAGES
     {
         my $id = $alice->field('id');

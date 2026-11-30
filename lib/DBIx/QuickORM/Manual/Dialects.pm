@@ -36,12 +36,15 @@ QuickORM does not use C<RETURNING> on MariaDB's C<UPDATE>: MariaDB 13.0.1 added
 it, but it leaves out rows that matched without changing (MDEV-41113), so it
 stays off until that is fixed. It declares C<JSON> as
 C<LONGTEXT> with a validity check, so the scan sees text. Named time zones
-need the server's time zone tables.
+need the server's time zone tables. It has no temporary views, and its
+temporary tables ignore transactions, which the ORM makes up for (see
+L</TEMPORARY TABLES AND VIEWS>).
 
 =item MySQL
 
 MySQL has no C<RETURNING> at all. A C<JSON> value never compares equal to a
-text bind. Named time zones need the server's time zone tables.
+text bind. Named time zones need the server's time zone tables. Temporary
+tables and views differ as on MariaDB.
 
 =item SQLite
 
@@ -100,8 +103,8 @@ The examples use PostgreSQL and this schema:
 The capabilities: C<supports_returning_insert>, C<supports_returning_update>,
 C<supports_returning_delete>,
 C<supports_savepoints>, C<supports_isolation>, C<supports_async>,
-C<supports_second_connection($dbh)>, C<having_uses_alias>, and
-C<bind_limit>. MySQL and MariaDB both connect through L<DBD::MariaDB>. The
+C<supports_second_connection($dbh)>, C<supports_temp_views>,
+C<temp_ddl_transactional>, C<having_uses_alias>, and C<bind_limit>. MySQL and MariaDB both connect through L<DBD::MariaDB>. The
 dialect tells them apart by the server's version.
 
 =head1 RETURNING
@@ -214,6 +217,45 @@ leave the handle's mode alone otherwise.
 A forked child reconnects on its first use of the ORM, through C<connect> or
 C<credentials>, and leaves the parent's session alone. Nothing to do on your
 side. L<DBIx::QuickORM::Manual::Background> has the details.
+
+=head1 TEMPORARY TABLES AND VIEWS
+
+Temporary tables and views (L<DBIx::QuickORM::Manual::TempTables>) have the
+same methods and rollback rules everywhere, with these differences:
+
+=over 4
+
+=item *
+
+MySQL and MariaDB have no temporary views, so C<temp_view> croaks there.
+
+=item *
+
+On MySQL and MariaDB a rollback undoes neither creating nor dropping a
+temporary table. The ORM drops a table created in a rolled-back transaction
+itself, and sends a drop only once the outermost transaction commits. It
+declares indexes inside C<CREATE TEMPORARY TABLE> and drops with
+C<DROP TEMPORARY TABLE>, since C<CREATE INDEX> and C<DROP TABLE> would commit
+the open transaction.
+
+=item *
+
+An identity column is an identity on PostgreSQL (10 and later),
+C<AUTO_INCREMENT> on MySQL and MariaDB (the column must be a key), the rowid
+alias on SQLite (a sole C<integer> primary key only), and a temporary sequence
+on DuckDB.
+
+=item *
+
+A generated column is stored, except on DuckDB, which computes it on read.
+PostgreSQL needs 12 or later.
+
+=item *
+
+The scan finds views on every database, and PostgreSQL's materialized views
+too.
+
+=back
 
 =head1 TIME ZONES
 

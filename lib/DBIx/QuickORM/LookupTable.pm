@@ -733,7 +733,7 @@ sub _update_entry {
         die $err unless defined $key;
     }
     $self->carry_inserted($old_data, $data);
-    $self->carry_inserted($canon, $data) if $canon && $canon != $old_data;
+    $self->carry_inserted($canon,    $data) if $canon && $canon != $old_data;
 
     # The entry being replaced is only needed for the note.
     return $self->_store($table, $data, $key, $self->{+DEBUG} ? $self->_find($table, $key) : undef);
@@ -928,6 +928,27 @@ sub gone {
     $self->forget($table, $key);
     $self->mark_deleted(grep { $_ } $data, $canon, $outside);
 }
+
+=over 4
+
+=item $lookup->remove_table($table)
+
+Drops every entry for the table from every level, with no marks: for a
+temporary table or view that no longer exists, whose rows nothing should find
+again.
+
+=back
+
+=cut
+
+sub remove_table {
+    my $self = shift;
+    my ($table) = @_;
+    delete $_->{$table} for @{$self->{+STACK}};
+    return;
+}
+
+=pod
 
 =over 4
 

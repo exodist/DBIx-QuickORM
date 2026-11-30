@@ -24,6 +24,7 @@ my @COVERED = qw{
     DBIx::QuickORM::Manual::Dialects
     DBIx::QuickORM::Manual::DBIC
     DBIx::QuickORM::Manual::Optimizations
+    DBIx::QuickORM::Manual::TempTables
     DBIx::QuickORM
     DBIx::QuickORM::Handle
     DBIx::QuickORM::Row
@@ -31,6 +32,9 @@ my @COVERED = qw{
     DBIx::QuickORM::JoinRow
     DBIx::QuickORM::Iterator
     DBIx::QuickORM::Txn
+    DBIx::QuickORM::SchemaBuilder::Table
+    DBIx::QuickORM::SchemaBuilder::Table::Temp
+    DBIx::QuickORM::Source::Table::Temp
     DBIx::QuickORM::DSL
     DBIx::QuickORM::ORM
     DBIx::QuickORM::Value

@@ -92,6 +92,24 @@ the family.
 Waits for the result and discards it: the driver cannot cancel a query on its
 own connection.
 
+=item $bool = $dialect->supports_temp_views
+
+False: MySQL and MariaDB have no temporary views.
+
+=item $bool = $dialect->temp_ddl_transactional
+
+False: a rollback neither removes a temporary table created in the
+transaction nor restores one dropped in it.
+
+=item $sql = $dialect->identity_sql($table, \%field, $inline_pk)
+
+C<AUTO_INCREMENT>. The column must be a key.
+
+=item $sql = $dialect->index_using_sql($type)
+
+C<USING> and the type in upper case (C<BTREE>, C<HASH>), placed after the
+index name inside C<CREATE TEMPORARY TABLE>.
+
 =back
 
 =cut
@@ -106,6 +124,10 @@ sub having_uses_alias         { 1 }
 sub bind_limit                { 65535 }
 sub datetime_format           { ('DateTime::Format::MySQL', 'DateTime::Format::MySQL', {timestamp => 1}) }
 sub supports_async            { 1 }
+sub supports_temp_views       { 0 }
+sub temp_ddl_transactional    { 0 }
+sub identity_sql              { 'AUTO_INCREMENT' }
+sub index_using_sql           { "USING \U$_[1]" }
 sub async_prepare_attrs       { {mariadb_async => 1} }
 sub async_ready               { $_[2]->mariadb_async_ready }
 sub async_result              { $_[2]->mariadb_async_result }
@@ -385,6 +407,26 @@ sub fk_sql {
 
 =over 4
 
+=item @sql = $dialect->drop_sql($name, $kind, \%spec, temp => 1)
+
+C<DROP TEMPORARY TABLE>, which, unlike C<DROP TABLE>, does not commit the open
+transaction.
+
+=back
+
+=cut
+
+sub drop_sql {
+    my $self = shift;
+    my ($name, $kind, $spec, %opts) = @_;
+    $self->_only_temp(drop_sql => %opts);
+    return "DROP TEMPORARY TABLE " . $self->quote_identifier($name);
+}
+
+=pod
+
+=over 4
+
 =item \%table = $dialect->scan_temp($dbh, $name)
 
 As inherited, from C<SHOW COLUMNS> and C<SHOW INDEX>, read with the same rules
@@ -438,6 +480,32 @@ sub field_facts {
     my $field = $self->SUPER::field_facts(@_);
     delete $field->{size} if $field->{type} =~ m/int$/;
     return $field;
+}
+
+=pod
+
+=over 4
+
+=item [@definitions] = $dialect->_temp_index_sql($table, \@indexes)
+
+The indexes as definitions inside the C<CREATE TEMPORARY TABLE>: a separate
+C<CREATE INDEX> would commit the open transaction.
+
+=back
+
+=cut
+
+sub _temp_index_sql {
+    my $self = shift;
+    my ($table, $indexes) = @_;
+    my $i = 0;
+    return [
+        map {
+            my $name  = $_->{name} // "${table}_idx_" . ++$i;
+            my $using = defined($_->{using}) ? ' ' . $self->index_using_sql($_->{using}) : '';
+            ($_->{unique} ? 'UNIQUE ' : '') . "INDEX " . $self->quote_identifier($name) . "$using (" . join(', ' => map { $self->quote_identifier($_) } @{$_->{fields}}) . ")";
+        } @$indexes
+    ];
 }
 
 # Runs before DBI's END block (DBI is loaded first), which would close the parent's session.

@@ -6,6 +6,8 @@ our $VERSION = '0.000033';
 
 use DBD::SQLite::Constants qw/DBD_SQLITE_STRING_MODE_UNICODE_STRICT/;
 
+use Carp qw/croak/;
+
 use parent 'DBIx::QuickORM::Dialect';
 
 =pod
@@ -49,6 +51,32 @@ The DateTime type then writes values itself, keeping the colon in an offset
 
 sub namespace       { 'main' }
 sub datetime_format { ('DateTime::Format::Pg', undef) }
+
+=pod
+
+=over 4
+
+=item $sql = $dialect->identity_sql($table, \%field, $inline_pk)
+
+Undef: an identity is SQLite's rowid alias, a single C<integer> primary key
+declared on its column (see C<_inline_pk>). Croaks for any other field.
+
+=item $sql = $dialect->quote_binary($dbh, $bytes)
+
+A blob literal, C<X'...'>.
+
+=back
+
+=cut
+
+sub identity_sql {
+    my $self = shift;
+    my ($table, $field, $inline_pk) = @_;
+    croak "An identity column in a SQLite temporary table must be its only primary key field, declared 'integer'" unless $inline_pk;
+    return undef;
+}
+
+sub quote_binary { "X'" . unpack('H*', $_[2]) . "'" }
 
 =pod
 
@@ -309,6 +337,12 @@ sub _server_version {
 
 =over 4
 
+=item @fields = $dialect->_inline_pk(\%spec)
+
+The primary key field, when it is the only one, an identity, and declared
+C<integer>: SQLite makes such a column the rowid alias only when the key is
+declared on it.
+
 =item ($from, $where, $schema) = $dialect->_scope($dbh, $temp)
 
 The scan queries' C<FROM> and C<WHERE> lines over C<sqlite_master> (as C<m>),
@@ -318,6 +352,16 @@ with C<$temp> C<temp> and that one name.
 =back
 
 =cut
+
+sub _inline_pk {
+    my $self   = shift;
+    my ($spec) = @_;
+    my $pk     = $spec->{pk};
+    return () unless $pk && @$pk == 1;
+    my ($field) = grep { ($_->{name} // '') eq $pk->[0] } @{$spec->{fields}};
+    return () unless $field && $field->{identity} && lc($field->{db_type}) eq 'integer';
+    return ($pk->[0]);
+}
 
 sub _scope {
     my $self = shift;

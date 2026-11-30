@@ -147,7 +147,7 @@ do_for_pg {
 
         # compare-and-swap on any hashref, a bare one included: undef if the name
         # changed since it was read
-        my ($cy)    = $orm->handle('users')->where({name => 'Cy'})->bare->all;
+        my ($cy) = $orm->handle('users')->where({name => 'Cy'})->bare->all;
         my $renamed = $orm->cas_update(users => $cy, {name => 'Cyrus'});
 
         # an arrayref of rows, or with count => 1, how many went in
@@ -320,6 +320,25 @@ do_for_pg {
         is($orm->handle('users')->where({name => 'Outer'})->count, 1, "the outer transaction committed");
         is($orm->handle('users')->where({name => 'Inner'})->count, 0, "the savepoint rolled back");
         is($count, $orm->handle('users')->count, "txn returns the block's value");
+    }
+
+    # Temporary tables and views
+    {
+        my $t = $orm->temp_table(sub {
+            my $t = shift;
+            $t->add_field(id   => db_type => 'integer', primary_key => 1);
+            $t->add_field(name => db_type => 'varchar(50)');
+        });
+        $t->handle->insert({id => 1, name => 'Alice'});
+
+        my $v     = $orm->temp_view($orm->handle('posts')->where({views => 0}));
+        my @names = $orm->temp_tables;
+        $orm->temp($v->name)->drop;
+
+        is($orm->find($t->name => 1)->field('name'), 'Alice',                   "the temporary table holds its row");
+        is(\@names,                                  [sort $t->name, $v->name], "temp_tables lists the table and the view");
+        ok(!$v->is_live, "the view is dropped");
+        ok($t->is_live,  "the table is not");
     }
 };
 

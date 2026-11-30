@@ -18,6 +18,95 @@ See `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-11-29 — Temp tables and views
+
+**Ruling: the ORM creates temporary tables and views and scans ordinary views.
+`ARCHITECTURE.md` section 10.9 has the design, and
+`AI_DOCS/2026-11-29-temp-tables-and-views.md` the measurements and roads not
+taken. The calls that could be raised again:**
+
+- **Users may declare temp tables and their columns.** This is an exception
+  to "the database is the only schema" (`ARCHITECTURE.md` section 1).
+  Schema building (creating ordinary tables from code) is a separate branch
+  after this one.
+- **Temp-object tracking joins transaction management.** Each Connection
+  records the level that created or dropped each temp object. This is more
+  than the "ordering commits and rollbacks and moving lookup levels" that
+  section 1 treats as the limit, and the owner accepted it for consistency.
+- **One behavior on every backend.** A temp object created in a rolled-back
+  level is gone. A drop in a rolled-back level is undone. On MySQL and MariaDB,
+  where temp DDL ignores transactions, the ORM drops after the rollback and
+  holds back drops until the outermost commit.
+- **Each Connection has its own copy of the map**, made from the ORM's finished
+  map. Temp objects go only into the Connection's copy, so hot paths are
+  unchanged and a reconnect starts clean. The owner: "if putting the temp
+  tables directly into the db map while each connection caries a clone of the
+  original scan will make that easier and reduce changes to hotpath code we
+  can go that way."
+- **Foreign keys from temp tables are map-only.** PostgreSQL, DuckDB, and the
+  MySQL family refuse an FK from a temp table to an ordinary one (measured).
+  Documented, and extendable later.
+- **Column types:** a `db_type` string, else a dialect-keyed hash (MariaDB
+  falls back to `mysql`, never the reverse), else the type class's
+  `db_type_for($dialect)`, else croak. No `default` key. The owner: "other
+  direction is not safe, so mysql does not fall back to maraidb value."
+- **No `ON COMMIT` control.** Every backend keeps rows until the session ends,
+  which is PostgreSQL's default and the only behavior elsewhere. The owner:
+  "If someone wants different behavior later in postgresql they can request
+  the feature."
+- **No drop in `DESTROY`.** A temp object lives until `->drop`, a rollback of
+  its creating level, or the Connection ending. `$orm->temp_tables` and
+  `$orm->temp($name)` reach it without the original object, since the owner's
+  concern was losing the ability to drop it.
+- **Ordinary views are scanned into the map now** (no longer post-MVP).
+  Writes to views go to the database, which may refuse them.
+- **A given name is checked only against the map.** The owner: "do not
+  overengineer, we can assume the map list is correct."
+- **`name` and `pk` are named options** on `temp_table` and `temp_view`
+  (the source stays positional), per "Required arguments are positional,
+  optional ones are named". The first cut had followed the proposal's
+  leading `$name`, which broke that ruling. The owner: "agree, named
+  params."
+- **Names are chosen for schema building, so they survive it.** The table
+  builder is `DBIx::QuickORM::SchemaBuilder::Table`, with
+  `SchemaBuilder::Table::Temp` as the temporary one (later
+  `SchemaBuilder::View` and others beside them). The object handed back is
+  `DBIx::QuickORM::Source::Table::Temp`, a subclass of `Source::Table`. The
+  dialect methods take general names with `temp => 1`. The DSL tag will be
+  lowercase `:schema`. The term is "schema building", never "deploy". The
+  owner: "I do not like the term 'deploy', that is DBICs term" and "lets
+  figure out the term we will use, I like schema-builder, schema building,
+  SchemaBuilder".
+- **A handle keeps the temporary table or view it made**, and a call without
+  arguments returns that object even once it is gone, never a silently built
+  replacement. `rebuild => 1` makes it again explicitly. The owner: "a user
+  should not be surprised by operating on a different table than the one
+  they first created, even if it is made the same way, it is not the same
+  table." State a temporary table cannot carry (a background mode) croaks,
+  and `sync` clears it. A row class the handle set carries over.
+- **Temp views take SQL, SQL with binds, or any handle.** Views cannot hold
+  placeholders (SQLite and DuckDB refuse them, DBD::Pg and DBD::MariaDB fill
+  them in client-side), so the ORM writes every bind in as a literal:
+  `$dbh->quote` for plain values, a per-dialect `quote_binary` for binary ones.
+  The owner chose full binary support from the start over croaking on binary
+  binds.
+- **PostgreSQL materialized views are scanned as views.**
+- **Dropping a temp table a temp view reads passes the database's behavior
+  through:** PostgreSQL refuses, SQLite and DuckDB leave a view that fails on
+  use. Documented, no dependency tracking.
+- **Views may get a declared primary key** (`pks` on `new`, a DSL `pk`
+  keyword, `pk` on `temp_view`), so their rows are cached and support `find`
+  and row writes. Against the recommendation, which was to wait for a caller:
+  the lookup table clears by table name, so a write through a base table does
+  not clear a view's cached copy of the same row, and a view row can stay
+  canon after the database changed. The owner accepted that hole, documented,
+  with linking views to base tables left as a TODO.
+
+Revisit if: a backend changes its temp DDL transaction behavior, or callers
+need per-backend lifetimes.
+
+---
+
 ## 2026-11-29 — An argument with three states is a named parameter
 
 **Ruling: when a sub must tell "not given" from "given as undef" from "given

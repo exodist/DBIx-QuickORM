@@ -306,6 +306,16 @@ do_for_pg {
 
         is($user->field('name'), 'Alice', "find takes the key in each form");
     }
+
+    # temp_table
+    {
+        my $h     = $orm->handle('users');
+        my $first = $h->temp_table;
+        $first->drop;
+        my $t = $h->temp_table->is_live ? $h->temp_table : $h->temp_table(rebuild => 1);
+        ok($t->is_live && !$first->is_live, "a dropped kept table is rebuilt");
+        $t->drop;
+    }
 };
 
 done_testing;

@@ -125,8 +125,23 @@ Not scheduled. Each needs its own decision before work starts.
   code references (`format` hints), which cannot be dumped. They are left
   out and reattached from the ORM's arguments at load.
 - Lookup by unique key, upsert.
-- Views as sources.
 - Several schemas or attached databases in one map.
+- Schema building: create ordinary tables from code, through the
+  `SchemaBuilder::` builders and a DSL `:schema` block. The next branch
+  after temporary tables merge.
+- Temporary views on MySQL and MariaDB, for example an ORM-side named view
+  used as `FROM (<sql>) AS name`.
+- `ON COMMIT DROP` / `DELETE ROWS` style options for temporary tables, if
+  requested.
+- Opt-in drop of a temporary table in `DESTROY` (`drop_on_destroy => 1`), and
+  `$orm->drop_temps`, if requested.
+- Real SQL foreign keys from temporary tables where a backend allows them
+  (temp to temp on PostgreSQL and SQLite, temp to ordinary on SQLite).
+- `drop(cascade => 1)` for a temporary table that temporary views read.
+- A refresh helper for PostgreSQL materialized views.
+- Declared base tables for views, so writes to a base table clear the
+  views' cached rows.
+- Index type and other `add_index` options beyond `name` and `unique`.
 - Hooks: on connect, on query, transaction callbacks.
 - Field and table name aliases, and row identity.
 - Migrations as a separate module.

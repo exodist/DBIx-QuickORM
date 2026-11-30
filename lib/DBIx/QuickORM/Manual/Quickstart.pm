@@ -398,6 +398,29 @@ A handle runs one background query, however many iterators read it.
 See L<DBIx::QuickORM::Manual::Background>, and
 L<DBIx::QuickORM::Manual::Dialects> for the databases each one runs on.
 
+=head1 TEMPORARY TABLES AND VIEWS
+
+    # a temporary table holding a query's rows, with id as its key for the ORM
+    my $popular = $orm->temp_table($orm->handle('posts')->where({views => {'>' => 1}}), pk => ['id']);
+    my @titles  = map { $_->field('title') } $popular->handle->all;
+
+    # a temporary table you describe yourself
+    my $scores = $orm->temp_table(sub {
+        my $t = shift;
+        $t->add_field(user_id => db_type => 'integer', primary_key => 1);
+        $t->add_field(score   => db_type => 'integer');
+    });
+    $scores->handle->insert({user_id => $alice->field('id'), score => 10});
+
+    $_->drop for $popular, $scores;
+
+A temporary table lasts until you drop it, until the transaction that made it
+rolls back, or until the connection closes, on every database.
+C<temp_view> makes a temporary view from a handle or a C<SELECT> (not on MySQL
+or MariaDB, which have none).
+
+See L<DBIx::QuickORM::Manual::TempTables>.
+
 =head1 DEFINING THE ORM IN PACKAGES
 
 Larger applications can define the ORM, its table adjustments, and row classes

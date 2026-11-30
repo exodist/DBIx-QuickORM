@@ -26,7 +26,8 @@ them. None defines behavior here.
   table, that is a sign of drift: stop and flag it.
 - **The database is the only schema.** The ORM scans it. Users adjust what the
   scan found (types, omitted fields, row classes, virtual foreign keys). They
-  never declare tables or columns.
+  never declare tables or columns. Temporary tables are the one exception
+  (section 10.9, `RULINGS.md`, "Temp tables and views").
 - **The ORM operates on plain hashrefs.** Row objects are optional wrappers
   that hold a row hash and handle inflation. Everything the ORM does works the
   same with no row class at all.
@@ -109,6 +110,9 @@ Keep the set small. Add a module only when a real need appears.
 | `DBIx::QuickORM::LookupTable` | Lookup levels, canon checks, ingest rules, cache clearing (section 6). |
 | `DBIx::QuickORM::Txn` | A transaction or savepoint: commit, rollback. |
 | `DBIx::QuickORM::Map` | The database map: one object over plain data. |
+| `DBIx::QuickORM::SchemaBuilder::Table` | A table's description as plain data: fields, indexes, primary key, row class, `fill`. The base for every table builder. |
+| `DBIx::QuickORM::SchemaBuilder::Table::Temp` | The table builder `temp_table` hands out. `build` creates the table as temporary. |
+| `DBIx::QuickORM::Source::Table::Temp` | A temporary table or view the ORM created: a `Source::Table` that also drops it, reports whether it still exists, and refuses use once it is gone. |
 | `DBIx::QuickORM::Role` | Namespace package only: `$VERSION` and POD, no logic. |
 | `DBIx::QuickORM::Role::Source` | What a handle reads from. |
 | `DBIx::QuickORM::Source::Table` | A table source: its name and the map. |
@@ -251,8 +255,12 @@ database.
 
 Replacing the whole Connection is why it is a separate object: handle, dialect
 session, pid, transactions, and the lookup table reset together in one
-assignment (`RULINGS.md`). The new Connection gets the same map reference and
-settings. The map does not change after construction.
+assignment (`RULINGS.md`). The ORM keeps the map as it finished building it
+(after section 5.3), which never changes after construction. Each Connection
+holds a shallow copy: the table records are shared and read-only, but the
+table hash is the Connection's own, so its temporary tables and views (section
+10.9) never reach another Connection. A new Connection copies the ORM's
+finished map, never the old Connection's, and gets the same settings.
 
 Construction: the Connection is built from the new handle and the settings it
 owns (`retain_cache`, `enforce_canon`, `time_zone`, `datetime_parsers`). It
@@ -294,6 +302,9 @@ the ORM's arguments (`types`, `type_options`).
 }
 ```
 
+- A view's record has `view => 1`, and a PostgreSQL materialized view's
+  also `materialized => 1`. A temporary table's or view's has `temp => 1`
+  and lives only in a Connection's copy (section 10.9).
 - The scan also puts the field's own `table` and `name` in each field
   record (left out above), so type croaks can name the field. A computed
   column's record (section 10.8) takes the column's name, and the source's
@@ -340,7 +351,9 @@ In-memory SQLite and DuckDB databases have no key, so they are never cached.
 The cache holds the raw scan only: each ORM applies its own arguments to its
 clone (section 5.3).
 
-- Tables only. Views are post-MVP. System objects are excluded: `sqlite_*`,
+- Tables and views (PostgreSQL materialized views too). A view gets no
+  primary key, foreign keys, or fill facts (a base table's default shows
+  through it). Temporary objects are left out. System objects are excluded: `sqlite_*`,
   PostgreSQL `pg_catalog` and `information_schema`, MySQL-family system
   databases, DuckDB internal schemas.
 - Each kind of metadata (tables, columns, primary keys, unique keys, foreign
@@ -391,6 +404,11 @@ applies, in order:
    (with the key-type check), naming `generate => 'prefer_db'`.
 3. **`fks`**: virtual foreign keys added to `fk`. One identical to a scanned
    key is ignored, and one that conflicts croaks.
+   Then **`pks`**: a view's declared primary key (`pks => {view => [...]}`,
+   the DSL's `pk`). Naming a table or a missing field croaks. The lookup
+   table clears by table name, so a write to a view's base table does not
+   clear rows read through the view: a known, documented stale-cache case
+   (`RULINGS.md`).
 4. **`omit` / `default_fields`**, normalized into `default_fields`: `omit`
    becomes all fields minus the omitted ones, and `default_fields` gets the
    primary key fields added. The list is deduplicated and sorted. Croaks: both
@@ -1132,6 +1150,10 @@ $orm->txn(sub { ... }, isolation => 'serializable'); # root only
   SQLite and DuckDB cannot set a level, so by default they send `BEGIN` alone
   and an explicit level croaks when the transaction opens. Each retry begins
   at the same level.
+- Commits and rollbacks also move or end the Connection's temporary tables
+  and views (section 10.9). The owner accepted this one addition to
+  transaction management beyond commit ordering and lookup levels
+  (`RULINGS.md`, "Temp tables and views").
 
 ### 10.2 Handles
 
@@ -1196,7 +1218,8 @@ my @data = $h->data_only->all;          # row_class(undef)
 - The MVP modifiers are exactly `where`, `and`, `or`, `order_by`, `limit`,
   `offset`, `fields`, `row_class`, `data_only`, `group_by`, `having`,
   `no_cache`, `cache`, `bare`, `where_builders` (section 10.4), the joins
-  (section 10.7), and the background modes (section 12), plus `count`.
+  (section 10.7), the background modes and `sync` (section 12), plus `count`,
+  `temp_table`, and `temp_view` (section 10.9).
   `distinct` is post-MVP.
 - `data_only` is `row_class(undef)`: it takes no argument, and
   `row_class($class)` undoes it. It is the handle form of `data => 1`. It
@@ -1421,6 +1444,97 @@ $orm->handle('orders')
   `group_by` or `having`, and so does `count` (a grouped count is
   `fields({n => sql('COUNT(*)')})`).
 
+### 10.9 Temporary tables and views
+
+```perl
+my $t = $orm->temp_table(sub { my $b = shift; $b->add_field(id => db_type => 'integer', primary_key => 1) }, name => $n);
+my $c = $orm->temp_table($handle_or_bound_select, pk => ['id']);   # CREATE ... AS SELECT
+my $v = $orm->temp_view($handle_or_sql, pk => ['id']);
+my $k = $handle->temp_table(pk => ['id']);   # kept on the handle; also temp_view
+my @names = $orm->temp_tables;  $orm->temp($name)->drop;
+```
+
+- The source is positional, `name` and `pk` named options (`RULINGS.md`,
+  "Required arguments are positional, optional ones are named").
+  `temp_table` takes a block (a `SchemaBuilder::Table::Temp`, built when it returns),
+  nothing (the builder is returned), `\$create_sql` (a whole `CREATE`,
+  `name` then required), or a handle or `\[$select_sql, @binds]`
+  (`CREATE TEMPORARY TABLE ... AS` the query, with real binds, `pk`
+  declaring the key the database does not copy). The builder's `fill`
+  (a handle or bound `SELECT`) adds an `INSERT ... SELECT` after the
+  `CREATE`: from a handle into its selected fields by name (a join, or a
+  query handle without fields, croaks), from bound SQL by position.
+  `add_index` takes `name`, `unique`, and `using` (an index type, PostgreSQL
+  and MySQL only). `temp_view` takes `\$sql`,
+  `\[$sql, @binds]`, or any handle. The default name is
+  `qorm_tmp_<counter>_<hex>`, the counter never repeating in the process. A
+  name already in the map croaks, and nothing beyond the map is checked.
+- From a handle, a row class it set (`row_class`, `data_only`, `bare`)
+  becomes the new table's or view's, and a background mode croaks, pointing
+  to `sync` (a modifier that clears the mode). `no_cache` does not matter.
+- A handle's `temp_table` and `temp_view` keep what they make, in a slot a
+  clone never copies and `clear` leaves alone. A call without arguments
+  returns the kept object, live or not, so code never silently works on a
+  different table. Arguments croak while the kept one is live and replace it
+  once it is not. `rebuild => 1` makes it again with the first call's
+  options, croaking while it is live, with nothing kept, or with other
+  options. A temp source made this way says in its errors how to get a new one.
+- The dialect writes the DDL: `CREATE TEMPORARY TABLE` / `VIEW` in the base,
+  with hooks only where SQL differs (identity, generated columns, MySQL's
+  indexes inside the `CREATE`, `DROP TEMPORARY TABLE`, DuckDB's temporary
+  sequences). The created object is read back with the dialect's
+  `scan_temp` (the scan queries narrowed to one temporary name, MySQL's
+  `SHOW COLUMNS` / `SHOW INDEX`), then adjusted with only what concerns it:
+  autotyping, the builder's `orm_type`, `row_class`, and `references`, a
+  view's `pk`, then key types and passthrough. ORM-wide `types`, `omit`,
+  `row_namespace` and the like do not apply.
+- A field's column type: a `db_type` string, else a hash keyed by database
+  (the dialect's `db_type_keys`: MariaDB tries `mariadb` then `mysql`, MySQL
+  only `mysql`), else the type's `db_type_for($dialect)`, else croak.
+- `references` are links in the map only. No SQL foreign key is written.
+- A view holds no placeholders, so `temp_view` writes each bind in as a
+  literal: `$dbh->quote`, or the dialect's `quote_binary` for binary values
+  (the MySQL family, without temporary views, croaks there).
+- The Connection records each one's kind, its drop statements, the level
+  that created it, and the level that dropped it while that level is open.
+  The behavior is the same everywhere: a rollback ends what its levels created
+  and restores what they dropped, a savepoint commit hands both to its
+  parent, and the outermost commit makes drops final. Where the dialect's
+  `temp_ddl_transactional` is false (the MySQL family) the Connection drops
+  a rolled-back creation itself and holds drops back until the outermost
+  commit. An unknown outcome ends everything the lost levels touched, with a
+  best-effort drop. A name dropped in an open transaction cannot be reused
+  until it ends, on every backend.
+- When one ends: its map entry, its lookup table rows, and the Connection's
+  statements, find keys, and default fields for it go, and its name is kept
+  with the reason (`temp_gone`) for the "not in the database map" errors. The
+  ORM caches no table source or field record for a temporary name.
+- What the ORM hands out is a `Source::Table::Temp`: a table source over
+  the temporary object, so `$orm->handle($temp)` works. It holds the ORM,
+  the name, the map record it was made for, and its Connection weakly. Its
+  identity is that record: a newer table with the same name has a new one,
+  and a rollback restoring a drop puts the same one back. It croaks before
+  use (`pk`, `select_fields`, `from_sql`, `handle`, `drop`) once the record
+  is gone or the name points at a newer one, so a stale handle never reads
+  another table. The ORM builds one, uncached, for every handle over a
+  temporary name. `Source::Join` checks its temporary components the same
+  way. Plain tables pay nothing.
+- No drop in `DESTROY`. The Connection's record keeps the object reachable
+  through `temp_tables` and `temp`, until a drop, a rollback, or the
+  Connection ending (a forked child's new Connection has none).
+- The builders live under `SchemaBuilder::`, the dialect methods have
+  general names (`create_table_sql`, `create_table_as_sql`,
+  `create_view_sql`, `drop_sql`, `insert_select_sql`) and take
+  `temp => 1`, croaking without it, so schema building (creating ordinary
+  tables from code, the future DSL `:schema` tag) adds to them without
+  renaming anything.
+- `aside` and `forked` croak on a handle reading a temporary table or view:
+  their second connection cannot see it. A query source's SQL is not looked
+  into.
+- MySQL and MariaDB have no temporary views: `temp_view` croaks. Dropping a
+  temporary table a temporary view reads passes the database's behavior
+  through (PostgreSQL refuses, SQLite and DuckDB leave a broken view).
+
 ---
 
 ## 11. Rows
@@ -1566,7 +1680,8 @@ result arrives it is ingested like any other (section 10.6).
   Aside also croaks on any backend without async support (SQLite, DuckDB),
   where forked still runs on a SQLite file.
 - With the `dbh` form, `aside` and `forked` croak when requested: the ORM
-  cannot open the second connection they need.
+  cannot open the second connection they need. So do they on a temporary
+  table or view (section 10.9).
 - `can_async`, `can_aside`, and `can_forked` say whether the mode can run
   here. `maybe_async`, `maybe_aside`, and `maybe_forked` apply it when it can
   and otherwise leave the mode as it was. All six use the same checks as the
@@ -1647,7 +1762,8 @@ my $orm = My::ORM->new(dbh => $dbh);
   `retain_cache`, `tables` (namespace or list of table classes), and
   `override(...)`, which takes any `new` argument except the connection forms.
 - **`table` keywords:** `name` (required, since package names never decide
-  behavior), `omit` or `default_fields`, `type`, `fk`, `row_class` (redundant
+  behavior), `omit` or `default_fields`, `type`, `fk`, `pk` (a view only),
+  `row_class` (redundant
   in a combined package, and croaks there if it names another class).
 - **`row` keywords:** `with_role` (`DBIx::QuickORM::Role::Row` or a given
   role) and `parent` (`DBIx::QuickORM::Row` or a given class). More only as

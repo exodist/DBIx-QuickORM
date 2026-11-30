@@ -13,6 +13,8 @@ use DBIx::QuickORM::Connection();
 use DBIx::QuickORM::Handle();
 use DBIx::QuickORM::LookupTable();
 use DBIx::QuickORM::Map();
+use DBIx::QuickORM::SchemaBuilder::Table::Temp();
+use DBIx::QuickORM::Source::Table::Temp();
 use DBIx::QuickORM::Row();
 use DBIx::QuickORM::Source::Query();
 use DBIx::QuickORM::Source::Table();
@@ -1469,7 +1471,7 @@ sub handle {
         : $type eq 'REF' && ref($$what) eq 'ARRAY' ? DBIx::QuickORM::Source::Query->new(sql => $$what->[0], binds => [@{$$what}[1 .. $#$$what]])
         : $type || !defined($what)                 ? croak "handle() takes a table name, \\\$sql, \\[\$sql, \@binds], or a source"
         : $self->db_map->table($what)              ? $self->_table_source($what)
-        :                                            croak "The table '$what' is not in the database map";
+        :                                            croak "The table '$what' is not in the database map" . $self->connection->_gone_note($what);
 
     return DBIx::QuickORM::Handle->new(orm => $self, source => $source);
 }
@@ -1565,6 +1567,109 @@ sub txn {
     my $lookup = $self->{+DEBUG} && $self->connection->lookup;
     local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup && !$lookup->{caller};
     return $self->connection->txn(@_, caller => [caller]);
+}
+
+=head2 Temporary tables and views
+
+    my $t = $orm->temp_table(sub {
+        my $t = shift;
+        $t->add_field(id   => db_type => 'integer', primary_key => 1);
+        $t->add_field(name => db_type => 'varchar(50)');
+    });
+    $t->handle->insert({id => 1, name => 'Alice'});
+
+    my $v = $orm->temp_view($orm->handle('posts')->where({views => 0}));
+    my @names = $orm->temp_tables;
+    $orm->temp($v->name)->drop;
+
+Temporary tables and views live in the current connection's map, beside the
+scanned tables, until dropped, until the transaction that created them rolls
+back, or until the connection ends. L<DBIx::QuickORM::Manual::TempTables> has
+the rules on every database.
+
+=over 4
+
+=item $temp = $orm->temp_table(sub { my $builder = shift; ... }, name => $name)
+
+=item $builder = $orm->temp_table(name => $name)
+
+=item $temp = $orm->temp_table($handle, name => $name, pk => \@fields)
+
+=item $temp = $orm->temp_table(\[$select_sql, @binds], name => $name, pk => \@fields)
+
+=item $temp = $orm->temp_table(\$create_sql, name => $name)
+
+Creates a temporary table and returns its L<DBIx::QuickORM::Source::Table::Temp>, or, with no
+block, handle, or SQL, returns a L<DBIx::QuickORM::SchemaBuilder::Table::Temp> builder whose
+C<build> creates it. Every option is optional except C<name> with
+C<\$create_sql>.
+
+=over 4
+
+=item *
+
+A block describes it through the builder, and the table is built when the
+block returns.
+
+=item *
+
+A handle, or a C<SELECT> as C<\[$select_sql, @binds]> (even with no binds),
+creates the table from the query's rows (C<CREATE TEMPORARY TABLE ... AS
+SELECT>). The database picks the column types and copies no key. C<pk> names
+the fields that identify a row, for the ORM only. From a handle, a row class
+it set (C<row_class>, C<data_only>, or C<bare>) becomes the table's, and a
+background mode croaks (see C<sync> in L<DBIx::QuickORM::Handle>).
+
+=item *
+
+C<\$create_sql> is a complete C<CREATE TEMPORARY TABLE> statement, and
+C<name> must be the name it creates.
+
+=back
+
+Without a C<name>, one is made up: C<qorm_tmp_> with a counter and random
+hex. A given name croaks when it is already in the map, or was dropped in a
+transaction still open.
+
+=item $temp = $orm->temp_view(\$select_sql, name => $name, pk => \@fields)
+
+=item $temp = $orm->temp_view(\[$select_sql, @binds], name => $name, pk => \@fields)
+
+=item $temp = $orm->temp_view($handle, name => $name, pk => \@fields)
+
+Creates a temporary view over the SQL or the handle's query and returns its
+L<DBIx::QuickORM::Source::Table::Temp>. C<name> is made up when not given, and a handle's row
+class and background mode are treated as by C<temp_table>. A view cannot hold
+placeholders, so every bind is written into the view as a literal: the view
+keeps the values it was created with. C<pk> is optional, as in C<pks>.
+
+Croaks on MySQL and MariaDB, which have no temporary views.
+
+=item @names = $orm->temp_tables
+
+The current connection's temporary tables and views, sorted.
+
+=item $temp = $orm->temp($name)
+
+A L<DBIx::QuickORM::Source::Table::Temp> for one of them. Croaks for any other name.
+
+=back
+
+=cut
+
+my $TEMP_COUNT = 0;
+
+sub temp_table { my $self = shift; $self->_temp_table(0, @_) }
+sub temp_view  { my $self = shift; $self->_temp_view(0, @_) }
+
+sub temp_tables { $_[0]->connection->temp_names }
+
+sub temp {
+    my $self   = shift;
+    my ($name) = @_;
+    my $conn   = $self->connection;
+    my $kind   = $conn->temp_kind($name) or croak "'$name' is not a temporary table or view of the current connection" . $conn->_gone_note($name);
+    return DBIx::QuickORM::Source::Table::Temp->new(orm => $self, table => $name, db_map => $conn->db_map, kind => $kind, connection => $conn);
 }
 
 =head2 Loading classes
@@ -2274,20 +2379,323 @@ sub _fk_link {
 
 =over 4
 
+=item $temp = $orm->_temp_table($from_handle, ...)
+
+=item $temp = $orm->_temp_view($from_handle, ...)
+
+C<temp_table> and C<temp_view>. A handle's own C<temp_table> and
+C<temp_view> call them with C<$from_handle> true, so the L<DBIx::QuickORM::Source::Table::Temp>
+says in its errors how to get a new one from that handle.
+
+=back
+
+=cut
+
+sub _temp_table {
+    my $self        = shift;
+    my $from_handle = shift;
+    my $what        = @_ % 2 ? shift : undef;
+    croak "temp_table() takes a name as name => \$name" if defined($what) && !ref($what);
+    my %opts = $self->_temp_opts(temp_table => @_);
+    my $name = $opts{name} // $self->_temp_name;
+
+    if (!defined($what) || ref($what) eq 'CODE') {
+        croak "temp_table() takes 'pk' only with a handle or a SELECT; a builder declares its own key" if exists $opts{pk};
+        my $builder = DBIx::QuickORM::SchemaBuilder::Table::Temp->new(orm => $self, name => $name);
+        return $builder unless $what;
+        $what->($builder);
+        return $builder->build;
+    }
+
+    my $dialect = $self->connection->dialect;
+    if (ref($what) eq 'SCALAR') {
+        croak "temp_table(\\\$create_sql) needs the 'name' the statement creates" unless exists $opts{name};
+        croak "temp_table(\\\$create_sql) takes no 'pk'; the database reports the table's key" if exists $opts{pk};
+        return $self->_create_temp($name, table => [$$what], [$dialect->drop_sql($name, 'table', undef, temp => 1)], {});
+    }
+
+    my ($source, $sql, $binds, %spec) = $self->_temp_select(temp_table => $what, 1);
+    my @create = ([$source, $dialect->create_table_as_sql($name, $sql, temp => 1), $binds]);
+    return $self->_create_temp($name, table => \@create, [$dialect->drop_sql($name, 'table', undef, temp => 1)], {%spec, declare_pk => $opts{pk}}, $from_handle);
+}
+
+sub _temp_view {
+    my $self        = shift;
+    my $from_handle = shift;
+    my $what        = shift;
+    croak "temp_view() takes a name as name => \$name, after the SQL or handle" unless ref($what);
+    my %opts = $self->_temp_opts(temp_view => @_);
+    my $name = $opts{name} // $self->_temp_name;
+
+    my $conn    = $self->connection;
+    my $dialect = $conn->dialect;
+    croak "The " . $dialect->name . " dialect has no temporary views" unless $dialect->supports_temp_views;
+
+    my ($source, $sql, $binds, %spec) = $self->_temp_select(temp_view => $what, 0);
+    my $select = $conn->inline_binds($source, $sql, $binds);
+    return $self->_create_temp($name, view => [$dialect->create_view_sql($name, $select, temp => 1)], [$dialect->drop_sql($name, 'view', undef, temp => 1)], {%spec, declare_pk => $opts{pk}}, $from_handle);
+}
+
+=pod
+
+=over 4
+
+=item %opts = $orm->_temp_opts($method, %opts)
+
+C<temp_table>'s and C<temp_view>'s options, checked: C<name> (a non-empty
+string when given) and C<pk>.
+
+=item ($source, $sql, \@binds, %spec) = $orm->_temp_select($method, $what, $binds_ok)
+
+The query a temporary table or view is made from: a handle's C<SELECT>, or
+C<\[$sql, @binds]> (or C<\$sql> when C<$binds_ok> is false, for a view). From
+a handle, C<%spec> holds the C<row_class> it set, if any, and a background
+mode croaks.
+
+=back
+
+=cut
+
+my %TEMP_OPTS = map { $_ => 1 } qw/name pk/;
+
+sub _temp_opts {
+    my $self = shift;
+    my ($method, %opts) = @_;
+    my @bad = sort grep { !$TEMP_OPTS{$_} } keys %opts;
+    croak "$method() got unknown option(s): " . join(', ' => @bad) if @bad;
+    croak "$method(): 'name' must be a non-empty string"           if exists($opts{name}) && !(defined($opts{name}) && !ref($opts{name}) && length($opts{name}));
+    croak "$method(): 'pk' must be an arrayref of field names"     if exists($opts{pk})   && !(ref($opts{pk}) eq 'ARRAY' && @{$opts{pk}});
+    return %opts;
+}
+
+sub _temp_select {
+    my $self = shift;
+    my ($method, $what, $create) = @_;
+    my $dialect = $self->connection->dialect;
+
+    if (blessed($what) && $what->isa('DBIx::QuickORM::Handle')) {
+        if (my $mode = $what->mode) {
+            croak "$method() cannot use a handle with the $mode mode; call ->sync on it for one without";
+        }
+        my $source = $what->source;
+        my ($sql, $binds) = $self->sql_builder->select($source, $dialect, $what->_select_request);
+        return ($source, $sql, $binds, $what->_temp_row_class);
+    }
+
+    my $type  = ref($what);
+    my $bound = $type eq 'REF' && ref($$what) eq 'ARRAY';
+    my $forms = $create ? "a handle or \\[\$select_sql, \@binds]" : "\\\$sql, \\[\$sql, \@binds], or a handle";
+    croak "$method() takes $forms" unless $bound || (!$create && $type eq 'SCALAR');
+    my $source = $bound ? DBIx::QuickORM::Source::Query->new(sql => $$what->[0], binds => [@{$$what}[1 .. $#$$what]]) : DBIx::QuickORM::Source::Query->new(sql => $$what);
+    return ($source, $source->query_sql);
+}
+
+=pod
+
+=over 4
+
+=item $temp = $orm->_build_temp_table($builder)
+
+Creates the table a L<DBIx::QuickORM::SchemaBuilder::Table::Temp> describes: resolves each
+field's C<db_type> and C<orm_type>, has the dialect write the SQL (with the
+C<INSERT ... SELECT> of its C<fill>, if any), and creates it through
+C<_create_temp>.
+
+=back
+
+=cut
+
+sub _build_temp_table {
+    my $self      = shift;
+    my ($builder) = @_;
+    my $name      = $builder->name;
+    my $spec      = $builder->spec;
+    my $conn      = $self->connection;
+    my $dialect   = $conn->dialect;
+
+    for my $field (grep { defined $_->{name} } @{$spec->{fields}}) {
+        $field->{orm_type} = $self->require_type($field->{orm_type}, "add_field('$field->{name}')") if defined $field->{orm_type};
+        $field->{db_type}  = $self->_temp_db_type($dialect, $field);
+    }
+
+    my @create = $dialect->create_table_sql($conn->dbh, $name, $spec, temp => 1);
+    my @drop   = $dialect->drop_sql($name, 'table', $spec, temp => 1);
+    if (my $fill = $builder->_fill) {
+        my ($source, $sql, $binds) = $self->_temp_select(fill => $fill, 1);
+        my $columns = blessed($fill) && $fill->isa('DBIx::QuickORM::Handle') ? $self->_fill_columns($fill, $spec) : undef;
+        push @create => [$source, $dialect->insert_select_sql($name, $sql, $columns), $binds];
+    }
+    return $self->_create_temp($name, table => \@create, \@drop, $spec);
+}
+
+=pod
+
+=over 4
+
+=item \@names = $orm->_fill_columns($handle, \%spec)
+
+The columns a handle's C<fill> inserts into, by name, in the order its
+C<SELECT> lists them: its fields as the source selects them (a table adds its
+primary key), or its computed fields in sorted order. Croaks for a join, for
+a handle whose columns have no names, and for a name the table does not
+have.
+
+=back
+
+=cut
+
+sub _fill_columns {
+    my $self = shift;
+    my ($handle, $spec) = @_;
+    my $source = $handle->source;
+    croak "fill() cannot name a join's columns; give it \\[\$select_sql, \@binds] instead" if $source->isa('DBIx::QuickORM::Source::Join');
+    my $fields = $source->select_fields($handle->fields);
+    croak "fill() needs to know the handle's column names; give the handle fields(), or give fill() \\[\$select_sql, \@binds]" unless ref($fields);
+    my @names = ref($fields) eq 'HASH' ? sort keys %$fields : @$fields;
+    my %have  = map { defined($_->{name}) ? ($_->{name} => 1) : () } @{$spec->{fields}};
+    $have{$_} or croak "fill(): the handle selects '$_', which the temporary table does not have" for @names;
+    return \@names;
+}
+
+=pod
+
+=over 4
+
+=item $db_type = $orm->_temp_db_type($dialect, \%field)
+
+A builder field's column type on this database: a string as given, the
+first of the dialect's C<db_type_keys> in a hash, else the field's type's
+C<db_type_for>. Croaks when none gives one.
+
+=back
+
+=cut
+
+sub _temp_db_type {
+    my $self = shift;
+    my ($dialect, $field) = @_;
+    my $given = $field->{db_type};
+    return $given if defined($given) && !ref($given);
+    if (ref($given)) {
+        defined($given->{$_}) and return $given->{$_} for $dialect->db_type_keys;
+    }
+    my $type    = $field->{orm_type};
+    my $db_type = $type ? $type->db_type_for($dialect) : undef;
+    return $db_type if defined $db_type;
+    croak "The field '$field->{name}' has no column type for " . $dialect->name . ": give it a 'db_type'" . ($type ? " ($type names none)" : '');
+}
+
+=pod
+
+=over 4
+
+=item $temp = $orm->_create_temp($name, $kind, \@create, \@drop, \%spec, $from_handle)
+
+Creates a temporary table or view through the Connection's C<create_temp>,
+then adjusts the record the database reports, as C<new> would a scanned one,
+but with only what concerns this table: autotyping, then the spec's types,
+row class, map-only foreign keys (C<references>), and a declared primary key
+(C<declare_pk>, for a view or a table made from a query), then the key types
+and passthrough fields. Returns its L<DBIx::QuickORM::Source::Table::Temp>, marked as made
+by a handle when C<$from_handle> is true.
+
+=back
+
+=cut
+
+sub _create_temp {
+    my $self = shift;
+    my ($name, $kind, $create, $drop, $spec, $from_handle) = @_;
+    my $conn = $self->connection;
+    $conn->create_temp($name, $kind, $create, $drop, sub { $self->_setup_temp($name, $_[0], $spec) });
+    return DBIx::QuickORM::Source::Table::Temp->new(orm => $self, table => $name, db_map => $conn->db_map, kind => $kind, connection => $conn, from_handle => $from_handle ? 1 : 0);
+}
+
+=pod
+
+=over 4
+
+=item $orm->_setup_temp($name, \%record, \%spec)
+
+The adjustments C<_create_temp> describes, in place.
+
+=back
+
+=cut
+
+sub _setup_temp {
+    my $self = shift;
+    my ($name, $record, $spec) = @_;
+    my $one    = DBIx::QuickORM::Map->new(tables => {$name => $record});
+    my $fields = $record->{fields};
+    $self->_autotype($one, 0);
+
+    for my $field (grep { defined $_->{name} } @{$spec->{fields} // []}) {
+        my $rec = $fields->{$field->{name}} or croak "The database reports no field '$field->{name}' in the temporary table '$name'";
+        $rec->{orm_type} = $field->{orm_type} if $field->{orm_type};
+        my $refs = $field->{references} or next;
+        my ($other, $their) = %$refs;
+        my $target = $other eq $name ? $record : $self->db_map->table($other);
+        croak "The field '$field->{name}' references the table '$other', which is not in the database map"   unless $target;
+        croak "The field '$field->{name}' references the field '$their' of '$other', which it does not have" unless $target->{fields}->{$their};
+        push @{$record->{fk}->{$other}} => {$field->{name} => $their};
+    }
+
+    if (my $pk = $spec->{declare_pk}) {
+        my $what = $record->{view} ? 'view' : 'table';
+        $fields->{$_} or croak "'pk' names the field '$_', which the $what '$name' does not have" for @$pk;
+        $record->{pk} = [@$pk];
+    }
+
+    if (exists $spec->{row_class}) {
+        $record->{row_class} = $spec->{row_class};
+        $self->load_row_class($spec->{row_class}) if defined $spec->{row_class};
+    }
+
+    $self->_apply_key_types($one);
+    $self->_apply_passthrough($one);
+}
+
+=pod
+
+=over 4
+
+=item $name = $orm->_temp_name
+
+A new temporary table or view name: C<qorm_tmp_>, a counter that never
+repeats in the process, and random hex.
+
+=back
+
+=cut
+
+sub _temp_name { sprintf('qorm_tmp_%d_%08x', ++$TEMP_COUNT, int(rand(2**32))) }
+
+=pod
+
+=over 4
+
 =item $source = $orm->_table_source($table)
 
 The table's L<DBIx::QuickORM::Source::Table>, built on first use and then
 kept: sources are immutable, so every handle over the table shares it. Croaks
-as the source's C<new> does, keeping nothing.
+as the source's C<new> does, keeping nothing. A temporary table or view gets
+a new L<DBIx::QuickORM::Source::Table::Temp> each time, never kept, since its
+name can later belong to another one.
 
 =back
 
 =cut
 
 sub _table_source {
-    my $self = shift;
+    my $self    = shift;
     my ($table) = @_;
-    return $self->{+TABLE_SOURCES}->{$table // ''} //= DBIx::QuickORM::Source::Table->new(table => $table, db_map => $self->db_map);
+    my $sources = $self->{+TABLE_SOURCES} //= {};
+    return $sources->{$table // ''} if $sources->{$table // ''};
+    my $map = $self->db_map;
+    my $t   = defined($table) ? $map->table($table) : undef;
+    return DBIx::QuickORM::Source::Table::Temp->new(orm => $self, table => $table, db_map => $map, kind => $t->{view} ? 'view' : 'table') if $t && $t->{temp};
+    return $sources->{$table} = DBIx::QuickORM::Source::Table->new(table => $table, db_map => $map);
 }
 
 =pod
@@ -2312,7 +2720,11 @@ sub _table_fields {
     my ($table) = @_;
 
     $self->connection unless $self->{+CONNECTION}->pid == $$;
-    return $self->{+TABLE_FIELDS}->{$table} //= $self->db_map->table($table)->{fields};
+    my $cached = $self->{+TABLE_FIELDS}->{$table};
+    return $cached if $cached;
+    my $t = $self->db_map->table($table);
+    return $t->{fields} if $t->{temp};    # a temporary name can be reused for another table
+    return $self->{+TABLE_FIELDS}->{$table} = $t->{fields};
 }
 
 =pod

@@ -60,6 +60,46 @@ sub bind_limit                 { 7000 }
 
 =over 4
 
+=item $sql = $dialect->identity_sql($table, \%field, $inline_pk)
+
+C<DEFAULT nextval(...)> from a temporary sequence named for the table and
+field, which C<create_table_sql> creates first and C<drop_sql>
+drops after the table. DuckDB has no identity columns.
+
+=item $sql = $dialect->generated_sql($expression)
+
+C<GENERATED ALWAYS AS ($expression) VIRTUAL>: DuckDB stores no generated
+column.
+
+=item @sql = $dialect->drop_sql($name, $kind, \%spec, temp => 1)
+
+As inherited, then a C<DROP SEQUENCE> for each identity field.
+
+=item $sql = $dialect->quote_binary($dbh, $bytes)
+
+A C<BLOB> literal of C<\xHH> escapes.
+
+=back
+
+=cut
+
+sub identity_sql  { "DEFAULT nextval('" . ($_[0]->_sequence_name($_[1], $_[2]->{name}) =~ s/'/''/gr) . "')" }
+sub generated_sql { "GENERATED ALWAYS AS ($_[1]) VIRTUAL" }
+
+sub quote_binary {
+    "'" . join('' => map { sprintf('\\x%02X', ord) } split // => $_[2]) . "'::BLOB";
+}
+
+sub drop_sql {
+    my $self = shift;
+    my ($name, $kind, $spec) = @_;
+    return ($self->SUPER::drop_sql(@_), map { "DROP SEQUENCE " . $self->quote_identifier($self->_sequence_name($name, $_->{name})) } $self->_identity_fields($spec));
+}
+
+=pod
+
+=over 4
+
 =item $key = $dialect->scan_cache_key($dbh, $namespace)
 
 The database file's path and the namespace, or undef for an in-memory
@@ -325,6 +365,36 @@ sub _unique_rows {
     }
 
     return \@rows;
+}
+
+=pod
+
+=over 4
+
+=item @sql = $dialect->_temp_sequence_sql($table, \%spec)
+
+A C<CREATE TEMPORARY SEQUENCE> for each identity field.
+
+=item $name = $dialect->_sequence_name($table, $field)
+
+=item @fields = $dialect->_identity_fields(\%spec)
+
+The sequence behind an identity field, and the spec's identity fields.
+
+=back
+
+=cut
+
+sub _temp_sequence_sql {
+    my $self = shift;
+    my ($table, $spec) = @_;
+    return map { "CREATE TEMPORARY SEQUENCE " . $self->quote_identifier($self->_sequence_name($table, $_->{name})) } $self->_identity_fields($spec);
+}
+
+sub _sequence_name { "$_[1]_$_[2]_seq" }
+
+sub _identity_fields {
+    grep { $_->{identity} } @{($_[1] // {})->{fields} // []};
 }
 
 =pod
