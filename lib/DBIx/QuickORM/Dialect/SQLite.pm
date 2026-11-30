@@ -61,6 +61,15 @@ sub datetime_format { ('DateTime::Format::Pg', undef) }
 Undef: an identity is SQLite's rowid alias, a single C<integer> primary key
 declared on its column (see C<_inline_pk>). Croaks for any other field.
 
+    my $field = {
+        name     => 'id',
+        db_type  => 'integer',
+        identity => 1,
+    };
+
+    my $none = $dialect->identity_sql('drafts', $field, 1);    # undef: "id" integer PRIMARY KEY is enough
+
+
 =item $sql = $dialect->quote_binary($dbh, $bytes)
 
 A blob literal, C<X'...'>.
@@ -73,12 +82,30 @@ C<PRAGMA $name = $value>: SQLite's settings are pragmas.
 
 The single C<integer> primary key, which is the row id, so SQLite fills it.
 
+    my $spec = {
+        pk      => ['id'],
+        columns => [
+            {
+                name    => 'id',
+                db_type => 'integer',
+            },
+        ],
+    };
+
+    my $rowid = $dialect->rowid_alias($spec);    # 'id'
+
 =item @sql = $dialect->create_enum_sql($name, \@values)
 
 =item ($db_type, $check) = $dialect->enum_column($column, $enum, \@values, temp => $bool)
 
 No enum types: an enum column is C<text> with a C<CHECK> that the value is
 one of them, and nothing is created for the enum.
+
+    my @none = $dialect->create_enum_sql(post_status => ['draft', 'live']);    # ()
+
+    my ($type, $check) = $dialect->enum_column('status', 'post_status', ['draft', 'live']);
+    # 'text' and q{"status" IN ('draft', 'live')}
+
 
 =item $sql = $dialect->add_foreign_key_sql($table, \%fk)
 
@@ -231,15 +258,15 @@ sub scan_cache_key {
 
 =over 4
 
-=item $sql = $dialect->tables_sql
+=item $sql = $dialect->tables_sql($dbh, $temp)
 
-=item $sql = $dialect->fields_sql
+=item $sql = $dialect->fields_sql($dbh, $temp)
 
-=item $sql = $dialect->pk_sql
+=item $sql = $dialect->pk_sql($dbh, $temp)
 
-=item $sql = $dialect->unique_sql
+=item $sql = $dialect->unique_sql($dbh, $temp)
 
-=item $sql = $dialect->fk_sql
+=item $sql = $dialect->fk_sql($dbh, $temp)
 
 The scan queries (see L<C<scan>|DBIx::QuickORM::Dialect/"PUBLIC METHODS">),
 over C<main.sqlite_master> and the table pragmas, leaving out SQLite's own

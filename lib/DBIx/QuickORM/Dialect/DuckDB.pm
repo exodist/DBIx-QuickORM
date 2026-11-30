@@ -68,6 +68,10 @@ C<DEFAULT nextval(...)> from a temporary sequence named for the table and
 field, which C<create_table_sql> creates first and C<drop_sql>
 drops after the table. DuckDB has no identity columns.
 
+    my $default = $dialect->identity_sql('drafts', {name => 'id'}, 0);
+    # DEFAULT nextval('drafts_id_seq')
+
+
 =item $sql = $dialect->generated_sql($expression)
 
 C<GENERATED ALWAYS AS ($expression) VIRTUAL>: DuckDB stores no generated
@@ -88,7 +92,25 @@ tables that reference each other cannot be built.
 
 =item @sql = $dialect->drop_sql($name, $kind, \%spec, temp => 1)
 
-As inherited, then a C<DROP SEQUENCE> for each identity field.
+As inherited, then a C<DROP SEQUENCE> for each identity field of C<%spec>.
+
+    my $spec = {
+        columns => [
+            {
+                name     => 'id',
+                db_type  => 'integer',
+                identity => 1,
+            },
+        ],
+        pk => ['id'],
+    };
+
+    $dbh->do($_) for $dialect->create_table_sql('drafts', $spec, temp => 1);    # the sequence, then the table
+
+    my @drop = $dialect->drop_sql('drafts', 'table', $spec, temp => 1);
+    # ('DROP TABLE "drafts"', 'DROP SEQUENCE "drafts_id_seq"')
+    $dbh->do($_) for @drop;
+
 
 =item $sql = $dialect->quote_binary($dbh, $bytes)
 
@@ -204,6 +226,12 @@ sub text_to_db {
 The kind from the error text, since DBD::DuckDB reports the same code and
 SQLSTATE for every error.
 
+    $dbh->do('CREATE TEMPORARY TABLE notes (body TEXT NOT NULL)');
+
+    eval { $dbh->do('INSERT INTO notes VALUES (NULL)') };
+    my $kind = $dialect->error_kind($dbh->err, $dbh->state, $dbh->errstr);    # 'not_null_violation'
+
+
 C<Constraint Error> messages give the constraint kinds, and a
 C<TransactionContext Error> naming a conflict gives
 C<serialization_failure>. Anything else is undef.
@@ -237,15 +265,15 @@ sub error_kind {
 
 =over 4
 
-=item $sql = $dialect->tables_sql
+=item $sql = $dialect->tables_sql($dbh, $temp)
 
-=item $sql = $dialect->fields_sql
+=item $sql = $dialect->fields_sql($dbh, $temp)
 
-=item $sql = $dialect->pk_sql
+=item $sql = $dialect->pk_sql($dbh, $temp)
 
-=item $sql = $dialect->unique_sql
+=item $sql = $dialect->unique_sql($dbh, $temp)
 
-=item $sql = $dialect->fk_sql
+=item $sql = $dialect->fk_sql($dbh, $temp)
 
 The scan queries (see L<C<scan>|DBIx::QuickORM::Dialect/"PUBLIC METHODS">),
 over C<duckdb_tables()>, C<duckdb_views()>, C<duckdb_columns()>, and
@@ -319,7 +347,7 @@ $scope
 
 =over 4
 
-=item $sql = $dialect->unique_index_sql
+=item $sql = $dialect->unique_index_sql($dbh, $temp)
 
 The C<(table, index, expressions)> rows of the unique indexes, from
 C<duckdb_indexes()>.
