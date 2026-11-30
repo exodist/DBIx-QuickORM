@@ -531,6 +531,10 @@ that cannot be croaks. C<db_types> names database types, matched against the
 field's base type (C<type> in L<DBIx::QuickORM::Map>): lowercased, without
 sizes or array markers, so C<bytea> also matches C<bytea[]>.
 
+Give each name as the map reports it, which is not always the short name.
+PostgreSQL reports C<timestamp without time zone>, C<character varying>, and
+C<double precision>, so C<timestamp> or C<varchar> matches nothing there.
+
 A field left out is fetched the first time a row reads it (see
 L<DBIx::QuickORM::Manual::Caching/"FIELDS LEFT OUT OF A SELECT">).
 
@@ -3744,8 +3748,9 @@ sub _apply_fks {
 
 =item $orm->_apply_pks($map)
 
-Applies C<pks>: sets each named view's primary key. Croaks for a table that
-is not a view and for a field the view lacks.
+Applies C<pks>: sets the primary key of each named view, or of a table the
+database reports no primary key for. Croaks for a table that has one and for a
+field the table or view lacks.
 
 =back
 

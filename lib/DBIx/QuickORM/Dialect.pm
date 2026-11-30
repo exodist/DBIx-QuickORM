@@ -1799,8 +1799,8 @@ C<PRIMARY KEY> clause. None by default.
 
 =item $dialect->_only_temp($method, %opts)
 
-Croaks unless C<%opts> has a true C<temp>: the table and view statements
-build temporary objects only, for now.
+Croaks unless C<%opts> has a true C<temp>: C<create_table_as_sql> and
+C<drop_sql> are for temporary tables and views only.
 
 =item $why = $dialect->_too_old($minimum, $needs, $for)
 
@@ -1868,7 +1868,7 @@ sub _too_old {
 sub _only_temp {
     my $self = shift;
     my ($method, %opts) = @_;
-    croak "$method() builds temporary tables and views only (pass temp => 1); building ordinary tables is not supported yet" unless $opts{temp};
+    croak "$method() is for temporary tables and views only (pass temp => 1)" unless $opts{temp};
 }
 
 sub _column_sql {

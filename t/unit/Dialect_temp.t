@@ -84,8 +84,8 @@ subtest generated => sub {
 
 subtest temp_only => sub {
     like(dies { $D{SQLite}->create_table_sql('t', {columns => [{name => 'a', db_type => 'integer'}]}, temp => 1, foreign_keys => [{columns => ['a'], table => 'o', their_columns => ['id']}]) }, qr/A temporary table writes no foreign keys/, "Temporary tables write no foreign keys");
-    like(dies { $D{SQLite}->create_table_as_sql('t', 'SELECT 1') },                                                                                                                              qr/builds temporary tables and views only/,   "Ordinary tables are not built from a query");
-    like(dies { $D{MySQL}->drop_sql('t', 'table') },                                                                                                                                             qr/builds temporary tables and views only/,   "and drops are for temporary ones");
+    like(dies { $D{SQLite}->create_table_as_sql('t', 'SELECT 1') },                                                                                                                              qr/is for temporary tables and views only/,    "Ordinary tables are not built from a query");
+    like(dies { $D{MySQL}->drop_sql('t', 'table') },                                                                                                                                             qr/is for temporary tables and views only/,    "and drops are for temporary ones");
 };
 
 subtest views_and_drops => sub {

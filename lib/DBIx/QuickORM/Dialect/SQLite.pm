@@ -120,7 +120,7 @@ tables that reference each other cannot be built.
 sub identity_sql {
     my $self = shift;
     my ($table, $field, $inline_pk) = @_;
-    croak "An identity column in a SQLite temporary table must be its only primary key column, declared 'integer'" unless $inline_pk;
+    croak "An identity column in a SQLite table must be its only primary key column, declared 'integer'" unless $inline_pk;
     return undef;
 }
 
