@@ -168,7 +168,7 @@ Using it:
 
 my %KEYWORDS = (
     orm   => [qw/row_class autotype append_autotype auto_omit retain_cache tables override/],
-    table => [qw/name omit default_fields type fk row_class/],
+    table => [qw/name omit default_fields type fk pk row_class/],
     row   => [qw/with_role parent/],
 );
 
@@ -345,6 +345,20 @@ sub fk {
     my ($other, $link) = @_;
     push @{_building('fk')->{spec}->{fks}->{$other}} => $link;
 }
+
+=pod
+
+=over 4
+
+=item pk @fields
+
+The view's entry in C<pks>: its primary key, for a view only.
+
+=back
+
+=cut
+
+sub pk { _building('pk')->{spec}->{pks} = [@_] }
 
 =pod
 

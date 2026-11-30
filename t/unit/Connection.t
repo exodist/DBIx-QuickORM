@@ -42,8 +42,13 @@ subtest scan => sub {
     isa_ok($conn->db_map, ['DBIx::QuickORM::Map'], "Without a map the database is scanned into one");
     is($conn->db_map->pk('users'), ['id'], "with the tables");
 
-    my $map = DBIx::QuickORM::Map->new(tables => {});
-    ref_is(DBIx::QuickORM::Connection->new(dbh => $dbh, db_map => $map)->db_map, $map, "A given map is used as is");
+    my $record = {fields => {}};
+    my $map    = DBIx::QuickORM::Map->new(tables => {t => $record});
+    my $own    = DBIx::QuickORM::Connection->new(dbh => $dbh, db_map => $map)->db_map;
+    ref_is_not($own, $map, "A given map is held as the Connection's own copy");
+    ref_is($own->table('t'), $record, "sharing its table records");
+    $own->add_table(extra => {fields => {}});
+    ok(!$map->table('extra'), "but not its table hash");
 };
 
 subtest lookup => sub {

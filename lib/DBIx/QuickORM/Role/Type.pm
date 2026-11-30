@@ -264,6 +264,25 @@ sub is_inflated { undef }
 
 =over 4
 
+=item $db_type = $type->db_type_for($dialect)
+
+The column type a temporary table declares for a field of this type on the
+dialect's database, when the field gives no C<db_type> of its own. Undef by
+default, which leaves the field needing one.
+
+C<$dialect> is the Connection's L<DBIx::QuickORM::Dialect> object, so the
+answer can depend on its C<name> and C<server_version>.
+
+=back
+
+=cut
+
+sub db_type_for { undef }
+
+=pod
+
+=over 4
+
 =item $bool = $type->inflated_is_immutable_for_cache
 
 True when nothing can change an inflated value, so a row may hand every reader

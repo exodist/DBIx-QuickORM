@@ -92,16 +92,24 @@ subtest deep_merge => sub {
 
     my $map = DSLT::DeepORM->new(
         dbh   => dbh(),
-        types => {users => {name => 'JSON', bio => undef}},
+        types => {users => {name  => 'JSON', bio => undef}},
         fks   => {users => {audit => [{bio => 'id'}]}},
     )->db_map;
-    is($map->field(users => 'prefs')->{orm_type}, 'DBIx::QuickORM::Type::JSON', "new() typing other fields of a table keeps the table class's type for this one");
-    is($map->field(users => 'name')->{orm_type},  'DBIx::QuickORM::Type::JSON', "beside new()'s");
+    is($map->field(users  => 'prefs')->{orm_type}, 'DBIx::QuickORM::Type::JSON', "new() typing other fields of a table keeps the table class's type for this one");
+    is($map->field(users  => 'name')->{orm_type},  'DBIx::QuickORM::Type::JSON', "beside new()'s");
     ok(!$map->field(users => 'bio')->{orm_type}, "new()'s entry for a field replaces the table class's");
     is($map->table('users')->{fk}, {orgs => [{org_ref => 'id'}], audit => [{bio => 'id'}]}, "fks merge per target table");
 
     my $fk = DSLT::DeepORM->new(dbh => dbh(), fks => {users => {orgs => [{bio => 'id'}]}})->db_map;
     is($fk->table('users')->{fk}, {orgs => [{bio => 'id'}]}, "new()'s keys to a target table replace the table class's to it");
+};
+
+subtest view_pk => sub {
+    my $dbh = dbh();
+    $dbh->do("CREATE VIEW names AS SELECT id, name FROM users");
+    load('package DSLT::Names; use DBIx::QuickORM::DSL qw/:table/; table { name "names"; pk "id" };');
+    load('package DSLT::NamesORM; use DBIx::QuickORM::DSL qw/:orm/; orm { tables ["DSLT::Names"] };');
+    is(DSLT::NamesORM->new(dbh => $dbh)->db_map->pk('names'), ['id'], "A table class's pk becomes the view's primary key");
 };
 
 subtest override_where_builders => sub {

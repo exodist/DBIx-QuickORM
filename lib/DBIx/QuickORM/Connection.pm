@@ -147,9 +147,12 @@ The database handle. Required.
 
 =item $map = $conn->db_map
 
-The L<DBIx::QuickORM::Map>. When none is given, a copy of the cached scan of
-the database is used, or the database is scanned (see L</"The scan cache">).
-The ORM then adjusts it in place.
+The Connection's own L<DBIx::QuickORM::Map>. A given map is held as its
+C<shallow_copy>: the table records stay shared, but the table hash is this
+Connection's, so its temporary tables and views never reach another
+Connection. When none is given, a copy of the cached scan of the database is
+used, or the database is scanned (see L</"The scan cache">). The ORM then
+adjusts it in place.
 
 =item rescan => $bool
 
@@ -235,8 +238,8 @@ sub init {
     croak "The connection has no current schema or database; select one in the DSN" unless defined $ns;
 
     my $rescan = delete $self->{+RESCAN};
-    $self->{+DB_MAP} //= $self->_scanned_map($dialect, $dbh, $ns, $rescan);
-    $self->{+PID} = $$;
+    $self->{+DB_MAP} = $self->{+DB_MAP} ? $self->{+DB_MAP}->shallow_copy : $self->_scanned_map($dialect, $dbh, $ns, $rescan);
+    $self->{+PID}    = $$;
 }
 
 =head1 PUBLIC METHODS
@@ -874,7 +877,7 @@ sub _find_key {
     my $keys = $self->{+FIND_KEYS} //= {};
     return $keys->{$table} if exists $keys->{$table};
 
-    my $t = $self->_map->table($table) or return undef;    # so does an unknown table
+    my $t = $self->_map->table($table) or return undef;       # so does an unknown table
 
     my $pk     = $t->{pk} // [];
     my $fields = $t->{fields};

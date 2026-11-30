@@ -48,6 +48,8 @@ use Object::HashBase qw{
     +table_fields
     <where_builders
     +fast_bless
+    +finished_map
+    <pks
 };
 
 =pod
@@ -290,6 +292,17 @@ Foreign keys to add to the scanned ones. A key identical to one the table
 already has is ignored. A key over the same fields that maps them differently
 croaks.
 
+=item pks => {view => \@fields}
+
+Declares a view's primary key, which the database cannot report. Its rows then
+go through the row cache, and C<find> and the row writes work on it (the
+database decides whether a write through the view succeeds). Naming a table,
+or a field the view lacks, croaks.
+
+The row cache clears rows by table name, so a write to a view's base table
+does not clear rows read through the view. A view row can stay canonical
+after the database changed it, so refresh view rows that must be current.
+
 =item omit => {table => \@fields}
 
 =item default_fields => {table => \@fields}
@@ -406,6 +419,7 @@ sub init {
     my $rescan = delete $self->{rescan};
     my $conn   = $self->{+CONNECTION} = $self->_connect(%settings, debug => $self->{+DEBUG}, db_map => $self->_copy_map($given), rescan => $rescan);
     $self->_setup_map($conn->db_map, defined $given);
+    $self->{+FINISHED_MAP} = $conn->db_map->shallow_copy;
 }
 
 =pod
@@ -447,7 +461,8 @@ sub connection {
 
 =item $map = $orm->db_map
 
-The L<DBIx::QuickORM::Map> built when the ORM was constructed.
+The current Connection's L<DBIx::QuickORM::Map>: the one built when the ORM
+was constructed, plus the Connection's temporary tables and views.
 
 =item $bool = $orm->retain_cache
 
@@ -1982,7 +1997,7 @@ my %SHAPES = (
     ],
 );
 
-%ARGS = map { $_ => 1 } keys(%SHAPES), qw/datetime_parsers isolation tz dbh connect credentials db_map rescan row_classes omit default_fields types type_options autotype append_autotype fks sql_builder/;
+%ARGS = map { $_ => 1 } keys(%SHAPES), qw/datetime_parsers isolation tz dbh connect credentials db_map rescan row_classes omit default_fields types type_options autotype append_autotype fks pks sql_builder/;
 
 =pod
 
@@ -2493,8 +2508,9 @@ sub _connect {
 
 =item $new = $orm->_connect_like($conn)
 
-A new Connection from the connector with the map and settings of the given
-one: for a forked child's reconnect, and for queries run on a second
+A new Connection from the connector with the settings of the given one and
+the map as the ORM finished building it, without any temporary tables or
+views: for a forked child's reconnect, and for queries run on a second
 connection.
 
 =back
@@ -2504,7 +2520,7 @@ connection.
 sub _connect_like {
     my $self = shift;
     my ($conn) = @_;
-    return $self->_connect(map { $_ => $conn->$_ } qw/db_map retain_cache enforce_canon debug isolation time_zone datetime_parsers/);
+    return $self->_connect(db_map => $self->{+FINISHED_MAP}, map { $_ => $conn->$_ } qw/retain_cache enforce_canon debug isolation time_zone datetime_parsers/);
 }
 
 my @DEFAULT_AUTOTYPE = qw/UUID JSON DateTime/;
@@ -2552,6 +2568,7 @@ sub _setup_map {
     $self->_autotype($map, $given);
     $self->_apply_types($map);
     $self->_apply_fks($map);
+    $self->_apply_pks($map);
     $self->_apply_default_fields($map);
     $self->_apply_row_classes($map);
     $self->_apply_key_types($map);
@@ -2711,6 +2728,31 @@ sub _apply_fks {
                 $self->_add_fk($map, $table, $other, $link);
             }
         }
+    }
+}
+
+=pod
+
+=over 4
+
+=item $orm->_apply_pks($map)
+
+Applies C<pks>: sets each named view's primary key. Croaks for a table that
+is not a view and for a field the view lacks.
+
+=back
+
+=cut
+
+sub _apply_pks {
+    my $self  = shift;
+    my ($map) = @_;
+    my $pks   = $self->_table_arg($map, PKS(), 'a hashref of view => [fields]', $STR_LIST);
+    for my $name (sort keys %$pks) {
+        croak "'pks' names '$name', which is a table, not a view; a table's primary key comes from the database" unless $map->table($name)->{view};
+        croak "'pks' gives the view '$name' no fields"                                                           unless @{$pks->{$name}};
+        $self->_check_fields($map, PKS(), $name, @{$pks->{$name}});
+        $map->table($name)->{pk} = [@{$pks->{$name}}];
     }
 }
 

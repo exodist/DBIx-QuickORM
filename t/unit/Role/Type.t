@@ -47,4 +47,6 @@ like(
     "inflate and deflate are required",
 );
 
+is(My::Type->db_type_for('dialect'), undef, "db_type_for is undef by default");
+
 done_testing;

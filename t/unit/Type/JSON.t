@@ -60,4 +60,12 @@ subtest through_the_orm => sub {
     is([$dbh->selectrow_array('SELECT data, extra_json FROM docs')], ['{"k":[1,2]}', '[3]'], "The ORM deflates references and sends plain values as given");
 };
 
+subtest db_type_for => sub {
+    my %d = map {
+        $_ => do { require "DBIx/QuickORM/Dialect/$_.pm"; "DBIx::QuickORM::Dialect::$_"->new(server_version => $_ eq 'MariaDB' ? 10_007_000 : $_ eq 'PostgreSQL' ? 170000 : 1) }
+    } qw/PostgreSQL MySQL MariaDB SQLite DuckDB/;
+    is({map { $_ => $T->db_type_for($d{$_}) } keys %d},                                    {PostgreSQL => 'jsonb', MySQL => 'json', MariaDB => 'json', SQLite => 'json', DuckDB => 'json'}, "The column type for each backend");
+    is($T->db_type_for(DBIx::QuickORM::Dialect::PostgreSQL->new(server_version => 90300)), 'json',                                                                                          "PostgreSQL before 9.4 has no jsonb");
+};
+
 done_testing;

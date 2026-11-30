@@ -184,8 +184,9 @@ sub init_session {
 =item $sql = $dialect->fk_sql
 
 The scan queries (see L<C<scan>|DBIx::QuickORM::Dialect/"PUBLIC METHODS">),
-over the system catalogs for ordinary and partitioned tables in
-C<current_schema()>.
+over the system catalogs for ordinary and partitioned tables, views, and
+materialized views in C<current_schema()>, or for the one temporary object
+named in the session's temporary schema.
 
 A field whose type is a domain also reports the domain's base type.
 
@@ -202,23 +203,22 @@ table in another schema names that table without its schema.
 
 =cut
 
-my $IN_SCHEMA = <<'EOT';
-          JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = current_schema()
-EOT
-
 sub tables_sql {
+    my $self  = shift;
+    my $scope = $self->_scope(@_);
     return <<"    EOT";
-        SELECT c.relname
+        SELECT c.relname, CASE c.relkind WHEN 'v' THEN 'view' WHEN 'm' THEN 'materialized' END
           FROM pg_class c
-$IN_SCHEMA
-         WHERE c.relkind IN ('r', 'p')
+$scope
+         WHERE c.relkind IN ('r', 'p', 'v', 'm')
     EOT
 }
 
 # attidentity is PostgreSQL 10 and later, attgenerated 12 and later.
 sub fields_sql {
-    my $self = shift;
-    my $v    = $self->server_version;
+    my $self  = shift;
+    my $scope = $self->_scope(@_);
+    my $v     = $self->server_version;
 
     my ($identity, $always) = $v >= 100000 ? ("a.attidentity <> ''", "a.attidentity = 'a'") : ('FALSE', 'FALSE');
     my $generated = $v >= 120000 ? "a.attgenerated <> ''" : 'FALSE';
@@ -230,20 +230,22 @@ sub fields_sql {
                CASE WHEN $always OR $generated THEN 1 END
           FROM pg_attribute a
           JOIN pg_class     c ON c.oid = a.attrelid
-$IN_SCHEMA
+$scope
           JOIN pg_type      t ON t.oid = a.atttypid
-         WHERE c.relkind IN ('r', 'p')
+         WHERE c.relkind IN ('r', 'p', 'v', 'm')
            AND a.attnum > 0
            AND NOT a.attisdropped
     EOT
 }
 
 sub pk_sql {
+    my $self  = shift;
+    my $scope = $self->_scope(@_);
     return <<"    EOT";
         SELECT c.relname, a.attname
           FROM pg_constraint con
           JOIN pg_class      c ON c.oid = con.conrelid
-$IN_SCHEMA
+$scope
           JOIN generate_subscripts(con.conkey, 1) s(i) ON TRUE
           JOIN pg_attribute  a ON a.attrelid = con.conrelid AND a.attnum = con.conkey[s.i]
          WHERE con.contype = 'p'
@@ -254,13 +256,14 @@ $IN_SCHEMA
 # indnkeyatts (PostgreSQL 11) leaves out INCLUDE columns. Older servers have none.
 sub unique_sql {
     my $self  = shift;
+    my $scope = $self->_scope(@_);
     my $natts = $self->server_version >= 110000 ? 'indnkeyatts' : 'indnatts';
 
     return <<"    EOT";
         SELECT c.relname, i.indexrelid, a.attname
           FROM pg_index     i
           JOIN pg_class     c ON c.oid = i.indrelid
-$IN_SCHEMA
+$scope
           JOIN generate_series(0, i.$natts - 1) s(i) ON TRUE
           JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[s.i]
          WHERE i.indisunique
@@ -271,11 +274,13 @@ $IN_SCHEMA
 }
 
 sub fk_sql {
+    my $self  = shift;
+    my $scope = $self->_scope(@_);
     return <<"    EOT";
         SELECT c.relname, con.oid, a.attname, oc.relname, oa.attname
           FROM pg_constraint con
           JOIN pg_class      c  ON c.oid  = con.conrelid
-$IN_SCHEMA
+$scope
           JOIN pg_class      oc ON oc.oid = con.confrelid
           JOIN generate_subscripts(con.conkey, 1) s(i) ON TRUE
           JOIN pg_attribute  a  ON a.attrelid  = con.conrelid  AND a.attnum  = con.conkey[s.i]
@@ -298,6 +303,26 @@ C<pg_server_version>, PostgreSQL's own number.
 =cut
 
 sub _server_version { $_[1]->{pg_server_version} }
+
+=pod
+
+=over 4
+
+=item $sql = $dialect->_scope($dbh, $temp)
+
+The scan queries' join to C<pg_namespace> for the relation C<c>: the current
+schema, or with C<$temp> the session's temporary schema and that one name.
+
+=back
+
+=cut
+
+sub _scope {
+    my $self = shift;
+    my ($dbh, $temp) = @_;
+    return "          JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = current_schema()\n" unless defined $temp;
+    return "          JOIN pg_namespace n ON n.oid = c.relnamespace AND n.oid = pg_my_temp_schema() AND c.relname = " . $dbh->quote($temp) . "\n";
+}
 
 1;
 

@@ -1,4 +1,7 @@
 {{$NEXT}}
+    - The scan now includes views and PostgreSQL materialized views. A view's fields carry no fill facts.
+    - New pks argument (and pk table keyword): declare a view's primary key so its rows are cached and support find and row writes.
+    - Types may provide db_type_for to name their column type per database. UUID, JSON, and DateTime do.
     - The tests skip the MySQL, MariaDB, and Percona sets when DBD::MariaDB is not installed, instead of failing where only DBD::mysql is.
 
 0.000032  2026-11-29 15:32:58-08:00 America/Los_Angeles

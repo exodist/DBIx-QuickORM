@@ -74,6 +74,28 @@ sub inflated_is_immutable_for_cache { 1 }
 
 =over 4
 
+=item $db_type = $type->db_type_for($dialect)
+
+C<uuid> where the database has the type (PostgreSQL, SQLite as a declared
+name, DuckDB, MariaDB 10.7 and later), else C<binary(16)>.
+
+=back
+
+=cut
+
+sub db_type_for {
+    my $self      = shift;
+    my ($dialect) = @_;
+    my $name      = $dialect->name;
+    return 'binary(16)' if $name eq 'MySQL';
+    return 'binary(16)' if $name eq 'MariaDB' && ($dialect->server_version // 0) < 10_007_000;
+    return 'uuid';
+}
+
+=pod
+
+=over 4
+
 =item $bool = $type->is_inflated($value)
 
 True for a 36-character UUID string.

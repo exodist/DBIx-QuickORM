@@ -104,6 +104,7 @@ my %TABLE_ARG = (
     default_fields => 'default_fields',
     types          => 'types',
     fks            => 'fks',
+    pks            => 'pks',
     row_class      => 'row_classes',
 );
 

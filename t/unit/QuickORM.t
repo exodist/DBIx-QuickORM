@@ -53,7 +53,7 @@ subtest forms_and_defaults => sub {
 
     like(dies { DBIx::QuickORM->new(dbh => dbh(AutoCommit => 0)) }, qr/^The database handle must have AutoCommit on and no transaction open; the ORM manages transactions/, "A dbh with AutoCommit off croaks");
 
-    my $file = __FILE__;
+    my $file     = __FILE__;
     my $new_line = __LINE__ + 1;
     like(dies { DBIx::QuickORM->new(dbh => dbh(RaiseError => 0)) }, qr/^The database handle must have RaiseError on at \S*DBIx\/QuickORM\.pm line \d+\.\n    \(from DBIx::QuickORM->new\(\) at \Q$file\E line $new_line\)\n\z/, "An error inside new() keeps its location and adds the caller's line");
     $new_line = __LINE__ + 1;
@@ -63,7 +63,13 @@ subtest forms_and_defaults => sub {
     ok(!exists DBIx::QuickORM->new(dbh => dbh(), caller => [caller])->{caller}, "caller is not kept on the object");
 
     my $obj = bless {}, 'My::Error';
-    is(dies { DBIx::QuickORM->new(connect => sub { die $obj }) }, exact_ref($obj), "An exception object from new() is rethrown unchanged");
+    is(
+        dies {
+            DBIx::QuickORM->new(connect => sub { die $obj })
+        },
+        exact_ref($obj),
+        "An exception object from new() is rethrown unchanged"
+    );
     my $line = __LINE__ + 1;
     like(dies { $orm->handle('nope') }, qr/^The table 'nope' is not in the database map at \Q$file\E line $line\./, "An unknown table croaks at the caller's line");
 
@@ -170,7 +176,7 @@ subtest settable_settings => sub {
     my $line = __LINE__ + 1;
     like(dies { $orm->set_datetime_parsers(['No::Such::Parser']) },    qr/^'datetime_parsers' names the class 'No::Such::Parser', which could not be loaded.*\(from set_datetime_parsers\(\) at \Q$file\E line $line\)/s, "A class that cannot be loaded croaks, naming the caller's line");
     like(dies { $orm->set_datetime_parsers(['DBIx::QuickORM::Row']) }, qr/^'datetime_parsers' names the class 'DBIx::QuickORM::Row', which has no parse_datetime/,                                                        "A class without parse_datetime croaks");
-    like(dies { $orm->set_datetime_parsers({}) }, qr/^'datetime_parsers' must be an arrayref of parsers/, "A non-arrayref croaks");
+    like(dies { $orm->set_datetime_parsers({}) },                      qr/^'datetime_parsers' must be an arrayref of parsers/,                                                                                            "A non-arrayref croaks");
     is(@{$orm->datetime_parsers}, 2, "and a rejected list leaves the parsers as they were");
 
     ok(!My::Settable::Parser->can('parse_datetime'), "The parser class is not loaded yet");
@@ -221,20 +227,22 @@ subtest find => sub {
 
 subtest fresh_lookup_after_fork => sub {
     skip_all "fork is emulated with threads on Windows" if $Config{d_pseudofork};
-    my $file   = tempdir(CLEANUP => 1) . '/db.sqlite';
+    my $file = tempdir(CLEANUP => 1) . '/db.sqlite';
+    DBI->connect("dbi:SQLite:dbname=$file", '', '', {RaiseError => 1})->do("CREATE TABLE users (id INTEGER PRIMARY KEY)");
     my $orm    = DBIx::QuickORM->new(connect => sub { DBI->connect("dbi:SQLite:dbname=$file", '', '', {RaiseError => 1}) }, time_zone => 'Europe/Paris', retain_cache => 1, enforce_canon => 0, isolation => 'server', datetime_parsers => [sub { undef }]);
     my $conn   = $orm->connection;
     my $lookup = $conn->lookup;
     my $map    = $orm->db_map;
     my $pid    = fork // die "Could not fork: $!";
+
     unless ($pid) {
         my $new = $orm->connection;
-        my $ok  = $new != $conn && $new->lookup != $lookup && $new->db_map == $map;
+        my $ok  = $new != $conn && $new->lookup != $lookup && $new->db_map != $map && $map->table('users') && $new->db_map->table('users') == $map->table('users');
         $ok &&= $new->time_zone eq 'Europe/Paris' && $new->retain_cache && !$new->enforce_canon && $new->isolation eq 'server' && @{$new->datetime_parsers} == 1;
         POSIX::_exit($ok ? 0 : 1);
     }
     waitpid($pid, 0);
-    is($?, 0, "A forked child's new Connection has a fresh lookup table, the same map, and the old settings");
+    is($?, 0, "A forked child's new Connection has a fresh lookup table, its own copy of the map, and the old settings");
 };
 
 subtest in_memory_fork => sub {

@@ -176,7 +176,8 @@ sub scan_cache_key {
 
 The scan queries (see L<C<scan>|DBIx::QuickORM::Dialect/"PUBLIC METHODS">),
 over C<main.sqlite_master> and the table pragmas, leaving out SQLite's own
-C<sqlite_*> tables.
+C<sqlite_*> tables, or with a temporary name over C<temp.sqlite_master> for
+that one table or view.
 
 Fields come from C<pragma_table_xinfo>, so generated columns are included and
 the hidden columns of virtual tables are not.
@@ -190,39 +191,38 @@ tables, and compound keys, as SQLite does. Generated columns refuse values.
 
 =cut
 
-my $TABLES = <<'EOT';
-          FROM main.sqlite_master m
-EOT
-
-my $USER_TABLES = <<'EOT';
-         WHERE m.type = 'table'
-           AND m.name NOT LIKE 'sqlite\_%' ESCAPE '\'
-EOT
-
-sub tables_sql { "SELECT m.name\n$TABLES$USER_TABLES" }
+sub tables_sql {
+    my $self = shift;
+    my ($from, $where) = $self->_scope(@_);
+    return "SELECT m.name, CASE m.type WHEN 'view' THEN 'view' END\n$from$where";
+}
 
 # hidden = 1 marks the hidden columns of virtual tables. Generated columns use 2 and 3.
 sub fields_sql {
+    my $self = shift;
+    my ($from, $where, $schema) = $self->_scope(@_);
     return <<"    EOT";
         SELECT m.name, x.name, x.type, NULL,
                CASE WHEN x.hidden IN (2, 3)
                       OR upper(x.dflt_value) <> 'NULL'
-                      OR (x.pk > 0 AND NOT EXISTS (SELECT 1 FROM pragma_index_list(m.name, 'main') il WHERE il.origin = 'pk'))
+                      OR (x.pk > 0 AND NOT EXISTS (SELECT 1 FROM pragma_index_list(m.name, '$schema') il WHERE il.origin = 'pk'))
                     THEN 1 END,
                CASE WHEN x.hidden IN (2, 3) THEN 1 END
-$TABLES
-          JOIN pragma_table_xinfo(m.name, 'main') x
-$USER_TABLES
+$from
+          JOIN pragma_table_xinfo(m.name, '$schema') x
+$where
            AND x.hidden != 1
     EOT
 }
 
 sub pk_sql {
+    my $self = shift;
+    my ($from, $where, $schema) = $self->_scope(@_);
     return <<"    EOT";
         SELECT m.name, x.name
-$TABLES
-          JOIN pragma_table_xinfo(m.name, 'main') x
-$USER_TABLES
+$from
+          JOIN pragma_table_xinfo(m.name, '$schema') x
+$where
            AND x.pk > 0
       ORDER BY m.name, x.pk
     EOT
@@ -230,23 +230,27 @@ $USER_TABLES
 
 # An expression column has no name.
 sub unique_sql {
+    my $self = shift;
+    my ($from, $where, $schema) = $self->_scope(@_);
     return <<"    EOT";
         SELECT m.name, il.name, ii.name
-$TABLES
-          JOIN pragma_index_list(m.name, 'main') il
-          JOIN pragma_index_info(il.name, 'main') ii
-$USER_TABLES
+$from
+          JOIN pragma_index_list(m.name, '$schema') il
+          JOIN pragma_index_info(il.name, '$schema') ii
+$where
            AND il."unique" = 1
            AND il.partial = 0
     EOT
 }
 
 sub fk_sql {
+    my $self = shift;
+    my ($from, $where, $schema) = $self->_scope(@_);
     return <<"    EOT";
         SELECT m.name, fk.id, fk."from", fk."table", fk."to"
-$TABLES
-          JOIN pragma_foreign_key_list(m.name, 'main') fk
-$USER_TABLES
+$from
+          JOIN pragma_foreign_key_list(m.name, '$schema') fk
+$where
       ORDER BY m.name, fk.id, fk.seq
     EOT
 }
@@ -299,6 +303,29 @@ sub _server_version {
     my ($dbh)     = @_;
     my ($version) = $dbh->selectrow_array('SELECT sqlite_version()');
     return $class->_version_number($version);
+}
+
+=pod
+
+=over 4
+
+=item ($from, $where, $schema) = $dialect->_scope($dbh, $temp)
+
+The scan queries' C<FROM> and C<WHERE> lines over C<sqlite_master> (as C<m>),
+and the schema the pragmas read: C<main> leaving out SQLite's own tables, or
+with C<$temp> C<temp> and that one name.
+
+=back
+
+=cut
+
+sub _scope {
+    my $self = shift;
+    my ($dbh, $temp) = @_;
+    my $schema = defined($temp) ? 'temp' : 'main';
+    my $where  = "         WHERE m.type IN ('table', 'view')\n";
+    $where .= defined($temp) ? "           AND m.name = " . $dbh->quote($temp) . "\n" : "           AND m.name NOT LIKE 'sqlite\\_%' ESCAPE '\\'\n";
+    return ("          FROM $schema.sqlite_master m\n", $where, $schema);
 }
 
 1;

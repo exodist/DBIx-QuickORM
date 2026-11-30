@@ -114,13 +114,21 @@ answer.
 
 True: nothing changes a lazy value, and its C<datetime> is a copy.
 
+=item $db_type = $type->db_type_for($dialect)
+
+C<timestamptz> on PostgreSQL and DuckDB, C<datetime(6)> on MySQL and MariaDB,
+C<datetime> on SQLite.
+
 =back
 
 =cut
 
+my %DB_TYPE = (PostgreSQL => 'timestamptz', DuckDB => 'timestamptz', MySQL => 'datetime(6)', MariaDB => 'datetime(6)', SQLite => 'datetime');
+
 sub base_types                      { ('date', 'datetime', 'timestamp', 'timestamptz', 'timestamp without time zone', 'timestamp with time zone') }
 sub is_inflated                     { blessed($_[1]) && ($_[1]->isa('DateTime') || $_[1]->isa('DBIx::QuickORM::Type::DateTime::Lazy')) ? 1 : 0 }
 sub inflated_is_immutable_for_cache { 1 }
+sub db_type_for                     { $DB_TYPE{$_[1]->name} }
 
 =pod
 

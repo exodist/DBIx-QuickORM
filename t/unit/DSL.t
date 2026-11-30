@@ -20,7 +20,7 @@ sub has_sub {
 
 subtest import => sub {
     load('package DSLT::Import; use DBIx::QuickORM::DSL qw/:table/;');
-    ok(has_sub('DSLT::Import',  $_), "'$_' is imported") for qw/table name omit default_fields type fk row_class/;
+    ok(has_sub('DSLT::Import',  $_), "'$_' is imported") for qw/table name omit default_fields type fk pk row_class/;
     ok(!has_sub('DSLT::Import', $_), "'$_' is not")      for qw/row orm parent tables/;
 
     like(dies { load('package DSLT::None; use DBIx::QuickORM::DSL;') },                                             qr/^Name the tags to import/,                            "Importing nothing croaks");
@@ -67,9 +67,12 @@ subtest table => sub {
         },
         "The block collects new() arguments for its table",
     );
-    ok(!has_sub('DSLT::Table', $_), "'$_' is gone once the block finishes") for qw/table name omit default_fields type fk row_class/;
+    ok(!has_sub('DSLT::Table', $_), "'$_' is gone once the block finishes") for qw/table name omit default_fields type fk pk row_class/;
     is(do { no warnings 'once'; \@DSLT::Table::name }, ['kept'], "Other slots of a removed name survive");
     is($DSL->orm_spec('DSLT::Table'),                  undef,    "No orm spec");
+
+    load('package DSLT::ViewPK; use DBIx::QuickORM::DSL qw/:table/; table { name "v"; pk qw/a b/ };');
+    is($DSL->table_spec('DSLT::ViewPK'), {name => 'v', pks => [qw/a b/]}, "pk gives the view's entry in pks");
 
     load('package DSLT::Fields; use DBIx::QuickORM::DSL qw/:table/; table { name "t"; default_fields qw/a b/ };');
     is($DSL->table_spec('DSLT::Fields'), {name => 't', default_fields => [qw/a b/]}, "default_fields");

@@ -324,7 +324,7 @@ sub scan_cache_key {
     my ($dbh, $namespace) = @_;
     return join "\0" => map { $_ // '' } $dbh->{Driver}->{Name}, $dbh->{Name}, $dbh->{Username}, $namespace;
 }
-sub supports_async             { 0 }
+sub supports_async { 0 }
 
 =pod
 
@@ -465,8 +465,11 @@ sub error_kind {
 
 =item \%tables = $dialect->scan($dbh)
 
-Scans the tables of the connection's namespace and returns them as plain map
-data:
+=item \%tables = $dialect->scan($dbh, $temp)
+
+Scans the tables and views of the connection's namespace and returns them as
+plain map data. With C<$temp>, scans only the temporary table or view of that
+name instead (see C<scan_temp>):
 
 =for highlighter language=perl
 
@@ -488,17 +491,19 @@ data:
         },
     }
 
-Views, temporary tables, and system tables are left out. So are partial and
-expression unique indexes, since they do not make their columns unique across
-all rows.
+A view's record also has C<view> set to 1, and a materialized view's
+C<materialized> too. A view's fields never have C<db_fills> or
+C<db_refuses_value>. Temporary tables and system tables are left out. So are
+partial and expression unique indexes, since they do not make their columns
+unique across all rows.
 
 The scan runs one query per kind of metadata (DuckDB two for unique keys).
 Each dialect provides the SQL through these methods, each given the handle
-but C<unique_sql>:
+and C<$temp> (undef for the namespace scan):
 
 =over 4
 
-=item C<tables_sql>: C<(table)> rows.
+=item C<tables_sql>: C<(table, kind)> rows. C<kind> is undef for a table, C<view>, or C<materialized>.
 
 =item C<fields_sql>: C<(table, field, db_type, base_db_type, db_fills, db_refuses_value)> rows. C<base_db_type> is the type a user-defined type stands for, or undef. The last two are true or undef (see C<field_facts>).
 
@@ -516,26 +521,56 @@ but C<unique_sql>:
 
 sub scan {
     my $self = shift;
-    my ($dbh) = @_;
+    my ($dbh, $temp) = @_;
 
-    my %tables = map { $_->[0] => {fields => {}, pk => undef, unique => [], fk => {}} } @{$self->_rows($dbh, $self->tables_sql($dbh))};
-
-    for my $row (@{$self->_rows($dbh, $self->fields_sql($dbh))}) {
-        my ($table, $field, @types) = @$row;
-        my $t = $tables{$table} or next;
-        $t->{fields}->{$field} = {%{$self->field_facts(@types)}, table => $table, name => $field};
+    my %tables;
+    for my $row (@{$self->_rows($dbh, $self->tables_sql($dbh, $temp))}) {
+        my ($name, $kind) = @$row;
+        my $t = $tables{$name} = {fields => {}, pk => undef, unique => [], fk => {}};
+        next unless $kind;
+        $t->{view}         = 1;
+        $t->{materialized} = 1 if $kind eq 'materialized';
     }
 
-    for my $row (@{$self->_rows($dbh, $self->pk_sql($dbh))}) {
+    for my $row (@{$self->_rows($dbh, $self->fields_sql($dbh, $temp))}) {
+        my ($table, $field, @types) = @$row;
+        my $t = $tables{$table} or next;
+        my $f = $t->{fields}->{$field} = {%{$self->field_facts(@types)}, table => $table, name => $field};
+        delete @{$f}{qw/db_fills db_refuses_value/} if $t->{view};    # a base table's default shows through a view
+    }
+
+    for my $row (@{$self->_rows($dbh, $self->pk_sql($dbh, $temp))}) {
         my ($table, $field) = @$row;
         my $t = $tables{$table} or next;
         push @{$t->{pk} //= []} => $field;
     }
 
-    $self->_add_unique(\%tables, $self->_keys_by_table($self->_unique_rows($dbh)));
-    $self->_add_fks(\%tables, $self->_keys_by_table($self->_rows($dbh, $self->fk_sql($dbh))));
+    $self->_add_unique(\%tables, $self->_keys_by_table($self->_unique_rows($dbh, $temp)));
+    $self->_add_fks(\%tables, $self->_keys_by_table($self->_rows($dbh, $self->fk_sql($dbh, $temp))));
 
     return \%tables;
+}
+
+=pod
+
+=over 4
+
+=item \%table = $dialect->scan_temp($dbh, $name)
+
+The map record of the temporary table or view C<$name>, marked C<temp>, or
+undef when the session has none by that name. By default it is C<scan> given
+C<$name>.
+
+=back
+
+=cut
+
+sub scan_temp {
+    my $self = shift;
+    my ($dbh, $name) = @_;
+    my $t = $self->scan($dbh, $name)->{$name} or return undef;
+    $t->{temp} = 1;
+    return $t;
 }
 
 =pod
@@ -742,7 +777,7 @@ sub _base_type {
 
 =over 4
 
-=item \@rows = $dialect->_unique_rows($dbh)
+=item \@rows = $dialect->_unique_rows($dbh, $temp)
 
 The C<(table, key, field)> rows of the unique keys: C<unique_sql>'s rows by
 default.
@@ -753,8 +788,8 @@ default.
 
 sub _unique_rows {
     my $self = shift;
-    my ($dbh) = @_;
-    return $self->_rows($dbh, $self->unique_sql);
+    my ($dbh, $temp) = @_;
+    return $self->_rows($dbh, $self->unique_sql($dbh, $temp));
 }
 
 =pod

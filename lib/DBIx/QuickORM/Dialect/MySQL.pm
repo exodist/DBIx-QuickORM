@@ -228,7 +228,7 @@ sub _scan_key_columns {
     my $self    = shift;
     my $version = $self->server_version;
     return (
-        ($version >= 8_000_000 ? 'CURRENT_ROLE()'                                                : ()),
+        ($version >= 8_000_000 ? 'CURRENT_ROLE()'                                             : ()),
         ($version >= 8_000_030 ? '@@session.show_gipk_in_create_table_and_information_schema' : ()),
     );
 }
@@ -308,7 +308,9 @@ sub release_inherited {
 =item $sql = $dialect->fk_sql
 
 The scan queries (see L<C<scan>|DBIx::QuickORM::Dialect/"PUBLIC METHODS">),
-over C<information_schema> for base tables in C<DATABASE()>.
+over C<information_schema> for base tables and views in C<DATABASE()>.
+C<information_schema> does not list temporary tables, so C<scan_temp> reads
+C<SHOW COLUMNS> and C<SHOW INDEX> instead.
 
 Field types are C<COLUMN_TYPE>.
 
@@ -329,10 +331,10 @@ expression is left out.
 
 sub tables_sql {
     return <<"    EOT";
-        SELECT TABLE_NAME
+        SELECT TABLE_NAME, CASE TABLE_TYPE WHEN 'VIEW' THEN 'view' END
           FROM information_schema.TABLES
          WHERE TABLE_SCHEMA = DATABASE()
-           AND TABLE_TYPE   = 'BASE TABLE'
+           AND TABLE_TYPE  IN ('BASE TABLE', 'VIEW')
     EOT
 }
 
@@ -377,6 +379,45 @@ sub fk_sql {
            AND REFERENCED_TABLE_NAME IS NOT NULL
       ORDER BY TABLE_NAME, CONSTRAINT_NAME, ORDINAL_POSITION
     EOT
+}
+
+=pod
+
+=over 4
+
+=item \%table = $dialect->scan_temp($dbh, $name)
+
+As inherited, from C<SHOW COLUMNS> and C<SHOW INDEX>, read with the same rules
+as the scan queries. A temporary table has no foreign keys here: the MySQL
+family refuses them.
+
+=back
+
+=cut
+
+sub scan_temp {
+    my $self = shift;
+    my ($dbh, $name) = @_;
+    my $q = $self->quote_identifier($name);
+    my $t = {fields => {}, pk => undef, unique => [], fk => {}, temp => 1};
+
+    for my $col (@{$self->_rows($dbh, "SHOW COLUMNS FROM $q")}) {
+        my ($field, $type, $null, undef, $default, $extra) = @$col;
+        my $generated = ($extra // '') =~ m/\b(?:VIRTUAL|STORED|PERSISTENT)\b/i ? 1 : undef;
+        my $fills     = $generated || ($extra // '') =~ m/auto_increment/i ? 1 : undef;
+        $fills = 1 if defined($default) && !($default eq 'NULL' && $null eq 'YES');
+        $t->{fields}->{$field} = {%{$self->field_facts($type, undef, $fills, $generated)}, table => $name, name => $field};
+    }
+
+    my (@pk, @unique);
+    for my $index (@{$self->_rows($dbh, "SHOW INDEX FROM $q")}) {
+        my (undef, $non_unique, $key, $seq, $field, undef, undef, $sub_part) = @$index;
+        if ($key eq 'PRIMARY') { $pk[$seq - 1] = $field; next }
+        push @unique => [$name, $key, defined($sub_part) ? undef : $field] unless $non_unique;
+    }
+    $t->{pk} = \@pk if @pk;
+    $self->_add_unique({$name => $t}, $self->_keys_by_table(\@unique));
+    return $t;
 }
 
 =pod

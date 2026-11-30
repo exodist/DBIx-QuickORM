@@ -190,8 +190,9 @@ sub error_kind {
 =item $sql = $dialect->fk_sql
 
 The scan queries (see L<C<scan>|DBIx::QuickORM::Dialect/"PUBLIC METHODS">),
-over C<duckdb_tables()>, C<duckdb_columns()>, and C<duckdb_constraints()> in
-C<current_database()> and C<current_schema()>.
+over C<duckdb_tables()>, C<duckdb_views()>, C<duckdb_columns()>, and
+C<duckdb_constraints()> in C<current_database()> and C<current_schema()>, or
+for the one temporary object named, in the C<temp> database.
 
 A column the database fills has a default, such as C<nextval('seq')>.
 No column is marked as refusing values: the catalog does not mark generated
@@ -204,45 +205,54 @@ C<_unique_rows>).
 
 =cut
 
-my $IN_SCHEMA = <<'EOT';
-         WHERE database_name = current_database()
-           AND schema_name   = current_schema()
-EOT
-
 sub tables_sql {
+    my $self = shift;
+    my ($dbh, $temp) = @_;
+    my $scope = $self->_scope($dbh, $temp);
+    my $views = $self->_scope($dbh, $temp, 'view_name');
     return <<"    EOT";
-        SELECT table_name
+        SELECT table_name, NULL
           FROM duckdb_tables()
-$IN_SCHEMA
+$scope
            AND NOT internal
-           AND NOT temporary
+     UNION ALL
+        SELECT view_name, 'view'
+          FROM duckdb_views()
+$views
+           AND NOT internal
     EOT
 }
 
 sub fields_sql {
+    my $self  = shift;
+    my $scope = $self->_scope(@_);
     return <<"    EOT";
         SELECT table_name, column_name, data_type, NULL,
                CASE WHEN upper(column_default) <> 'NULL' THEN 1 END,
                NULL
           FROM duckdb_columns()
-$IN_SCHEMA
+$scope
     EOT
 }
 
 sub pk_sql {
+    my $self  = shift;
+    my $scope = $self->_scope(@_);
     return <<"    EOT";
         SELECT table_name, unnest(constraint_column_names)
           FROM duckdb_constraints()
-$IN_SCHEMA
+$scope
            AND constraint_type = 'PRIMARY KEY'
     EOT
 }
 
 sub unique_sql {
+    my $self  = shift;
+    my $scope = $self->_scope(@_);
     return <<"    EOT";
         SELECT table_name, constraint_index, unnest(constraint_column_names)
           FROM duckdb_constraints()
-$IN_SCHEMA
+$scope
            AND constraint_type = 'UNIQUE'
     EOT
 }
@@ -261,19 +271,23 @@ C<duckdb_indexes()>.
 =cut
 
 sub unique_index_sql {
+    my $self  = shift;
+    my $scope = $self->_scope(@_);
     return <<"    EOT";
         SELECT table_name, index_name, expressions
           FROM duckdb_indexes()
-$IN_SCHEMA
+$scope
            AND is_unique
     EOT
 }
 
 sub fk_sql {
+    my $self  = shift;
+    my $scope = $self->_scope(@_);
     return <<"    EOT";
         SELECT table_name, constraint_index, unnest(constraint_column_names), referenced_table, unnest(referenced_column_names)
           FROM duckdb_constraints()
-$IN_SCHEMA
+$scope
            AND constraint_type = 'FOREIGN KEY'
     EOT
 }
@@ -282,7 +296,7 @@ $IN_SCHEMA
 
 =over 4
 
-=item \@rows = $dialect->_unique_rows($dbh)
+=item \@rows = $dialect->_unique_rows($dbh, $temp)
 
 The unique constraints' rows, then a C<(table, "index $name", field)> row for
 each field of each unique index.
@@ -301,16 +315,37 @@ my $INDEX_FIELDS = qr/^\[((?:\w+|'"[^"',]+"')(?:, (?:\w+|'"[^"',]+"'))*)\]\z/;
 
 sub _unique_rows {
     my $self = shift;
-    my ($dbh) = @_;
+    my ($dbh, $temp) = @_;
 
-    my @rows = @{$self->SUPER::_unique_rows($dbh)};
-    for my $index (@{$self->_rows($dbh, $self->unique_index_sql)}) {
+    my @rows = @{$self->SUPER::_unique_rows($dbh, $temp)};
+    for my $index (@{$self->_rows($dbh, $self->unique_index_sql($dbh, $temp))}) {
         my ($table, $name, $expressions) = @$index;
         my @fields = $expressions =~ $INDEX_FIELDS ? map { s/^'"(.*)"'\z/$1/r } split /, / => $1 : (undef);
         push @rows => map { [$table, "index $name", $_] } @fields;
     }
 
     return \@rows;
+}
+
+=pod
+
+=over 4
+
+=item $sql = $dialect->_scope($dbh, $temp, $name_column)
+
+The scan queries' C<WHERE> lines: the current database and schema, or with
+C<$temp> the C<temp> database and that one name in C<$name_column> (default
+C<table_name>).
+
+=back
+
+=cut
+
+sub _scope {
+    my $self = shift;
+    my ($dbh, $temp, $column) = @_;
+    return "         WHERE database_name = current_database()\n           AND schema_name   = current_schema()\n" unless defined $temp;
+    return "         WHERE database_name = 'temp'\n           AND " . ($column // 'table_name') . " = " . $dbh->quote($temp) . "\n";
 }
 
 1;
