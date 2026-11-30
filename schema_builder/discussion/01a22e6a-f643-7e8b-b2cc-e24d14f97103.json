@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done in 847d59c0: the enum material is now an ENUMS section of its own, between the tables and VIEWS, and the links that pointed at the old Enum columns heading now point at it.",
+   "parent" : "01a22e61-bf37-7d50-b9d5-93ca5810ea3a",
+   "time" : 1796075091
+}

@@ -1,0 +1,42 @@
+[
+   {
+      "first_line" : "## Build order",
+      "lines" : [
+         [
+            10,
+            64
+         ]
+      ],
+      "name" : "Build order"
+   },
+   {
+      "first_line" : "## Open decisions",
+      "lines" : [
+         [
+            66,
+            74
+         ]
+      ],
+      "name" : "Open decisions"
+   },
+   {
+      "first_line" : "## Upstream fixes to adopt",
+      "lines" : [
+         [
+            76,
+            97
+         ]
+      ],
+      "name" : "Upstream fixes to adopt"
+   },
+   {
+      "first_line" : "## Possible post-MVP",
+      "lines" : [
+         [
+            99,
+            147
+         ]
+      ],
+      "name" : "Possible post-MVP"
+   }
+]

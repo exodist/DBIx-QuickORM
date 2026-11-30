@@ -1,0 +1,112 @@
+[
+   {
+      "first_line" : "sub new          { bless {rs => DBIx::QuickORM::RowState->new}, shift }",
+      "lines" : [
+         [
+            14,
+            14
+         ]
+      ],
+      "name" : "new"
+   },
+   {
+      "first_line" : "sub db_map       { DBIx::QuickORM::Map->new(tables => {users => {pk => ['id']}}) }",
+      "lines" : [
+         [
+            15,
+            15
+         ]
+      ],
+      "name" : "db_map"
+   },
+   {
+      "first_line" : "sub retain_cache { 0 }",
+      "lines" : [
+         [
+            16,
+            16
+         ]
+      ],
+      "name" : "retain_cache"
+   },
+   {
+      "first_line" : "sub debug        { undef }",
+      "lines" : [
+         [
+            17,
+            17
+         ]
+      ],
+      "name" : "debug"
+   },
+   {
+      "first_line" : "sub row_states   { $_[0]->{rs} }",
+      "lines" : [
+         [
+            18,
+            18
+         ]
+      ],
+      "name" : "row_states"
+   },
+   {
+      "first_line" : "sub lookup { DBIx::QuickORM::LookupTable::Scoped->new(connection => $CONN) }",
+      "lines" : [
+         [
+            22,
+            22
+         ]
+      ],
+      "name" : "lookup"
+   },
+   {
+      "first_line" : "sub cause { my $st = $_[0]->canon_status(users => $_[1]); $st ? $st->{cause} : 'canon' }",
+      "lines" : [
+         [
+            24,
+            24
+         ]
+      ],
+      "name" : "cause"
+   },
+   {
+      "first_line" : "subtest no_cache => sub {",
+      "lines" : [
+         [
+            26,
+            34
+         ]
+      ],
+      "name" : "no_cache"
+   },
+   {
+      "first_line" : "subtest boundary => sub {",
+      "lines" : [
+         [
+            36,
+            71
+         ]
+      ],
+      "name" : "boundary"
+   },
+   {
+      "first_line" : "subtest clear_txn_levels => sub {",
+      "lines" : [
+         [
+            73,
+            85
+         ]
+      ],
+      "name" : "clear_txn_levels"
+   },
+   {
+      "first_line" : "subtest row_state => sub {",
+      "lines" : [
+         [
+            87,
+            95
+         ]
+      ],
+      "name" : "row_state"
+   }
+]

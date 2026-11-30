@@ -1,0 +1,72 @@
+[
+   {
+      "first_line" : "subtest built => sub {",
+      "lines" : [
+         [
+            153,
+            194
+         ]
+      ],
+      "name" : "built"
+   },
+   {
+      "first_line" : "subtest offline => sub {",
+      "lines" : [
+         [
+            196,
+            214
+         ]
+      ],
+      "name" : "offline"
+   },
+   {
+      "first_line" : "subtest skipped_on_a_dialect => sub {",
+      "lines" : [
+         [
+            216,
+            220
+         ]
+      ],
+      "name" : "skipped_on_a_dialect"
+   },
+   {
+      "first_line" : "subtest quoting => sub {",
+      "lines" : [
+         [
+            222,
+            234
+         ]
+      ],
+      "name" : "quoting"
+   },
+   {
+      "first_line" : "subtest cycles => sub {",
+      "lines" : [
+         [
+            236,
+            245
+         ]
+      ],
+      "name" : "cycles"
+   },
+   {
+      "first_line" : "subtest indexes => sub {",
+      "lines" : [
+         [
+            247,
+            259
+         ]
+      ],
+      "name" : "indexes"
+   },
+   {
+      "first_line" : "subtest again => sub {",
+      "lines" : [
+         [
+            261,
+            263
+         ]
+      ],
+      "name" : "again"
+   }
+]

@@ -1,0 +1,41 @@
+{
+   "anchors" : [
+      {
+         "blob" : "36661988c2a1a227cdbf846148d91dcdc4624a59",
+         "path" : "lib/DBIx/QuickORM/DSL.pm"
+      },
+      {
+         "blob" : "b396e36ecb01994f647dd1c02c45581cca3fdb34",
+         "path" : "lib/DBIx/QuickORM/DSL.pm"
+      },
+      {
+         "blob" : "76e536a71fd866f6ac9ad8b8534abfdc8f550398",
+         "path" : "lib/DBIx/QuickORM/DSL.pm"
+      },
+      {
+         "blob" : "0bad4e100400c495d452e333a800040d4dec9e8b",
+         "path" : "lib/DBIx/QuickORM/DSL.pm"
+      },
+      {
+         "blob" : "5160c1c2dd588c6a1a5e6e85204ef9c08952a441",
+         "path" : "lib/DBIx/QuickORM/DSL.pm"
+      },
+      {
+         "blob" : "7f96ff3f695260b2db0a106c61dbfc0ce25e0317",
+         "path" : "lib/DBIx/QuickORM/DSL.pm"
+      },
+      {
+         "blob" : "a2b5f9c87d6ac94977603bd58bb674072bbb2189",
+         "path" : "lib/DBIx/QuickORM/DSL.pm"
+      }
+   ],
+   "detail" : "In :schema, the keyword sql would collide with DBIx::QuickORM::Value's sql() marker, which table classes use for defaults inside schema blocks. In :orm, every ORM class now gets these five names during its orm block (removed after it). The import's whole-tag check needed a rule because schema is both a block and an :orm keyword.",
+   "kind" : "deviation",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Owner ruled, walk item 5; implemented.",
+      "time" : 1796023549
+   },
+   "sentence" : "The ORM-level keywords (schema, setting, extension, enum, sql) are in the :orm tag, not :schema.",
+   "time" : 1796017419
+}

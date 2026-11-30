@@ -1,0 +1,291 @@
+[
+   {
+      "doc_lines" : [
+         [
+            14,
+            21
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            22,
+            34
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            35,
+            50
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            51,
+            54
+         ],
+         [
+            112,
+            115
+         ],
+         [
+            162,
+            167
+         ],
+         [
+            177,
+            177
+         ],
+         [
+            185,
+            188
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            55,
+            111
+         ]
+      ],
+      "first_line" : "sub new {",
+      "lines" : [
+         [
+            129,
+            160
+         ]
+      ],
+      "name" : "new"
+   },
+   {
+      "doc_lines" : [
+         [
+            168,
+            176
+         ]
+      ],
+      "first_line" : "sub build_sql {",
+      "lines" : [
+         [
+            192,
+            199
+         ]
+      ],
+      "name" : "build_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            323,
+            328
+         ]
+      ],
+      "first_line" : "sub _build_sql {",
+      "lines" : [
+         [
+            201,
+            213
+         ]
+      ],
+      "name" : "_build_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            178,
+            184
+         ]
+      ],
+      "first_line" : "sub build_schema {",
+      "lines" : [
+         [
+            217,
+            222
+         ]
+      ],
+      "name" : "build_schema"
+   },
+   {
+      "doc_lines" : [
+         [
+            325,
+            328
+         ]
+      ],
+      "first_line" : "sub _build_schema {",
+      "lines" : [
+         [
+            224,
+            235
+         ]
+      ],
+      "name" : "_build_schema"
+   },
+   {
+      "doc_lines" : [
+         [
+            237,
+            240
+         ],
+         [
+            245,
+            248
+         ],
+         [
+            271,
+            274
+         ],
+         [
+            279,
+            282
+         ],
+         [
+            311,
+            314
+         ],
+         [
+            322,
+            322
+         ],
+         [
+            329,
+            329
+         ],
+         [
+            334,
+            334
+         ],
+         [
+            342,
+            345
+         ]
+      ],
+      "name" : "PRIVATE METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            241,
+            244
+         ]
+      ],
+      "first_line" : "sub _table_args {",
+      "lines" : [
+         [
+            250,
+            269
+         ]
+      ],
+      "name" : "_table_args"
+   },
+   {
+      "doc_lines" : [
+         [
+            275,
+            278
+         ]
+      ],
+      "first_line" : "sub _table_classes {",
+      "lines" : [
+         [
+            284,
+            309
+         ]
+      ],
+      "name" : "_table_classes"
+   },
+   {
+      "doc_lines" : [
+         [
+            315,
+            321
+         ]
+      ],
+      "first_line" : "sub _build_statements {",
+      "lines" : [
+         [
+            347,
+            372
+         ]
+      ],
+      "name" : "_build_statements"
+   },
+   {
+      "doc_lines" : [
+         [
+            330,
+            333
+         ]
+      ],
+      "first_line" : "sub _run_statements {",
+      "lines" : [
+         [
+            374,
+            384
+         ]
+      ],
+      "name" : "_run_statements"
+   },
+   {
+      "doc_lines" : [
+         [
+            335,
+            341
+         ]
+      ],
+      "first_line" : "sub _merge {",
+      "lines" : [
+         [
+            386,
+            415
+         ]
+      ],
+      "name" : "_merge"
+   },
+   {
+      "doc_lines" : [
+         [
+            421,
+            425
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            426,
+            433
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            434,
+            441
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            442,
+            451
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

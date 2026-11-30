@@ -1,0 +1,623 @@
+[
+   {
+      "doc_lines" : [
+         [
+            11,
+            18
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            19,
+            28
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            29,
+            32
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            33,
+            36
+         ],
+         [
+            40,
+            40
+         ],
+         [
+            45,
+            45
+         ],
+         [
+            52,
+            55
+         ],
+         [
+            61,
+            64
+         ],
+         [
+            70,
+            70
+         ],
+         [
+            75,
+            75
+         ],
+         [
+            79,
+            79
+         ],
+         [
+            83,
+            83
+         ],
+         [
+            88,
+            88
+         ],
+         [
+            92,
+            92
+         ],
+         [
+            96,
+            99
+         ],
+         [
+            117,
+            120
+         ],
+         [
+            125,
+            128
+         ],
+         [
+            138,
+            141
+         ],
+         [
+            146,
+            149
+         ],
+         [
+            157,
+            160
+         ],
+         [
+            165,
+            168
+         ],
+         [
+            176,
+            179
+         ],
+         [
+            187,
+            190
+         ],
+         [
+            198,
+            201
+         ],
+         [
+            210,
+            213
+         ],
+         [
+            236,
+            239
+         ],
+         [
+            261,
+            264
+         ],
+         [
+            318,
+            321
+         ],
+         [
+            326,
+            329
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            37,
+            39
+         ]
+      ],
+      "first_line" : "sub supports_savepoints        { 0 }",
+      "lines" : [
+         [
+            57,
+            57
+         ]
+      ],
+      "name" : "supports_savepoints"
+   },
+   {
+      "doc_lines" : [
+         [
+            41,
+            44
+         ]
+      ],
+      "first_line" : "sub supports_second_connection { 0 }",
+      "lines" : [
+         [
+            58,
+            58
+         ]
+      ],
+      "name" : "supports_second_connection"
+   },
+   {
+      "doc_lines" : [
+         [
+            46,
+            51
+         ]
+      ],
+      "first_line" : "sub bind_limit                 { 7000 }",
+      "lines" : [
+         [
+            59,
+            59
+         ]
+      ],
+      "name" : "bind_limit"
+   },
+   {
+      "doc_lines" : [
+         [
+            65,
+            69
+         ]
+      ],
+      "first_line" : "sub identity_sql        { \"DEFAULT nextval('\" . ($_[0]->_sequence_name($_[1], $_[2]->{name}) =~ s/'/''/gr) . \"')\" }",
+      "lines" : [
+         [
+            101,
+            101
+         ]
+      ],
+      "name" : "identity_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            71,
+            74
+         ]
+      ],
+      "first_line" : "sub generated_sql       { \"GENERATED ALWAYS AS ($_[1]) VIRTUAL\" }",
+      "lines" : [
+         [
+            102,
+            102
+         ]
+      ],
+      "name" : "generated_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            80,
+            82
+         ]
+      ],
+      "first_line" : "sub extension_sql       { my $q = $_[0]->quote_identifier($_[1]); (\"INSTALL $q\", \"LOAD $q\") }",
+      "lines" : [
+         [
+            103,
+            103
+         ]
+      ],
+      "name" : "extension_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            84,
+            87
+         ]
+      ],
+      "first_line" : "sub add_foreign_key_sql { croak \"DuckDB cannot add a foreign key to an existing table, so tables that reference each other cannot be built\" }",
+      "lines" : [
+         [
+            104,
+            104
+         ]
+      ],
+      "name" : "add_foreign_key_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            76,
+            78
+         ]
+      ],
+      "first_line" : "sub fk_action_sql       { croak \"DuckDB has no foreign key actions, so 'on_delete' and 'on_update' cannot be used\" }",
+      "lines" : [
+         [
+            105,
+            105
+         ]
+      ],
+      "name" : "fk_action_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            93,
+            95
+         ]
+      ],
+      "first_line" : "sub quote_binary {",
+      "lines" : [
+         [
+            107,
+            109
+         ]
+      ],
+      "name" : "quote_binary"
+   },
+   {
+      "doc_lines" : [
+         [
+            89,
+            91
+         ]
+      ],
+      "first_line" : "sub drop_sql {",
+      "lines" : [
+         [
+            111,
+            115
+         ]
+      ],
+      "name" : "drop_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            121,
+            124
+         ]
+      ],
+      "first_line" : "sub scan_cache_key {",
+      "lines" : [
+         [
+            130,
+            136
+         ]
+      ],
+      "name" : "scan_cache_key"
+   },
+   {
+      "doc_lines" : [
+         [
+            142,
+            145
+         ]
+      ],
+      "first_line" : "sub init_session {",
+      "lines" : [
+         [
+            151,
+            155
+         ]
+      ],
+      "name" : "init_session"
+   },
+   {
+      "doc_lines" : [
+         [
+            161,
+            164
+         ]
+      ],
+      "first_line" : "sub text_from_db {",
+      "lines" : [
+         [
+            170,
+            174
+         ]
+      ],
+      "name" : "text_from_db"
+   },
+   {
+      "doc_lines" : [
+         [
+            180,
+            186
+         ]
+      ],
+      "first_line" : "sub text_to_db {",
+      "lines" : [
+         [
+            192,
+            196
+         ]
+      ],
+      "name" : "text_to_db"
+   },
+   {
+      "doc_lines" : [
+         [
+            202,
+            209
+         ]
+      ],
+      "first_line" : "sub error_kind {",
+      "lines" : [
+         [
+            224,
+            234
+         ]
+      ],
+      "name" : "error_kind"
+   },
+   {
+      "doc_lines" : [
+         [
+            240,
+            260
+         ]
+      ],
+      "first_line" : "sub tables_sql {",
+      "lines" : [
+         [
+            266,
+            282
+         ]
+      ],
+      "name" : "tables_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            242,
+            260
+         ]
+      ],
+      "first_line" : "sub fields_sql {",
+      "lines" : [
+         [
+            284,
+            294
+         ]
+      ],
+      "name" : "fields_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            244,
+            260
+         ]
+      ],
+      "first_line" : "sub pk_sql {",
+      "lines" : [
+         [
+            296,
+            305
+         ]
+      ],
+      "name" : "pk_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            246,
+            260
+         ]
+      ],
+      "first_line" : "sub unique_sql {",
+      "lines" : [
+         [
+            307,
+            316
+         ]
+      ],
+      "name" : "unique_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            322,
+            325
+         ]
+      ],
+      "first_line" : "sub unique_index_sql {",
+      "lines" : [
+         [
+            331,
+            340
+         ]
+      ],
+      "name" : "unique_index_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            248,
+            260
+         ]
+      ],
+      "first_line" : "sub fk_sql {",
+      "lines" : [
+         [
+            342,
+            351
+         ]
+      ],
+      "name" : "fk_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            353,
+            356
+         ],
+         [
+            366,
+            369
+         ],
+         [
+            388,
+            391
+         ],
+         [
+            395,
+            395
+         ],
+         [
+            401,
+            404
+         ],
+         [
+            419,
+            422
+         ],
+         [
+            428,
+            431
+         ]
+      ],
+      "name" : "PRIVATE METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            357,
+            365
+         ]
+      ],
+      "first_line" : "sub _unique_rows {",
+      "lines" : [
+         [
+            374,
+            386
+         ]
+      ],
+      "name" : "_unique_rows"
+   },
+   {
+      "doc_lines" : [
+         [
+            392,
+            394
+         ]
+      ],
+      "first_line" : "sub _sequence_sql {",
+      "lines" : [
+         [
+            406,
+            411
+         ]
+      ],
+      "name" : "_sequence_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            396,
+            400
+         ]
+      ],
+      "first_line" : "sub _sequence_name { \"$_[1]_$_[2]_seq\" }",
+      "lines" : [
+         [
+            413,
+            413
+         ]
+      ],
+      "name" : "_sequence_name"
+   },
+   {
+      "doc_lines" : [
+         [
+            398,
+            400
+         ]
+      ],
+      "first_line" : "sub _identity_columns {",
+      "lines" : [
+         [
+            415,
+            417
+         ]
+      ],
+      "name" : "_identity_columns"
+   },
+   {
+      "doc_lines" : [
+         [
+            423,
+            427
+         ]
+      ],
+      "first_line" : "sub _scope {",
+      "lines" : [
+         [
+            433,
+            438
+         ]
+      ],
+      "name" : "_scope"
+   },
+   {
+      "doc_lines" : [
+         [
+            444,
+            448
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            449,
+            456
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            457,
+            464
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            465,
+            474
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

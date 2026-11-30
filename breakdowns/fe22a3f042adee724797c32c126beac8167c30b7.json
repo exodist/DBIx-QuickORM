@@ -1,0 +1,163 @@
+[
+   {
+      "doc_lines" : [
+         [
+            11,
+            18
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            19,
+            24
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            25,
+            30
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            31,
+            35
+         ]
+      ],
+      "name" : "ATTRIBUTES"
+   },
+   {
+      "first_line" : "sub init {",
+      "lines" : [
+         [
+            37,
+            41
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            43,
+            46
+         ],
+         [
+            55,
+            58
+         ],
+         [
+            81,
+            84
+         ],
+         [
+            90,
+            93
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            47,
+            54
+         ]
+      ],
+      "first_line" : "sub add_column {",
+      "lines" : [
+         [
+            60,
+            65
+         ]
+      ],
+      "name" : "add_column"
+   },
+   {
+      "doc_lines" : [
+         [
+            49,
+            54
+         ]
+      ],
+      "first_line" : "sub add_foreign_key {",
+      "lines" : [
+         [
+            67,
+            72
+         ]
+      ],
+      "name" : "add_foreign_key"
+   },
+   {
+      "first_line" : "sub _no_actions {",
+      "lines" : [
+         [
+            74,
+            79
+         ]
+      ],
+      "name" : "_no_actions"
+   },
+   {
+      "doc_lines" : [
+         [
+            85,
+            89
+         ]
+      ],
+      "first_line" : "sub build {",
+      "lines" : [
+         [
+            95,
+            98
+         ]
+      ],
+      "name" : "build"
+   },
+   {
+      "doc_lines" : [
+         [
+            104,
+            108
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            109,
+            116
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            117,
+            124
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            125,
+            134
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

@@ -1,0 +1,20 @@
+{
+   "anchors" : [
+      {
+         "blob" : "7df6bc150c45d7f9eb8ed320a788b09b6ff05f32",
+         "path" : "lib/DBIx/QuickORM/Dialect/SQLite.pm"
+      },
+      {
+         "blob" : "d905e801cba53594463b945ab488388a90c0af7d",
+         "path" : "lib/DBIx/QuickORM/Dialect/SQLite.pm"
+      },
+      {
+         "blob" : "316ac1c9b4d8f53826fb08733ed902ff6cdb9c26",
+         "path" : "lib/DBIx/QuickORM/Dialect/SQLite.pm"
+      }
+   ],
+   "detail" : "SQLite has no SET. With deploy the build connection is the ORM's handle, so a pragma like foreign_keys = 1 stays in effect for the ORM. The acceptance test relies on that to enforce foreign keys and cascades on SQLite.",
+   "kind" : "assumption",
+   "sentence" : "SQLite settings are written as PRAGMA name = value.",
+   "time" : 1796017419
+}

@@ -1,0 +1,102 @@
+[
+   {
+      "first_line" : "## Goal and boundary",
+      "lines" : [
+         [
+            9,
+            24
+         ]
+      ],
+      "name" : "Goal and boundary"
+   },
+   {
+      "first_line" : "## Scope and commits",
+      "lines" : [
+         [
+            26,
+            35
+         ]
+      ],
+      "name" : "Scope and commits"
+   },
+   {
+      "first_line" : "## Running it",
+      "lines" : [
+         [
+            37,
+            54
+         ]
+      ],
+      "name" : "Running it"
+   },
+   {
+      "first_line" : "## Order",
+      "lines" : [
+         [
+            56,
+            61
+         ]
+      ],
+      "name" : "Order"
+   },
+   {
+      "first_line" : "## Table definitions",
+      "lines" : [
+         [
+            63,
+            92
+         ]
+      ],
+      "name" : "Table definitions"
+   },
+   {
+      "first_line" : "## Views",
+      "lines" : [
+         [
+            94,
+            100
+         ]
+      ],
+      "name" : "Views"
+   },
+   {
+      "first_line" : "## ORM-level block",
+      "lines" : [
+         [
+            102,
+            117
+         ]
+      ],
+      "name" : "ORM-level block"
+   },
+   {
+      "first_line" : "## Offline",
+      "lines" : [
+         [
+            119,
+            134
+         ]
+      ],
+      "name" : "Offline"
+   },
+   {
+      "first_line" : "## Out of scope, TODO",
+      "lines" : [
+         [
+            136,
+            141
+         ]
+      ],
+      "name" : "Out of scope, TODO"
+   },
+   {
+      "first_line" : "## Deferred blocks",
+      "lines" : [
+         [
+            143,
+            151
+         ]
+      ],
+      "name" : "Deferred blocks"
+   }
+]

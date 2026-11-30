@@ -1,0 +1,102 @@
+[
+   {
+      "first_line" : "subtest for_name => sub {",
+      "lines" : [
+         [
+            9,
+            23
+         ]
+      ],
+      "name" : "for_name"
+   },
+   {
+      "first_line" : "subtest quote_literal => sub {",
+      "lines" : [
+         [
+            25,
+            31
+         ]
+      ],
+      "name" : "quote_literal"
+   },
+   {
+      "first_line" : "subtest dialect_values => sub {",
+      "lines" : [
+         [
+            33,
+            60
+         ]
+      ],
+      "name" : "dialect_values"
+   },
+   {
+      "first_line" : "subtest create_table => sub {",
+      "lines" : [
+         [
+            62,
+            87
+         ]
+      ],
+      "name" : "create_table"
+   },
+   {
+      "first_line" : "subtest duckdb => sub {",
+      "lines" : [
+         [
+            89,
+            97
+         ]
+      ],
+      "name" : "duckdb"
+   },
+   {
+      "first_line" : "subtest indexes => sub {",
+      "lines" : [
+         [
+            99,
+            135
+         ]
+      ],
+      "name" : "indexes"
+   },
+   {
+      "first_line" : "subtest add_foreign_key => sub {",
+      "lines" : [
+         [
+            137,
+            142
+         ]
+      ],
+      "name" : "add_foreign_key"
+   },
+   {
+      "first_line" : "subtest views => sub {",
+      "lines" : [
+         [
+            144,
+            147
+         ]
+      ],
+      "name" : "views"
+   },
+   {
+      "first_line" : "subtest orm_level => sub {",
+      "lines" : [
+         [
+            149,
+            165
+         ]
+      ],
+      "name" : "orm_level"
+   },
+   {
+      "first_line" : "subtest rowid_alias => sub {",
+      "lines" : [
+         [
+            167,
+            173
+         ]
+      ],
+      "name" : "rowid_alias"
+   }
+]

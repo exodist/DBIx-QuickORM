@@ -1,0 +1,62 @@
+[
+   {
+      "first_line" : "sub new          { bless {}, shift }",
+      "lines" : [
+         [
+            13,
+            13
+         ]
+      ],
+      "name" : "new"
+   },
+   {
+      "first_line" : "sub db_map       { undef }",
+      "lines" : [
+         [
+            14,
+            14
+         ]
+      ],
+      "name" : "db_map"
+   },
+   {
+      "first_line" : "sub retain_cache { 0 }",
+      "lines" : [
+         [
+            15,
+            15
+         ]
+      ],
+      "name" : "retain_cache"
+   },
+   {
+      "first_line" : "sub debug        { undef }",
+      "lines" : [
+         [
+            16,
+            16
+         ]
+      ],
+      "name" : "debug"
+   },
+   {
+      "first_line" : "sub row_states   { DBIx::QuickORM::RowState->new }",
+      "lines" : [
+         [
+            17,
+            17
+         ]
+      ],
+      "name" : "row_states"
+   },
+   {
+      "first_line" : "subtest everything_canon => sub {",
+      "lines" : [
+         [
+            20,
+            36
+         ]
+      ],
+      "name" : "everything_canon"
+   }
+]

@@ -1,0 +1,6 @@
+{
+   "author" : "Claude (agent)",
+   "body" : "Done in a5cc4aa8. The new VIEWS section has 'Views from handles', with an example whose query comes from a handle, including a computed column and its fields type. The complete example at the end of the manual uses one too (the admins view).",
+   "parent" : "01a22d7c-4650-711c-a13c-55ba30f99513",
+   "time" : 1796061080
+}

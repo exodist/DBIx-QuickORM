@@ -1,0 +1,12 @@
+[
+   {
+      "first_line" : "subtest scoped => sub {",
+      "lines" : [
+         [
+            15,
+            47
+         ]
+      ],
+      "name" : "scoped"
+   }
+]

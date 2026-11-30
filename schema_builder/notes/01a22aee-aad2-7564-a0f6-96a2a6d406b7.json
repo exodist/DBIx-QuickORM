@@ -1,0 +1,32 @@
+{
+   "anchors" : [
+      {
+         "blob" : "6d9e367537d19acd74030a8205eb536ad84f3e37",
+         "path" : "lib/DBIx/QuickORM/Dialect.pm"
+      },
+      {
+         "blob" : "8ea4ca6c585ef12d6c73a4fb52f3074ecdead126",
+         "path" : "lib/DBIx/QuickORM/Dialect.pm"
+      },
+      {
+         "blob" : "e8e771f622c22646d4a345e3a5b3443845cc6253",
+         "path" : "lib/DBIx/QuickORM/Dialect.pm"
+      },
+      {
+         "blob" : "9edc7744cb2d18952e9e08d56f0bbe13e58ea818",
+         "path" : "lib/DBIx/QuickORM/Dialect.pm"
+      },
+      {
+         "blob" : "f43dadc8db2b9049e5097a1d3fc6a9e85b424a0f",
+         "path" : "lib/DBIx/QuickORM/Dialect.pm"
+      },
+      {
+         "blob" : "c33df48af4d598dbe99f610b5d7d6ff045cafd62",
+         "path" : "lib/DBIx/QuickORM/Dialect.pm"
+      }
+   ],
+   "detail" : "Needed so build_sql works with no database. Temp table DDL changes too: the MySQL family's quote_literal doubles backslashes (default sql_mode), as $dbh->quote did. Under NO_BACKSLASH_ESCAPES a literal with a backslash would be written with a doubled one. The same was true before only if DBD quoted differently, so this is a narrow edge to know about.",
+   "kind" : "deviation",
+   "sentence" : "create_table_sql lost its $dbh argument, and DDL literals now go through quote_literal instead of $dbh->quote, temp tables included.",
+   "time" : 1796016614
+}

@@ -1,0 +1,32 @@
+{
+   "anchors" : [
+      {
+         "blob" : "8d2cbbddea1b94ec2bc2682a549df493b88e830b",
+         "path" : "lib/DBIx/QuickORM/ORM.pm"
+      },
+      {
+         "blob" : "1f904b1af9f889af1b347ccb4d4747e6b357b480",
+         "path" : "lib/DBIx/QuickORM/ORM.pm"
+      },
+      {
+         "blob" : "eec9bc9a69b22149248400f0ab71a60661fd8cca",
+         "path" : "lib/DBIx/QuickORM/ORM.pm"
+      },
+      {
+         "blob" : "20ab00ca5a37117a81d4400efd438b482a73efb3",
+         "path" : "lib/DBIx/QuickORM/ORM.pm"
+      },
+      {
+         "blob" : "1387e3b049210537d9043e61fe210415ca5b4865",
+         "path" : "lib/DBIx/QuickORM/ORM.pm"
+      },
+      {
+         "blob" : "2ea304737a0adc6099685763bcb844b2ab736f87",
+         "path" : "lib/DBIx/QuickORM/ORM.pm"
+      }
+   ],
+   "detail" : "The first version left out only raw SQL tables. A unit test whose ORM had a plain table class (a table block, no schema) made offline croak in the claimed-tables check. Now any table a class names but the definitions do not describe is left out, and what its class says about it (types, fks, omit) is dropped. A handle on it says to give the class a schema block.",
+   "kind" : "test-revealed",
+   "sentence" : "Table classes with no schema at all are left out of the offline map, like raw SQL tables, with their own note.",
+   "time" : 1796018398
+}

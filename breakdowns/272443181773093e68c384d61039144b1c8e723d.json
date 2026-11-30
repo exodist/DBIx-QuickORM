@@ -1,0 +1,136 @@
+[
+   {
+      "doc_lines" : [
+         [
+            9,
+            16
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            17,
+            23
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            24,
+            35
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            36,
+            38
+         ],
+         [
+            78,
+            113
+         ]
+      ],
+      "name" : "OPTIONS"
+   },
+   {
+      "doc_lines" : [
+         [
+            114,
+            117
+         ],
+         [
+            123,
+            126
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            118,
+            122
+         ]
+      ],
+      "first_line" : "sub run {",
+      "lines" : [
+         [
+            128,
+            161
+         ]
+      ],
+      "name" : "run"
+   },
+   {
+      "doc_lines" : [
+         [
+            163,
+            166
+         ],
+         [
+            171,
+            174
+         ]
+      ],
+      "name" : "PRIVATE METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            167,
+            170
+         ]
+      ],
+      "first_line" : "sub _usage {",
+      "lines" : [
+         [
+            176,
+            187
+         ]
+      ],
+      "name" : "_usage"
+   },
+   {
+      "doc_lines" : [
+         [
+            193,
+            197
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            198,
+            205
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            206,
+            213
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            214,
+            223
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

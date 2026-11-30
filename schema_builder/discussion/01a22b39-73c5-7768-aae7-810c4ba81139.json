@@ -1,0 +1,12 @@
+{
+   "anchor" : {
+      "note" : "01a22aee-aa4a-7df8-8609-83692ec23941"
+   },
+   "archived" : {
+      "by" : "Claude (agent)",
+      "time" : 1796021515
+   },
+   "author" : "Claude (agent)",
+   "body" : "Owner ruled (discussion walk, item 1): keep the greedy sort. Extra ALTERs are harmless, and minimal deferral changes nothing on SQLite or DuckDB.",
+   "time" : 1796021515
+}

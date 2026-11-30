@@ -1,0 +1,24 @@
+{
+   "anchors" : [
+      {
+         "blob" : "e8996d59e259b7c40e3e6f7b6de53ab6329105df",
+         "path" : "lib/DBIx/QuickORM/Process/BuildSchema.pm"
+      },
+      {
+         "blob" : "af15122e8ed232fa89ca509e9c584911db0a517e",
+         "path" : "lib/DBIx/QuickORM/Process/BuildSchema.pm"
+      },
+      {
+         "blob" : "7ab225d55b323d2898e4828f2a4c2f42ec14f175",
+         "path" : "lib/DBIx/QuickORM/Process/BuildSchema.pm"
+      },
+      {
+         "blob" : "0e3e69dfeefe30477dec588bd53c4b8f888df3fc",
+         "path" : "lib/DBIx/QuickORM/Process/BuildSchema.pm"
+      }
+   ],
+   "detail" : "Ordering plus per-dialect resolution spans several subs with process state, so it is a Task-form Process per IPX. Reported to the complexity auditor as a widening.",
+   "kind" : "assumption",
+   "sentence" : "Process::BuildSchema is the project's first Process module.",
+   "time" : 1796016614
+}

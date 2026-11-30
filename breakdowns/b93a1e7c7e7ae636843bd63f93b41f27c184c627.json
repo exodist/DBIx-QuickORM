@@ -1,0 +1,52 @@
+[
+   {
+      "first_line" : "subtest offline => sub {",
+      "lines" : [
+         [
+            94,
+            111
+         ]
+      ],
+      "name" : "offline"
+   },
+   {
+      "first_line" : "subtest orm_schema => sub {",
+      "lines" : [
+         [
+            132,
+            137
+         ]
+      ],
+      "name" : "orm_schema"
+   },
+   {
+      "first_line" : "subtest fragments => sub {",
+      "lines" : [
+         [
+            187,
+            196
+         ]
+      ],
+      "name" : "fragments"
+   },
+   {
+      "first_line" : "subtest build_sql => sub {",
+      "lines" : [
+         [
+            199,
+            209
+         ]
+      ],
+      "name" : "build_sql"
+   },
+   {
+      "first_line" : "subtest complete_example => sub {",
+      "lines" : [
+         [
+            296,
+            303
+         ]
+      ],
+      "name" : "complete_example"
+   }
+]

@@ -1,0 +1,535 @@
+[
+   {
+      "doc_lines" : [
+         [
+            13,
+            20
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            21,
+            28
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            29,
+            32
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            33,
+            36
+         ],
+         [
+            40,
+            40
+         ],
+         [
+            47,
+            50
+         ],
+         [
+            55,
+            58
+         ],
+         [
+            63,
+            63
+         ],
+         [
+            67,
+            67
+         ],
+         [
+            71,
+            71
+         ],
+         [
+            75,
+            75
+         ],
+         [
+            82,
+            82
+         ],
+         [
+            87,
+            90
+         ],
+         [
+            120,
+            123
+         ],
+         [
+            138,
+            141
+         ],
+         [
+            161,
+            164
+         ],
+         [
+            178,
+            181
+         ],
+         [
+            185,
+            188
+         ],
+         [
+            196,
+            199
+         ],
+         [
+            208,
+            211
+         ],
+         [
+            217,
+            220
+         ],
+         [
+            230,
+            233
+         ],
+         [
+            256,
+            259
+         ],
+         [
+            325,
+            328
+         ],
+         [
+            338,
+            341
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            37,
+            39
+         ]
+      ],
+      "first_line" : "sub namespace       { 'main' }",
+      "lines" : [
+         [
+            52,
+            52
+         ]
+      ],
+      "name" : "namespace"
+   },
+   {
+      "doc_lines" : [
+         [
+            41,
+            46
+         ]
+      ],
+      "first_line" : "sub datetime_format { ('DateTime::Format::Pg', undef) }",
+      "lines" : [
+         [
+            53,
+            53
+         ]
+      ],
+      "name" : "datetime_format"
+   },
+   {
+      "doc_lines" : [
+         [
+            59,
+            62
+         ]
+      ],
+      "first_line" : "sub identity_sql {",
+      "lines" : [
+         [
+            92,
+            97
+         ]
+      ],
+      "name" : "identity_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            64,
+            66
+         ]
+      ],
+      "first_line" : "sub quote_binary    { \"X'\" . unpack('H*', $_[2]) . \"'\" }",
+      "lines" : [
+         [
+            99,
+            99
+         ]
+      ],
+      "name" : "quote_binary"
+   },
+   {
+      "doc_lines" : [
+         [
+            68,
+            70
+         ]
+      ],
+      "first_line" : "sub setting_sql     { \"PRAGMA $_[1] = \" . $_[0]->_setting_value($_[2]) }",
+      "lines" : [
+         [
+            100,
+            100
+         ]
+      ],
+      "name" : "setting_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            76,
+            81
+         ]
+      ],
+      "first_line" : "sub create_enum_sql { () }",
+      "lines" : [
+         [
+            101,
+            101
+         ]
+      ],
+      "name" : "create_enum_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            72,
+            74
+         ]
+      ],
+      "first_line" : "sub rowid_alias {",
+      "lines" : [
+         [
+            103,
+            110
+         ]
+      ],
+      "name" : "rowid_alias"
+   },
+   {
+      "doc_lines" : [
+         [
+            78,
+            81
+         ]
+      ],
+      "first_line" : "sub enum_column {",
+      "lines" : [
+         [
+            112,
+            116
+         ]
+      ],
+      "name" : "enum_column"
+   },
+   {
+      "doc_lines" : [
+         [
+            83,
+            86
+         ]
+      ],
+      "first_line" : "sub add_foreign_key_sql { croak \"SQLite cannot add a foreign key to an existing table, so tables that reference each other cannot be built\" }",
+      "lines" : [
+         [
+            118,
+            118
+         ]
+      ],
+      "name" : "add_foreign_key_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            124,
+            137
+         ]
+      ],
+      "first_line" : "sub init_session {",
+      "lines" : [
+         [
+            143,
+            150
+         ]
+      ],
+      "name" : "init_session"
+   },
+   {
+      "doc_lines" : [
+         [
+            165,
+            177
+         ]
+      ],
+      "first_line" : "sub native_error_kinds { \\%NATIVE_KIND }",
+      "lines" : [
+         [
+            183,
+            183
+         ]
+      ],
+      "name" : "native_error_kinds"
+   },
+   {
+      "doc_lines" : [
+         [
+            189,
+            195
+         ]
+      ],
+      "first_line" : "sub supports_second_connection {",
+      "lines" : [
+         [
+            201,
+            206
+         ]
+      ],
+      "name" : "supports_second_connection"
+   },
+   {
+      "doc_lines" : [
+         [
+            212,
+            216
+         ]
+      ],
+      "first_line" : "sub scan_cache_key {",
+      "lines" : [
+         [
+            222,
+            228
+         ]
+      ],
+      "name" : "scan_cache_key"
+   },
+   {
+      "doc_lines" : [
+         [
+            234,
+            255
+         ]
+      ],
+      "first_line" : "sub tables_sql {",
+      "lines" : [
+         [
+            261,
+            265
+         ]
+      ],
+      "name" : "tables_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            236,
+            255
+         ]
+      ],
+      "first_line" : "sub fields_sql {",
+      "lines" : [
+         [
+            268,
+            283
+         ]
+      ],
+      "name" : "fields_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            238,
+            255
+         ]
+      ],
+      "first_line" : "sub pk_sql {",
+      "lines" : [
+         [
+            285,
+            296
+         ]
+      ],
+      "name" : "pk_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            240,
+            255
+         ]
+      ],
+      "first_line" : "sub unique_sql {",
+      "lines" : [
+         [
+            299,
+            311
+         ]
+      ],
+      "name" : "unique_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            242,
+            255
+         ]
+      ],
+      "first_line" : "sub fk_sql {",
+      "lines" : [
+         [
+            313,
+            323
+         ]
+      ],
+      "name" : "fk_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            329,
+            337
+         ]
+      ],
+      "first_line" : "sub affinity {",
+      "lines" : [
+         [
+            343,
+            354
+         ]
+      ],
+      "name" : "affinity"
+   },
+   {
+      "doc_lines" : [
+         [
+            356,
+            359
+         ],
+         [
+            363,
+            366
+         ],
+         [
+            375,
+            378
+         ],
+         [
+            384,
+            384
+         ],
+         [
+            390,
+            393
+         ]
+      ],
+      "name" : "PRIVATE METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            360,
+            362
+         ]
+      ],
+      "first_line" : "sub _server_version {",
+      "lines" : [
+         [
+            368,
+            373
+         ]
+      ],
+      "name" : "_server_version"
+   },
+   {
+      "doc_lines" : [
+         [
+            379,
+            383
+         ]
+      ],
+      "first_line" : "sub _inline_pk {",
+      "lines" : [
+         [
+            395,
+            403
+         ]
+      ],
+      "name" : "_inline_pk"
+   },
+   {
+      "doc_lines" : [
+         [
+            385,
+            389
+         ]
+      ],
+      "first_line" : "sub _scope {",
+      "lines" : [
+         [
+            405,
+            412
+         ]
+      ],
+      "name" : "_scope"
+   },
+   {
+      "doc_lines" : [
+         [
+            418,
+            422
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            423,
+            430
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            431,
+            438
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            439,
+            448
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

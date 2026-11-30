@@ -1,0 +1,72 @@
+[
+   {
+      "first_line" : "sub new    { my $class = shift; bless {@_}, $class }",
+      "lines" : [
+         [
+            12,
+            12
+         ]
+      ],
+      "name" : "My::Lookup->new"
+   },
+   {
+      "first_line" : "sub debug  { $_[0]->{debug} }",
+      "lines" : [
+         [
+            13,
+            13
+         ]
+      ],
+      "name" : "My::Lookup->debug"
+   },
+   {
+      "first_line" : "sub lookup { push @LOOKED => [@_[1, 2]]; 'found' }",
+      "lines" : [
+         [
+            14,
+            14
+         ]
+      ],
+      "name" : "My::Lookup->lookup"
+   },
+   {
+      "first_line" : "subtest requires => sub {",
+      "lines" : [
+         [
+            24,
+            34
+         ]
+      ],
+      "name" : "requires"
+   },
+   {
+      "first_line" : "subtest lookup_value => sub {",
+      "lines" : [
+         [
+            36,
+            40
+         ]
+      ],
+      "name" : "lookup_value"
+   },
+   {
+      "first_line" : "subtest differ => sub {",
+      "lines" : [
+         [
+            42,
+            50
+         ]
+      ],
+      "name" : "differ"
+   },
+   {
+      "first_line" : "subtest canon_reason => sub {",
+      "lines" : [
+         [
+            52,
+            67
+         ]
+      ],
+      "name" : "canon_reason"
+   }
+]

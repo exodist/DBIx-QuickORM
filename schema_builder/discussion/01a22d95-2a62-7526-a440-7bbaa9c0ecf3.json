@@ -1,0 +1,6 @@
+{
+   "author" : "Claude (agent)",
+   "body" : "Done in a5cc4aa8. The manual has a VIEWS section between DEFINING TABLES and THE ORM'S SCHEMA BLOCK, holding both view examples. Per your rulings in chat, there is a :view tag with a view block, which takes the table block's keywords and promises the class names a view: new() croaks when a view class names a table or a table class a view, view_sql needs a view class, and a view class's schema block gives only view_sql. Every view example and test uses :view. pk also works in a table block now, for tables the database reports no primary key for.",
+   "parent" : "01a22d7f-0307-7572-b0bb-3427cfa64bda",
+   "time" : 1796061080
+}

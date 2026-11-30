@@ -1,0 +1,25 @@
+{
+   "anchors" : [
+      {
+         "blob" : "f04cce6ea3eedaa73fa0daf5bfbdff96f5beee62",
+         "path" : "lib/DBIx/QuickORM/SchemaBuilder/ORM.pm"
+      },
+      {
+         "blob" : "802596189e00519ac0cbe9a9f205f34f85b93f28",
+         "path" : "lib/DBIx/QuickORM/SchemaBuilder/ORM.pm"
+      },
+      {
+         "blob" : "5c22963fc50f995272f84766fdb56d1abbce14a1",
+         "path" : "lib/DBIx/QuickORM/SchemaBuilder/ORM.pm"
+      }
+   ],
+   "detail" : "ORM-level SQL is usually database-specific (a PostgreSQL function, a SQLite pragma), so a portable ORM should be able to give it for some databases only. Table and view SQL must exist for every database the schema is built on, so those croak. Owner: keep the split, or make one rule?",
+   "kind" : "deviation",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Owner ruled, walk item 3; implemented.",
+      "time" : 1796023549
+   },
+   "sentence" : "ORM-level sql skips a database missing from its per-database hash, while table schema_sql and view_sql croak.",
+   "time" : 1796017419
+}

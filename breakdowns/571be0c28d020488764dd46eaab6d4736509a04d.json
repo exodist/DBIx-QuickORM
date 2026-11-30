@@ -1,0 +1,92 @@
+[
+   {
+      "doc_lines" : [
+         [
+            7,
+            14
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            15,
+            40
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            41,
+            189
+         ]
+      ],
+      "name" : "DEFINING TABLES"
+   },
+   {
+      "doc_lines" : [
+         [
+            190,
+            204
+         ]
+      ],
+      "name" : "CREATING THE SCHEMA"
+   },
+   {
+      "doc_lines" : [
+         [
+            205,
+            213
+         ]
+      ],
+      "name" : "GETTING THE SQL"
+   },
+   {
+      "doc_lines" : [
+         [
+            214,
+            221
+         ]
+      ],
+      "name" : "ORDER"
+   },
+   {
+      "doc_lines" : [
+         [
+            227,
+            231
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            232,
+            239
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            240,
+            247
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            248,
+            257
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

@@ -1,0 +1,12 @@
+{
+   "anchor" : {
+      "note" : "01a22afa-f425-76e3-b28b-b483d5389e18"
+   },
+   "archived" : {
+      "by" : "Claude (agent)",
+      "time" : 1796021515
+   },
+   "author" : "Claude (agent)",
+   "body" : "Owner ruled (walk item 4): keep CREATE EXTENSION IF NOT EXISTS. Extensions are an environment prerequisite, not a schema object.",
+   "time" : 1796021515
+}

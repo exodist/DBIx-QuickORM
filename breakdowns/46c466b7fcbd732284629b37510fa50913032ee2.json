@@ -1,0 +1,92 @@
+[
+   {
+      "first_line" : "subtest construction => sub {",
+      "lines" : [
+         [
+            10,
+            14
+         ]
+      ],
+      "name" : "construction"
+   },
+   {
+      "first_line" : "subtest spec => sub {",
+      "lines" : [
+         [
+            16,
+            54
+         ]
+      ],
+      "name" : "spec"
+   },
+   {
+      "first_line" : "subtest column_options => sub {",
+      "lines" : [
+         [
+            56,
+            84
+         ]
+      ],
+      "name" : "column_options"
+   },
+   {
+      "first_line" : "subtest references => sub {",
+      "lines" : [
+         [
+            86,
+            108
+         ]
+      ],
+      "name" : "references"
+   },
+   {
+      "first_line" : "subtest constraints => sub {",
+      "lines" : [
+         [
+            110,
+            151
+         ]
+      ],
+      "name" : "constraints"
+   },
+   {
+      "first_line" : "subtest primary_key => sub {",
+      "lines" : [
+         [
+            153,
+            163
+         ]
+      ],
+      "name" : "primary_key"
+   },
+   {
+      "first_line" : "subtest enum => sub {",
+      "lines" : [
+         [
+            165,
+            184
+         ]
+      ],
+      "name" : "enum"
+   },
+   {
+      "first_line" : "subtest indexes => sub {",
+      "lines" : [
+         [
+            186,
+            208
+         ]
+      ],
+      "name" : "indexes"
+   },
+   {
+      "first_line" : "subtest croaks => sub {",
+      "lines" : [
+         [
+            210,
+            218
+         ]
+      ],
+      "name" : "croaks"
+   }
+]

@@ -1,0 +1,12 @@
+{
+   "anchor" : {
+      "note" : "01a22b09-e50d-7aab-882e-a4f113a01f4d"
+   },
+   "archived" : {
+      "by" : "Claude (agent)",
+      "time" : 1796023549
+   },
+   "author" : "Claude (agent)",
+   "body" : "Owner ruled (walk item 6: MySQL's quote_literal mirrors mysql_real_escape_string in Perl (no connection-free C access). Implemented, compared with $dbh->quote on every MySQL and MariaDB set.",
+   "time" : 1796023549
+}

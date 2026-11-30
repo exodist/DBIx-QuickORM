@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done in 847d59c0: orgs gains a plan column with enum [qw/free paid/], so PostgreSQL creates orgs_enum_1 just before CREATE TABLE orgs. The SQL shown is regenerated, and the test still compares it byte for byte with the real command.",
+   "parent" : "01a22e62-de0a-7d5f-877c-75313fe1689a",
+   "time" : 1796075091
+}

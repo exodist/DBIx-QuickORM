@@ -1,0 +1,262 @@
+[
+   {
+      "first_line" : "sub rs { DBIx::QuickORM::RowState->new(@_) }",
+      "lines" : [
+         [
+            11,
+            11
+         ]
+      ],
+      "name" : "main->rs"
+   },
+   {
+      "first_line" : "sub lookup {",
+      "lines" : [
+         [
+            13,
+            16
+         ]
+      ],
+      "name" : "main->lookup"
+   },
+   {
+      "first_line" : "subtest construction => sub {",
+      "lines" : [
+         [
+            18,
+            23
+         ]
+      ],
+      "name" : "construction"
+   },
+   {
+      "first_line" : "subtest keys => sub {",
+      "lines" : [
+         [
+            25,
+            47
+         ]
+      ],
+      "name" : "keys"
+   },
+   {
+      "first_line" : "sub canonical_key_value { my ($class, $value, $field, $conn) = @_; push @CALLS => [$value, $field, $conn]; lc $value }",
+      "lines" : [
+         [
+            53,
+            53
+         ]
+      ],
+      "name" : "My::Key::Type->canonical_key_value"
+   },
+   {
+      "first_line" : "subtest typed_keys => sub {",
+      "lines" : [
+         [
+            56,
+            79
+         ]
+      ],
+      "name" : "typed_keys"
+   },
+   {
+      "first_line" : "subtest canon => sub {",
+      "lines" : [
+         [
+            81,
+            87
+         ]
+      ],
+      "name" : "canon"
+   },
+   {
+      "first_line" : "subtest differ => sub {",
+      "lines" : [
+         [
+            89,
+            98
+         ]
+      ],
+      "name" : "differ"
+   },
+   {
+      "first_line" : "subtest ingest => sub {",
+      "lines" : [
+         [
+            100,
+            125
+         ]
+      ],
+      "name" : "ingest"
+   },
+   {
+      "first_line" : "subtest ingest_many => sub {",
+      "lines" : [
+         [
+            127,
+            255
+         ]
+      ],
+      "name" : "ingest_many"
+   },
+   {
+      "first_line" : "subtest writes => sub {",
+      "lines" : [
+         [
+            257,
+            279
+         ]
+      ],
+      "name" : "writes"
+   },
+   {
+      "first_line" : "subtest weak_outside => sub {",
+      "lines" : [
+         [
+            281,
+            294
+         ]
+      ],
+      "name" : "weak_outside"
+   },
+   {
+      "first_line" : "subtest levels => sub {",
+      "lines" : [
+         [
+            296,
+            355
+         ]
+      ],
+      "name" : "levels"
+   },
+   {
+      "first_line" : "subtest clear => sub {",
+      "lines" : [
+         [
+            357,
+            382
+         ]
+      ],
+      "name" : "clear"
+   },
+   {
+      "first_line" : "subtest layering => sub {",
+      "lines" : [
+         [
+            384,
+            399
+         ]
+      ],
+      "name" : "layering"
+   },
+   {
+      "first_line" : "subtest touch => sub {",
+      "lines" : [
+         [
+            401,
+            441
+         ]
+      ],
+      "name" : "touch"
+   },
+   {
+      "first_line" : "subtest verified_reuse => sub {",
+      "lines" : [
+         [
+            443,
+            473
+         ]
+      ],
+      "name" : "verified_reuse"
+   },
+   {
+      "first_line" : "subtest forget_in_savepoint => sub {",
+      "lines" : [
+         [
+            475,
+            495
+         ]
+      ],
+      "name" : "forget_in_savepoint"
+   },
+   {
+      "first_line" : "subtest clear_txn_levels => sub {",
+      "lines" : [
+         [
+            497,
+            507
+         ]
+      ],
+      "name" : "clear_txn_levels"
+   },
+   {
+      "first_line" : "subtest savepoint_scaling => sub {",
+      "lines" : [
+         [
+            509,
+            528
+         ]
+      ],
+      "name" : "savepoint_scaling"
+   },
+   {
+      "first_line" : "subtest savepoint_marks => sub {",
+      "lines" : [
+         [
+            530,
+            572
+         ]
+      ],
+      "name" : "savepoint_marks"
+   },
+   {
+      "first_line" : "subtest root_marks => sub {",
+      "lines" : [
+         [
+            574,
+            614
+         ]
+      ],
+      "name" : "root_marks"
+   },
+   {
+      "first_line" : "subtest canon_status => sub {",
+      "lines" : [
+         [
+            616,
+            683
+         ]
+      ],
+      "name" : "canon_status"
+   },
+   {
+      "first_line" : "subtest canon_status_without_debug => sub {",
+      "lines" : [
+         [
+            685,
+            733
+         ]
+      ],
+      "name" : "canon_status_without_debug"
+   },
+   {
+      "first_line" : "subtest update_entry_bad_key => sub {",
+      "lines" : [
+         [
+            735,
+            745
+         ]
+      ],
+      "name" : "update_entry_bad_key"
+   },
+   {
+      "first_line" : "subtest _update_entry => sub {",
+      "lines" : [
+         [
+            747,
+            791
+         ]
+      ],
+      "name" : "_update_entry"
+   }
+]

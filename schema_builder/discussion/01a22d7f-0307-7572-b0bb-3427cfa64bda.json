@@ -1,0 +1,11 @@
+{
+   "anchor" : {
+      "blob" : "a2c887f4fd4ae79a7c07b285a77fa8b4740ac7c7",
+      "block" : "THE ORM'S SCHEMA BLOCK",
+      "path" : "lib/DBIx/QuickORM/Manual/SchemaBuilding.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "I think We need a section on views between \"Defining tables\" and \"The ORM's SCHEMA BLOCK\". The examples for views from both sections should move to the new section.  Also I think we need a :view export tag from DSL for views, even if it just exports 'table()' under the name 'view()' and otherwise matches the :table tag.  But it needs to be more clear when working with views so the different export with the alternate name is probably more clear. These examples should reflect the new import.",
+   "kind" : "comment",
+   "time" : 1796059628
+}

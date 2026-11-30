@@ -1,0 +1,40 @@
+{
+   "anchors" : [
+      {
+         "blob" : "b93a1e7c7e7ae636843bd63f93b41f27c184c627",
+         "path" : "t/acceptance/Manual/SchemaBuilding.t"
+      },
+      {
+         "blob" : "178c3c6fda4ee01c1dc0bdfae50db61af6228042",
+         "path" : "t/acceptance/Manual/SchemaBuilding.t"
+      },
+      {
+         "blob" : "443b5ed0b7a61303d87dacfd1d5c7398a562edf1",
+         "path" : "t/acceptance/Manual/SchemaBuilding.t"
+      },
+      {
+         "blob" : "9574ac296cc55c8c815ead9a59e221256448bf5c",
+         "path" : "t/acceptance/Manual/SchemaBuilding.t"
+      },
+      {
+         "blob" : "22cfb3997bf63aed3ac2ef73965803262b83a04e",
+         "path" : "t/acceptance/Manual/SchemaBuilding.t"
+      },
+      {
+         "blob" : "5bc9672cff3accac834b09177886369c51098c85",
+         "path" : "t/acceptance/Manual/SchemaBuilding.t"
+      },
+      {
+         "blob" : "1c65ecda52afb18cf630924fafd86a932af21f4d",
+         "path" : "t/acceptance/Manual/SchemaBuilding.t"
+      },
+      {
+         "blob" : "ae613907c9d346dc3129f53e2673521bfea21b7c",
+         "path" : "t/acceptance/Manual/SchemaBuilding.t"
+      }
+   ],
+   "detail" : "If generated SQL ever changes (quoting, ordering, a new clause), this test fails until the manual's schema.sql block is updated, so the doc cannot drift. The example dropped a search_path setting because Examples.t requires an SQL-highlighted block to start with a statement keyword, and SET is not one.",
+   "kind" : "test-revealed",
+   "sentence" : "The complete example's SQL is checked byte for byte against the real command's output, and built on PostgreSQL where citext is available.",
+   "time" : 1796061080
+}

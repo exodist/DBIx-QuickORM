@@ -1,0 +1,13 @@
+{
+   "anchor" : {
+      "blob" : "a2c887f4fd4ae79a7c07b285a77fa8b4740ac7c7",
+      "block" : "THE ORM'S SCHEMA BLOCK",
+      "path" : "lib/DBIx/QuickORM/Manual/SchemaBuilding.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "We need an example of using a handle to build the query for a view.",
+   "edited" : 1796059464,
+   "kind" : "comment",
+   "status" : "resolved",
+   "time" : 1796059448
+}

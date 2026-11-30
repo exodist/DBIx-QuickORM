@@ -1,0 +1,6 @@
+{
+   "author" : "Claude (agent)",
+   "body" : "Done in a5cc4aa8. The DSL SYNOPSIS now ends with 'Schema building, if you want it': it says first that :schema is optional, only generates the SQL that creates tables (CREATE TABLE and the like) for a new database, and is never the ORM's source of truth. Then it shows an ORM class with a schema block (an enum), a :table :schema class, a :view :schema class built from a handle, and build_sql and deploy. The copies in t/acceptance/examples/DSL.t run them on PostgreSQL.",
+   "parent" : "01a22d7a-41ff-7a19-8c49-a0bc617af152",
+   "time" : 1796061080
+}

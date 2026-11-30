@@ -1,0 +1,151 @@
+[
+   {
+      "doc_lines" : [
+         [
+            9,
+            16
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            17,
+            47
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            48,
+            61
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            62,
+            151
+         ]
+      ],
+      "name" : "REQUIRED METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            160,
+            165
+         ],
+         [
+            170,
+            173
+         ],
+         [
+            177,
+            178
+         ],
+         [
+            185,
+            188
+         ],
+         [
+            198,
+            199
+         ],
+         [
+            207,
+            210
+         ]
+      ],
+      "name" : "PROVIDED METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            166,
+            169
+         ]
+      ],
+      "first_line" : "sub lookup_value { $_[0]->lookup($_[1], {$_[2] => $_[3]}) }",
+      "lines" : [
+         [
+            175,
+            175
+         ]
+      ],
+      "name" : "lookup_value"
+   },
+   {
+      "doc_lines" : [
+         [
+            179,
+            184
+         ]
+      ],
+      "first_line" : "sub differ {",
+      "lines" : [
+         [
+            190,
+            196
+         ]
+      ],
+      "name" : "differ"
+   },
+   {
+      "doc_lines" : [
+         [
+            200,
+            206
+         ]
+      ],
+      "first_line" : "sub canon_reason {",
+      "lines" : [
+         [
+            221,
+            229
+         ]
+      ],
+      "name" : "canon_reason"
+   },
+   {
+      "doc_lines" : [
+         [
+            235,
+            239
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            240,
+            247
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            248,
+            255
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            256,
+            265
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

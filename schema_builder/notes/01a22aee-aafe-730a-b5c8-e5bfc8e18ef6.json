@@ -1,0 +1,32 @@
+{
+   "anchors" : [
+      {
+         "blob" : "18a6067fb2340cda774a8e067753ec33e87f7379",
+         "path" : "lib/DBIx/QuickORM/ORM.pm"
+      },
+      {
+         "blob" : "1f904b1af9f889af1b347ccb4d4747e6b357b480",
+         "path" : "lib/DBIx/QuickORM/ORM.pm"
+      },
+      {
+         "blob" : "eec9bc9a69b22149248400f0ab71a60661fd8cca",
+         "path" : "lib/DBIx/QuickORM/ORM.pm"
+      },
+      {
+         "blob" : "20ab00ca5a37117a81d4400efd438b482a73efb3",
+         "path" : "lib/DBIx/QuickORM/ORM.pm"
+      },
+      {
+         "blob" : "1387e3b049210537d9043e61fe210415ca5b4865",
+         "path" : "lib/DBIx/QuickORM/ORM.pm"
+      },
+      {
+         "blob" : "2ea304737a0adc6099685763bcb844b2ab736f87",
+         "path" : "lib/DBIx/QuickORM/ORM.pm"
+      }
+   ],
+   "detail" : "The first version called wantarray inside the eval wrapper and always got list context. A unit test caught it.",
+   "kind" : "self-review",
+   "sentence" : "build_sql captures wantarray before its eval, since an eval block has its own context.",
+   "time" : 1796016614
+}

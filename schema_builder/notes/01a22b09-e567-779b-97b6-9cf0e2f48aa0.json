@@ -1,0 +1,29 @@
+{
+   "anchors" : [
+      {
+         "blob" : "2914482e4d71f3ca1194d80142e826ff7e5eb2ea",
+         "path" : "lib/DBIx/QuickORM/Process/BuildSchema.pm"
+      },
+      {
+         "blob" : "af15122e8ed232fa89ca509e9c584911db0a517e",
+         "path" : "lib/DBIx/QuickORM/Process/BuildSchema.pm"
+      },
+      {
+         "blob" : "7ab225d55b323d2898e4828f2a4c2f42ec14f175",
+         "path" : "lib/DBIx/QuickORM/Process/BuildSchema.pm"
+      },
+      {
+         "blob" : "0e3e69dfeefe30477dec588bd53c4b8f888df3fc",
+         "path" : "lib/DBIx/QuickORM/Process/BuildSchema.pm"
+      }
+   ],
+   "detail" : "The handle's code gets a bare DBIx::QuickORM over the map so far, not the ORM class, so table-class types and omits (which may name tables not yet in the partial map) do not apply. Bind deflation uses autotyped types only. Joins, query sources, and computed fields croak, since their output fields cannot be mapped without a database. The query is written once, the same for every database.",
+   "kind" : "assumption",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Owner ruled, walk item 7; implemented.",
+      "time" : 1796023549
+   },
+   "sentence" : "A view built from a handle reads one table or view, selects plain fields, and sees an offline DBIx::QuickORM without the table classes' settings.",
+   "time" : 1796018398
+}

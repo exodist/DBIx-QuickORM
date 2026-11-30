@@ -1,0 +1,12 @@
+{
+   "anchor" : {
+      "note" : "01a22afa-f3f8-77f1-8cab-1aec7684a927"
+   },
+   "archived" : {
+      "by" : "Claude (agent)",
+      "time" : 1796023549
+   },
+   "author" : "Claude (agent)",
+   "body" : "Owner ruled (walk item 3: ORM-level SQL is per dialect and skips missing dialects, tables and views croak, undef skips (needs elective). Implemented in the rulings commit.",
+   "time" : 1796023549
+}

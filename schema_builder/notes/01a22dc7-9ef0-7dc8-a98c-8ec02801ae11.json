@@ -1,0 +1,16 @@
+{
+   "anchors" : [
+      {
+         "blob" : "f43dadc8db2b9049e5097a1d3fc6a9e85b424a0f",
+         "path" : "lib/DBIx/QuickORM/Dialect.pm"
+      },
+      {
+         "blob" : "c33df48af4d598dbe99f610b5d7d6ff045cafd62",
+         "path" : "lib/DBIx/QuickORM/Dialect.pm"
+      }
+   ],
+   "detail" : "Owner-ruled design (RULINGS 2026-11-30, Indexes): field index => 1 or per-dialect entries, add_index dialect, using SQL as the whole tail after USING with no check, whole statements after the table and refused on temp tables. Verified on all 33 sets, including DESC index tails on old MySQL and MariaDB.",
+   "kind" : "note",
+   "sentence" : "Index resolution lives in the dialect's _dialect_indexes, inside create_table_sql, so temporary tables and schema building share it.",
+   "time" : 1796064386
+}

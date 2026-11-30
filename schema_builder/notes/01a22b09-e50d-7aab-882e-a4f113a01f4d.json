@@ -1,0 +1,17 @@
+{
+   "anchors" : [
+      {
+         "blob" : "f8683d685e6045dad1f249cdcb3b453a0bf0950a",
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "Needed so a view built from a handle can be written offline. ARCHITECTURE already described quote_literal. Differences from DBI quote: the MySQL family doubles backslashes as quote does, but control characters such as NUL are not escaped. A string with a NUL byte written into a view's SQL could differ on MySQL. Binary values still go through quote_binary.",
+   "kind" : "deviation",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Owner ruled, walk item 6; implemented.",
+      "time" : 1796023549
+   },
+   "sentence" : "inline_binds (temp_view and handle views) now quotes binds with the dialect's quote_literal instead of the handle's quote.",
+   "time" : 1796018398
+}

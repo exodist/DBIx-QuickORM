@@ -1,0 +1,270 @@
+[
+   {
+      "doc_lines" : [
+         [
+            18,
+            25
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            26,
+            37
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            38,
+            45
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            46,
+            77
+         ]
+      ],
+      "name" : "ATTRIBUTES"
+   },
+   {
+      "first_line" : "sub init {",
+      "lines" : [
+         [
+            79,
+            85
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            87,
+            90
+         ],
+         [
+            97,
+            100
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            91,
+            96
+         ]
+      ],
+      "first_line" : "sub statements {",
+      "lines" : [
+         [
+            102,
+            154
+         ]
+      ],
+      "name" : "statements"
+   },
+   {
+      "doc_lines" : [
+         [
+            252,
+            262
+         ]
+      ],
+      "first_line" : "sub _items {",
+      "lines" : [
+         [
+            156,
+            159
+         ]
+      ],
+      "name" : "_items"
+   },
+   {
+      "doc_lines" : [
+         [
+            254,
+            262
+         ]
+      ],
+      "first_line" : "sub _pick_items {",
+      "lines" : [
+         [
+            161,
+            191
+         ]
+      ],
+      "name" : "_pick_items"
+   },
+   {
+      "doc_lines" : [
+         [
+            276,
+            280
+         ]
+      ],
+      "first_line" : "sub _orm_statements {",
+      "lines" : [
+         [
+            193,
+            211
+         ]
+      ],
+      "name" : "_orm_statements"
+   },
+   {
+      "doc_lines" : [
+         [
+            264,
+            269
+         ]
+      ],
+      "first_line" : "sub _view_statements {",
+      "lines" : [
+         [
+            213,
+            218
+         ]
+      ],
+      "name" : "_view_statements"
+   },
+   {
+      "doc_lines" : [
+         [
+            266,
+            269
+         ]
+      ],
+      "first_line" : "sub _view_order {",
+      "lines" : [
+         [
+            220,
+            235
+         ]
+      ],
+      "name" : "_view_order"
+   },
+   {
+      "doc_lines" : [
+         [
+            256,
+            262
+         ]
+      ],
+      "first_line" : "sub _pick_entry {",
+      "lines" : [
+         [
+            237,
+            246
+         ]
+      ],
+      "name" : "_pick_entry"
+   },
+   {
+      "doc_lines" : [
+         [
+            248,
+            251
+         ],
+         [
+            263,
+            263
+         ],
+         [
+            270,
+            270
+         ],
+         [
+            275,
+            275
+         ],
+         [
+            281,
+            281
+         ],
+         [
+            287,
+            290
+         ]
+      ],
+      "name" : "PRIVATE METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            271,
+            274
+         ]
+      ],
+      "first_line" : "sub _foreign_keys {",
+      "lines" : [
+         [
+            292,
+            301
+         ]
+      ],
+      "name" : "_foreign_keys"
+   },
+   {
+      "doc_lines" : [
+         [
+            282,
+            286
+         ]
+      ],
+      "first_line" : "sub _resolve {",
+      "lines" : [
+         [
+            303,
+            331
+         ]
+      ],
+      "name" : "_resolve"
+   },
+   {
+      "doc_lines" : [
+         [
+            337,
+            341
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            342,
+            349
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            350,
+            357
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            358,
+            367
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

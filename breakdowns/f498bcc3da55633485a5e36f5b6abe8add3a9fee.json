@@ -1,0 +1,62 @@
+[
+   {
+      "first_line" : "subtest vivified => sub {",
+      "lines" : [
+         [
+            9,
+            15
+         ]
+      ],
+      "name" : "vivified"
+   },
+   {
+      "first_line" : "subtest mark_deleted => sub {",
+      "lines" : [
+         [
+            17,
+            52
+         ]
+      ],
+      "name" : "mark_deleted"
+   },
+   {
+      "first_line" : "subtest mark_inserted => sub {",
+      "lines" : [
+         [
+            54,
+            93
+         ]
+      ],
+      "name" : "mark_inserted"
+   },
+   {
+      "first_line" : "subtest carry_inserted => sub {",
+      "lines" : [
+         [
+            95,
+            118
+         ]
+      ],
+      "name" : "carry_inserted"
+   },
+   {
+      "first_line" : "subtest copy => sub {",
+      "lines" : [
+         [
+            120,
+            150
+         ]
+      ],
+      "name" : "copy"
+   },
+   {
+      "first_line" : "subtest clear_levels => sub {",
+      "lines" : [
+         [
+            152,
+            161
+         ]
+      ],
+      "name" : "clear_levels"
+   }
+]

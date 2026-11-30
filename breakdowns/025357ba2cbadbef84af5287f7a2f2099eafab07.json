@@ -1,0 +1,62 @@
+[
+   {
+      "first_line" : "subtest facts => sub {",
+      "lines" : [
+         [
+            15,
+            21
+         ]
+      ],
+      "name" : "facts"
+   },
+   {
+      "first_line" : "subtest create_table => sub {",
+      "lines" : [
+         [
+            23,
+            48
+         ]
+      ],
+      "name" : "create_table"
+   },
+   {
+      "first_line" : "subtest identity => sub {",
+      "lines" : [
+         [
+            50,
+            64
+         ]
+      ],
+      "name" : "identity"
+   },
+   {
+      "first_line" : "subtest generated => sub {",
+      "lines" : [
+         [
+            66,
+            70
+         ]
+      ],
+      "name" : "generated"
+   },
+   {
+      "first_line" : "subtest views_and_drops => sub {",
+      "lines" : [
+         [
+            72,
+            77
+         ]
+      ],
+      "name" : "views_and_drops"
+   },
+   {
+      "first_line" : "subtest quote_binary => sub {",
+      "lines" : [
+         [
+            79,
+            85
+         ]
+      ],
+      "name" : "quote_binary"
+   }
+]

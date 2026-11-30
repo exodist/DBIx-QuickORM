@@ -1,0 +1,221 @@
+[
+   {
+      "doc_lines" : [
+         [
+            15,
+            22
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            23,
+            67
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            68,
+            74
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            75,
+            85
+         ]
+      ],
+      "name" : "ATTRIBUTES"
+   },
+   {
+      "first_line" : "sub init {",
+      "lines" : [
+         [
+            87,
+            92
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            94,
+            97
+         ],
+         [
+            102,
+            102
+         ],
+         [
+            106,
+            109
+         ],
+         [
+            120,
+            121
+         ],
+         [
+            126,
+            126
+         ],
+         [
+            130,
+            133
+         ],
+         [
+            144,
+            145
+         ],
+         [
+            152,
+            152
+         ],
+         [
+            157,
+            160
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            103,
+            105
+         ]
+      ],
+      "first_line" : "sub decanon { my $n = $_[0]->{+NOTES}->{$_[1]} or return undef; $n->{decanon} }",
+      "lines" : [
+         [
+            111,
+            111
+         ]
+      ],
+      "name" : "decanon"
+   },
+   {
+      "doc_lines" : [
+         [
+            98,
+            101
+         ]
+      ],
+      "first_line" : "sub note_decanon {",
+      "lines" : [
+         [
+            113,
+            118
+         ]
+      ],
+      "name" : "note_decanon"
+   },
+   {
+      "doc_lines" : [
+         [
+            127,
+            129
+         ]
+      ],
+      "first_line" : "sub deleted_by { my $n = $_[0]->{+NOTES}->{$_[1]} or return undef; $n->{deleted_by} }",
+      "lines" : [
+         [
+            135,
+            135
+         ]
+      ],
+      "name" : "deleted_by"
+   },
+   {
+      "doc_lines" : [
+         [
+            122,
+            125
+         ]
+      ],
+      "first_line" : "sub note_deleted {",
+      "lines" : [
+         [
+            137,
+            142
+         ]
+      ],
+      "name" : "note_deleted"
+   },
+   {
+      "doc_lines" : [
+         [
+            153,
+            156
+         ]
+      ],
+      "first_line" : "sub last_clear {",
+      "lines" : [
+         [
+            162,
+            167
+         ]
+      ],
+      "name" : "last_clear"
+   },
+   {
+      "doc_lines" : [
+         [
+            146,
+            151
+         ]
+      ],
+      "first_line" : "sub note_clear {",
+      "lines" : [
+         [
+            169,
+            175
+         ]
+      ],
+      "name" : "note_clear"
+   },
+   {
+      "doc_lines" : [
+         [
+            181,
+            185
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            186,
+            193
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            194,
+            201
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            202,
+            211
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

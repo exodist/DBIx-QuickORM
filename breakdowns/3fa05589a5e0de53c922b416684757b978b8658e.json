@@ -1,0 +1,341 @@
+[
+   {
+      "doc_lines" : [
+         [
+            16,
+            23
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            24,
+            85
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            86,
+            90
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "first_line" : "sub init {",
+      "lines" : [
+         [
+            92,
+            98
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            100,
+            106
+         ],
+         [
+            130,
+            131
+         ],
+         [
+            138,
+            141
+         ],
+         [
+            159,
+            160
+         ],
+         [
+            164,
+            167
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "first_line" : "sub caches { 0 }",
+      "lines" : [
+         [
+            108,
+            108
+         ]
+      ],
+      "name" : "caches"
+   },
+   {
+      "first_line" : "sub lookup { undef }",
+      "lines" : [
+         [
+            110,
+            110
+         ]
+      ],
+      "name" : "lookup"
+   },
+   {
+      "first_line" : "sub gone         { }",
+      "lines" : [
+         [
+            112,
+            112
+         ]
+      ],
+      "name" : "gone"
+   },
+   {
+      "first_line" : "sub forget       { }",
+      "lines" : [
+         [
+            113,
+            113
+         ]
+      ],
+      "name" : "forget"
+   },
+   {
+      "first_line" : "sub clear        { }",
+      "lines" : [
+         [
+            114,
+            114
+         ]
+      ],
+      "name" : "clear"
+   },
+   {
+      "first_line" : "sub remove_table { }",
+      "lines" : [
+         [
+            115,
+            115
+         ]
+      ],
+      "name" : "remove_table"
+   },
+   {
+      "first_line" : "sub is_canon { $_[0]->canon_status($_[1], $_[2]) ? 0 : 1 }",
+      "lines" : [
+         [
+            117,
+            117
+         ]
+      ],
+      "name" : "is_canon"
+   },
+   {
+      "first_line" : "sub ingest       { $_[0]->_tag($_[2]) }",
+      "lines" : [
+         [
+            119,
+            119
+         ]
+      ],
+      "name" : "ingest"
+   },
+   {
+      "first_line" : "sub store        { $_[0]->_tag($_[2]) }",
+      "lines" : [
+         [
+            120,
+            120
+         ]
+      ],
+      "name" : "store"
+   },
+   {
+      "first_line" : "sub update_entry { $_[0]->_tag($_[4]) }",
+      "lines" : [
+         [
+            121,
+            121
+         ]
+      ],
+      "name" : "update_entry"
+   },
+   {
+      "first_line" : "sub ingest_many {",
+      "lines" : [
+         [
+            123,
+            128
+         ]
+      ],
+      "name" : "ingest_many"
+   },
+   {
+      "doc_lines" : [
+         [
+            132,
+            137
+         ]
+      ],
+      "first_line" : "sub canon_status {",
+      "lines" : [
+         [
+            143,
+            157
+         ]
+      ],
+      "name" : "canon_status"
+   },
+   {
+      "doc_lines" : [
+         [
+            161,
+            163
+         ]
+      ],
+      "first_line" : "sub canon_reason {",
+      "lines" : [
+         [
+            169,
+            174
+         ]
+      ],
+      "name" : "canon_reason"
+   },
+   {
+      "first_line" : "sub begin_root     { push @{$_[0]->{+LEVELS}} => {}; return }",
+      "lines" : [
+         [
+            178,
+            178
+         ]
+      ],
+      "name" : "begin_root"
+   },
+   {
+      "first_line" : "sub push_level     { push @{$_[0]->{+LEVELS}} => {}; return }",
+      "lines" : [
+         [
+            179,
+            179
+         ]
+      ],
+      "name" : "push_level"
+   },
+   {
+      "first_line" : "sub rollback_level { (pop @{$_[0]->{+LEVELS}})->{dead} = 1; return }",
+      "lines" : [
+         [
+            180,
+            180
+         ]
+      ],
+      "name" : "rollback_level"
+   },
+   {
+      "first_line" : "sub commit_level {",
+      "lines" : [
+         [
+            182,
+            189
+         ]
+      ],
+      "name" : "commit_level"
+   },
+   {
+      "first_line" : "sub clear_txn_levels {",
+      "lines" : [
+         [
+            191,
+            198
+         ]
+      ],
+      "name" : "clear_txn_levels"
+   },
+   {
+      "doc_lines" : [
+         [
+            202,
+            205
+         ],
+         [
+            209,
+            209
+         ],
+         [
+            214,
+            217
+         ]
+      ],
+      "name" : "PRIVATE METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            206,
+            208
+         ]
+      ],
+      "first_line" : "sub _tag {",
+      "lines" : [
+         [
+            219,
+            225
+         ]
+      ],
+      "name" : "_tag"
+   },
+   {
+      "doc_lines" : [
+         [
+            210,
+            213
+         ]
+      ],
+      "first_line" : "sub _resolve {",
+      "lines" : [
+         [
+            227,
+            232
+         ]
+      ],
+      "name" : "_resolve"
+   },
+   {
+      "doc_lines" : [
+         [
+            240,
+            244
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            245,
+            252
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            253,
+            260
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            261,
+            270
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

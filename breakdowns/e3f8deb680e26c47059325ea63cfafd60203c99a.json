@@ -1,0 +1,22 @@
+[
+   {
+      "first_line" : "subtest scoped => sub {",
+      "lines" : [
+         [
+            15,
+            47
+         ]
+      ],
+      "name" : "scoped"
+   },
+   {
+      "first_line" : "subtest unchecked => sub {",
+      "lines" : [
+         [
+            49,
+            74
+         ]
+      ],
+      "name" : "unchecked"
+   }
+]

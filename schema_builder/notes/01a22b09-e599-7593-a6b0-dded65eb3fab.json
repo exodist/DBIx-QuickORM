@@ -1,0 +1,16 @@
+{
+   "anchors" : [
+      {
+         "blob" : "e956a1c8e196d5c8683f57d1ab97d0444de33135",
+         "path" : "lib/DBIx/QuickORM/Connection/Offline.pm"
+      },
+      {
+         "blob" : "983dc09062ae12c516abd28ed3e2cfaf6bc5cf8f",
+         "path" : "lib/DBIx/QuickORM/Connection/Offline.pm"
+      }
+   ],
+   "detail" : "The stand-in dbh's AUTOLOAD croaks, and Carp skips only its own package. The message says what happened ('An offline ORM has no database, so it cannot prepare'). Naming the user's line would need overrides on each query path in Connection::Offline, which the auditor and plan avoided.",
+   "kind" : "note",
+   "sentence" : "A query on an offline ORM croaks from the stand-in handle, so the message points into Connection.pm, not the caller.",
+   "time" : 1796018398
+}

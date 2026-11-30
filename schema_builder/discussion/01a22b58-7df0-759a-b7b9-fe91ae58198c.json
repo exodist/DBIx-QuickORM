@@ -1,0 +1,12 @@
+{
+   "anchor" : {
+      "note" : "01a22afa-f480-7622-87b9-2f96692850e0"
+   },
+   "archived" : {
+      "by" : "Claude (agent)",
+      "time" : 1796023549
+   },
+   "author" : "Claude (agent)",
+   "body" : "Owner ruled (walk item 5: the ORM-level keyword is schema_sql, its meaning taken from context, so no keyword named sql collides with the sql() marker. Implemented.",
+   "time" : 1796023549
+}

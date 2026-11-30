@@ -1,0 +1,21 @@
+{
+   "anchors" : [
+      {
+         "blob" : "132521abbc1290a4737837e94dd6a5cd0fdf0796",
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob" : "f8683d685e6045dad1f249cdcb3b453a0bf0950a",
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "Spec: 'A build forces a rescan.' new(deploy => 1) rescans, but build_schema followed by a separate new() reused the pre-build scan (the acceptance test caught it). Scan cache keys put the namespace in the middle on PostgreSQL and MySQL, so a per-database delete would need a new dialect method. Building is a rare setup step, so _forget_scans clears all, even when a statement fails.",
+   "kind" : "deviation",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Owner kept the full cache clear (walk item 2).",
+      "time" : 1796021515
+   },
+   "sentence" : "A build empties the whole scan cache, not just that database's entries.",
+   "time" : 1796016614
+}

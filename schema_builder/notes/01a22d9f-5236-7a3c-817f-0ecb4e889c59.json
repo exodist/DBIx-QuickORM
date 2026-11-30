@@ -1,0 +1,16 @@
+{
+   "anchors" : [
+      {
+         "blob" : "7ab225d55b323d2898e4828f2a4c2f42ec14f175",
+         "path" : "lib/DBIx/QuickORM/Process/BuildSchema.pm"
+      },
+      {
+         "blob" : "0e3e69dfeefe30477dec588bd53c4b8f888df3fc",
+         "path" : "lib/DBIx/QuickORM/Process/BuildSchema.pm"
+      }
+   ],
+   "detail" : "Added for --pretty, which joins the groups with blank lines. List-context build_sql still gives a flat list, each CREATE TABLE laid out when pretty is on.",
+   "kind" : "note",
+   "sentence" : "statements() now flattens groups(): the statements before the tables, each table with its sequences and indexes, the keys added later, each view, and the SQL after.",
+   "time" : 1796061745
+}

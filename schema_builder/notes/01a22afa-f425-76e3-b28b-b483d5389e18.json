@@ -1,0 +1,21 @@
+{
+   "anchors" : [
+      {
+         "blob" : "91eba520179c64677e02105a0bd3493c5c7553cb",
+         "path" : "lib/DBIx/QuickORM/Dialect/PostgreSQL.pm"
+      },
+      {
+         "blob" : "7b4daa3ca8476b4c7169332e93589d51612db653",
+         "path" : "lib/DBIx/QuickORM/Dialect/PostgreSQL.pm"
+      }
+   ],
+   "detail" : "Extensions are database-wide and some come installed (plpgsql always; pgcrypto on many hosted servers), so a plain CREATE EXTENSION would fail the build on a fresh database. setting, extension, and enum stay plain (no per-database hash), per the spec and the complexity auditor: a portable ORM gives a PostgreSQL-only extension as sql {postgresql => ...}.",
+   "kind" : "assumption",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Owner kept IF NOT EXISTS (walk item 4).",
+      "time" : 1796021515
+   },
+   "sentence" : "PostgreSQL extensions use CREATE EXTENSION IF NOT EXISTS, bending 'assumes none of the schema exists'.",
+   "time" : 1796017419
+}

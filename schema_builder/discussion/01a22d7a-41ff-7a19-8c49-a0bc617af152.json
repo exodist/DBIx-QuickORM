@@ -1,0 +1,11 @@
+{
+   "anchor" : {
+      "blob" : "b396e36ecb01994f647dd1c02c45581cca3fdb34",
+      "block" : "SYNOPSIS",
+      "path" : "lib/DBIx/QuickORM/DSL.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "There are no examples of using :schema for tables or orms, code examples speak louder than words. But we need to be clear that it is optional to use :schema, and that it is only used to generate schema sql (create table, etc) that it is not a source of truth for the orm.",
+   "kind" : "comment",
+   "time" : 1796059316
+}

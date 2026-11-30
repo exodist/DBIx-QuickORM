@@ -1,0 +1,124 @@
+[
+   {
+      "doc_lines" : [
+         [
+            14,
+            21
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            22,
+            29
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            30,
+            45
+         ]
+      ],
+      "name" : "ATTRIBUTES"
+   },
+   {
+      "first_line" : "sub init {",
+      "lines" : [
+         [
+            47,
+            58
+         ]
+      ],
+      "name" : "DBIx::QuickORM::Connection::Offline->init"
+   },
+   {
+      "doc_lines" : [
+         [
+            60,
+            71
+         ]
+      ],
+      "name" : "PRIVATE METHODS"
+   },
+   {
+      "first_line" : "sub _gone_note {",
+      "lines" : [
+         [
+            73,
+            80
+         ]
+      ],
+      "name" : "DBIx::QuickORM::Connection::Offline->_gone_note"
+   },
+   {
+      "first_line" : "sub can     { undef }",
+      "lines" : [
+         [
+            86,
+            86
+         ]
+      ],
+      "name" : "DBIx::QuickORM::Connection::Offline::DBH->can"
+   },
+   {
+      "first_line" : "sub DESTROY { }",
+      "lines" : [
+         [
+            87,
+            87
+         ]
+      ],
+      "name" : "DBIx::QuickORM::Connection::Offline::DBH->DESTROY"
+   },
+   {
+      "first_line" : "sub AUTOLOAD {",
+      "lines" : [
+         [
+            91,
+            95
+         ]
+      ],
+      "name" : "DBIx::QuickORM::Connection::Offline::DBH->AUTOLOAD"
+   },
+   {
+      "doc_lines" : [
+         [
+            101,
+            105
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            106,
+            113
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            114,
+            121
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            122,
+            131
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

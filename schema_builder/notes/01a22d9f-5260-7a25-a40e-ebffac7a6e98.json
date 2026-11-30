@@ -1,0 +1,24 @@
+{
+   "anchors" : [
+      {
+         "blob" : "3f8980a84b9a98b95161b7699f653c2f4244517f",
+         "path" : "lib/DBIx/QuickORM/SchemaBuilder/Table.pm"
+      },
+      {
+         "blob" : "4dec21fe1c01b07bbc2bb385adf44a5efd9dda48",
+         "path" : "lib/DBIx/QuickORM/SchemaBuilder/Table.pm"
+      },
+      {
+         "blob" : "3bca676f7f060b7e63ee37bdbcace816123dd698",
+         "path" : "lib/DBIx/QuickORM/SchemaBuilder/Table.pm"
+      },
+      {
+         "blob" : "21028ff2e639f662cf4990be9a7e29e7ea2b3c35",
+         "path" : "lib/DBIx/QuickORM/SchemaBuilder/Table.pm"
+      }
+   ],
+   "detail" : "Owner rule: never a => b => c, always 'a', b => c. 172 lines, scripted, then checked by the full suite. Inside single-quoted load('...') test strings the name uses double quotes.",
+   "kind" : "note",
+   "sentence" : "Every chained fat comma (add_field(id => db_type => ...)) became a plain comma, across code, POD, and tests, including master's temp-table docs.",
+   "time" : 1796061745
+}

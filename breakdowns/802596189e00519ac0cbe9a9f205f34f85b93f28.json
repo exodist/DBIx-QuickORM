@@ -1,0 +1,184 @@
+[
+   {
+      "doc_lines" : [
+         [
+            16,
+            23
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            24,
+            31
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            32,
+            40
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "first_line" : "sub init {",
+      "lines" : [
+         [
+            42,
+            48
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            50,
+            55
+         ],
+         [
+            62,
+            62
+         ],
+         [
+            68,
+            68
+         ],
+         [
+            74,
+            74
+         ],
+         [
+            82,
+            82
+         ],
+         [
+            88,
+            91
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            56,
+            61
+         ]
+      ],
+      "first_line" : "sub setting {",
+      "lines" : [
+         [
+            93,
+            100
+         ]
+      ],
+      "name" : "setting"
+   },
+   {
+      "doc_lines" : [
+         [
+            63,
+            67
+         ]
+      ],
+      "first_line" : "sub extension {",
+      "lines" : [
+         [
+            102,
+            108
+         ]
+      ],
+      "name" : "extension"
+   },
+   {
+      "doc_lines" : [
+         [
+            69,
+            73
+         ]
+      ],
+      "first_line" : "sub enum {",
+      "lines" : [
+         [
+            110,
+            120
+         ]
+      ],
+      "name" : "enum"
+   },
+   {
+      "doc_lines" : [
+         [
+            75,
+            81
+         ]
+      ],
+      "first_line" : "sub schema_sql {",
+      "lines" : [
+         [
+            122,
+            128
+         ]
+      ],
+      "name" : "schema_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            83,
+            87
+         ]
+      ],
+      "first_line" : "sub spec {",
+      "lines" : [
+         [
+            130,
+            138
+         ]
+      ],
+      "name" : "spec"
+   },
+   {
+      "doc_lines" : [
+         [
+            144,
+            148
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            149,
+            156
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            157,
+            164
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            165,
+            174
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

@@ -1,0 +1,24 @@
+{
+   "anchors" : [
+      {
+         "blob" : "0811fe2da501ca3da2d38b0cafd500b0b1dce9b5",
+         "path" : "lib/DBIx/QuickORM/Command/GenerateSQL.pm"
+      },
+      {
+         "blob" : "b0dfe89c061a6a4eea990e54cd789b6f5f6d9715",
+         "path" : "lib/DBIx/QuickORM/Command/GenerateSQL.pm"
+      },
+      {
+         "blob" : "a9a38448b1914d514a885d93ec18d3baef027f19",
+         "path" : "lib/DBIx/QuickORM/Command/GenerateSQL.pm"
+      },
+      {
+         "blob" : "272443181773093e68c384d61039144b1c8e723d",
+         "path" : "lib/DBIx/QuickORM/Command/GenerateSQL.pm"
+      }
+   ],
+   "detail" : "Owner asked for qorm-generate-sql NAMESPACE with Getopt::Yath (ruled: the argument is the ORM class, --dialect required, nothing else). dist.ini gains [ExecDir] dir = scripts (the shared profile's shape for executables) and Getopt::Yath 2.000011 (the installed version). audit-dzil passes.",
+   "kind" : "deviation",
+   "sentence" : "qorm-generate-sql's work lives in Command::GenerateSQL, so it is unit tested in-process; the script only calls run().",
+   "time" : 1796061080
+}

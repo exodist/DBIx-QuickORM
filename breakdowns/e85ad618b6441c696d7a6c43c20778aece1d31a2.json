@@ -1,0 +1,250 @@
+[
+   {
+      "doc_lines" : [
+         [
+            16,
+            23
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            24,
+            35
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            36,
+            43
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            44,
+            69
+         ]
+      ],
+      "name" : "ATTRIBUTES"
+   },
+   {
+      "first_line" : "sub init {",
+      "lines" : [
+         [
+            71,
+            76
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            78,
+            81
+         ],
+         [
+            88,
+            91
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            82,
+            87
+         ]
+      ],
+      "first_line" : "sub statements {",
+      "lines" : [
+         [
+            93,
+            144
+         ]
+      ],
+      "name" : "statements"
+   },
+   {
+      "doc_lines" : [
+         [
+            222,
+            232
+         ]
+      ],
+      "first_line" : "sub _items {",
+      "lines" : [
+         [
+            146,
+            149
+         ]
+      ],
+      "name" : "_items"
+   },
+   {
+      "doc_lines" : [
+         [
+            224,
+            232
+         ]
+      ],
+      "first_line" : "sub _pick_items {",
+      "lines" : [
+         [
+            151,
+            181
+         ]
+      ],
+      "name" : "_pick_items"
+   },
+   {
+      "doc_lines" : [
+         [
+            234,
+            239
+         ]
+      ],
+      "first_line" : "sub _view_statements {",
+      "lines" : [
+         [
+            183,
+            188
+         ]
+      ],
+      "name" : "_view_statements"
+   },
+   {
+      "doc_lines" : [
+         [
+            236,
+            239
+         ]
+      ],
+      "first_line" : "sub _view_order {",
+      "lines" : [
+         [
+            190,
+            205
+         ]
+      ],
+      "name" : "_view_order"
+   },
+   {
+      "doc_lines" : [
+         [
+            226,
+            232
+         ]
+      ],
+      "first_line" : "sub _pick_entry {",
+      "lines" : [
+         [
+            207,
+            216
+         ]
+      ],
+      "name" : "_pick_entry"
+   },
+   {
+      "doc_lines" : [
+         [
+            218,
+            221
+         ],
+         [
+            233,
+            233
+         ],
+         [
+            240,
+            240
+         ],
+         [
+            245,
+            245
+         ],
+         [
+            250,
+            253
+         ]
+      ],
+      "name" : "PRIVATE METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            241,
+            244
+         ]
+      ],
+      "first_line" : "sub _foreign_keys {",
+      "lines" : [
+         [
+            255,
+            264
+         ]
+      ],
+      "name" : "_foreign_keys"
+   },
+   {
+      "doc_lines" : [
+         [
+            246,
+            249
+         ]
+      ],
+      "first_line" : "sub _resolve {",
+      "lines" : [
+         [
+            266,
+            288
+         ]
+      ],
+      "name" : "_resolve"
+   },
+   {
+      "doc_lines" : [
+         [
+            294,
+            298
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            299,
+            306
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            307,
+            314
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            315,
+            324
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

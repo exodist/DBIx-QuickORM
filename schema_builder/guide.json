@@ -1,0 +1,204 @@
+[
+   {
+      "target": {},
+      "commentary": "This branch lets you write a database's schema in code, then create it or just get its SQL. Once the tables exist, the database is still the source of truth. This round reworks the schema language after comparing it with the older designs, so columns read like the old DSL while scans and overrides stay separate."
+   },
+   {
+      "target": {
+         "path": "lib/DBIx/QuickORM/Manual/SchemaBuilding.pm",
+         "block": "DEFINING TABLES",
+         "mode": "asis"
+      },
+      "commentary": "Start here for the user's view. A column takes a small block of keywords, a hash of the same, or raw SQL for everything after its name. Notice the last paragraph: schema building says column, the ORM says field, and that split holds everywhere.",
+      "highlight": [
+         [
+            42,
+            77
+         ]
+      ]
+   },
+   {
+      "target": {
+         "path": "lib/DBIx/QuickORM/DSL.pm",
+         "block": "schema",
+         "mode": "asis"
+      },
+      "commentary": "A schema block still stays lazy. It only stores its code, and its keywords leave the package at once. The stored code keeps calling them, because Perl bound those calls when it compiled the block.",
+      "highlight": [
+         [
+            764,
+            775
+         ]
+      ]
+   },
+   {
+      "target": {
+         "path": "lib/DBIx/QuickORM/DSL.pm",
+         "block": "column",
+         "mode": "asis"
+      },
+      "commentary": "This is the heart of the new language. While a column block runs, the building context holds that column, and the column keywords fill it in. The result goes to the same builder method the hash form uses, so all three forms meet in one place.",
+      "highlight": [
+         [
+            820,
+            833
+         ]
+      ]
+   },
+   {
+      "target": {
+         "path": "lib/DBIx/QuickORM/DSL.pm",
+         "block": "type",
+         "mode": "asis"
+      },
+      "commentary": "Some keywords mean one thing in a column and another outside. Here type is the field's ORM type in a table block, and the same ORM type inside a column, while db_type is always the SQL type. Unique, check, and primary key switch the same way between column and table."
+   },
+   {
+      "target": {
+         "path": "lib/DBIx/QuickORM/SchemaBuilder/Table.pm",
+         "block": "add_column",
+         "mode": "asis"
+      },
+      "commentary": "The builder underneath takes a name, then one hash of options named like the keywords. Raw SQL now needs the column's name too, so keys and indexes can name it and the offline map can type it by its first word.",
+      "highlight": [
+         [
+            207,
+            247
+         ]
+      ]
+   },
+   {
+      "target": {
+         "path": "lib/DBIx/QuickORM/DSL.pm",
+         "block": "enum",
+         "mode": "asis"
+      },
+      "commentary": "Enums changed the most. Inside a column, enum uses a named one or makes a one-off from a list. Outside every block, it defines a named enum, so definitions never depend on which blocks have run.",
+      "highlight": [
+         [
+            882,
+            893
+         ]
+      ]
+   },
+   {
+      "target": {
+         "path": "lib/DBIx/QuickORM/DSL.pm",
+         "block": "_enum_namespace",
+         "mode": "asis"
+      },
+      "commentary": "Each ORM class has its own enums. This walks up the module's own name to find the nearest ORM class, loading each candidate first. A missing file is fine, but a file that fails to load raises its real error.",
+      "highlight": [
+         [
+            1285,
+            1300
+         ]
+      ]
+   },
+   {
+      "target": {
+         "path": "lib/DBIx/QuickORM/DSL.pm",
+         "block": "_place_pending",
+         "mode": "asis"
+      },
+      "commentary": "When no ORM class is found yet, perhaps because files load in a circle, the definition waits here. The next ORM build places it, and only croaks if it still has no home.",
+      "highlight": [
+         [
+            1313,
+            1323
+         ]
+      ]
+   },
+   {
+      "target": {
+         "path": "lib/DBIx/QuickORM/Process/BuildSchema.pm",
+         "block": "_resolve_spec",
+         "mode": "asis"
+      },
+      "commentary": "Here each column's enum is resolved for the dialect. A named one joins the list created before the tables, and two enums of one name with different values croak. A one-off gets its table's name and a number, and is created just before that table.",
+      "highlight": [
+         [
+            522,
+            561
+         ]
+      ]
+   },
+   {
+      "target": {
+         "path": "lib/DBIx/QuickORM/DSL.pm",
+         "block": "import",
+         "mode": "asis"
+      },
+      "commentary": "Any keyword can now be imported by name. Notice the temp tag at the top. It must come alone, and it first removes every DSL name, so blocks compiled earlier keep working while its keywords stay for later callbacks.",
+      "highlight": [
+         [
+            1088,
+            1133
+         ]
+      ]
+   },
+   {
+      "target": {
+         "path": "lib/DBIx/QuickORM.pm",
+         "block": "_temp_table",
+         "mode": "asis"
+      },
+      "commentary": "This is where temporary tables meet the new keywords. The callback runs with the builder in the building context, so column and friends act on it. If the callback returns a handle, the table is filled from it.",
+      "highlight": [
+         [
+            2431,
+            2463
+         ]
+      ]
+   },
+   {
+      "target": {
+         "path": "lib/DBIx/QuickORM/Dialect.pm",
+         "block": "enum_column",
+         "mode": "asis"
+      },
+      "commentary": "A temporary table takes an enum as plain text with a check. A real type would outlive the table, so none is created. MySQL keeps its inline enum either way.",
+      "highlight": [
+         [
+            743,
+            748
+         ]
+      ]
+   },
+   {
+      "target": {
+         "path": "lib/DBIx/QuickORM/Process/BuildSchema.pm",
+         "block": "groups",
+         "mode": "asis"
+      },
+      "commentary": "The ordering is unchanged. Each table comes after the tables its keys name, and tables that point at each other get those keys afterwards. SQLite and DuckDB cannot do that, so they croak.",
+      "highlight": [
+         [
+            128,
+            181
+         ]
+      ]
+   },
+   {
+      "target": {
+         "path": "lib/DBIx/QuickORM/Process/BuildSchema.pm",
+         "block": "_handle_view",
+         "mode": "asis"
+      },
+      "commentary": "A view can still come from a handle on an offline ORM of your own class. A column that is one table's field keeps its facts, and a computed one needs its type given under the new name, columns.",
+      "highlight": [
+         [
+            394,
+            437
+         ]
+      ]
+   },
+   {
+      "target": {
+         "path": "lib/DBIx/QuickORM/Manual/SchemaBuilding.pm",
+         "block": "A COMPLETE EXAMPLE",
+         "mode": "asis"
+      },
+      "commentary": "The manual still ends with a whole application and the exact SQL the command prints for it. Notice the enum is now defined beside the orm block, not inside it. A test runs the real command and compares byte for byte."
+   }
+]

@@ -1,0 +1,62 @@
+[
+   {
+      "first_line" : "subtest for_name => sub {",
+      "lines" : [
+         [
+            9,
+            23
+         ]
+      ],
+      "name" : "for_name"
+   },
+   {
+      "first_line" : "subtest quote_literal => sub {",
+      "lines" : [
+         [
+            25,
+            31
+         ]
+      ],
+      "name" : "quote_literal"
+   },
+   {
+      "first_line" : "subtest dialect_values => sub {",
+      "lines" : [
+         [
+            33,
+            60
+         ]
+      ],
+      "name" : "dialect_values"
+   },
+   {
+      "first_line" : "subtest create_table => sub {",
+      "lines" : [
+         [
+            62,
+            87
+         ]
+      ],
+      "name" : "create_table"
+   },
+   {
+      "first_line" : "subtest duckdb => sub {",
+      "lines" : [
+         [
+            89,
+            97
+         ]
+      ],
+      "name" : "duckdb"
+   },
+   {
+      "first_line" : "subtest add_foreign_key => sub {",
+      "lines" : [
+         [
+            99,
+            104
+         ]
+      ],
+      "name" : "add_foreign_key"
+   }
+]
