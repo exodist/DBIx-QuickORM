@@ -407,8 +407,8 @@ L<DBIx::QuickORM::Manual::Dialects> for the databases each one runs on.
     # a temporary table you describe yourself
     my $scores = $orm->temp_table(sub {
         my $t = shift;
-        $t->add_field(user_id => db_type => 'integer', primary_key => 1);
-        $t->add_field(score   => db_type => 'integer');
+        $t->add_column('user_id', {db_type => 'integer', primary_key => 1});
+        $t->add_column('score',   {db_type => 'integer'});
     });
     $scores->handle->insert({user_id => $alice->field('id'), score => 10});
 

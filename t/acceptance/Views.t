@@ -34,9 +34,20 @@ do_for_all_dbs {
         is($row, {id => 3, name => 'cy'}, "find works on it");
         ok($orm->is_canon(active_users => $row), "and its rows are canonical");
 
-        like(dies { DBIx::QuickORM->new(dbh => $dbh, pks => {users        => ['id']}) },   qr/'pks' names 'users', which is a table, not a view/,                         "pks on a table croaks");
-        like(dies { DBIx::QuickORM->new(dbh => $dbh, pks => {active_users => ['nope']}) }, qr/'pks' names the field 'nope' of the table 'active_users', which is not in/, "and on a field the view lacks");
-        like(dies { DBIx::QuickORM->new(dbh => $dbh, pks => {nope         => ['id']}) },   qr/'pks' names the table 'nope', which is not in the database map/,            "and on an unknown name");
+        like(dies { DBIx::QuickORM->new(dbh => $dbh, pks => {users        => ['id']}) },   qr/'pks' names the table 'users', which has a primary key \(id\), so 'pk' cannot declare one/, "pks on a table with a primary key croaks");
+        like(dies { DBIx::QuickORM->new(dbh => $dbh, pks => {active_users => ['nope']}) }, qr/'pks' names the field 'nope' of the table 'active_users', which is not in/,                 "and on a field the view lacks");
+        like(dies { DBIx::QuickORM->new(dbh => $dbh, pks => {nope         => ['id']}) },   qr/'pks' names the table 'nope', which is not in the database map/,                            "and on an unknown name");
+    };
+
+    subtest table_pk => sub {
+        $dbh->do("CREATE TABLE tags (tag VARCHAR(20) NOT NULL UNIQUE, note VARCHAR(20))");
+        my $orm = DBIx::QuickORM->new(dbh => $dbh, row_class => undef, rescan => 1, pks => {tags => ['tag']});
+        is($orm->db_map->pk('tags'), ['tag'], "pks gives a table with no primary key one");
+        $orm->insert(tags => {tag => 'a', note => 'x'});
+        $orm->update_row(tags => $orm->find(tags => 'a'), {note => 'y'});
+        is($orm->find(tags => 'a')->{note}, 'y', "and find and row writes use it");
+        $orm->delete_row(tags => $orm->find(tags => 'a'));
+        is($orm->handle('tags')->count, 0, "deletes too");
     };
 
     subtest materialized => sub {

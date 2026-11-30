@@ -15,61 +15,62 @@ my $dbh = DBI->connect('dbi:SQLite::memory:', '', '', {RaiseError => 1});
 subtest facts => sub {
     is({map { $_ => $D{$_}->temp_ddl_transactional } keys %D}, {PostgreSQL => 1, MySQL => 0, MariaDB => 0, SQLite => 1, DuckDB => 1}, "Only the MySQL family ignores transactions for temporary DDL");
     is({map { $_ => $D{$_}->supports_temp_views } keys %D},    {PostgreSQL => 1, MySQL => 0, MariaDB => 0, SQLite => 1, DuckDB => 1}, "and has no temporary views");
-    is([$D{MariaDB}->db_type_keys],                            ['mariadb', 'mysql'],                                                  "MariaDB reads its own db_type key, then MySQL's");
-    is([$D{MySQL}->db_type_keys],                              ['mysql'],                                                             "MySQL reads only its own");
-    is([$D{PostgreSQL}->db_type_keys],                         ['postgresql'],                                                        "Others read their lowercased name");
+    is([$D{MariaDB}->db_type_keys],                            ['mariadb', 'any_mysql', 'any'],                                       "MariaDB reads its own key, then any_mysql, then any");
+    is([$D{MySQL}->db_type_keys],                              ['mysql', 'any_mysql', 'any'],                                         "MySQL reads its own, never mariadb");
+    is([$D{PostgreSQL}->db_type_keys],                         ['postgresql', 'any'],                                                 "Others read their lowercased name, then any");
 };
 
 subtest create_table => sub {
     my $spec = {
-        fields => [
+        columns => [
             {name => 'id',   db_type => 'integer',     primary_key => 1},
             {name => 'code', db_type => 'varchar(20)', unique      => 1, default => "it's"},
             {name => 'n',    db_type => 'integer',     default     => \'7'},
             {name => 't',    db_type => 'integer',     default     => sql('? + 1', 2)},
-            {sql  => \'note text'},
+            {name => 'note', sql     => \'text'},
         ],
         pk      => ['id'],
-        indexes => [{fields => ['n']}, {fields => ['n', 'code'], unique => 1, name => 'nc'}],
+        indexes => [{columns => ['n']}, {columns => ['n', 'code'], unique => 1, name => 'nc'}],
     };
-    my $cols = q{"id" integer, "code" varchar(20) DEFAULT 'it''s' UNIQUE, "n" integer DEFAULT 7, "t" integer DEFAULT '2' + 1, note text, PRIMARY KEY ("id")};
+    my $cols = q{"id" integer, "code" varchar(20) DEFAULT 'it''s' UNIQUE, "n" integer DEFAULT 7, "t" integer DEFAULT '2' + 1, "note" text, PRIMARY KEY ("id")};
     is(
-        [$D{PostgreSQL}->create_table_sql($dbh, 'tmp', $spec, temp => 1)],
+        [$D{PostgreSQL}->create_table_sql('tmp', $spec, temp => 1)],
         [qq{CREATE TEMPORARY TABLE "tmp" ($cols)}, q{CREATE INDEX "tmp_idx_1" ON "tmp" ("n")}, q{CREATE UNIQUE INDEX "nc" ON "tmp" ("n", "code")}],
         "A table, then its indexes as their own statements"
     );
     (my $mysql = $cols) =~ tr/"/`/;
+    $mysql =~ s/'it''s'/'it\\'s'/;                 # MySQL escapes a quote with a backslash
     is(
-        [$D{MySQL}->create_table_sql($dbh, 'tmp', $spec, temp => 1)],
+        [$D{MySQL}->create_table_sql('tmp', $spec, temp => 1)],
         ["CREATE TEMPORARY TABLE `tmp` ($mysql, INDEX `tmp_idx_1` (`n`), UNIQUE INDEX `nc` (`n`, `code`))"],
         "MySQL declares the indexes inside the table, since CREATE INDEX would commit"
     );
-    like(dies { $D{SQLite}->create_table_sql($dbh, 'tmp', {fields => [{name => 'a', db_type => 'integer', default => sql('?')}]}, temp => 1) }, qr/fewer binds than placeholders/, "An sql() default must bind every placeholder");
+    like(dies { $D{SQLite}->create_table_sql('tmp', {columns => [{name => 'a', db_type => 'integer', default => sql('?')}]}, temp => 1) }, qr/fewer binds than placeholders/, "An sql() default must bind every placeholder");
 };
 
 subtest index_types => sub {
-    my $spec = {fields => [{name => 'n', db_type => 'integer'}], pk => undef, indexes => [{fields => ['n'], using => 'hash'}]};
-    is([$D{PostgreSQL}->create_table_sql($dbh, 't', $spec, temp => 1)]->[1], q{CREATE INDEX "t_idx_1" ON "t" USING hash ("n")},                               "PostgreSQL: USING after the table");
-    is([$D{MySQL}->create_table_sql($dbh, 't', $spec, temp => 1)],           [q{CREATE TEMPORARY TABLE `t` (`n` integer, INDEX `t_idx_1` USING HASH (`n`))}], "MySQL: USING after the index name, inside the table");
-    like(dies { $D{SQLite}->create_table_sql($dbh, 't', $spec, temp => 1) }, qr/The SQLite dialect has no index types/, "SQLite has none");
-    like(dies { $D{DuckDB}->create_table_sql($dbh, 't', $spec, temp => 1) }, qr/The DuckDB dialect has no index types/, "nor DuckDB");
+    my $spec = {columns => [{name => 'n', db_type => 'integer'}], pk => undef, indexes => [{columns => ['n'], using => 'hash'}]};
+    is([$D{PostgreSQL}->create_table_sql('t', $spec, temp => 1)]->[1], q{CREATE INDEX "t_idx_1" ON "t" USING hash ("n")},                               "PostgreSQL: USING after the table");
+    is([$D{MySQL}->create_table_sql('t', $spec, temp => 1)],           [q{CREATE TEMPORARY TABLE `t` (`n` integer, INDEX `t_idx_1` USING HASH (`n`))}], "MySQL: USING after the index name, inside the table");
+    like(dies { $D{SQLite}->create_table_sql('t', $spec, temp => 1) }, qr/The SQLite dialect has no index types/, "SQLite has none");
+    like(dies { $D{DuckDB}->create_table_sql('t', $spec, temp => 1) }, qr/The DuckDB dialect has no index types/, "nor DuckDB");
     is($D{SQLite}->insert_select_sql('t', 'SELECT 1', ['a', 'b']), 'INSERT INTO "t" ("a", "b") SELECT 1', "A fill names its columns when given");
 };
 
 subtest identity => sub {
-    my $spec = {fields => [{name => 'id', db_type => 'integer', primary_key => 1, identity => 1}], pk => ['id']};
-    is([$D{PostgreSQL}->create_table_sql($dbh, 't', $spec, temp => 1)], [q{CREATE TEMPORARY TABLE "t" ("id" integer GENERATED BY DEFAULT AS IDENTITY, PRIMARY KEY ("id"))}], "PostgreSQL: an identity");
-    is([$D{MySQL}->create_table_sql($dbh, 't', $spec, temp => 1)],      [q{CREATE TEMPORARY TABLE `t` (`id` integer AUTO_INCREMENT, PRIMARY KEY (`id`))}],                   "MySQL: auto-increment");
-    is([$D{SQLite}->create_table_sql($dbh, 't', $spec, temp => 1)],     [q{CREATE TEMPORARY TABLE "t" ("id" integer PRIMARY KEY)}],                                          "SQLite: the rowid alias, keyed on its column");
+    my $spec = {columns => [{name => 'id', db_type => 'integer', primary_key => 1, identity => 1}], pk => ['id']};
+    is([$D{PostgreSQL}->create_table_sql('t', $spec, temp => 1)], [q{CREATE TEMPORARY TABLE "t" ("id" integer GENERATED BY DEFAULT AS IDENTITY, PRIMARY KEY ("id"))}], "PostgreSQL: an identity");
+    is([$D{MySQL}->create_table_sql('t', $spec, temp => 1)],      [q{CREATE TEMPORARY TABLE `t` (`id` integer AUTO_INCREMENT, PRIMARY KEY (`id`))}],                   "MySQL: auto-increment");
+    is([$D{SQLite}->create_table_sql('t', $spec, temp => 1)],     [q{CREATE TEMPORARY TABLE "t" ("id" integer PRIMARY KEY)}],                                          "SQLite: the rowid alias, keyed on its column");
     is(
-        [$D{DuckDB}->create_table_sql($dbh, 't', $spec, temp => 1)],
+        [$D{DuckDB}->create_table_sql('t', $spec, temp => 1)],
         [q{CREATE TEMPORARY SEQUENCE "t_id_seq"}, q{CREATE TEMPORARY TABLE "t" ("id" integer DEFAULT nextval('t_id_seq'), PRIMARY KEY ("id"))}],
         "DuckDB: a temporary sequence"
     );
     is([$D{DuckDB}->drop_sql('t', 'table', $spec, temp => 1)], [q{DROP TABLE "t"}, q{DROP SEQUENCE "t_id_seq"}], "which is dropped after the table");
 
-    like(dies { $D{SQLite}->create_table_sql($dbh, 't', {fields => [{name => 'id', db_type => 'bigint', identity => 1}], pk => ['id']}, temp => 1) }, qr/must be its only primary key field, declared 'integer'/, "SQLite croaks for any other identity");
-    like(dies { DBIx::QuickORM::Dialect::PostgreSQL->new(server_version => 90600)->identity_sql('t', {}) },                                           qr/Identity columns need PostgreSQL 10/,                    "and PostgreSQL before 10");
+    like(dies { $D{SQLite}->create_table_sql('t', {columns => [{name => 'id', db_type => 'bigint', identity => 1}], pk => ['id']}, temp => 1) }, qr/must be its only primary key column, declared 'integer'/, "SQLite croaks for any other identity");
+    like(dies { DBIx::QuickORM::Dialect::PostgreSQL->new(server_version => 90600)->identity_sql('t', {}) },                                      qr/Identity columns need PostgreSQL 10/,                     "and PostgreSQL before 10");
 };
 
 subtest generated => sub {
@@ -79,10 +80,9 @@ subtest generated => sub {
 };
 
 subtest temp_only => sub {
-    like(dies { $D{SQLite}->create_table_sql($dbh, 't', {fields => [{name => 'a', db_type => 'integer'}]}) }, qr/create_table_sql\(\) builds temporary tables and views only \(pass temp => 1\)/, "Building ordinary tables is not supported yet");
-    like(dies { $D{SQLite}->create_table_as_sql('t', 'SELECT 1') },                                           qr/builds temporary tables and views only/,                                         "nor from a query");
-    like(dies { $D{SQLite}->create_view_sql('v', 'SELECT 1') },                                               qr/builds temporary tables and views only/,                                         "nor ordinary views");
-    like(dies { $D{MySQL}->drop_sql('t', 'table') },                                                          qr/builds temporary tables and views only/,                                         "and drops are for temporary ones");
+    like(dies { $D{SQLite}->create_table_sql('t', {columns => [{name => 'a', db_type => 'integer'}]}, temp => 1, foreign_keys => [{columns => ['a'], table => 'o', their_columns => ['id']}]) }, qr/A temporary table writes no foreign keys/, "Temporary tables write no foreign keys");
+    like(dies { $D{SQLite}->create_table_as_sql('t', 'SELECT 1') },                                                                                                                              qr/builds temporary tables and views only/,   "Ordinary tables are not built from a query");
+    like(dies { $D{MySQL}->drop_sql('t', 'table') },                                                                                                                                             qr/builds temporary tables and views only/,   "and drops are for temporary ones");
 };
 
 subtest views_and_drops => sub {

@@ -222,12 +222,7 @@ sub init {
     croak "The database handle must have AutoCommit on and no transaction open; the ORM manages transactions"
         unless $dbh->{AutoCommit};
 
-    $self->{+TIME_ZONE} //= 'UTC';
-    $self->{+DATETIME_PARSERS} = exists($self->{+DATETIME_PARSERS}) ? $self->_check_datetime_parsers($self->{+DATETIME_PARSERS}) : [];
-    $self->{+RETAIN_CACHE}  //= 0;
-    $self->{+DEBUG}         //= 0;
-    $self->{+ENFORCE_CANON} //= 1;
-    $self->{+ISOLATION} = $self->_isolation($self->{+ISOLATION}) if defined $self->{+ISOLATION};
+    $self->_init_settings;
 
     $dbh->{PrintError}          = 0;
     $dbh->{AutoInactiveDestroy} = 1;
@@ -1343,12 +1338,11 @@ sub drop_temp {
 
 =item $sql = $conn->inline_binds($source, $sql, \@binds)
 
-C<$sql> with each C<?> replaced by its bind as a literal, for a temporary
-view, which cannot hold placeholders. The binds are C<[$name, $value]> pairs,
-as a SQL builder gives them, deflated for the source's fields as a query's
-would be. A binary value (a C<binary()> marker or a field of C<binary>
-affinity) goes through the dialect's C<quote_binary>, others through the
-handle's C<quote>.
+C<$sql> with each C<?> replaced by its bind as a literal, for a view, which
+cannot hold placeholders. The binds are C<[$name, $value]> pairs, as a SQL
+builder gives them, deflated for the source's fields as a query's would be. A
+binary value (a C<binary()> marker or a field of C<binary> affinity) goes
+through the dialect's C<quote_binary>, others through its C<quote_literal>.
 
 Each C<?> in the SQL is taken for a placeholder, so literal SQL holding a
 question mark in a string cannot be inlined. Croaks when the counts differ.
@@ -1371,7 +1365,7 @@ sub inline_binds {
             confess "A " . $value->kind . "() marker cannot be written into a view" unless $value->kind eq 'binary';
             ($binary, $value) = (1, $value->value);
         }
-        push @literals => !defined($value) ? 'NULL' : $binary ? $dialect->quote_binary($dbh, $value) : $dbh->quote($value);
+        push @literals => !defined($value) ? 'NULL' : $binary ? $dialect->quote_binary($dbh, $value) : $dialect->quote_literal($value);
     }
 
     my $count = () = $sql =~ m/\?/g;
@@ -1454,6 +1448,17 @@ sub release_inherited {
 
 =over 4
 
+=item $conn->_init_settings
+
+Checks the settings and fills in their defaults (C<time_zone>,
+C<datetime_parsers>, C<retain_cache>, C<debug>, C<enforce_canon>,
+C<isolation>), for C<init>.
+
+=item DBIx::QuickORM::Connection->_forget_scans
+
+Empties the scan cache, for every database. Schema building calls it, so
+no later connection reuses a scan from before the build.
+
 =item $map = $conn->_scanned_map($dialect, $dbh, $namespace, $rescan)
 
 A new map of the database, from the scan cache (see L</"The scan cache">), or
@@ -1463,6 +1468,19 @@ this database, or it cannot be shared (C<scan_cache_key> is undef).
 =back
 
 =cut
+
+sub _init_settings {
+    my $self = shift;
+    $self->{+TIME_ZONE} //= 'UTC';
+    $self->{+DATETIME_PARSERS} = exists($self->{+DATETIME_PARSERS}) ? $self->_check_datetime_parsers($self->{+DATETIME_PARSERS}) : [];
+    $self->{+RETAIN_CACHE}  //= 0;
+    $self->{+DEBUG}         //= 0;
+    $self->{+ENFORCE_CANON} //= 1;
+    $self->{+ISOLATION} = $self->_isolation($self->{+ISOLATION}) if defined $self->{+ISOLATION};
+    return;
+}
+
+sub _forget_scans { %SCAN_CACHE = (); return }
 
 sub _scanned_map {
     my $self = shift;

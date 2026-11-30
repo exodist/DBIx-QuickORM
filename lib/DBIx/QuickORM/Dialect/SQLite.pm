@@ -65,6 +65,26 @@ declared on its column (see C<_inline_pk>). Croaks for any other field.
 
 A blob literal, C<X'...'>.
 
+=item $sql = $dialect->setting_sql($name, $value)
+
+C<PRAGMA $name = $value>: SQLite's settings are pragmas.
+
+=item $column = $dialect->rowid_alias(\%spec)
+
+The single C<integer> primary key, which is the row id, so SQLite fills it.
+
+=item @sql = $dialect->create_enum_sql($name, \@values)
+
+=item ($db_type, $check) = $dialect->enum_column($column, $enum, \@values, temp => $bool)
+
+No enum types: an enum column is C<text> with a C<CHECK> that the value is
+one of them, and nothing is created for the enum.
+
+=item $sql = $dialect->add_foreign_key_sql($table, \%fk)
+
+Croaks: SQLite cannot add a foreign key to a table already created, so
+tables that reference each other cannot be built.
+
 =back
 
 =cut
@@ -72,11 +92,30 @@ A blob literal, C<X'...'>.
 sub identity_sql {
     my $self = shift;
     my ($table, $field, $inline_pk) = @_;
-    croak "An identity column in a SQLite temporary table must be its only primary key field, declared 'integer'" unless $inline_pk;
+    croak "An identity column in a SQLite temporary table must be its only primary key column, declared 'integer'" unless $inline_pk;
     return undef;
 }
 
-sub quote_binary { "X'" . unpack('H*', $_[2]) . "'" }
+sub quote_binary    { "X'" . unpack('H*', $_[2]) . "'" }
+sub setting_sql     { "PRAGMA $_[1] = " . $_[0]->_setting_value($_[2]) }
+sub create_enum_sql { () }
+
+sub rowid_alias {
+    my $self   = shift;
+    my ($spec) = @_;
+    my $pk     = $spec->{pk};
+    return undef unless $pk && @$pk == 1;
+    my ($column) = grep { $_->{name} eq $pk->[0] } @{$spec->{columns}};
+    return $column && lc($column->{db_type} // '') eq 'integer' ? $pk->[0] : undef;
+}
+
+sub enum_column {
+    my $self = shift;
+    my ($column, $enum, $values) = @_;
+    return ('text', $self->_enum_check($column, $values));
+}
+
+sub add_foreign_key_sql { croak "SQLite cannot add a foreign key to an existing table, so tables that reference each other cannot be built" }
 
 =pod
 
@@ -337,9 +376,9 @@ sub _server_version {
 
 =over 4
 
-=item @fields = $dialect->_inline_pk(\%spec)
+=item @columns = $dialect->_inline_pk(\%spec)
 
-The primary key field, when it is the only one, an identity, and declared
+The primary key column, when it is the only one, an identity, and declared
 C<integer>: SQLite makes such a column the rowid alias only when the key is
 declared on it.
 
@@ -358,8 +397,8 @@ sub _inline_pk {
     my ($spec) = @_;
     my $pk     = $spec->{pk};
     return () unless $pk && @$pk == 1;
-    my ($field) = grep { ($_->{name} // '') eq $pk->[0] } @{$spec->{fields}};
-    return () unless $field && $field->{identity} && lc($field->{db_type}) eq 'integer';
+    my ($column) = grep { $_->{name} eq $pk->[0] } @{$spec->{columns}};
+    return () unless $column && $column->{identity} && lc($column->{db_type} // '') eq 'integer';
     return ($pk->[0]);
 }
 

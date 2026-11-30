@@ -26,8 +26,11 @@ them. None defines behavior here.
   table, that is a sign of drift: stop and flag it.
 - **The database is the only schema.** The ORM scans it. Users adjust what the
   scan found (types, omitted fields, row classes, virtual foreign keys). They
-  never declare tables or columns. Temporary tables are the one exception
-  (section 10.9, `RULINGS.md`, "Temp tables and views").
+  never declare tables or columns. Temporary tables are one exception
+  (section 10.9, `RULINGS.md`, "Temp tables and views"). Schema building is
+  the other, and only creates a new database: once it exists, the scan is
+  the truth and the definitions go unused (section 10.10, `RULINGS.md`,
+  "Schema building").
 - **The ORM operates on plain hashrefs.** Row objects are optional wrappers
   that hold a row hash and handle inflation. Everything the ORM does works the
   same with no row class at all.
@@ -110,8 +113,12 @@ Keep the set small. Add a module only when a real need appears.
 | `DBIx::QuickORM::LookupTable` | Lookup levels, canon checks, ingest rules, cache clearing (section 6). |
 | `DBIx::QuickORM::Txn` | A transaction or savepoint: commit, rollback. |
 | `DBIx::QuickORM::Map` | The database map: one object over plain data. |
-| `DBIx::QuickORM::SchemaBuilder::Table` | A table's description as plain data: fields, indexes, primary key, row class, `fill`. The base for every table builder. |
+| `DBIx::QuickORM::SchemaBuilder::Table` | A table's description as plain data: fields, indexes, primary key, constraints, foreign keys, row class, `fill`. The base for every table builder, and what a `schema` block builds. |
 | `DBIx::QuickORM::SchemaBuilder::Table::Temp` | The table builder `temp_table` hands out. `build` creates the table as temporary. |
+| `DBIx::QuickORM::SchemaBuilder::ORM` | What the `orm` block's `schema` block describes: settings, extensions, SQL before and after the tables. |
+| `DBIx::QuickORM::Connection::Offline` | The stand-in connection of an offline ORM: a dialect and a map, no database, a `dbh` that croaks. |
+| `DBIx::QuickORM::Command::GenerateSQL` | What `qorm-generate-sql` runs: loads an ORM class and prints its `build_sql`. |
+| `DBIx::QuickORM::Process::BuildSchema` | Turns table definitions into the SQL that creates them, in an order that works (section 10.10). |
 | `DBIx::QuickORM::Source::Table::Temp` | A temporary table or view the ORM created: a `Source::Table` that also drops it, reports whether it still exists, and refuses use once it is gone. |
 | `DBIx::QuickORM::Role` | Namespace package only: `$VERSION` and POD, no logic. |
 | `DBIx::QuickORM::Role::Source` | What a handle reads from. |
@@ -404,8 +411,10 @@ applies, in order:
    (with the key-type check), naming `generate => 'prefer_db'`.
 3. **`fks`**: virtual foreign keys added to `fk`. One identical to a scanned
    key is ignored, and one that conflicts croaks.
-   Then **`pks`**: a view's declared primary key (`pks => {view => [...]}`,
-   the DSL's `pk`). Naming a table or a missing field croaks. The lookup
+   Then **`pks`**: a declared primary key (`pks => {name => [...]}`, the
+   DSL's `pk`), for a view, or a table the database reports none for (the
+   ORM trusts it to be unique). Naming a table that has one, or a missing
+   field, croaks. The lookup
    table clears by table name, so a write to a view's base table does not
    clear rows read through the view: a known, documented stale-cache case
    (`RULINGS.md`).
@@ -1447,7 +1456,7 @@ $orm->handle('orders')
 ### 10.9 Temporary tables and views
 
 ```perl
-my $t = $orm->temp_table(sub { my $b = shift; $b->add_field(id => db_type => 'integer', primary_key => 1) }, name => $n);
+my $t = $orm->temp_table(sub { column 'id' => {db_type => 'integer', primary_key => 1} }, name => $n);   # :temp, or $_[0]->add_column(...)
 my $c = $orm->temp_table($handle_or_bound_select, pk => ['id']);   # CREATE ... AS SELECT
 my $v = $orm->temp_view($handle_or_sql, pk => ['id']);
 my $k = $handle->temp_table(pk => ['id']);   # kept on the handle; also temp_view
@@ -1456,7 +1465,10 @@ my @names = $orm->temp_tables;  $orm->temp($name)->drop;
 
 - The source is positional, `name` and `pk` named options (`RULINGS.md`,
   "Required arguments are positional, optional ones are named").
-  `temp_table` takes a block (a `SchemaBuilder::Table::Temp`, built when it returns),
+  `temp_table` takes a block (a `SchemaBuilder::Table::Temp`, built when it
+  returns, run through `DSL->_temp_building` so the `:temp` keywords find the
+  builder in `$BUILDING`, and a returned handle or bound `SELECT` is its
+  `fill`),
   nothing (the builder is returned), `\$create_sql` (a whole `CREATE`,
   `name` then required), or a handle or `\[$select_sql, @binds]`
   (`CREATE TEMPORARY TABLE ... AS` the query, with real binds, `pk`
@@ -1464,8 +1476,7 @@ my @names = $orm->temp_tables;  $orm->temp($name)->drop;
   (a handle or bound `SELECT`) adds an `INSERT ... SELECT` after the
   `CREATE`: from a handle into its selected fields by name (a join, or a
   query handle without fields, croaks), from bound SQL by position.
-  `add_index` takes `name`, `unique`, and `using` (an index type, PostgreSQL
-  and MySQL only). `temp_view` takes `\$sql`,
+  `temp_view` takes `\$sql`,
   `\[$sql, @binds]`, or any handle. The default name is
   `qorm_tmp_<counter>_<hex>`, the counter never repeating in the process. A
   name already in the map croaks, and nothing beyond the map is checked.
@@ -1485,15 +1496,19 @@ my @names = $orm->temp_tables;  $orm->temp($name)->drop;
   sequences). The created object is read back with the dialect's
   `scan_temp` (the scan queries narrowed to one temporary name, MySQL's
   `SHOW COLUMNS` / `SHOW INDEX`), then adjusted with only what concerns it:
-  autotyping, the builder's `orm_type`, `row_class`, and `references`, a
+  autotyping, the builder's column `type`, `row_class`, and `references` and
+  `foreign_keys` (map-only links, so actions croak in the builder), a
   view's `pk`, then key types and passthrough. ORM-wide `types`, `omit`,
   `row_namespace` and the like do not apply.
-- A field's column type: a `db_type` string, else a hash keyed by database
-  (the dialect's `db_type_keys`: MariaDB tries `mariadb` then `mysql`, MySQL
-  only `mysql`), else the type's `db_type_for($dialect)`, else croak.
+- A column's type: a `db_type` string, else a hash keyed by dialect
+  (the dialect's `db_type_keys`: its own name, then `any_mysql` for the MySQL
+  family, then `any`. `mysql` is MySQL's alone), else the type's
+  `db_type_for($dialect)`, else croak. An enum column is `text` with a check
+  (the dialect's `enum_column` with `temp => 1`), except the MySQL family's
+  inline `ENUM`: a named type would outlive the table.
 - `references` are links in the map only. No SQL foreign key is written.
 - A view holds no placeholders, so `temp_view` writes each bind in as a
-  literal: `$dbh->quote`, or the dialect's `quote_binary` for binary values
+  literal: the dialect's `quote_literal`, or its `quote_binary` for binary values
   (the MySQL family, without temporary views, croaks there).
 - The Connection records each one's kind, its drop statements, the level
   that created it, and the level that dropped it while that level is open.
@@ -1522,18 +1537,136 @@ my @names = $orm->temp_tables;  $orm->temp($name)->drop;
 - No drop in `DESTROY`. The Connection's record keeps the object reachable
   through `temp_tables` and `temp`, until a drop, a rollback, or the
   Connection ending (a forked child's new Connection has none).
-- The builders live under `SchemaBuilder::`, the dialect methods have
+- The builders live under `SchemaBuilder::`, and the dialect methods have
   general names (`create_table_sql`, `create_table_as_sql`,
-  `create_view_sql`, `drop_sql`, `insert_select_sql`) and take
-  `temp => 1`, croaking without it, so schema building (creating ordinary
-  tables from code, the future DSL `:schema` tag) adds to them without
-  renaming anything.
+  `create_view_sql`, `drop_sql`, `insert_select_sql`). `create_table_sql`
+  writes ordinary tables too (section 10.10). The others take `temp => 1`,
+  croaking without it.
 - `aside` and `forked` croak on a handle reading a temporary table or view:
   their second connection cannot see it. A query source's SQL is not looked
   into.
 - MySQL and MariaDB have no temporary views: `temp_view` croaks. Dropping a
   temporary table a temporary view reads passes the database's behavior
   through (PostgreSQL refuses, SQLite and DuckDB leave a broken view).
+
+### 10.10 Schema building
+
+Writing a database's tables in code, and creating them or getting their SQL.
+`RULINGS.md` ("Schema building" and the 2026-11-30 entries after it) and
+`AI_DOCS/2026-11-29-schema-building.md` hold the rulings. Where they
+differ, `RULINGS.md` wins.
+
+- A table class imports the DSL's `:schema` tag and gives a `schema` block
+  (`column` with column keywords in a block or as a hashref, table-level
+  constraint keywords taking a target then options, the builder also as the
+  block's argument) or `schema_sql` calls (`dialect => $sql` pairs with
+  `depends`, each call's `depends` for its own dialects). A `schema` block's code is stashed when it is declared,
+  and its keywords removed then: the block's calls stay bound to them. It runs
+  only when `DSL->table_schema` needs it, with `$BUILDING` set to a `schema`
+  block, once, and its spec is kept. Startup never runs it.
+- The ORM class's `build_sql(dialect => $name, version => $v, tables => [...])`
+  writes the SQL with no database, through `Dialect->for_name` (no version:
+  the newest server). `build_schema(%connection)` runs it on a handle.
+  `new(deploy => 1)` hands `DBIx::QuickORM`'s `init` a private code ref that
+  runs it on the connector's first handle, then connects on that handle with
+  a rescan. Each assumes nothing exists, croaks on the first failure, and
+  uses no transaction. Running the statements empties the scan cache.
+- `Process::BuildSchema` (the first Process module) orders the tables: a
+  table after the tables its foreign keys name, raw SQL after its `depends`.
+  When none is ready, one stuck builder table takes its keys to the stuck
+  tables later, as `ALTER TABLE ... ADD` statements after every table.
+  SQLite and DuckDB cannot add a key later, and a cycle of raw SQL tables
+  alone cannot, so both croak.
+- Schema building's word is column, the ORM's field. The builder
+  (`add_column`, alias `add_field`, then `add_index`, `add_unique`,
+  `add_check`, `add_foreign_key`, `primary_key`, each target then one options
+  hashref) keeps a spec of `columns`, `indexes`, `uniques`, `checks`,
+  `foreign_keys` (`columns`, `table`, `their_columns`), and `pk`. Column
+  options are the DSL's column keywords: `db_type` the SQL type, `type` the
+  ORM type. A column given as SQL keeps its name, the SQL being the rest of
+  its definition, so the offline map has it (typed by its first word).
+- In the DSL, `column` sets `$BUILDING->{column}` while its block runs, the
+  column keywords fill it, and `primary_key`, `unique`, `check` (and `type`,
+  `row_class`, `enum`) dispatch on the context they run in.
+- On an ordinary table `references` (with `on_delete` / `on_update`) and
+  `add_foreign_key` write real `FOREIGN KEY`s. DuckDB croaks for foreign key
+  actions.
+- Per-dialect SQL (`schema_sql`, `view_sql`, and the orm block's
+  `schema_sql`) is `dialect => $sql` pairs, keyed by `Dialect->dialect_keys`
+  and parsed by `Dialect->dialect_pairs`. `Process::BuildSchema` picks each
+  table's or view's entry across its calls (`_pick_entry`: the exact
+  dialect, then `any_mysql`, then `any`). A missing entry croaks for a table
+  or view, and an undef one leaves it out, which needs the class to be
+  elective (checked when the schema is built, in `ORM->_schema_process`).
+- `table { elective }` (and `new`'s `elective => \@tables`, unioned across
+  table classes, `override`, and `new`) lets a table be absent: `init`'s
+  `_drop_absent_elective` drops the per-table arguments naming it, the ORM
+  class skips its claim, and a handle on it gets a note from `_absent_note`.
+- A view class (`:view`, a `view` block: the `table` block's keywords, and
+  `kind => 'view'` in its spec) gives `view_sql` in its `schema` block
+  (`SchemaBuilder::View`: entries per call, each with `depends` and
+  `columns`), which describes no table. `view_sql` needs a view class, and a
+  view class's schema is `view_sql` only. `ORM->new` croaks when a `view`
+  class names a table or a `table` class a view. Views are created after
+  every table, each after the views it reads. What a scan cannot tell about
+  a view (its `pk` and the like) stays in its `view` block.
+- Indexes: a column's `indexed` (1, or per-dialect entries) and `add_index`'s
+  `dialect` resolve in the dialect's `_dialect_indexes`, inside
+  `create_table_sql`, so temporary tables and schema building share it. An
+  entry is options merged over the base, undef (skip), or a reference to a
+  whole statement (written after the table, even on MySQL, whose generated
+  indexes go inside the table, and refused on temporary tables). `using` may
+  be a reference to everything after `USING`, unchecked. A failed schema
+  build names its statement (`ORM->_run_statements`), so the database
+  validates SQL, not the ORM.
+- `qorm-generate-sql` (`scripts/`, with Getopt::Yath, its work in
+  `Command::GenerateSQL`) prints an ORM class's `build_sql` for a dialect.
+  `pretty` lays tables out a line per column (`create_table_sql`), and in the
+  string separates `Process::BuildSchema->groups` with blank lines.
+- A `schema` block inside the `orm` block (its keywords `setting`,
+  `extension`, and `schema_sql` are in the `:orm` tag. `schema_sql`
+  is the table classes' sub, which runs as ORM-level SQL inside this block,
+  so no keyword named `sql` collides with the `sql()` marker) is stashed the
+  same way and run by `DSL->orm_schema` into a `SchemaBuilder::ORM` spec. Its
+  parts go around the tables: settings, extensions, the named enums the
+  tables use, SQL, the tables and views, then the SQL given `after`. Only
+  `schema_sql` is per dialect, and a dialect without an entry skips it.
+- Enums: the DSL keeps a registry, namespace (an ORM class) to name to
+  values, filled by `enum NAME => [...]` outside any block. The namespace is
+  given, or the nearest package in the caller's name that imported `:orm` or
+  isa `DBIx::QuickORM::ORM`, each `require`d first when not in `%INC`. One
+  not found waits in a pending list, placed when an ORM next resolves an
+  enum, croaking then if still unplaced. No sharing between ORMs and no
+  inheritance. `Process::BuildSchema` (given the ORM class as `namespace`)
+  resolves a column's `enum` through `DSL->enum_values`: a named one is
+  created with the statements before the tables, a one-off is named
+  `<table>_enum_N` and created just before its table. The dialect's
+  `enum_column` gives the column type (the named type, an inline `ENUM`, or
+  `text` plus a table check on SQLite). `ORM->enum_sql` gives the named
+  ones alone.
+- Offline (`ORM->offline(dialect =>, version =>)`, and `db_map_from_schema`,
+  its map): `Process::BuildSchema->map_tables` derives each builder table's
+  record (the dialect's `field_facts`, `db_fills` for a default, identity,
+  generated column, or the dialect's `rowid_alias`, `db_refuses_value` for a
+  generated column, `pk`, sorted `unique` without the key, `fk`). The ORM is
+  built with the private `_offline` argument: `init` connects through
+  `Connection::Offline` (dialect and map, no scan, no session, settings from
+  the shared `_init_settings`), whose `dbh` is a stand-in croaking for any
+  method with a stack trace, then runs the usual map setup. Tables and views
+  given as SQL are left out, as are tables whose class has no schema: the
+  ORM class treats them as elective, and a handle on one gets the offline
+  connection's `_gone_note`.
+- `view_sql` also takes code returning a handle: it gets an offline ORM of
+  the ORM's class (the `types` input) over the map so far, the handle gives
+  the `SELECT` (one table, a join, or computed fields, not a query source),
+  its binds written in by `inline_binds`, and the view's record joins the
+  map, so later views can read it. A column that is one source field keeps
+  that field's facts, a column in the entry's `columns` gets its type's, and
+  any other croaks.
+- Every literal written into SQL, online and offline, goes through the
+  dialect's `quote_literal`: DDL defaults, `sql()` binds, settings, enum
+  values, and view binds (`inline_binds`). The MySQL family's mirrors
+  `mysql_real_escape_string` in Perl (`RULINGS.md`, 2026-11-30).
 
 ---
 
@@ -1733,14 +1866,18 @@ my $orm = My::ORM->new(dbh => $dbh);
 ```
 
 - The DSL exports through `Importer`. `use DBIx::QuickORM::DSL @tags` takes
-  the tags `:orm`, `:table`, and `:row`, each holding its block and that
-  block's keywords. The tags decide which blocks the package may run, and the
+  the tags `:orm`, `:table`, `:view`, `:row`, and `:schema` (section 10.10), each holding its block and that
+  block's keywords, and `:temp` (section 10.9), which holds no block. Any
+  keyword may also be imported by name. The tags decide which blocks the package may run, and the
   blocks that run decide its role: a table spec, a row class, or both. A
   package registers nothing at import: a combined package becomes its table's
   row class only once its `row` block has run, so one importing `:row` with no
   `row` block leaves the table the default row class. Table and row may also
-  live in separate packages. A block by plain name, part of a tag, or `:orm`
-  with `:table` or `:row` croaks.
+  live in separate packages. `:orm` with `:table` or `:row` croaks.
+- `:temp` goes in a `use` of its own, croaking with anything else. It first
+  removes every DSL name in the package, so blocks imported and compiled
+  before it keep working, and its keywords stay until `no
+  DBIx::QuickORM::DSL`, since temp_table callbacks call them at any time.
 - Importer's renaming works (`':table', type => {-as => 'col_type'}`). A
   keyword renamed explicitly is installed only under its new name.
 - Keywords work only inside their block. Anywhere else they croak.

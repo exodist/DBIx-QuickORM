@@ -105,6 +105,29 @@ transaction nor restores one dropped in it.
 
 C<AUTO_INCREMENT>. The column must be a key.
 
+=item @sql = $dialect->create_enum_sql($name, \@values)
+
+=item ($db_type, $check) = $dialect->enum_column($column, $enum, \@values, temp => $bool)
+
+No enum types: an enum column is C<ENUM('a', 'b')>, temporary or not, and
+nothing is created for the enum.
+
+=item @keys = $dialect->db_type_keys
+
+C<mysql>, then C<any_mysql>, then C<any>.
+
+=item $sql = $dialect->quote_literal($value)
+
+A string literal escaped as C<mysql_real_escape_string> escapes it, which is
+what the handle's C<quote> calls: C<\0>, C<\n>, C<\r>, C<\\>, C<\'>,
+C<\">, and C<\Z>, so the result matches C<quote> under the default SQL
+mode. The C function needs a connection, so this mirrors it for the
+C<utf8mb4> session the ORM sets, where no character's bytes hold a
+backslash.
+
+It is wrong under the server mode C<NO_BACKSLASH_ESCAPES>, which treats a
+backslash as an ordinary character.
+
 =item $sql = $dialect->index_using_sql($type)
 
 C<USING> and the type in upper case (C<BTREE>, C<HASH>), placed after the
@@ -126,12 +149,18 @@ sub datetime_format           { ('DateTime::Format::MySQL', 'DateTime::Format::M
 sub supports_async            { 1 }
 sub supports_temp_views       { 0 }
 sub temp_ddl_transactional    { 0 }
+sub db_type_keys              { ('mysql', 'any_mysql', 'any') }
 sub identity_sql              { 'AUTO_INCREMENT' }
-sub index_using_sql           { "USING \U$_[1]" }
-sub async_prepare_attrs       { {mariadb_async => 1} }
-sub async_ready               { $_[2]->mariadb_async_ready }
-sub async_result              { $_[2]->mariadb_async_result }
-sub cancel_async              { $_[2]->mariadb_async_result }
+sub index_using_sql           { ref($_[1]) ? "USING ${$_[1]}" : "USING \U$_[1]" }
+sub create_enum_sql           { () }
+sub enum_column               { ('ENUM(' . join(', ' => map { $_[0]->quote_literal($_) } @{$_[3]}) . ')', undef) }
+my %ESCAPE = ("\0" => '\\0', "\n" => '\\n', "\r" => '\\r', "\\" => '\\\\', "'" => "\\'", '"' => '\\"', "\x1a" => '\\Z');
+
+sub quote_literal       { defined($_[1]) ? "'" . ($_[1] =~ s/([\0\n\r\\'"\x1a])/$ESCAPE{$1}/gr) . "'" : 'NULL' }
+sub async_prepare_attrs { {mariadb_async => 1} }
+sub async_ready         { $_[2]->mariadb_async_ready }
+sub async_result        { $_[2]->mariadb_async_result }
+sub cancel_async        { $_[2]->mariadb_async_result }
 
 =pod
 
@@ -486,7 +515,7 @@ sub field_facts {
 
 =over 4
 
-=item [@definitions] = $dialect->_temp_index_sql($table, \@indexes)
+=item [@definitions] = $dialect->_index_sql($table, \@indexes)
 
 The indexes as definitions inside the C<CREATE TEMPORARY TABLE>: a separate
 C<CREATE INDEX> would commit the open transaction.
@@ -495,17 +524,22 @@ C<CREATE INDEX> would commit the open transaction.
 
 =cut
 
-sub _temp_index_sql {
+sub _index_sql {
     my $self = shift;
     my ($table, $indexes) = @_;
     my $i = 0;
-    return [
-        map {
-            my $name  = $_->{name} // "${table}_idx_" . ++$i;
-            my $using = defined($_->{using}) ? ' ' . $self->index_using_sql($_->{using}) : '';
-            ($_->{unique} ? 'UNIQUE ' : '') . "INDEX " . $self->quote_identifier($name) . "$using (" . join(', ' => map { $self->quote_identifier($_) } @{$_->{fields}}) . ")";
-        } @$indexes
-    ];
+    my (@inline, @after);
+    for my $index (@$indexes) {
+        if (defined $index->{sql}) {
+            push @after => $index->{sql};
+            next;
+        }
+        my $name  = $index->{name} // "${table}_idx_" . ++$i;
+        my $using = defined($index->{using}) ? ' ' . $self->index_using_sql($index->{using}) : '';
+        my $cols  = ref($index->{using})     ? ''                                            : " (" . join(', ' => map { $self->quote_identifier($_) } @{$index->{columns}}) . ")";
+        push @inline => ($index->{unique} ? 'UNIQUE ' : '') . "INDEX " . $self->quote_identifier($name) . "$using$cols";
+    }
+    return (\@inline, @after);
 }
 
 # Runs before DBI's END block (DBI is loaded first), which would close the parent's session.

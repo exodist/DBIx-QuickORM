@@ -62,7 +62,7 @@ do_for_all_dbs {
     };
 
     subtest over_temp_table => sub {
-        my $t = $orm->temp_table(sub { $_[0]->add_field(id => db_type => 'integer', primary_key => 1) });
+        my $t = $orm->temp_table(sub { $_[0]->add_column('id', {db_type => 'integer', primary_key => 1}) });
         $t->handle->insert({id => 7});
         my $v = $orm->temp_view($orm->handle($t->name));
         is([map { $_->{id} } $v->handle->all], [7], "A view can read a temporary table");

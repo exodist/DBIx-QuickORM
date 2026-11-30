@@ -10,6 +10,60 @@ use DBIx::QuickORM::Test;
 
 my $FILE = __FILE__;
 
+# The :temp keywords, in a package of their own: Test2::V0 already gives main a 'check'.
+{
+
+    package My::Test::TempDSL;
+    use DBIx::QuickORM::DSL ':temp';
+
+    sub from_handle {
+        my ($orm) = @_;
+        return $orm->temp_table(sub {
+            column 'id'   => sub { db_type 'integer'; primary_key };
+            column 'name' => {db_type => 'varchar(20)', not_null => 1};
+            add_index 'name';
+            $orm->handle('users')->fields(['id', 'name'])->where({id => 1});
+        });
+    }
+
+    sub from_sql {
+        my ($orm) = @_;
+        return $orm->temp_table(sub {
+            column 'n' => sub { db_type 'integer' };
+            \["SELECT id FROM users WHERE id = ?", 1];
+        });
+    }
+
+    sub fill_and_return {
+        my ($orm, $same) = @_;
+        return $orm->temp_table(sub {
+            column 'id' => {db_type => 'integer', primary_key => 1};
+            my $h = $orm->handle('users')->fields(['id'])->where({id => 1});
+            fill $h;
+            $same ? $h : $orm->handle('users')->fields(['id']);
+        });
+    }
+
+    sub ignored_return {
+        my ($orm) = @_;
+        return $orm->temp_table(sub {
+            column 'id' => {db_type => 'integer', primary_key => 1};
+            'not a handle';
+        });
+    }
+
+    sub with_enum {
+        my ($orm) = @_;
+        return $orm->temp_table(sub {
+            column 'id'   => sub { db_type 'integer';   primary_key };
+            column 'lvl'  => sub { enum [qw/low high/]; not_null };
+            column 'note' => \'text';
+        });
+    }
+
+    no DBIx::QuickORM::DSL;
+}
+
 do_for_all_dbs {
     my ($db, $set) = @_;
     my $family = $set->{family};
@@ -34,7 +88,7 @@ do_for_all_dbs {
 
     my $simple = sub {
         my ($name) = @_;
-        $orm->temp_table(sub { $_[0]->add_field(id => db_type => 'integer', primary_key => 1)->add_field(n => db_type => 'integer') }, $name ? (name => $name) : ());
+        $orm->temp_table(sub { $_[0]->add_column('id', {db_type => 'integer', primary_key => 1})->add_column('n', {db_type => 'integer'}) }, $name ? (name => $name) : ());
     };
 
     subtest forms => sub {
@@ -47,13 +101,13 @@ do_for_all_dbs {
 
         my $builder = $orm->temp_table(name => 'chained');
         isa_ok($builder, ['DBIx::QuickORM::SchemaBuilder::Table::Temp'], "Without a block the builder is returned");
-        my $c = $builder->add_field(id => db_type => 'integer', primary_key => 1)->build;
+        my $c = $builder->add_column('id', {db_type => 'integer', primary_key => 1})->build;
         is($c->name, 'chained', "and build() creates it under the given name");
-        like(dies { $builder->build },                                qr/was built already/,                            "A builder builds once");
-        like(dies { $builder->add_field(x => db_type => 'integer') }, qr/cannot change a table that was built already/, "and cannot change after");
+        like(dies { $builder->build },                                   qr/was built already/,                            "A builder builds once");
+        like(dies { $builder->add_column('x', {db_type => 'integer'}) }, qr/cannot change a table that was built already/, "and cannot change after");
         like(
             dies {
-                $orm->temp_table(sub { $_[0]->add_field(id => db_type => 'integer') }, name => 'users')
+                $orm->temp_table(sub { $_[0]->add_column('id', {db_type => 'integer'}) }, name => 'users')
             },
             qr/'users' is already a table or view in the database map/,
             "A name in the map croaks"
@@ -68,7 +122,7 @@ do_for_all_dbs {
         is($orm->temp('chained')->name, 'chained',                              "temp() gives one back by name");
         like(dies { $orm->temp('users') }, qr/'users' is not a temporary table or view of the current connection/, "but not a scanned table");
 
-        my $rc = $orm->temp_table(sub { $_[0]->add_field(id => db_type => 'integer', primary_key => 1)->row_class('DBIx::QuickORM::Row') });
+        my $rc = $orm->temp_table(sub { $_[0]->add_column('id', {db_type => 'integer', primary_key => 1})->row_class('DBIx::QuickORM::Row') });
         isa_ok($rc->handle->insert({id => 1}), ['DBIx::QuickORM::Row'], "row_class() gives the table its row class");
         $rc->drop;
 
@@ -79,11 +133,11 @@ do_for_all_dbs {
     subtest rows_and_types => sub {
         my $t = $orm->temp_table(sub {
             my $t = shift;
-            $t->add_field(id      => orm_type => 'UUID', primary_key => 1);
-            $t->add_field(prefs   => orm_type => 'JSON');
-            $t->add_field(at      => orm_type => 'DateTime');
-            $t->add_field(code    => db_type  => {postgresql => 'text', mysql => 'varchar(20)', sqlite => 'text', duckdb => 'varchar'}, unique => 1);
-            $t->add_field(user_id => db_type  => 'integer', references => {users => 'id'});
+            $t->add_column('id',      {type    => 'UUID', primary_key => 1});
+            $t->add_column('prefs',   {type    => 'JSON'});
+            $t->add_column('at',      {type    => 'DateTime'});
+            $t->add_column('code',    {db_type => {postgresql => 'text', any_mysql => 'varchar(20)', sqlite => 'text', duckdb => 'varchar'}, unique => 1});
+            $t->add_column('user_id', {db_type => 'integer', references => ['users', 'id']});
             $t->add_index('user_id');
         });
         my $map = $orm->db_map->table($t->name);
@@ -107,24 +161,41 @@ do_for_all_dbs {
 
         like(
             dies {
-                $orm->temp_table(sub { $_[0]->add_field(x => db_type => {mariadb => 'int'}) })
+                $orm->temp_table(sub { $_[0]->add_column('x', {db_type => {mariadb => 'int'}}) })
             },
-            qr/The field 'x' has no column type for/,
+            qr/The column 'x' has no type for/,
             "A hash without this database's key croaks"
         ) unless $family eq 'MariaDB';
         $t->drop;
     };
 
-    subtest mariadb_reads_mysql => sub {
-        skip_all "MariaDB only" unless $family eq 'MariaDB';
-        my $t = $orm->temp_table(sub { $_[0]->add_field(x => db_type => {mysql => 'smallint'}) });
-        is($orm->db_map->field($t->name, 'x')->{type}, 'smallint', "MariaDB uses a field's mysql column type when it has no mariadb one");
+    subtest temp_indexes => sub {
+        my $using = $family eq 'PostgreSQL' ? {postgresql => {using => \'btree (n DESC)'}} : $mysql ? {any_mysql => {using => \'BTREE (n)'}} : {};
+        my $t     = $orm->temp_table(sub {
+            $_[0]->add_column('id', {db_type => 'integer', primary_key => 1});
+            $_[0]->add_column('n',  {db_type => 'integer', indexed     => keys(%$using) ? $using : 1});
+        });
+        ok($t, "A temporary table takes index options, using SQL included");
+        $t->drop;
+        like(
+            dies {
+                $orm->temp_table(sub { $_[0]->add_column('m', {db_type => 'integer', indexed => {any => \'CREATE INDEX q ON x (m)'}}) })
+            },
+            qr/which a temporary table cannot take/,
+            "but not a full statement"
+        );
+    };
+
+    subtest mysql_family_keys => sub {
+        skip_all "MySQL and MariaDB only" unless $mysql;
+        my $t = $orm->temp_table(sub { $_[0]->add_column('x', {db_type => {any_mysql => 'smallint', mysql => 'mediumint', any => 'integer'}}) });
+        is($orm->db_map->field($t->name, 'x')->{type}, $family eq 'MariaDB' ? 'smallint' : 'mediumint', "MySQL reads its own key, MariaDB any_mysql: mysql is MySQL's alone");
         $t->drop;
     };
 
     subtest identity => sub {
         skip_all "identity columns need PostgreSQL 10" unless $identity;
-        my $t   = $orm->temp_table(sub { $_[0]->add_field(id => db_type => 'integer', primary_key => 1, identity => 1)->add_field(n => db_type => 'integer') });
+        my $t   = $orm->temp_table(sub { $_[0]->add_column('id', {db_type => 'integer', primary_key => 1, identity => 1})->add_column('n', {db_type => 'integer'}) });
         my $row = $t->handle->insert({n => 5});
         ok($row->{id},                                      "The database numbers an identity column");
         ok($orm->db_map->field($t->name, 'id')->{db_fills}, "and the map knows it fills it");
@@ -184,10 +255,10 @@ do_for_all_dbs {
     };
 
     subtest name_reuse => sub {
-        my $a = $orm->temp_table(sub { $_[0]->add_field(id => db_type => 'integer', primary_key => 1)->add_field(n => db_type => 'integer') }, name => 'again');
+        my $a = $orm->temp_table(sub { $_[0]->add_column('id', {db_type => 'integer', primary_key => 1})->add_column('n', {db_type => 'integer'}) }, name => 'again');
         $a->handle->insert({id => 1, n => 1});
         $a->drop;
-        my $b = $orm->temp_table(sub { $_[0]->add_field(key => db_type => 'integer', primary_key => 1)->add_field(label => db_type => 'varchar(10)') }, name => 'again');
+        my $b = $orm->temp_table(sub { $_[0]->add_column('key', {db_type => 'integer', primary_key => 1})->add_column('label', {db_type => 'varchar(10)'}) }, name => 'again');
         $b->handle->insert({key => 2, label => 'x'});
         is($orm->find(again => 2, cache => 0), {key => 2, label => 'x'}, "A name reused for another table gets its own statements and fields");
         ok(!$a->is_live, "The first table's object stays gone though its name is in use");
@@ -221,14 +292,14 @@ do_for_all_dbs {
     subtest fill => sub {
         my $t = $orm->temp_table(sub {
             my $t = shift;
-            $t->add_field(id   => db_type => 'integer', primary_key => 1);
-            $t->add_field(name => db_type => 'varchar(20)');
+            $t->add_column('id',   {db_type => 'integer', primary_key => 1});
+            $t->add_column('name', {db_type => 'varchar(20)'});
             $t->fill($orm->handle('users')->fields(['id', 'name'])->where({id => 1}));
         });
         is($orm->find($t->name => 1, cache => 0), {id => 1, name => 'bob'}, "fill() fills a declared table from a handle, keeping its key");
         $t->drop;
 
-        my $b = $orm->temp_table(sub { $_[0]->add_field(n => db_type => 'integer')->fill(\["SELECT id FROM users WHERE id = ?", 1]) });
+        my $b = $orm->temp_table(sub { $_[0]->add_column('n', {db_type => 'integer'})->fill(\["SELECT id FROM users WHERE id = ?", 1]) });
         is([map { $_->{n} } $b->handle->all], [1], "or from a SELECT with binds");
         $b->drop;
     };
@@ -268,7 +339,7 @@ do_for_all_dbs {
         like(dies { $orm->temp_table(\"CREATE TEMPORARY TABLE x (a INTEGER)") }, qr/needs the 'name' the statement creates/, "CREATE SQL needs its name");
         like(
             dies {
-                $orm->temp_table(sub { $_[0]->add_field(a => db_type => 'integer') }, pk => ['a'])
+                $orm->temp_table(sub { $_[0]->add_column('a', {db_type => 'integer'}) }, pk => ['a'])
             },
             qr/takes 'pk' only with a handle or a SELECT/,
             "A builder declares its own key"
@@ -281,8 +352,8 @@ do_for_all_dbs {
         my $h = $t->handle;
         my $j = $orm->handle('users')->join($t->name, via => {id => 'id'});
         $t->drop;
-        like(dies { $h->all }, qr/The temporary table 'stale' no longer exists: dropped/, "A handle made before its table ended croaks clearly");
-        like(dies { $j->all }, qr/The temporary table or view 'stale' this join was made for no longer exists/,   "and so does a join");
+        like(dies { $h->all }, qr/The temporary table 'stale' no longer exists: dropped/,                       "A handle made before its table ended croaks clearly");
+        like(dies { $j->all }, qr/The temporary table or view 'stale' this join was made for no longer exists/, "and so does a join");
 
         my $new = $simple->('stale');
         like(dies { $h->all }, qr/The temporary table 'stale' no longer exists: it was replaced by another temporary table or view of the same name/, "It never reads a newer table that took the name");
@@ -292,7 +363,7 @@ do_for_all_dbs {
 
     subtest index_types => sub {
         my $build = sub {
-            $orm->temp_table(sub { $_[0]->add_field(n => db_type => 'integer')->add_index(['n'], using => 'btree') });
+            $orm->temp_table(sub { $_[0]->add_column('n', {db_type => 'integer'})->add_index('n', {using => 'btree'}) });
         };
         if ($family =~ m/^(?:PostgreSQL|MySQL|MariaDB)$/) {
             ok(lives { $build->()->drop }, "using picks the index type on $family") or diag $@;
@@ -305,8 +376,8 @@ do_for_all_dbs {
     subtest fill_by_name => sub {
         my $t = $orm->temp_table(sub {
             my $t = shift;
-            $t->add_field(name => db_type => 'varchar(20)');
-            $t->add_field(id   => db_type => 'integer', primary_key => 1);
+            $t->add_column('name', {db_type => 'varchar(20)'});
+            $t->add_column('id',   {db_type => 'integer', primary_key => 1});
             $t->fill($orm->handle('users')->fields(['id', 'name'])->where({id => 1}));
         });
         is($orm->find($t->name => 1, cache => 0), {id => 1, name => 'bob'}, "A handle's fill matches columns by name, whatever their order");
@@ -314,24 +385,92 @@ do_for_all_dbs {
 
         like(
             dies {
-                $orm->temp_table(sub { $_[0]->add_field(name => db_type => 'varchar(20)')->fill($orm->handle('users')->fields(['name'])) })
+                $orm->temp_table(sub { $_[0]->add_column('name', {db_type => 'varchar(20)'})->fill($orm->handle('users')->fields(['name'])) })
             },
             qr/fill\(\): the handle selects 'id', which the temporary table does not have/,
             "A selected field the table lacks croaks, the key included"
         );
         like(
             dies {
-                $orm->temp_table(sub { $_[0]->add_field(id => db_type => 'integer')->fill($orm->handle('users')->join('users', as => 'u2', via => {id => 'id'})) })
+                $orm->temp_table(sub { $_[0]->add_column('id', {db_type => 'integer'})->fill($orm->handle('users')->join('users', as => 'u2', via => {id => 'id'})) })
             },
             qr/fill\(\) cannot name a join's columns/,
             "A join croaks"
         );
     };
 
+    subtest temp_dsl => sub {
+        my $t = My::Test::TempDSL::from_handle($orm);
+        is($orm->db_map->pk($t->name),           ['id'],  "The :temp keywords describe the table, its key included");
+        is([map { $_->{name} } $t->handle->all], ['bob'], "and a handle the callback returns fills it");
+        $t->drop;
+
+        my $b = My::Test::TempDSL::from_sql($orm);
+        is([map { $_->{n} } $b->handle->all], [1], "So does a SELECT with binds it returns");
+        $b->drop;
+
+        like(dies { My::Test::TempDSL::fill_and_return($orm, 0) }, qr/The temp_table\(\) callback called fill\(\) and returned something else to fill from/, "fill() and a different handle returned croaks");
+        my $same = My::Test::TempDSL::fill_and_return($orm, 1);
+        is([map { $_->{id} } $same->handle->all], [1], "fill() and the same handle returned fills it once");
+        $same->drop;
+
+        my $none = My::Test::TempDSL::ignored_return($orm);
+        is([$none->handle->all], [], "Anything else returned is ignored");
+        $none->drop;
+    };
+
+    subtest temp_enums => sub {
+        my $refused = qr/check constraint|Data truncated for column/i;                                                                                              # CHECK, or the MySQL family's ENUM
+        my $t       = $orm->temp_table(sub { $_[0]->add_column('id', {db_type => 'integer', primary_key => 1})->add_column('mood', {enum => [qw/happy sad/]}) });
+        ok($t->handle->insert({id => 1, mood => 'sad'}), "A one-off enum column takes one of its values on $family");
+        like(dies { $t->handle->insert({id => 2, mood => 'meh'}) }, $refused, "and refuses any other");
+        is([map { $_->{mood} } $t->handle->all], ['sad'], "which never got in");
+        $t->drop;
+
+        my $d = My::Test::TempDSL::with_enum($orm);
+        ok($d->handle->insert({id => 1, lvl => 'high', note => 'hi'}), "The DSL's enum works too");
+        like(dies { $d->handle->insert({id => 2, lvl => 'mid', note => 'x'}) }, $refused, "and refuses other values");
+        is($orm->find($d->name => 1, cache => 0), {id => 1, lvl => 'high', note => 'hi'}, "A literal column holds what it is given");
+        $d->drop;
+    };
+
+    subtest temp_foreign_keys => sub {
+        like(
+            dies {
+                $orm->temp_table(sub { $_[0]->add_column('u', {db_type => 'integer', references => ['users', 'id', {on_delete => 'cascade'}]}) })
+            },
+            qr/column 'u': 'references': a temporary table's foreign keys are links in the map only, so they take no 'on_delete'/,
+            "on_delete on references croaks"
+        );
+        like(
+            dies {
+                $orm->temp_table(sub { $_[0]->add_column('u', {db_type => 'integer'})->add_foreign_key('u', {table => 'users', columns => 'id', on_update => 'cascade'}) })
+            },
+            qr/add_foreign_key\(\): a temporary table's foreign keys are links in the map only, so they take no 'on_update'/,
+            "and so does on_update on add_foreign_key()"
+        );
+
+        my $t = $orm->temp_table(sub {
+            my $t = shift;
+            $t->add_column('id',   {db_type => 'integer', primary_key => 1});
+            $t->add_column('uid',  {db_type => 'integer'});
+            $t->add_column('note', \'text');
+            $t->add_foreign_key('uid', {table => 'users', columns => 'id'});
+        });
+        is($orm->db_map->table($t->name)->{fk}, {users => [{uid => 'id'}]}, "add_foreign_key() adds a link to the map");
+        $t->handle->insert({id => 1, uid => 1, note => 'first'});
+        my $row = $orm->find($t->name => 1, cache => 0, row_class => 'DBIx::QuickORM::Row');
+        is($row->field('note'),                                               'first', "A literal column takes its SQL");
+        is($row->follow_fk('users')->only->{name},                            'bob',   "follow_fk() uses the link");
+        is([map { $_->row('users')->{name} } $t->handle->join('users')->all], ['bob'], "and so does a join");
+        ok(lives { $t->handle->insert({id => 2, uid => 99, note => 'dangling'}) }, "The database enforces nothing");
+        $t->drop;
+    };
+
     subtest second_connection => sub {
         skip_all "no second connection reaches this database" unless $dialect->supports_second_connection($dbh);
         my $other = DBIx::QuickORM->new(connect => sub { $db->connect }, row_class => undef);
-        my $t     = $other->temp_table(sub { $_[0]->add_field(id => db_type => 'integer', primary_key => 1) });
+        my $t     = $other->temp_table(sub { $_[0]->add_column('id', {db_type => 'integer', primary_key => 1}) });
         like(dies { $t->handle->forked }, qr/exists only on this connection, so the second connection forked\(\) needs cannot read it/, "A forked query cannot read a temporary table");
 
         skip_all "fork is emulated with threads on Windows" if $Config{d_pseudofork};

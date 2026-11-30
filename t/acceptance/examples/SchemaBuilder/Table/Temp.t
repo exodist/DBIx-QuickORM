@@ -15,17 +15,17 @@ do_for_pg {
     # SYNOPSIS
     my $t = $orm->temp_table(sub {
         my $t = shift;
-        $t->add_field(id   => orm_type => 'UUID',         primary_key => 1);
-        $t->add_field(name => db_type  => 'varchar(255)', unique      => 1);
-        $t->add_field(rank => db_type  => 'integer');
+        $t->add_column('id',   {type    => 'UUID',         primary_key => 1});
+        $t->add_column('name', {db_type => 'varchar(255)', unique      => 1});
+        $t->add_column('rank', {db_type => 'integer'});
         $t->add_index('rank');
     });
 
-    my $t2 = $orm->temp_table->add_field(n => db_type => 'integer')->build;
+    my $t2 = $orm->temp_table->add_column('n', {db_type => 'integer'})->build;
 
     # SchemaBuilder::Table::Temp SYNOPSIS
     my $builder = $orm->temp_table(name => 'staged');
-    $builder->add_field(id => db_type => 'integer', primary_key => 1);
+    $builder->add_column('id', {db_type => 'integer', primary_key => 1});
     my $temp = $builder->build;
 
     is($temp->name, 'staged', "the named builder built its table");
@@ -34,5 +34,14 @@ do_for_pg {
     is($orm->db_map->table($t->name)->{unique},         [['name']],                   "and its unique field");
     ok($orm->db_map->field($t2->name, 'n'), "the chained builder made the other table");
 };
+
+# SchemaBuilder::Table's per-dialect index, on a builder alone.
+{
+    require DBIx::QuickORM::SchemaBuilder::Table;
+    my $t = DBIx::QuickORM::SchemaBuilder::Table->new(name => 'posts');
+    $t->add_column('body', {db_type => 'text'});
+    $t->add_index('body', {name => 'posts_body', dialect => {postgresql => {using => \'gin (body gin_trgm_ops)'}, sqlite => undef}});
+    is($t->spec->{indexes}->[0]->{dialect}->{postgresql}, {using => \'gin (body gin_trgm_ops)'}, "add_index takes per-dialect options");
+}
 
 done_testing;

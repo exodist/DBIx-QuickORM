@@ -26,9 +26,14 @@ database stays the only schema, so a table block adjusts what the scan finds
 and never declares columns. L<DBIx::QuickORM::ORM> turns what they collect
 into those arguments.
 
+A fourth, C<schema>, describes a table class's table for schema building
+(L<DBIx::QuickORM::Manual::SchemaBuilding>): creating the database's tables
+from code. It does not run when the class loads, and an ORM over a database
+that exists never uses it.
+
 C<use DBIx::QuickORM::DSL @tags> imports blocks with their keywords, through
-L<Importer>. Each tag holds one block and its keywords, and decides what the
-package is:
+L<Importer>. Each tag holds one block and its keywords, and the blocks
+imported decide what the package is:
 
 =over 4
 
@@ -40,7 +45,18 @@ package is:
 
 =item C<:table> with C<:row>: a table class that is also that table's row class.
 
+=item C<:view>: a view class, as C<:table> is for tables (with C<:row> too).
+
+=item C<:schema>: with C<:table> or C<:view>, the table's or view's schema for schema building.
+
+=item C<:temp>: the schema keywords for C<< $orm->temp_table >> callbacks, in a C<use> of its own (see L</":temp">).
+
 =back
+
+Any keyword can also be imported by name, such as C<enum> alone in a module
+of enum definitions:
+
+    use DBIx::QuickORM::DSL 'enum';
 
 A tag only makes its block available. A package registers when the block
 runs: a C<table> block records the table spec, and a C<row> block makes a
@@ -52,9 +68,9 @@ keyword is installed only under its new name:
 
     use DBIx::QuickORM::DSL ':table', type => {-as => 'col_type'};
 
-The import croaks for an empty list, a list that leaves out part of a tag,
-C<:orm> together with C<:table> or C<:row>, or a package that already has a
-sub of a name it would install.
+The import croaks for an empty list, C<:orm> together with C<:table> or
+C<:row>, C<:temp> with anything else, or a package that already has a sub of
+a name it would install.
 
 Keywords work only inside their block. Called anywhere else, they croak.
 
@@ -164,29 +180,92 @@ Using it:
     my $what = $post->label;    # a method from My::ORM::Row
     my $hi   = $post->name;     # a method from My::ORM::Posts
 
+=head2 Schema building, if you want it
+
+C<:schema> is optional. It describes tables, views, and what goes around
+them, only to generate the SQL that creates them (C<CREATE TABLE> and the
+like) for a new database. It is never the ORM's source of truth: the ORM
+still reads every table from the database, and an ORM over an existing
+database ignores these definitions. See
+L<DBIx::QuickORM::Manual::SchemaBuilding>.
+
+The ORM class may define enums for its tables, in F<lib/My/Shop.pm>:
+
+    package My::Shop;
+    use DBIx::QuickORM::DSL qw/:orm enum/;
+
+    enum status => [qw/open shipped/];
+
+    orm { };
+
+    1;
+
+A table class describes its table, in F<lib/My/Shop/Orders.pm>:
+
+    package My::Shop::Orders;
+    use DBIx::QuickORM::DSL qw/:table :schema/;
+
+    table { name 'orders' };
+
+    schema {
+        column 'id'     => sub { db_type 'integer'; primary_key; identity };
+        column 'status' => sub { enum 'status'; not_null; default 'open' };
+        column 'total'  => {db_type => 'numeric(10,2)', check => \'total >= 0'};
+    };
+
+    1;
+
+A view class, with C<:view> in place of C<:table>, can build its query from
+a handle, in F<lib/My/Shop/OpenOrders.pm>:
+
+    package My::Shop::OpenOrders;
+    use DBIx::QuickORM::DSL qw/:view :schema/;
+
+    view { name 'open_orders'; pk 'id' };
+
+    schema {
+        view_sql any => sub { $_[0]->handle('orders')->where({status => 'open'}) }, depends => ['orders'];
+    };
+
+    1;
+
+Getting the SQL, or creating the schema on a new database before the usual
+scan:
+
+    my $sql = My::Shop->build_sql(dialect => 'postgresql', pretty => 1);    # or qorm-generate-sql --pretty --dialect postgresql My::Shop
+    my $orm = My::Shop->new(credentials => {dsn => $dsn, user => $user, pass => $pass}, deploy => 1);
+
 =cut
 
+my @COLUMNS  = qw/column db_type type not_null primary_key identity unique default check collate generated references indexed enum foreign_key add_index/;
 my %KEYWORDS = (
-    orm   => [qw/row_class autotype append_autotype auto_omit retain_cache tables override/],
-    table => [qw/name omit default_fields type fk pk row_class/],
-    row   => [qw/with_role parent/],
+    orm    => [qw/row_class autotype append_autotype auto_omit retain_cache tables override schema setting extension schema_sql/],
+    table  => [qw/name omit default_fields type fk pk row_class elective/],
+    view   => [qw/name omit default_fields type fk pk row_class elective/],
+    row    => [qw/with_role parent/],
+    schema => [qw/schema_sql view_sql/, @COLUMNS],
 );
+my @TEMP = (@COLUMNS, qw/fill row_class/);    # the :temp tag, which has no block
 
-my %ORM_SPECS;      # package => what its orm block collected
-my %TABLE_SPECS;    # package => what its table block collected
-my %IMPORTED;       # package => {block => 1} for every block it imported
-my %RAN;            # package => {block => 1} for every block that ran
-my %GLOBS;          # package => {keyword => {name => \*glob}} for every name the DSL installed
-our $BUILDING;      # {block, package, spec} while a block runs
+my %ORM_SPECS;                                # package => what its orm block collected
+my %TABLE_SPECS;                              # package => what its table block collected
+my %IMPORTED;                                 # package => {block => 1} for every block it imported
+my %RAN;                                      # package => {block => 1} for every block that ran
+my %GLOBS;                                    # package => {keyword => {name => \*glob}} for every name the DSL installed
+my %ORM_SCHEMAS;                              # package => {code => $sub} from the schema block inside its orm block, and {spec => ...} once run
+my %SCHEMA_SPECS;                             # package => {code => $sub} from its schema block, or {raw => [{sql => {...}, depends => [...]}, ...]} from schema_sql
+my %ENUMS;                                    # namespace => {name => {name, values, at, package}}
+my @PENDING;                                  # enum definitions whose namespace was not found yet
+our $BUILDING;                                # {block, package, spec} while a block runs, {block, package, builder} for a schema block or temp_table callback, with {column} in a column
 
-our %EXPORT_TAGS = map { ($_ => [$_, @{$KEYWORDS{$_}}]) } keys %KEYWORDS;
+our %EXPORT_TAGS = ((map { ($_ => [$_, @{$KEYWORDS{$_}}]) } keys %KEYWORDS), temp => [@TEMP]);
 our @EXPORT_OK   = do {
     my %seen;
     grep { !$seen{$_}++ } map { @$_ } values %EXPORT_TAGS;
 };
 
-my %OURS;           # keyword => our sub
-my %NAME_OF;        # refaddr of our sub => keyword
+my %OURS;                                     # keyword => our sub
+my %NAME_OF;                                  # refaddr of our sub => keyword
 
 =pod
 
@@ -233,7 +312,14 @@ class's own namespace.
 
 sub orm(&) { _run(orm => scalar(caller), @_) }
 
-sub row_class       { _building('row_class')->{spec}->{row_class}             = $_[0] }
+sub row_class {
+    if ($BUILDING && $BUILDING->{block} eq 'temp' && !$BUILDING->{column}) {
+        croak "'row_class' takes one class name or undef" unless @_ == 1;
+        $BUILDING->{builder}->row_class(@_);
+        return;
+    }
+    _building('row_class')->{spec}->{row_class} = $_[0];
+}
 sub autotype        { _building('autotype')->{spec}->{autotype}               = [@_] }
 sub append_autotype { _building('append_autotype')->{spec}->{append_autotype} = [@_] }
 sub auto_omit       { _building('auto_omit')->{spec}->{auto_omit}             = {@_} }
@@ -266,6 +352,41 @@ sub override {
 }
 
 =pod
+
+=head2 :orm, the schema block
+
+=over 4
+
+=item schema { my $builder = shift; ... }
+
+Inside an C<orm> block, what schema building creates before and after the
+tables (see L<DBIx::QuickORM::Manual::SchemaBuilding>). Like a table's
+C<schema> block, it runs only when schema building needs it, once. Its
+keywords are the methods of L<DBIx::QuickORM::SchemaBuilder::ORM> of the same
+name, and the block also gets the builder:
+
+=item setting $name => $value
+
+=item extension $name
+
+=item schema_sql dialect => $sql, ..., after => 1
+
+SQL of your own, keyed by dialect as below. A dialect without an entry skips
+it. The same keyword as a table class's C<schema_sql>: inside this block it
+means this.
+
+=back
+
+Enums are defined outside any block, with C<enum> (see L</enum>), and the
+named enums the tables use come right after the extensions.
+
+=head2 Per-dialect SQL
+
+C<schema_sql> and C<view_sql> take C<< dialect => $sql >> pairs, keyed
+C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<any_mysql>
+(MySQL and MariaDB), or C<any> (every database). The exact dialect wins, then
+C<any_mysql>, then C<any>. An undef value means "not on this database".
+Options may sit among the pairs.
 
 =head2 :table
 
@@ -325,7 +446,9 @@ field hints (see L<DBIx::QuickORM::Role::Type/Field hints>).
 =cut
 
 sub type {
+    return _column_one(type => @_) if $BUILDING && $BUILDING->{column};
     my ($field, $type) = @_;
+    croak "'type' can only be used inside a 'table' or 'view' block, or a column" unless $BUILDING && ($BUILDING->{block} eq 'table' || $BUILDING->{block} eq 'view');
     _building('type')->{spec}->{types}->{$field} = $type;
 }
 
@@ -352,13 +475,51 @@ sub fk {
 
 =item pk @fields
 
-The view's entry in C<pks>: its primary key, for a view only.
+The entry in C<pks>: the primary key of a view, or of a table the database
+reports none for. See C<pks> in L<DBIx::QuickORM/"PUBLIC METHODS">.
 
 =back
 
 =cut
 
 sub pk { _building('pk')->{spec}->{pks} = [@_] }
+
+=pod
+
+=over 4
+
+=item elective
+
+The table may be missing from the database: C<new> leaves it out instead of
+croaking, with what this class says about it. A handle on it then croaks,
+saying it is elective and absent. Needed for a C<schema_sql> or C<view_sql>
+entry of undef, which builds without the table on that database.
+
+=back
+
+=cut
+
+sub elective { _building('elective')->{spec}->{elective} = 1; return }
+
+=pod
+
+=head2 :view
+
+=over 4
+
+=item view { ... }
+
+Adjusts one view, as C<table> adjusts a table, with the same keywords (C<pk>
+being the one a view most often needs). It says the class names a view:
+C<new> croaks when the database object is a table. A C<:schema> view class
+gives its query with C<view_sql>. C<:view> and C<:table> never share a
+package. It combines with C<:row> and C<:schema> as C<:table> does.
+
+=back
+
+=cut
+
+sub view(&) { _run(view => scalar(caller), @_) }
 
 =pod
 
@@ -432,6 +593,374 @@ sub parent {
     push @$isa => $class unless grep { $_ eq $class } @$isa;
 }
 
+=pod
+
+=head2 :schema
+
+=over 4
+
+=item schema { my $builder = shift; ... }
+
+The table's schema, for schema building, through the keywords below (or the
+L<DBIx::QuickORM::SchemaBuilder::Table> builder the block gets). The block
+does not run when the class loads: its code is kept, and runs only when
+schema building needs it, once. The package needs a C<table> block naming
+the table.
+
+=item schema_sql dialect => $sql, ..., depends => \@tables
+
+At a table class's top level, the table as the SQL that creates it, per
+dialect (see L</"Per-dialect SQL">). A dialect without an entry croaks when
+the schema is built there, and an undef entry builds without the table.
+C<depends> names the tables it references, created first, for this call's
+dialects: several calls may give dialects their own. A dialect in two calls
+croaks, and so does C<schema_sql> with a C<schema> block.
+
+=item view_sql dialect => $query, ..., depends => \@names, columns => \%types
+
+Inside a C<schema> block, makes the table class's table a view, per dialect,
+with the same rules as C<schema_sql>. A query may also be a code reference
+that gets an offline ORM and returns a handle (see
+L<DBIx::QuickORM::SchemaBuilder::View>, which also covers C<columns>). Views
+come after every table. The block then describes no table. What a scan
+cannot tell about a view, such as its C<pk>, belongs in its C<view> block.
+
+=back
+
+=head3 Columns
+
+=over 4
+
+=item column $name => sub { ... }
+
+=item column $name => {%options}
+
+=item column $name => \$sql
+
+A column. The block uses the column keywords below. The hashref gives the
+same as keys, a keyword that takes no arguments taking a true value, and
+C<references> its arguments as an arrayref:
+
+    column 'id'    => sub { db_type 'integer'; primary_key; identity };
+    column 'email' => {db_type => 'citext', not_null => 1, unique => 1};
+    column 'org'   => {db_type => 'integer', references => ['orgs', 'id', {on_delete => 'cascade'}]};
+    column 'note'  => \'text COLLATE "C" NOT NULL';
+
+SQL is everything after the column's name, written as given.
+
+=item db_type $type
+
+=item db_type {postgresql => $type, any_mysql => $type, any => $type, ...}
+
+The column's type as the database spells it, or one per database.
+
+=item type $type
+
+The field's type class in the ORM (C<JSON>, C<UUID>, or C<+My::Type>), as
+C<type> in a C<table> block. Without a C<db_type>, it gives the column type.
+
+=item not_null
+
+=item primary_key
+
+=item identity
+
+=item unique
+
+=item indexed
+
+=item indexed {postgresql => \%options, sqlite => undef, ...}
+
+The column is C<NOT NULL>, part of the primary key, numbered by the database,
+unique, or indexed (per dialect with the hash).
+
+=item default $value | \$sql | sql(...)
+
+=item check \$sql | sql(...)
+
+=item generated \$sql | sql(...)
+
+=item collate $name | {postgresql => $name, ...}
+
+The column's default, check, generating expression, and collation.
+
+=item references $table
+
+=item references $table, $column
+
+=item references $table, $column, {on_delete => $action, on_update => $action}
+
+=item references $table, {on_delete => $action}
+
+A foreign key to the other table's column, the column of the same name when
+not given.
+
+=item enum $name
+
+=item enum $namespace, $name
+
+=item enum \@values
+
+The column holds one of an enum's values: one defined for the ORM class
+being built, one defined for the namespace given, or a one-off enum for this
+column alone. See L</enum> below.
+
+=back
+
+The options are those of L<DBIx::QuickORM::SchemaBuilder::Table>'s
+C<add_column>, which describes each.
+
+=head3 Table constraints
+
+Each takes what it applies to, then an optional hashref of options.
+
+=over 4
+
+=item primary_key $column | \@columns
+
+=item unique $column | \@columns => {name => $name}
+
+=item check \$sql => {name => $name}
+
+=item foreign_key $column | \@columns => {table => $table, columns => $theirs, name => $name, on_delete => $action, on_update => $action}
+
+=item add_index $column | \@columns => {name => $name, unique => $bool, using => $type, dialect => \%by_dialect}
+
+The table's primary key, a unique constraint, a check, a foreign key (to the
+other table's columns of the same names without C<columns>), and an index.
+C<primary_key>, C<unique>, and C<check> mean the column's own inside a
+column. The builder's C<add_index>, C<add_unique>, C<add_check>,
+C<add_foreign_key>, and C<primary_key> describe the options.
+
+=back
+
+=head3 enum
+
+=over 4
+
+=item enum $name => \@values
+
+=item enum $namespace, $name => \@values
+
+Outside any block, defines an enum for an ORM class: the namespace given, or
+else the nearest package in the module's own name that is an ORM class
+(C<My::ORM::Users> finds C<My::ORM>), loaded when it is not yet. Columns of
+that ORM's tables use it by name. Defining one again with the same values is
+fine, with other values it croaks. With no ORM class found yet, the
+definition waits until an ORM builds, and croaks then if none was found.
+
+    package My::ORM::Enums;
+    use DBIx::QuickORM::DSL 'enum';
+
+    enum mood   => [qw/happy sad/];
+    enum status => [qw/open closed/];
+
+    1;
+
+=back
+
+=cut
+
+sub schema(&) {
+    my ($code) = @_;
+    my $package = caller;
+    if ($BUILDING && $BUILDING->{block} eq 'orm') {
+        croak "The orm block in $package gives 'schema' twice" if $ORM_SCHEMAS{$package};
+        $ORM_SCHEMAS{$package} = {code => $code};
+        return;
+    }
+    _claim_schema(schema => $package);
+    $SCHEMA_SPECS{$package} = {code => $code};
+    return;
+}
+
+sub schema_sql {
+    my @args = @_;
+    if ($BUILDING && $BUILDING->{block} eq 'orm_schema') {
+        $BUILDING->{builder}->schema_sql(@args);
+        return;
+    }
+    my $package = caller;
+    croak "'schema_sql' can only be used at the top level of a table class, or inside the 'schema' block of an 'orm' block" if $BUILDING;
+
+    require DBIx::QuickORM::Dialect;
+    my ($sql, $opts) = DBIx::QuickORM::Dialect->dialect_pairs("'schema_sql'", \@args, options => ['depends']);
+    croak "'schema_sql' takes 'depends' as an arrayref of table names" if exists($opts->{depends}) && ref($opts->{depends}) ne 'ARRAY';
+
+    my $schema = $SCHEMA_SPECS{$package};
+    croak "$package defines its table with a 'schema' block, so it takes no 'schema_sql'" if $schema && $schema->{code};
+    unless ($schema) {
+        _claim_schema(schema_sql => $package);
+        $schema = $SCHEMA_SPECS{$package} = {raw => []};
+    }
+    for my $key (sort keys %$sql) {
+        croak "$package gives '$key' in two 'schema_sql' calls" if grep { exists $_->{sql}->{$key} } @{$schema->{raw}};
+    }
+    push @{$schema->{raw}} => {sql => $sql, depends => [@{$opts->{depends} // []}]};
+    return;
+}
+
+# The keywords of the schema block inside an orm block, which runs as a block of its own.
+sub _orm_schema_building {
+    my ($keyword) = @_;
+    return $BUILDING->{builder} if $BUILDING && $BUILDING->{block} eq 'orm_schema';
+    croak "'$keyword' can only be used inside the 'schema' block of an 'orm' block";
+}
+
+sub setting   { _orm_schema_building('setting')->setting(@_);     return }
+sub extension { _orm_schema_building('extension')->extension(@_); return }
+
+sub view_sql {
+    my $building = _building('view_sql');
+    require DBIx::QuickORM::SchemaBuilder::View;
+    ($building->{view} //= DBIx::QuickORM::SchemaBuilder::View->new(name => $building->{builder}->name))->add_sql(@_);
+    return;
+}
+
+sub column {
+    my ($name, $how) = @_;
+    my $building = _table_building('column');
+    croak "'column' cannot be used inside another column" if $building->{column};
+    croak "'column' takes a name, then a block, a hashref of options, or SQL" unless @_ == 1 || @_ == 2;
+    my $opts = $how;
+    if (ref($how) eq 'CODE') {
+        $opts = {};
+        local $building->{column} = {name => $name, opts => $opts};
+        $how->();
+    }
+    $building->{builder}->add_column($name, defined($opts) ? ($opts) : ());
+    return;
+}
+
+sub db_type   { _column_one(db_type => @_) }
+sub not_null  { _column_flag(not_null => @_) }
+sub identity  { _column_flag(identity => @_) }
+sub default   { _column_one(default   => @_) }
+sub generated { _column_one(generated => @_) }
+sub collate   { _column_one(collate   => @_) }
+
+sub indexed {
+    croak "'indexed' takes nothing, or a hashref of dialect => index options" if @_ > 1;
+    _set_column(indexed => @_ ? $_[0] : 1);
+}
+
+sub references {
+    croak "'references' takes a table, then optionally its column and a hashref of 'on_delete' and 'on_update'" unless @_ >= 1 && @_ <= 3;
+    _set_column(references => [@_]);
+}
+
+sub primary_key {
+    return _column_flag(primary_key => @_) if $BUILDING && $BUILDING->{column};
+    _table_building('primary_key')->{builder}->primary_key(@_);
+    return;
+}
+
+sub unique {
+    return _column_flag(unique => @_) if $BUILDING && $BUILDING->{column};
+    _table_building('unique')->{builder}->add_unique(@_);
+    return;
+}
+
+sub check {
+    return _column_one(check => @_) if $BUILDING && $BUILDING->{column};
+    _table_building('check')->{builder}->add_check(@_);
+    return;
+}
+
+sub foreign_key {
+    croak "Inside a column, give its foreign key with 'references'" if $BUILDING && $BUILDING->{column};
+    _table_building('foreign_key')->{builder}->add_foreign_key(@_);
+    return;
+}
+
+sub add_index {
+    croak "Inside a column, index it with 'indexed'" if $BUILDING && $BUILDING->{column};
+    _table_building('add_index')->{builder}->add_index(@_);
+    return;
+}
+
+sub enum {
+    my @args = @_;
+    if ($BUILDING && $BUILDING->{column}) {
+        croak "Define enums outside any block: enum NAME => \\\@values, then use one with enum NAME" if ref($args[-1]) eq 'ARRAY' && @args > 1;
+        return _set_column(enum => $args[0])                                  if @args == 1 && defined($args[0]);
+        return _set_column(enum => {namespace => $args[0], name => $args[1]}) if @args == 2 && !grep { !defined($_) || ref($_) } @args;
+        croak "'enum' in a column takes an enum's name, a namespace and a name, or an arrayref of values";
+    }
+    croak "'enum' can only be used inside a column, or outside any block to define an enum" if $BUILDING;
+    _define_enum([caller], @args);
+    return;
+}
+
+=pod
+
+=head2 :temp
+
+=over 4
+
+=item use DBIx::QuickORM::DSL ':temp'
+
+The column keywords, the table constraints, C<enum>, C<fill>, and
+C<row_class>, for the callback of C<< $orm->temp_table(sub { ... }) >>. They
+act on the builder being built, which the callback still gets:
+
+    use DBIx::QuickORM::DSL ':temp';
+
+    my $titles = $orm->temp_table(sub {
+        column 'id'    => sub { db_type 'integer'; primary_key; references 'posts', 'id' };
+        column 'title' => {db_type => 'text', not_null => 1};
+        add_index 'title';
+        $orm->handle('posts')->fields(['id', 'title']);
+    });
+
+    no DBIx::QuickORM::DSL;
+
+When the callback returns a handle or C<\[$select_sql, @binds]>, the table is
+filled from it, as C<fill> does. Anything else it returns is ignored. With
+C<fill> too, both must be the same.
+
+The keywords stay in the package, since the callbacks call them whenever
+they run. Put C<no DBIx::QuickORM::DSL> after the last use, so they do not
+remain as methods: calls compiled before it still work.
+
+C<:temp> goes in a C<use> of its own. It first removes every DSL name in the
+package, so in a package with blocks too, import the block tags and write the
+blocks first, then C<use DBIx::QuickORM::DSL ':temp'>:
+
+    package My::App::Reports;
+    use DBIx::QuickORM::DSL qw/:table :schema/;
+
+    table  { name 'reports' };
+    schema { column 'id' => sub { db_type 'integer'; primary_key } };
+
+    use DBIx::QuickORM::DSL ':temp';
+
+    sub ranked {
+        my ($self, $orm) = @_;
+        return $orm->temp_table(sub { column 'rank' => {db_type => 'integer'} });
+    }
+
+    no DBIx::QuickORM::DSL;
+
+=item fill $handle
+
+=item fill \[$select_sql, @binds]
+
+=item row_class $class_or_undef
+
+The builder's C<fill> and C<row_class>.
+
+=back
+
+=cut
+
+sub fill {
+    my $building = _table_building('fill');
+    croak "'fill' can only be used in a temp_table() callback" unless $building->{block} eq 'temp' && !$building->{column};
+    $building->{builder}->fill(@_);
+    return;
+}
+
 %OURS    = map { $_ => \&{$_} } @EXPORT_OK;
 %NAME_OF = map { (refaddr($OURS{$_}) => $_) } keys %OURS;
 
@@ -455,12 +984,117 @@ none. It is the registry's own hash, so do not change it.
 sub orm_spec   { $ORM_SPECS{$_[1]} }
 sub table_spec { $TABLE_SPECS{$_[1]} }
 
+=pod
+
+=over 4
+
+=item \%spec = DBIx::QuickORM::DSL->orm_schema($package)
+
+What the C<schema> block inside the package's C<orm> block describes, as
+L<DBIx::QuickORM::SchemaBuilder::ORM>'s C<spec>, or undef without one. The
+block runs on the first call, and its spec is kept.
+
+=item \%schema = DBIx::QuickORM::DSL->table_schema($package)
+
+The schema a table class defines, for schema building, or undef when it
+defines none: C<< {name => $table, spec => \%spec} >> from a C<schema> block
+(the block runs on the first call, and its spec is kept),
+C<< {name => $view, view => {entries => [...]}} >> from one that gives
+C<view_sql> (L<DBIx::QuickORM::SchemaBuilder::View>'s C<spec>), or
+C<< {name => $table, raw => [{sql => \%by_dialect, depends => [...]}, ...]} >>
+from C<schema_sql>, one entry per call.
+Croaks when the package has no C<table> block naming its table.
+
+=back
+
+=cut
+
+sub orm_schema {
+    my $class     = shift;
+    my ($package) = @_;
+    my $schema    = $ORM_SCHEMAS{$package} or return undef;
+    $schema->{spec} //= do {
+        require DBIx::QuickORM::SchemaBuilder::ORM;
+        my $builder = DBIx::QuickORM::SchemaBuilder::ORM->new;
+        croak "A 'schema' block cannot run inside another block" if $BUILDING;
+        local $BUILDING = {block => 'orm_schema', package => $package, builder => $builder};
+        $schema->{code}->($builder);
+        $builder->spec;
+    };
+    return $schema->{spec};
+}
+
+sub table_schema {
+    my $class     = shift;
+    my ($package) = @_;
+    my $schema    = $SCHEMA_SPECS{$package} or return undef;
+    my $table     = $TABLE_SPECS{$package}  or croak "$package defines a schema but has no 'table' or 'view' block naming it";
+    my $is_view   = ($table->{kind} // 'table') eq 'view';
+    croak "$package is a view class, so it gives its query with view_sql inside a 'schema' block, not with schema_sql" if $is_view && !$schema->{code};
+    my $name = $table->{name};
+    return {name => $name, raw => [map { +{sql => {%{$_->{sql}}}, depends => [@{$_->{depends}}]} } @{$schema->{raw}}]} unless $schema->{code};
+
+    $schema->{built} //= do {
+        require DBIx::QuickORM::SchemaBuilder::Table;
+        my $builder = DBIx::QuickORM::SchemaBuilder::Table->new(name => $name);
+        croak "A 'schema' block cannot run inside another block" if $BUILDING;
+        local $BUILDING = {block => 'schema', package => $package, builder => $builder};
+        $schema->{code}->($builder);
+        my $spec = $builder->spec;
+        croak "$package gives 'view_sql', so it names a view: use a 'view' block (import :view) in place of its 'table' block" if $BUILDING->{view} && !$is_view;
+        croak "$package is a view class, so its 'schema' block gives its query with 'view_sql'"                                if $is_view          && !$BUILDING->{view};
+
+        if (my $view = $BUILDING->{view}) {
+            my $empty = !@{$spec->{columns}} && !@{$spec->{indexes}} && !@{$spec->{checks}} && !@{$spec->{uniques}} && !@{$spec->{foreign_keys}} && !$spec->{pk};
+            croak "The 'schema' block in $package gives 'view_sql' and also describes a table; give one or the other" unless $empty;
+            +{view => $view->spec};
+        }
+        else {
+            +{spec => $spec};
+        }
+    };
+    return {name => $name, %{$schema->{built}}};
+}
+
+=pod
+
+=over 4
+
+=item ($name, \@values) = DBIx::QuickORM::DSL->enum_values($namespace, $enum, $what)
+
+What a column's C<enum> names: C<< (undef, \@values) >> for a one-off
+arrayref, otherwise the enum's name and values, from the namespace given in
+C<< {namespace => $class, name => $name} >>, or else C<$namespace> (the ORM
+class being built). Definitions still waiting for their namespace are
+placed first, croaking for any that has none. Croaks, starting with
+C<$what>, when no namespace is given or the enum is not defined.
+
+=back
+
+=cut
+
+sub enum_values {
+    my $class = shift;
+    my ($namespace, $enum, $what) = @_;
+    return (undef, [@$enum]) if ref($enum) eq 'ARRAY';
+
+    _place_pending() if @PENDING;
+    my ($ns, $name) = ref($enum) eq 'HASH' ? @{$enum}{qw/namespace name/} : ($namespace, $enum);
+    croak "$what uses the enum '$name', but this ORM is no ORM class, so it has no enums" unless defined $ns;
+    my $def = ($ENUMS{$ns} // {})->{$name} or croak "$what uses the enum '$name', which nothing defines for $ns";
+    return ($name, [@{$def->{values}}]);
+}
+
 sub import {
     my ($class, @args) = @_;
     my @caller  = caller;
     my $package = $caller[0];
 
-    croak "Name the tags to import: :orm, :table, or :row" unless @args;
+    croak "Name the tags or keywords to import, such as :orm, :table, :view, :row, :schema, or :temp" unless @args;
+    if (grep { $_ eq ':temp' } @args) {
+        croak "Import :temp in a 'use' of its own, after this package's blocks" if @args > 1;
+        _remove($package, sort keys %OURS);
+    }
 
     my @symbols;    # [name, keyword]
     Importer->import_into($class, \@caller, @args, sub { push @symbols => [$_[0], $NAME_OF{refaddr($_[1])}] });
@@ -469,15 +1103,19 @@ sub import {
     my %renamed = map { ($_->[1] => 1) } grep { $_->[0] ne $_->[1] } @symbols;
     @symbols = grep { $_->[0] ne $_->[1] || !$renamed{$_->[1]} } @symbols;
 
-    my %got     = map              { ($_->[1] => 1) } @symbols;
-    my @blocks  = grep             { $got{$_} } sort keys %KEYWORDS;
-    my %allowed = map              { ($_ => 1) } map { ($_, @{$KEYWORDS{$_}}) } @blocks;
-    my $whole   = @blocks && !grep { !$allowed{$_} } keys %got;
-    $whole &&= !grep { !$got{$_} } map { @{$KEYWORDS{$_}} } @blocks;
-    croak "Import the DSL by tag (:orm, :table, :row), each tag whole" unless $whole;
+    my %got    = map  { ($_->[1] => 1) } @symbols;
+    my @blocks = grep { $got{$_} } sort keys %KEYWORDS;
+    # 'schema' is a block and also a keyword of 'orm', which shares 'schema_sql' with it too: a block named by
+    # another block's keyword counts only with a keyword no other block has.
+    @blocks = grep {
+        my $b     = $_;
+        my %other = map { ($_ => 1) } map { @{$KEYWORDS{$_}} } grep { $_ ne $b } @blocks;
+        !$other{$b} || grep { $got{$_} && !$other{$_} } @{$KEYWORDS{$b}};
+    } @blocks;
 
     my $imported = {%{$IMPORTED{$package} // {}}, map { $_ => 1 } @blocks};
-    croak "$package cannot be both an ORM class and a table or row class" if $imported->{orm} && ($imported->{table} || $imported->{row});
+    croak "$package cannot be both an ORM class and a table, view, or row class"           if $imported->{orm}   && ($imported->{table} || $imported->{view} || $imported->{row});
+    croak "$package cannot be both a table class and a view class; import :table or :view" if $imported->{table} && $imported->{view};
     $IMPORTED{$package} = $imported;
 
     for my $symbol (@symbols) {
@@ -498,11 +1136,10 @@ sub unimport {
     my ($class, @tags) = @_;
     my $package = caller;
 
-    my @bad = grep { !(m/^:(\w+)\z/ && $KEYWORDS{$1}) } @tags;
-    croak "Unknown tag(s): " . join(', ' => @bad) . "; give :orm, :table, or :row" if @bad;
+    my @bad = grep { !($EXPORT_TAGS{s/^://r} && m/^:/ || $OURS{$_}) } @tags;
+    croak "Unknown tag(s) or keyword(s): " . join(', ' => @bad) . ", give :orm, :table, :view, :row, :schema, :temp, or keywords" if @bad;
 
-    my @blocks = @tags ? map { substr($_, 1) } @tags : sort keys %KEYWORDS;
-    _remove($package, map { ($_, @{$KEYWORDS{$_}}) } @blocks);
+    _remove($package, @tags ? (map { m/^:(\w+)\z/ ? @{$EXPORT_TAGS{$1}} : $_ } @tags) : sort keys %OURS);
 }
 
 =head1 PRIVATE METHODS
@@ -529,6 +1166,160 @@ sub _building {
         grep { $_ eq $keyword } @{$KEYWORDS{$blk}}
     } sort keys %KEYWORDS;
     croak "'$keyword' can only be used inside " . join(' or ' => @blocks) . " block";
+}
+
+=pod
+
+=over 4
+
+=item $building = _table_building($keyword)
+
+The table being described: a C<schema> block's, or a C<temp_table> callback's
+under C<:temp>. Croaks outside both.
+
+=item $column = _column($keyword)
+
+The column being described, C<< {name, opts} >>. Croaks outside a column.
+
+=item _set_column($keyword, $value)
+
+=item _column_one($keyword, @args)
+
+=item _column_flag($keyword, @args)
+
+Set a column option, croaking when the column already has it. C<_column_one>
+takes exactly one argument, C<_column_flag> none (it sets 1).
+
+=item $value = DBIx::QuickORM::DSL->_temp_building($builder, \&code)
+
+Runs a C<temp_table> callback with its builder being built, so the C<:temp>
+keywords act on it, and returns what it returns, in scalar context.
+
+=back
+
+=cut
+
+sub _table_building {
+    my ($keyword) = @_;
+    return $BUILDING if $BUILDING && $BUILDING->{builder} && ($BUILDING->{block} eq 'schema' || $BUILDING->{block} eq 'temp');
+    croak "'$keyword' can only be used inside a 'schema' block, or a temp_table() callback with :temp";
+}
+
+sub _column {
+    my ($keyword) = @_;
+    return $BUILDING->{column} if $BUILDING && $BUILDING->{column};
+    croak "'$keyword' can only be used inside a column: column 'name' => sub { $keyword ... }";
+}
+
+sub _set_column {
+    my ($keyword, $value) = @_;
+    my $column = _column($keyword);
+    croak "column '$column->{name}' gives '$keyword' twice" if exists $column->{opts}->{$keyword};
+    $column->{opts}->{$keyword} = $value;
+    return;
+}
+
+sub _column_one {
+    my ($keyword, @args) = @_;
+    croak "'$keyword' takes one argument" unless @args == 1;
+    _set_column($keyword => $args[0]);
+}
+
+sub _column_flag {
+    my ($keyword, @args) = @_;
+    croak "'$keyword' takes no arguments inside a column" if @args;
+    _set_column($keyword => 1);
+}
+
+sub _temp_building {
+    my $class = shift;
+    my ($builder, $code) = @_;
+    local $BUILDING = {block => 'temp', package => undef, builder => $builder};
+    return scalar $code->($builder);
+}
+
+=pod
+
+=over 4
+
+=item _define_enum(\@caller, @args)
+
+Defines an enum from C<enum>'s arguments outside a block, in its namespace,
+or waiting for one.
+
+=item $namespace = _enum_namespace($package)
+
+The package, or the nearest package its name is inside of, that is an ORM
+class, each loaded first when it is not. Undef when there is none. A package
+with no module file is skipped, and one whose file fails to load rethrows
+its error.
+
+=item _add_enum($namespace, \%definition)
+
+Records a definition, croaking when the name has other values there.
+
+=item _place_pending()
+
+Records the waiting definitions whose namespace is found now, croaking for
+any that still has none.
+
+=back
+
+=cut
+
+sub _define_enum {
+    my ($caller, @args) = @_;
+    my $ns = @args == 3 ? shift(@args) : undef;
+    my ($name, $values) = @args;
+    croak "'enum' defines with a name and an arrayref of values, as enum mood => [...] or enum 'My::ORM', mood => [...]" unless @args == 2 && defined($name) && !ref($name) && length($name) && ref($values) eq 'ARRAY';
+    croak "'enum' takes a package name as its namespace, such as 'My::ORM'" if defined($ns) && $ns !~ m/^\w+(?:::\w+)*\z/;
+    my %seen;
+    croak "The enum '$name' needs distinct plain strings as values" if !@$values || grep { !defined($_) || ref($_) || $seen{$_}++ } @$values;
+
+    my $def = {name => $name, values => [@$values], package => $caller->[0], at => "$caller->[1] line $caller->[2]"};
+    $ns //= _enum_namespace($caller->[0]);
+    if (defined $ns) { _add_enum($ns, $def) }
+    else             { push @PENDING => $def }
+}
+
+sub _enum_namespace {
+    my ($package) = @_;
+    my @parts = split /::/ => $package;
+    while (@parts) {
+        my $ns = join '::' => @parts;
+        pop @parts;
+        (my $file = "$ns.pm") =~ s{::}{/}g;
+        unless (exists $INC{$file}) {
+            local ($@, $BUILDING);
+            # A package with no file is fine, a file that fails to load is not.
+            eval { require $file; 1 } or $@ =~ m/^Can't locate \Q$file\E in \@INC/ or die $@;
+        }
+        return $ns if ($IMPORTED{$ns} // {})->{orm} || $ns->isa('DBIx::QuickORM::ORM');
+    }
+    return undef;
+}
+
+sub _add_enum {
+    my ($ns, $def) = @_;
+    my $have = ($ENUMS{$ns} // {})->{$def->{name}};
+    if ($have) {
+        return if join("\0" => @{$have->{values}}) eq join("\0" => @{$def->{values}});
+        croak "The enum '$def->{name}' of $ns, at $def->{at}, is already defined with other values (" . join(', ' => @{$have->{values}}) . ") at $have->{at}";
+    }
+    $ENUMS{$ns}->{$def->{name}} = $def;
+    return;
+}
+
+sub _place_pending {
+    my @left;
+    for my $def (@PENDING) {
+        my $ns = _enum_namespace($def->{package});
+        defined($ns) ? _add_enum($ns, $def) : push(@left => $def);
+    }
+    @PENDING = @left;
+    return unless @left;
+    my $def = $left[0];
+    croak "The enum '$def->{name}' at $def->{at} belongs to no ORM class: no package in $def->{package}'s name is one, so give the namespace, as enum 'My::ORM', $def->{name} => [...]";
 }
 
 =pod
@@ -571,7 +1362,7 @@ sub _run {
     }
 
     _finish_orm($package, $spec)                   if $block eq 'orm';
-    _finish_table($package, $spec)                 if $block eq 'table';
+    _finish_table($package, $spec, $block)         if $block eq 'table' || $block eq 'view';
     _claim_table($package, $TABLE_SPECS{$package}) if $block eq 'row' && $TABLE_SPECS{$package};
 
     $RAN{$package}->{$block} = 1;
@@ -606,20 +1397,21 @@ sub _finish_orm {
 
 =over 4
 
-=item _finish_table($package, \%spec)
+=item _finish_table($package, \%spec, $block)
 
-Checks and records a C<table> spec, naming the package as the row class when
-its C<row> block already ran.
+Checks and records a C<table> or C<view> spec (C<kind> says which), naming
+the package as the row class when its C<row> block already ran.
 
 =back
 
 =cut
 
 sub _finish_table {
-    my ($package, $spec) = @_;
+    my ($package, $spec, $block) = @_;
 
-    croak "The 'table' block in $package needs a 'name'" unless defined($spec->{name}) && length($spec->{name});
-    croak "The 'table' block in $package gives both 'omit' and 'default_fields'" if $spec->{omit} && $spec->{default_fields};
+    croak "The '$block' block in $package needs a 'name'" unless defined($spec->{name}) && length($spec->{name});
+    croak "The '$block' block in $package gives both 'omit' and 'default_fields'" if $spec->{omit} && $spec->{default_fields};
+    $spec->{kind} = $block;
 
     _claim_table($package, $spec) if $RAN{$package}->{row};
 
@@ -639,6 +1431,17 @@ table block's C<row_class> names another class.
 =back
 
 =cut
+
+sub _claim_schema {
+    my ($what, $package) = @_;
+    croak "'$what' cannot be used inside a block" if $BUILDING;
+    croak "The ':schema' tag is not imported into $package" unless $IMPORTED{$package}->{schema};
+    croak "$package already defines its table's schema; give one 'schema' block, or 'schema_sql' calls" if $SCHEMA_SPECS{$package};
+    $RAN{$package}->{schema} = 1;
+    # The block's code keeps calling the keywords it was compiled with, so they can go now.
+    _remove($package, 'schema', @{$KEYWORDS{schema}});
+    return;
+}
 
 sub _claim_table {
     my ($package, $spec) = @_;

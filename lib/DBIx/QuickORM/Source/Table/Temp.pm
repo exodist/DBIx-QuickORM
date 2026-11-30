@@ -42,7 +42,7 @@ one that reuses the name.
 
 =head1 SYNOPSIS
 
-    my $t = $orm->temp_table(sub { $_[0]->add_field(id => db_type => 'integer', primary_key => 1) });
+    my $t = $orm->temp_table(sub { $_[0]->add_column('id', {db_type => 'integer', primary_key => 1}) });
 
     $t->handle->insert({id => 1});
     my @rows = $orm->handle($t)->all;

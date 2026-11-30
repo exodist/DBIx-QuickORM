@@ -117,6 +117,52 @@ sub for_dbh {
 
 =over 4
 
+=item $dialect = DBIx::QuickORM::Dialect->for_name($name)
+
+=item $dialect = DBIx::QuickORM::Dialect->for_name($name, $version)
+
+A dialect object with no database, for writing SQL: C<$name> is one of
+C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, or C<duckdb> (any case), and
+C<$version> a version string such as C<'10.6'>, read by C<version_number>.
+Without a version, the newest server is assumed, so no feature is refused
+for age. Croaks for another name or an unreadable version.
+
+=item $number = $dialect->version_number($string)
+
+A version string as C<server_version> holds it:
+C<major * 1_000_000 + minor * 1_000 + patch> by default, missing parts 0.
+Undef when the string starts with no number.
+
+=back
+
+=cut
+
+my %NAMES = (postgresql => 'PostgreSQL', mysql => 'MySQL', mariadb => 'MariaDB', sqlite => 'SQLite', duckdb => 'DuckDB');
+
+use constant NEWEST_VERSION => 999_999_999;
+
+sub for_name {
+    my $class = shift;
+    my ($key, $version) = @_;
+    my $name = $NAMES{lc($key // '')} or croak "Unknown dialect '" . ($key // 'undef') . "', one of: " . join(', ' => sort keys %NAMES);
+    require "DBIx/QuickORM/Dialect/$name.pm";
+    my $dialect = "DBIx::QuickORM::Dialect::$name";
+    return $dialect->new(server_version => NEWEST_VERSION) unless defined $version;
+    my $number = $dialect->version_number($version) // croak "Cannot read the version '$version'";
+    return $dialect->new(server_version => $number);
+}
+
+sub version_number {
+    my $class = shift;
+    my ($string) = @_;
+    my ($major, $minor, $patch) = ($string // '') =~ m/^\s*(\d+)(?:\.(\d+))?(?:\.(\d+))?/ or return undef;
+    return $major * 1_000_000 + ($minor // 0) * 1_000 + ($patch // 0);
+}
+
+=pod
+
+=over 4
+
 =item $name = $dialect->name
 
 The dialect's short name, the last part of its class, such as C<PostgreSQL>,
@@ -187,8 +233,10 @@ until the outermost transaction commits.
 
 =item @keys = $dialect->db_type_keys
 
-The keys a temporary table field's C<db_type> hash is searched by, in order:
-the lowercased C<name> by default.
+The keys a per-database value (a field's C<db_type> or C<collate>, a
+C<schema_sql> or C<view_sql> entry) is looked up by, in order: the
+lowercased C<name>, then C<any> by default. The MySQL family puts
+C<any_mysql> between.
 
 =back
 
@@ -207,7 +255,7 @@ sub bind_limit                { 999 }
 sub datetime_format           { ('DateTime::Format::Pg', 'DateTime::Format::Pg') }
 sub supports_temp_views       { 1 }
 sub temp_ddl_transactional    { 1 }
-sub db_type_keys              { lc $_[0]->name }
+sub db_type_keys              { (lc $_[0]->name, 'any') }
 
 =pod
 
@@ -485,25 +533,38 @@ sub error_kind {
 
 =over 4
 
-=item @sql = $dialect->create_table_sql($dbh, $name, \%spec, temp => 1)
+=item @sql = $dialect->create_table_sql($name, \%spec, temp => $bool, foreign_keys => \@fks, pretty => $bool)
 
-The statements that create a table. Only C<< temp => 1 >> is supported yet:
-building ordinary tables is planned, and this croaks without it. C<%spec> is
-a L<DBIx::QuickORM::SchemaBuilder::Table> spec with every field's C<db_type>
-resolved to a string:
+The statements that create a table, temporary with C<< temp => 1 >>. With
+C<< pretty => 1 >>, each column and table constraint is on a line of its
+own, and the columns line up within the table: name, type, the value
+(default, identity, or generated), C<NOT NULL>, then the rest. A part no
+column has takes no room. The leading key or identity columns line up only
+by name and type, with a blank line after them, and a blank line comes
+before the table constraints. A column given as SQL is its name, then the
+SQL as given, which takes no part in the alignment past the name.
+C<%spec> is a L<DBIx::QuickORM::SchemaBuilder::Table> spec with every
+column's C<db_type> and C<collate> resolved to a string:
 
 =for highlighter language=perl
 
     {
-        fields  => [{name => 'id', db_type => 'integer', primary_key => 1, identity => 1}, {sql => \'note text'}, ...],
-        pk      => ['id'],                                # undef for none
-        indexes => [{fields => ['a', 'b'], name => 'ab', unique => 1}, ...],
+        columns => [{name => 'id', db_type => 'integer', primary_key => 1, identity => 1}, {name => 'note', sql => \'text'}, ...],
+        pk      => ['id'],                                 # undef for none
+        indexes => [{columns => ['a', 'b'], name => 'ab', unique => 1}, ...],
+        uniques => [{columns => ['a', 'b'], name => 'ab'}, ...],
+        checks  => [{sql => \'a > 0', name => 'positive'}, ...],
     }
 
-A field's C<default> is a plain value (quoted through C<$dbh>), a reference
-to literal SQL, or an C<sql()> marker (its binds written in as literals). A
-field's C<generated> is literal SQL in the same forms. Its C<references> make
-no SQL: they are links in the map only.
+A column's C<default> is a plain value (quoted by C<quote_literal>), a
+reference to literal SQL, or an C<sql()> marker (its binds written in as
+literals). A column's C<generated> and C<check> are literal SQL in the same
+forms. Its C<not_null> makes it C<NOT NULL>.
+
+C<@fks> are the foreign keys to declare in the table, as C<foreign_key_sql>
+takes them. A temporary table takes none: its references are links in the
+map only, so it croaks when given some. Keys between tables that reference
+each other are added afterwards with C<add_foreign_key_sql>.
 
 Indexes follow the C<CREATE TABLE> as C<CREATE INDEX> statements, named
 C<${name}_idx_N> unless given a name.
@@ -514,28 +575,253 @@ C<${name}_idx_N> unless given a name.
 
 sub create_table_sql {
     my $self = shift;
-    my ($dbh, $name, $spec, %opts) = @_;
-    $self->_only_temp(create_table_sql => %opts);
+    my ($name, $spec, %opts) = @_;
+    my $temp = $opts{temp} ? 1 : 0;
+    my $fks  = $opts{foreign_keys} // [];
+    croak "A temporary table writes no foreign keys; its references are links in the map only" if $temp && @$fks;
 
     my $q      = $self->quote_identifier($name);
     my %inline = map { $_ => 1 } $self->_inline_pk($spec);
-    my @cols   = map { $self->_temp_column_sql($dbh, $name, $_, \%inline) } @{$spec->{fields}};
-    push @cols => 'PRIMARY KEY (' . join(', ' => map { $self->quote_identifier($_) } @{$spec->{pk}}) . ')' if $spec->{pk} && !%inline;
+    my @constraints;
+    push @constraints => 'PRIMARY KEY (' . join(', ' => map { $self->quote_identifier($_) } @{$spec->{pk}}) . ')' if $spec->{pk} && !%inline;
+    push @constraints => map {
+        $self->_constraint_sql($_->{name}, 'UNIQUE (' . join(', ' => map { $self->quote_identifier($_) } @{$_->{columns}}) . ')')
+    } @{$spec->{uniques} // []};
+    push @constraints => map { $self->_constraint_sql($_->{name}, 'CHECK (' . $self->_literal_sql($_->{sql}) . ')') } @{$spec->{checks} // []};
+    push @constraints => map { $self->foreign_key_sql($_) } @$fks;
 
-    my @indexes = $self->_temp_index_sql($name, $spec->{indexes} // []);
-    push @cols => @{shift @indexes} if ref($indexes[0]);
+    my @indexes = $self->_index_sql($name, [$self->_dialect_indexes($name, $spec, $temp)]);
+    push @constraints => @{shift @indexes} if ref($indexes[0]);
 
-    return ($self->_temp_sequence_sql($name, $spec), "CREATE TEMPORARY TABLE $q (" . join(', ' => @cols) . ")", @indexes);
+    my $create = $temp ? 'CREATE TEMPORARY TABLE' : 'CREATE TABLE';
+    my $body =
+          $opts{pretty}
+        ? $self->_pretty_table_body($name, $spec, \%inline, \@constraints)
+        : "(" . join(', ' => (map { $self->_column_sql($name, $_, \%inline) } @{$spec->{columns}}), @constraints) . ")";
+    return ($self->_sequence_sql($name, $spec, $temp), "$create $q $body", @indexes);
 }
 
 =pod
 
 =over 4
 
+=item $sql = $dialect->foreign_key_sql(\%fk)
+
+=item $sql = $dialect->add_foreign_key_sql($table, \%fk)
+
+A C<FOREIGN KEY> constraint, and the C<ALTER TABLE> that adds one to a table
+already created (for keys between tables that reference each other).
+C<%fk> is C<< {columns => [...], table => $other, their_columns => [...],
+name => $name, on_delete => $action, on_update => $action} >>, the name and
+actions optional. An action is C<cascade>, C<set null>, C<set default>, C<restrict>,
+or C<no action>, in any case.
+
+=item $sql = $dialect->fk_action_sql($action)
+
+An action as SQL, upper case. Croaks for any other.
+
+=item $db_type = $dialect->column_type(\%column)
+
+A builder column's type on this database: its C<db_type> through
+C<pick_value>, else its loaded C<type>'s C<db_type_for>. Croaks when neither
+gives one.
+
+=item $value = $dialect->pick_value($value)
+
+=item $value = $dialect->pick_value({postgresql => $v, any_mysql => $v, any => $v, ...})
+
+A value as given, or from a per-database hash the first defined entry
+C<db_type_keys> names, or undef when it has none. Column types and
+collations are chosen this way.
+
+=item ($found, $value) = $dialect->pick_entry(\%by_dialect)
+
+The first entry C<db_type_keys> names that exists, even undef, and a true
+C<$found>, or an empty list when none does. Per-database SQL is chosen this
+way, where undef means "not on this database".
+
+=item @keys = DBIx::QuickORM::Dialect->dialect_keys
+
+The keys a per-database value may use: C<postgresql>, C<mysql>, C<mariadb>,
+C<sqlite>, C<duckdb>, C<any_mysql> (MySQL and MariaDB), and C<any> (every
+database).
+
+=item (\%sql, \%options) = DBIx::QuickORM::Dialect->dialect_pairs($what, \@args, options => \@names, code => $bool)
+
+C<@args> as C<< dialect => $sql >> pairs mixed with the named options,
+checked: each dialect key once, each value a string, a reference to one,
+undef, or with C<code> a code reference. C<$what> names the caller in
+errors.
+
+=item $sql = $dialect->setting_sql($name, $value)
+
+A session setting: C<SET $name = $value>, a number as is and anything else
+quoted.
+
+=item @sql = $dialect->extension_sql($name)
+
+The statements that add an extension. Croaks by default: only PostgreSQL and
+DuckDB have extensions.
+
+=item @sql = $dialect->create_enum_sql($name, \@values)
+
+The statements that create an enum type: C<CREATE TYPE ... AS ENUM> by
+default, none where enums are written into the column.
+
+=item ($db_type, $check) = $dialect->enum_column($column, $enum, \@values, temp => $bool)
+
+A column of the enum's type: its column type, and a check on the column when
+the database has no enum type (undef otherwise). By default the named type,
+or for a temporary table C<text> with the check, since a type created for it
+would outlive the table.
+
+=item $field = $dialect->rowid_alias(\%spec)
+
+The field of a built table spec that the database fills as its row id, or
+undef: SQLite's single C<integer> primary key. Undef by default.
+
+=item $sql = $dialect->collate_sql($collation)
+
+C<COLLATE> and the name. PostgreSQL quotes it as an identifier.
+
+=item $sql = $dialect->quote_literal($value)
+
+C<$value> as an SQL string literal, or C<NULL> for undef, with no database
+handle: single quotes doubled. The MySQL family also doubles backslashes,
+which its default mode treats as escapes.
+
+=back
+
+=cut
+
+my %FK_ACTION = map { $_ => 1 } ('cascade', 'set null', 'set default', 'restrict', 'no action');
+
+sub foreign_key_sql {
+    my $self = shift;
+    my ($fk) = @_;
+    my $q    = sub {
+        join ', ' => map { $self->quote_identifier($_) } @_;
+    };
+    my $sql = "FOREIGN KEY (" . $q->(@{$fk->{columns}}) . ") REFERENCES " . $self->quote_identifier($fk->{table}) . " (" . $q->(@{$fk->{their_columns}}) . ")";
+    $sql .= " ON DELETE " . $self->fk_action_sql($fk->{on_delete}) if defined $fk->{on_delete};
+    $sql .= " ON UPDATE " . $self->fk_action_sql($fk->{on_update}) if defined $fk->{on_update};
+    return $self->_constraint_sql($fk->{name}, $sql);
+}
+
+sub add_foreign_key_sql {
+    my $self = shift;
+    my ($table, $fk) = @_;
+    return "ALTER TABLE " . $self->quote_identifier($table) . " ADD " . $self->foreign_key_sql($fk);
+}
+
+sub fk_action_sql {
+    my $self     = shift;
+    my ($action) = @_;
+    my $want     = lc($action // '');
+    croak "'$want' is not a foreign key action, use one of: " . join(', ' => map { "'$_'" } sort keys %FK_ACTION) unless $FK_ACTION{$want};
+    return uc $want;
+}
+
+sub collate_sql { "COLLATE $_[1]" }
+
+sub setting_sql {
+    my $self = shift;
+    my ($name, $value) = @_;
+    return "SET $name = " . $self->_setting_value($value);
+}
+
+sub _setting_value { defined($_[1]) && $_[1] =~ m/^-?\d+(?:\.\d+)?\z/ ? $_[1] : $_[0]->quote_literal($_[1]) }
+
+sub extension_sql { croak "The " . $_[0]->name . " dialect has no extensions" }
+
+sub create_enum_sql {
+    my $self = shift;
+    my ($name, $values) = @_;
+    return "CREATE TYPE " . $self->quote_identifier($name) . " AS ENUM (" . join(', ' => map { $self->quote_literal($_) } @$values) . ")";
+}
+
+sub enum_column {
+    my $self = shift;
+    my ($column, $enum, $values, %opts) = @_;
+    return ('text',                         $self->_enum_check($column, $values)) if $opts{temp};
+    return ($self->quote_identifier($enum), undef);
+}
+
+sub _enum_check {
+    my $self = shift;
+    my ($column, $values) = @_;
+    return $self->quote_identifier($column) . ' IN (' . join(', ' => map { $self->quote_literal($_) } @$values) . ')';
+}
+sub rowid_alias { undef }
+
+sub column_type {
+    my $self    = shift;
+    my ($field) = @_;
+    my $given   = defined($field->{db_type}) ? $self->pick_value($field->{db_type}) : undef;
+    return $given if defined $given;
+    my $type    = $field->{type};
+    my $db_type = $type ? $type->db_type_for($self) : undef;
+    return $db_type if defined $db_type;
+    croak "The column '$field->{name}' has no type for " . $self->name . ": give it a 'db_type'" . ($type ? " ($type names none)" : '');
+}
+
+sub pick_value {
+    my $self = shift;
+    my ($value) = @_;
+    return $value unless ref($value) eq 'HASH';
+    defined($value->{$_}) and return $value->{$_} for $self->db_type_keys;
+    return undef;
+}
+
+sub pick_entry {
+    my $self = shift;
+    my ($hash) = @_;
+    exists($hash->{$_}) and return (1, $hash->{$_}) for $self->db_type_keys;
+    return;
+}
+
+my @DIALECT_KEYS = qw/postgresql mysql mariadb sqlite duckdb any_mysql any/;
+my %DIALECT_KEY  = map { $_ => 1 } @DIALECT_KEYS;
+
+sub dialect_keys { @DIALECT_KEYS }
+
+sub dialect_pairs {
+    my $class = shift;
+    my ($what, $args, %opts) = @_;
+    my ($options, $code) = @opts{qw/options code/};
+    my %ok = map { $_ => 1 } @{$options // []};
+
+    croak "$what takes dialect => \$sql pairs" . (@$args ? '' : ', and got none') unless @$args && !(@$args % 2);
+    my (%sql, %given);
+    my @list = @$args;
+    while (my ($key, $value) = splice(@list, 0, 2)) {
+        croak "$what got an undefined key" unless defined $key;
+        if ($ok{$key}) {
+            $given{$key} = $value;
+            next;
+        }
+        croak "$what got '$key', which is not a dialect (" . join(', ' => @DIALECT_KEYS) . ")" . (%ok ? " or an option (" . join(', ' => sort keys %ok) . ")" : '') unless $DIALECT_KEY{$key};
+        croak "$what gives '$key' twice" if exists $sql{$key};
+        my $type = ref($value);
+        croak "$what: the '$key' entry must be SQL (a string or a reference to one)" . ($code ? ", a code reference," : '') . " or undef"
+            unless !$type || $type eq 'SCALAR' || ($code && $type eq 'CODE');
+        $sql{$key} = $value;
+    }
+    croak "$what gives no dialect, only options" unless %sql;
+    return (\%sql, \%given);
+}
+sub quote_literal { defined($_[1]) ? "'" . ($_[1] =~ s/'/''/gr) . "'" : 'NULL' }
+
+=pod
+
+=over 4
+
+=item $sql = $dialect->create_view_sql($name, $select_sql)
+
 =item $sql = $dialect->create_view_sql($name, $select_sql, temp => 1)
 
-C<CREATE TEMPORARY VIEW>. Croaks where the database has no temporary views,
-and without C<< temp => 1 >>.
+C<CREATE VIEW>, or C<CREATE TEMPORARY VIEW> with C<< temp => 1 >>, which
+croaks where the database has no temporary views.
 
 =item $sql = $dialect->create_table_as_sql($name, $select_sql, temp => 1)
 
@@ -572,8 +858,8 @@ sub insert_select_sql {
 sub create_view_sql {
     my $self = shift;
     my ($name, $select, %opts) = @_;
-    $self->_only_temp(create_view_sql => %opts);
-    croak "The " . $self->name . " dialect has no temporary views" unless $self->supports_temp_views;
+    return "CREATE VIEW " . $self->quote_identifier($name) . " AS $select" unless $opts{temp};
+    croak "The " . $self->name . " dialect has no temporary views"         unless $self->supports_temp_views;
     return "CREATE TEMPORARY VIEW " . $self->quote_identifier($name) . " AS $select";
 }
 
@@ -1070,9 +1356,9 @@ sub _add_fks {
 
 =over 4
 
-=item @fields = $dialect->_inline_pk(\%spec)
+=item @columns = $dialect->_inline_pk(\%spec)
 
-The primary key fields to declare on their column instead of in a
+The primary key columns to declare on their column instead of in a
 C<PRIMARY KEY> clause. None by default.
 
 =item $dialect->_only_temp($method, %opts)
@@ -1080,25 +1366,47 @@ C<PRIMARY KEY> clause. None by default.
 Croaks unless C<%opts> has a true C<temp>: the table and view statements
 build temporary objects only, for now.
 
-=item $sql = $dialect->_temp_column_sql($dbh, $table, \%field, \%inline)
+=item $sql = $dialect->_column_sql($table, \%column, \%inline)
 
-One column of C<create_table_sql>, or a literal column (C<sql>, a
-reference to SQL or an C<sql()> marker) as given.
-C<%inline> holds the fields C<_inline_pk> named.
+One column of C<create_table_sql>, or a column given as SQL (C<sql>, a
+reference to SQL or an C<sql()> marker): its name, then the SQL as given.
+C<%inline> holds the columns C<_inline_pk> named.
 
-=item @sql = $dialect->_temp_index_sql($table, \@indexes)
+=item $sql = $dialect->_enum_check($column, \@values)
+
+The check that a column holds one of the values, for databases or tables
+without an enum type.
+
+=item @sql = $dialect->_index_sql($table, \@indexes)
 
 The index statements that follow the C<CREATE TABLE>. A dialect that declares
 indexes inside it returns one arrayref of the definitions instead.
 
-=item @sql = $dialect->_temp_sequence_sql($table, \%spec)
+=item @sql = $dialect->_sequence_sql($table, \%spec, $temp)
 
 Statements to run before the C<CREATE TABLE>: none by default.
 
-=item $sql = $dialect->_literal_sql($dbh, $what)
+=item \%parts = $dialect->_column_parts($table, \%column, \%inline)
+
+A column's parts, for C<_column_sql> to join and the pretty layout to line
+up: C<name>, C<type> (with its collation), C<value> (inline key, identity,
+generated, default), C<null>, and C<rest> (unique, check).
+
+=item $body = $dialect->_pretty_table_body($table, \%spec, \%inline, \@constraints)
+
+The parenthesized body of a pretty C<CREATE TABLE>, as C<create_table_sql>
+describes it.
+
+=item $sql = $dialect->_constraint_sql($name, $sql)
+
+C<$sql> as a named constraint (C<CONSTRAINT name ...>), or as is for an
+undef name.
+
+=item $sql = $dialect->_literal_sql($what)
 
 Literal SQL from a reference to a string or an C<sql()> marker (its binds
-written in as literals), for a field's C<default> or C<generated>.
+written in as literals through C<quote_literal>), for a column's C<default>,
+C<generated>, or C<check>, or the SQL of a column given as SQL.
 
 =back
 
@@ -1112,47 +1420,146 @@ sub _only_temp {
     croak "$method() builds temporary tables and views only (pass temp => 1); building ordinary tables is not supported yet" unless $opts{temp};
 }
 
-sub _temp_column_sql {
+sub _column_sql {
     my $self = shift;
-    my ($dbh, $table, $field, $inline) = @_;
-    return $self->_literal_sql($dbh, $field->{sql}) if exists $field->{sql};
-
-    my $sql = $self->quote_identifier($field->{name}) . " $field->{db_type}";
-    $sql .= ' PRIMARY KEY' if $inline->{$field->{name}};
-    if ($field->{identity}) {
-        my $identity = $self->identity_sql($table, $field, $inline->{$field->{name}} ? 1 : 0);
-        $sql .= " $identity" if defined $identity;
-    }
-    $sql .= ' ' . $self->generated_sql($self->_literal_sql($dbh, $field->{generated}))                                             if defined $field->{generated};
-    $sql .= ' DEFAULT ' . (ref($field->{default}) ? $self->_literal_sql($dbh, $field->{default}) : $dbh->quote($field->{default})) if exists $field->{default};
-    $sql .= ' UNIQUE'                                                                                                              if $field->{unique};
-    return $sql;
+    my ($table, $field, $inline) = @_;
+    return $self->quote_identifier($field->{name}) . ' ' . $self->_literal_sql($field->{sql}) if exists $field->{sql};
+    my $parts = $self->_column_parts($table, $field, $inline);
+    return join ' ' => grep { length } $parts->{name}, $parts->{type}, @{$parts->{value}}, $parts->{null}, @{$parts->{rest}};
 }
 
-sub _temp_index_sql {
+sub _column_parts {
+    my $self = shift;
+    my ($table, $field, $inline) = @_;
+
+    my $type = $field->{db_type};
+    $type .= ' ' . $self->collate_sql($field->{collate}) if defined $field->{collate};
+
+    my @value;
+    push @value => 'PRIMARY KEY' if $inline->{$field->{name}};
+    if ($field->{identity}) {
+        my $identity = $self->identity_sql($table, $field, $inline->{$field->{name}} ? 1 : 0);
+        push @value => $identity if defined $identity;
+    }
+    push @value => $self->generated_sql($self->_literal_sql($field->{generated}))                                                           if defined $field->{generated};
+    push @value => 'DEFAULT ' . (ref($field->{default}) ? $self->_literal_sql($field->{default}) : $self->quote_literal($field->{default})) if exists $field->{default};
+
+    my @rest;
+    push @rest => 'UNIQUE'                                               if $field->{unique};
+    push @rest => 'CHECK (' . $self->_literal_sql($field->{check}) . ')' if defined $field->{check};
+
+    return {
+        name  => $self->quote_identifier($field->{name}),
+        type  => $type,
+        value => \@value,
+        null  => $field->{not_null} ? 'NOT NULL' : '',
+        rest  => \@rest,
+    };
+}
+
+sub _pretty_table_body {
+    my $self = shift;
+    my ($table, $spec, $inline, $constraints) = @_;
+    my $spacer = '    ';
+
+    # The leading key or identity columns get their own lines, aligned by name and type only.
+    my %key = map { $_ => 1 } @{$spec->{pk} // []}, keys %$inline;
+    my (@lead, @rows);
+    for my $field (@{$spec->{columns}}) {
+        my $row     = exists($field->{sql}) ? {name => $self->quote_identifier($field->{name}), literal => $self->_literal_sql($field->{sql})} : $self->_column_parts($table, $field, $inline);
+        my $leading = !@rows && !$row->{literal} && ($key{$field->{name}} || $field->{identity});
+        push @{$leading ? \@lead : \@rows} => $row;
+    }
+
+    my @parts   = grep { !$_->{literal} } @lead, @rows;
+    my $w       = sub { my $max = 0; length($_) > $max and $max = length($_) for @_; $max };
+    my $name_w  = $w->(map { $_->{name} } @lead, @rows);
+    my $type_w  = $w->(map { $_->{type} } @parts);
+    my $value_w = $w->(map { join ' ' => @{$_->{value}} } grep { !$_->{literal} } @rows);
+    my $null_w  = $w->(map { $_->{null} } grep { !$_->{literal} } @rows);
+    my $pad     = sub { my ($text, $width) = @_; $width ? sprintf("%-*s", $width, $text) . $spacer : '' };
+
+    my $line = sub {
+        my ($row, $lead) = @_;
+        return $pad->($row->{name}, $name_w) . $row->{literal} if $row->{literal};
+        my $start = $pad->($row->{name}, $name_w) . $pad->($row->{type}, $type_w);
+        return ($start . join ' ' => grep { length } @{$row->{value}}, $row->{null}, @{$row->{rest}}) =~ s/\s+\z//r if $lead;
+        return ($start . $pad->(join(' ' => @{$row->{value}}), $value_w) . $pad->($row->{null}, $null_w) . join(' ' => @{$row->{rest}})) =~ s/\s+\z//r;
+    };
+
+    my @groups = grep { @$_ } [map { $line->($_, 1) } @lead], [map { $line->($_, 0) } @rows], [@$constraints];
+    my @lines;
+    for my $g (0 .. $#groups) {
+        push @lines => '' if $g;
+        for my $i (0 .. $#{$groups[$g]}) {
+            my $last = $g == $#groups && $i == $#{$groups[$g]};
+            push @lines => '    ' . $groups[$g]->[$i] . ($last ? '' : ',');
+        }
+    }
+    return "(\n" . join("\n" => map { length($_) ? $_ : '' } @lines) . "\n)";
+}
+
+sub _constraint_sql {
+    my $self = shift;
+    my ($name, $sql) = @_;
+    return defined($name) ? "CONSTRAINT " . $self->quote_identifier($name) . " $sql" : $sql;
+}
+
+sub _index_sql {
     my $self = shift;
     my ($table, $indexes) = @_;
     my $i = 0;
     return map {
-        my $name  = $_->{name} // "${table}_idx_" . ++$i;
-        my $using = defined($_->{using}) ? ' ' . $self->index_using_sql($_->{using}) : '';
-        "CREATE " . ($_->{unique} ? 'UNIQUE ' : '') . "INDEX " . $self->quote_identifier($name) . " ON " . $self->quote_identifier($table) . "$using (" . join(', ' => map { $self->quote_identifier($_) } @{$_->{fields}}) . ")";
+        my $index = $_;
+        $index->{sql} // do {
+            my $name  = $index->{name} // "${table}_idx_" . ++$i;
+            my $using = defined($index->{using}) ? ' ' . $self->index_using_sql($index->{using}) : '';
+            my $cols  = ref($index->{using})     ? ''                                            : " (" . join(', ' => map { $self->quote_identifier($_) } @{$index->{columns}}) . ")";
+            "CREATE " . ($index->{unique} ? 'UNIQUE ' : '') . "INDEX " . $self->quote_identifier($name) . " ON " . $self->quote_identifier($table) . "$using$cols";
+        };
     } @$indexes;
 }
 
-sub _temp_sequence_sql { () }
+sub _dialect_indexes {
+    my $self = shift;
+    my ($table, $spec, $temp) = @_;
+
+    my $entry = sub {
+        my ($base, $by, $what) = @_;
+        my ($found, $value) = $self->pick_entry($by);
+        return $base unless $found;
+        return       unless defined $value;
+        return {%$base, %$value}                                                                                                           if ref($value) eq 'HASH';
+        croak "$what gives the " . $self->name . " dialect the index's SQL, which a temporary table cannot take: give it options or undef" if $temp;
+        return {sql => $$value =~ s/;\s*\z//r};
+    };
+
+    my @indexes;
+    for my $column (@{$spec->{columns}}) {
+        my $index = $column->{indexed} or next;
+        my $base  = {columns => [$column->{name}], name => "${table}_$column->{name}_idx"};
+        push @indexes => ref($index) ? $entry->($base, $index, "The column '$column->{name}'") : $base;
+    }
+    for my $index (@{$spec->{indexes} // []}) {
+        my %base = %$index;
+        my $by   = delete $base{dialect};
+        push @indexes => $by ? $entry->(\%base, $by, "An index of the table '$table'") : \%base;
+    }
+    return @indexes;
+}
+
+sub _sequence_sql { () }
 
 sub _literal_sql {
     my $self = shift;
-    my ($dbh, $what) = @_;
+    my ($what) = @_;
     return $$what if ref($what) eq 'SCALAR';
     croak "Literal SQL must be a reference to a string or an sql() marker" unless blessed($what) && $what->isa('DBIx::QuickORM::Value') && $what->kind eq 'sql';
     my ($sql, @binds) = ($what->value, @{$what->binds // []});
-    $sql =~ s/\?/@binds ? $dbh->quote(shift @binds) : croak "The sql() marker has fewer binds than placeholders"/ge;
+    $sql =~ s/\?/@binds ? $self->quote_literal(shift @binds) : croak "The sql() marker has fewer binds than placeholders"/ge;
     croak "The sql() marker has more binds than placeholders" if @binds;
     return $sql;
 }
-
 1;
 
 __END__

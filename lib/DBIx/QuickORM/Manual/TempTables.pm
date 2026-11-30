@@ -70,22 +70,39 @@ of that user's posts in C<$post_id>:
 
 =for highlighter language=perl
 
+    use DBIx::QuickORM::DSL ':temp';
+
     my $scores = $orm->temp_table(sub {
-        my $t = shift;
-        $t->add_field(user_id => db_type => 'integer', primary_key => 1, references => {users => 'id'});
-        $t->add_field(score   => db_type => 'integer');
-        $t->add_field(token   => orm_type => 'UUID');    # the type picks the column type
-        $t->add_index('score');
+        column 'user_id' => sub { db_type 'integer'; primary_key; references 'users', 'id' };
+        column 'score'   => {db_type => 'integer'};
+        column 'token'   => sub { type 'UUID' };    # the type picks the column type
+        add_index 'score';
     });
 
     $scores->handle->insert({user_id => $id, score => 10});
     my $user = $orm->follow_fk($scores->name, {user_id => $id}, 'users')->only;
 
-The block describes the table through a
-L<DBIx::QuickORM::SchemaBuilder::Table::Temp>. When it
-returns, the table is created and read back from the database, and a
-L<DBIx::QuickORM::Source::Table::Temp> is returned. Its C<name> is the table's name, made up
-unless you pass C<< name => ... >>.
+The block describes the table with the column keywords of schema building
+(L<DBIx::QuickORM::Manual::SchemaBuilding>), which C<:temp> imports (see
+L<DBIx::QuickORM::DSL/":temp">). When it returns, the table is created and
+read back from the database, and a L<DBIx::QuickORM::Source::Table::Temp>
+is returned. Its C<name> is the table's name, made up unless you pass
+C<< name => ... >>.
+
+The keywords act on the block's L<DBIx::QuickORM::SchemaBuilder::Table::Temp>,
+which the block also gets, for method calls. A temporary table's column is
+also its field, so C<add_field> is another name for C<add_column>:
+
+    my $ranks = $orm->temp_table(sub {
+        my $t = shift;
+        $t->add_column('user_id', {db_type => 'integer', primary_key => 1});
+        $t->add_field('rank', {db_type => 'integer'});
+    });
+
+The keywords stay in the package, so in a module put
+C<no DBIx::QuickORM::DSL;> after the last use: calls before it still work,
+and the keywords do not remain as methods. C<:temp> goes in a C<use> of its
+own, after any DSL blocks in the package.
 
 =head2 From a query
 
@@ -104,19 +121,23 @@ not match the source's (SQLite keeps few). It copies no key. C<pk> names the
 fields that identify a row, so the ORM can cache rows and C<find> them. The
 database does not enforce it.
 
-To choose the columns and keys yourself, describe the table and C<fill> it:
+To choose the columns and keys yourself, describe the table and return what
+fills it:
 
     my $staged = $orm->temp_table(sub {
-        my $t = shift;
-        $t->add_field(id    => db_type => 'integer', primary_key => 1);
-        $t->add_field(title => db_type => 'text');
-        $t->fill($orm->handle('posts')->fields(['id', 'title']));
+        column 'id'    => {db_type => 'integer', primary_key => 1};
+        column 'title' => {db_type => 'text'};
+        $orm->handle('posts')->fields(['id', 'title']);
     });
 
-From a handle, C<fill> matches columns by name, so every field the handle
-selects must be a field of the table (a table handle's C<fields> always
+A block that returns a handle, or C<\[$sql, @binds]>, fills the table from
+it. Anything else it returns is ignored. C<fill> does the same anywhere in
+the block, as a keyword or a method (C<< $t->fill(...) >>).
+
+From a handle, the columns match by name, so every field the handle
+selects must be a column of the table (a table handle's C<fields> always
 includes its primary key). From C<\[$sql, @binds]>, columns match by
-position, in the order the fields were added.
+position, in the order the columns were added.
 
 =head2 Kept on a handle
 
@@ -138,23 +159,23 @@ C<forked>) croaks: C<sync> gives a copy without one.
 
 =head2 Column types
 
-A field's column type comes from the first of:
+A column's type comes from the first of:
 
 =over 4
 
 =item *
 
-C<< db_type => 'varchar(20)' >>, as written.
+C<db_type 'varchar(20)'>, as written.
 
 =item *
 
-C<< db_type => {postgresql => ..., mysql => ..., mariadb => ..., sqlite => ..., duckdb => ...} >>.
-MariaDB uses the C<mysql> entry when it has none. MySQL never uses
-C<mariadb>.
+C<< db_type {postgresql => ..., any_mysql => ..., sqlite => ..., duckdb => ...} >>,
+keyed by dialect: C<mysql> and C<mariadb> each alone, C<any_mysql> for both,
+C<any> for every database, the exact dialect first.
 
 =item *
 
-The C<orm_type>'s choice. UUID is C<uuid>, or C<binary(16)> on MySQL and on
+The C<type>'s choice. UUID is C<uuid>, or C<binary(16)> on MySQL and on
 MariaDB before 10.7. JSON is C<jsonb> on PostgreSQL 9.4 and later, C<json>
 elsewhere. DateTime is C<timestamptz> on PostgreSQL and DuckDB,
 C<datetime(6)> on MySQL and MariaDB, and C<datetime> on SQLite.
@@ -163,18 +184,28 @@ C<datetime(6)> on MySQL and MariaDB, and C<datetime> on SQLite.
 
 Otherwise the build croaks.
 
+An enum column holds one of its values:
+
+    my $moods = $orm->temp_table(sub {
+        column 'user_id' => {db_type => 'integer', primary_key => 1};
+        column 'mood'    => sub { enum [qw/happy sad/]; not_null };
+    });
+
+It is C<text> with a C<CHECK> on PostgreSQL, DuckDB, and SQLite, and an
+C<ENUM('happy', 'sad')> column on MySQL and MariaDB. A type created for it
+would outlive the table, so none is. In an ORM class, C<enum 'mood'> uses
+one of its named enums the same way.
+
 =head2 Foreign keys
 
     my $teams = $orm->temp_table(sub {
-        my $t = shift;
-        $t->add_field(id   => db_type => 'integer', primary_key => 1);
-        $t->add_field(name => db_type => 'text');
+        column 'id'   => {db_type => 'integer', primary_key => 1};
+        column 'name' => {db_type => 'text'};
     }, name => 'teams');
 
     my $roster = $orm->temp_table(sub {
-        my $t = shift;
-        $t->add_field(user_id => db_type => 'integer', primary_key => 1, references => {users => 'id'});
-        $t->add_field(team_id => db_type => 'integer', references => {teams => 'id'});
+        column 'user_id' => sub { db_type 'integer'; primary_key; references 'users', 'id' };
+        column 'team_id' => sub { db_type 'integer'; references 'teams', 'id' };
     }, name => 'roster');
 
     $teams->handle->insert({id => 1, name => 'Blue'});
@@ -185,23 +216,26 @@ Otherwise the build croaks.
     my $team   = $entry->follow_fk('teams')->only;    # another temporary table
     my @pairs  = $orm->handle('roster')->join('teams')->all;
 
-C<< references => {$table => $field} >> adds a foreign key to the ORM's map
-of the database, from this field to that table's field. C<follow_fk> and
-joins use it as they would a key the scan found, in either direction. The
-other table may be an ordinary one or another temporary table made earlier.
+C<references $table, $column> adds a foreign key to the ORM's map of the
+database, from this column to that table's column (the same name when not
+given), and C<< foreign_key \@columns => {table => $table} >> one over
+several columns. C<follow_fk> and joins use it as they would a key the scan
+found, in either direction. The other table may be an ordinary one or
+another temporary table made earlier.
 
 The database is not told, so it enforces nothing: a row may name a team that
 does not exist. Most databases refuse a real foreign key from a temporary
-table to an ordinary one, so the ORM never writes one.
+table to an ordinary one, so the ORM never writes one. With no database key
+to act, C<on_delete> and C<on_update> croak.
 
 =head2 Identity and generated columns
 
-C<< identity => 1 >> makes the database number a column: an identity on
+C<identity> makes the database number a column: an identity on
 PostgreSQL 10 and later, C<AUTO_INCREMENT> on MySQL and MariaDB (the column
 must be a key), the rowid on SQLite (only for a sole C<integer> primary key),
 and a temporary sequence on DuckDB.
 
-C<< generated => \'score * 2' >> computes a column from an SQL expression.
+C<generated \'score * 2'> computes a column from an SQL expression.
 DuckDB computes it on read, the others store it, and PostgreSQL needs 12 or
 later.
 
@@ -252,7 +286,7 @@ connection, so they croak on a temporary table or view.
 =head1 TRANSACTIONS
 
     my $txn = $orm->txn;
-    my $t   = $orm->temp_table(sub { $_[0]->add_field(n => db_type => 'integer') });
+    my $t   = $orm->temp_table(sub { column 'n' => {db_type => 'integer'} });
     $txn->rollback;
     my $live = $t->is_live;    # false: the rollback removed the table, on every database
 

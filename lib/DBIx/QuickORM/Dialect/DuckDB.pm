@@ -4,6 +4,8 @@ use warnings;
 
 our $VERSION = '0.000033';
 
+use Carp qw/croak/;
+
 use parent 'DBIx::QuickORM::Dialect';
 
 =pod
@@ -71,6 +73,19 @@ drops after the table. DuckDB has no identity columns.
 C<GENERATED ALWAYS AS ($expression) VIRTUAL>: DuckDB stores no generated
 column.
 
+=item $sql = $dialect->fk_action_sql($action)
+
+Croaks: DuckDB has no foreign key actions.
+
+=item @sql = $dialect->extension_sql($name)
+
+C<INSTALL> and C<LOAD> the extension.
+
+=item $sql = $dialect->add_foreign_key_sql($table, \%fk)
+
+Croaks: DuckDB cannot add a foreign key to a table already created, so
+tables that reference each other cannot be built.
+
 =item @sql = $dialect->drop_sql($name, $kind, \%spec, temp => 1)
 
 As inherited, then a C<DROP SEQUENCE> for each identity field.
@@ -83,8 +98,11 @@ A C<BLOB> literal of C<\xHH> escapes.
 
 =cut
 
-sub identity_sql  { "DEFAULT nextval('" . ($_[0]->_sequence_name($_[1], $_[2]->{name}) =~ s/'/''/gr) . "')" }
-sub generated_sql { "GENERATED ALWAYS AS ($_[1]) VIRTUAL" }
+sub identity_sql        { "DEFAULT nextval('" . ($_[0]->_sequence_name($_[1], $_[2]->{name}) =~ s/'/''/gr) . "')" }
+sub generated_sql       { "GENERATED ALWAYS AS ($_[1]) VIRTUAL" }
+sub extension_sql       { my $q = $_[0]->quote_identifier($_[1]); ("INSTALL $q", "LOAD $q") }
+sub add_foreign_key_sql { croak "DuckDB cannot add a foreign key to an existing table, so tables that reference each other cannot be built" }
+sub fk_action_sql       { croak "DuckDB has no foreign key actions, so 'on_delete' and 'on_update' cannot be used" }
 
 sub quote_binary {
     "'" . join('' => map { sprintf('\\x%02X', ord) } split // => $_[2]) . "'::BLOB";
@@ -93,7 +111,7 @@ sub quote_binary {
 sub drop_sql {
     my $self = shift;
     my ($name, $kind, $spec) = @_;
-    return ($self->SUPER::drop_sql(@_), map { "DROP SEQUENCE " . $self->quote_identifier($self->_sequence_name($name, $_->{name})) } $self->_identity_fields($spec));
+    return ($self->SUPER::drop_sql(@_), map { "DROP SEQUENCE " . $self->quote_identifier($self->_sequence_name($name, $_->{name})) } $self->_identity_columns($spec));
 }
 
 =pod
@@ -371,30 +389,31 @@ sub _unique_rows {
 
 =over 4
 
-=item @sql = $dialect->_temp_sequence_sql($table, \%spec)
+=item @sql = $dialect->_sequence_sql($table, \%spec, $temp)
 
-A C<CREATE TEMPORARY SEQUENCE> for each identity field.
+A C<CREATE SEQUENCE> (temporary with C<$temp>) for each identity field.
 
 =item $name = $dialect->_sequence_name($table, $field)
 
-=item @fields = $dialect->_identity_fields(\%spec)
+=item @columns = $dialect->_identity_columns(\%spec)
 
-The sequence behind an identity field, and the spec's identity fields.
+The sequence behind an identity column, and the spec's identity columns.
 
 =back
 
 =cut
 
-sub _temp_sequence_sql {
+sub _sequence_sql {
     my $self = shift;
-    my ($table, $spec) = @_;
-    return map { "CREATE TEMPORARY SEQUENCE " . $self->quote_identifier($self->_sequence_name($table, $_->{name})) } $self->_identity_fields($spec);
+    my ($table, $spec, $temp) = @_;
+    my $create = $temp ? 'CREATE TEMPORARY SEQUENCE' : 'CREATE SEQUENCE';
+    return map { "$create " . $self->quote_identifier($self->_sequence_name($table, $_->{name})) } $self->_identity_columns($spec);
 }
 
 sub _sequence_name { "$_[1]_$_[2]_seq" }
 
-sub _identity_fields {
-    grep { $_->{identity} } @{($_[1] // {})->{fields} // []};
+sub _identity_columns {
+    grep { $_->{identity} } @{($_[1] // {})->{columns} // []};
 }
 
 =pod

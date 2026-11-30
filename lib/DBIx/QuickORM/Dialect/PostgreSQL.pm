@@ -98,6 +98,19 @@ A C<bytea> hex literal.
 
 C<USING $type>, as C<CREATE INDEX> takes it.
 
+=item $sql = $dialect->collate_sql($collation)
+
+C<COLLATE> and the name quoted as an identifier, as PostgreSQL names
+collations (C<"C">, C<"en-US-x-icu">).
+
+=item $sql = $dialect->extension_sql($name)
+
+C<CREATE EXTENSION IF NOT EXISTS>, since some extensions come installed.
+
+=item $number = $dialect->version_number($string)
+
+PostgreSQL's own numbering: C<'17.4'> is 170004 and C<'9.6.3'> is 90603.
+
 =back
 
 =cut
@@ -115,7 +128,16 @@ sub generated_sql {
 }
 
 sub quote_binary    { "'\\x" . unpack('H*', $_[2]) . "'::bytea" }
-sub index_using_sql { "USING $_[1]" }
+sub index_using_sql { ref($_[1]) ? "USING ${$_[1]}" : "USING $_[1]" }
+sub collate_sql     { "COLLATE " . $_[0]->quote_identifier($_[1]) }
+sub extension_sql   { "CREATE EXTENSION IF NOT EXISTS " . $_[0]->quote_identifier($_[1]) }
+
+sub version_number {
+    my $class = shift;
+    my ($string) = @_;
+    my ($major, $minor, $patch) = ($string // '') =~ m/^\s*(\d+)(?:\.(\d+))?(?:\.(\d+))?/ or return undef;
+    return $major >= 10 ? $major * 10_000 + ($minor // 0) : $major * 10_000 + ($minor // 0) * 100 + ($patch // 0);
+}
 
 =pod
 

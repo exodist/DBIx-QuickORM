@@ -52,6 +52,7 @@ use Object::HashBase qw{
     +fast_bless
     +finished_map
     <pks
+    <elective
 };
 
 =pod
@@ -294,12 +295,26 @@ Foreign keys to add to the scanned ones. A key identical to one the table
 already has is ignored. A key over the same fields that maps them differently
 croaks.
 
-=item pks => {view => \@fields}
+=item elective => \@tables
 
-Declares a view's primary key, which the database cannot report. Its rows then
-go through the row cache, and C<find> and the row writes work on it (the
-database decides whether a write through the view succeeds). Naming a table,
-or a field the view lacks, croaks.
+Tables the database may lack. When one is absent, the per-table arguments
+naming it (C<types>, C<omit>, C<default_fields>, C<pks>, C<row_classes>, and
+C<fks>, as the table or as a target) are dropped instead of croaking, and a
+handle on it croaks, saying it is elective and absent. A table present
+behaves like any other.
+
+=item pks => {view => \@fields, table => \@fields}
+
+Declares the primary key of a view, which the database cannot report, or of a
+table the database reports none for (a legacy or staging table, or one keyed
+by a C<UNIQUE NOT NULL> column). Its rows then go through the row cache, and
+C<find> and the row writes work on it (for a view, the database decides
+whether a write through it succeeds). Naming a table that has a primary key,
+or a field the table or view lacks, croaks.
+
+The database need not enforce the declared key: the ORM trusts it. If two
+rows share a key, C<update_row> and C<delete_row> change both, and the row
+cache takes them for one row.
 
 The row cache clears rows by table name, so a write to a view's base table
 does not clear rows read through the view. A view row can stay canonical
@@ -408,7 +423,8 @@ sub init {
 
     $self->_check_args;
 
-    $self->{+CONNECTOR}   = $self->_build_connector;
+    my $offline = delete $self->{_offline};
+    $self->{+CONNECTOR}   = $offline ? sub { croak "An offline ORM cannot connect to a database" } : $self->_build_connector;
     $self->{+SQL_BUILDER} = $self->_build_sql_builder;
 
     $self->{+WHERE_BUILDERS} = $self->_where_builders("'where_builders'", $self->{+WHERE_BUILDERS} // [@DEFAULT_WHERE_BUILDERS]);
@@ -419,7 +435,23 @@ sub init {
     my $given    = delete $self->{db_map};
     $self->{+DEBUG} = $self->{+DEBUG} ? 1 : 0;    # kept here too, so a call checks it without reaching the Connection
     my $rescan = delete $self->{rescan};
-    my $conn   = $self->{+CONNECTION} = $self->_connect(%settings, debug => $self->{+DEBUG}, db_map => $self->_copy_map($given), rescan => $rescan);
+    my @dbh;
+    if ($offline) {
+        require DBIx::QuickORM::Connection::Offline;
+        my $conn = $self->{+CONNECTION} = DBIx::QuickORM::Connection::Offline->new(%settings, %$offline, debug => $self->{+DEBUG});
+        $self->_drop_absent_elective($conn->db_map);
+        $self->_setup_map($conn->db_map, 0);
+        $self->{+FINISHED_MAP} = $conn->db_map->shallow_copy;
+        return;
+    }
+    if (my $build = delete $self->{_build_schema}) {
+        my $dbh = $self->{+CONNECTOR}->();
+        $build->($dbh);
+        @dbh    = (dbh => $dbh);
+        $rescan = 1;               # a scan of the database before it was built may be cached
+    }
+    my $conn = $self->{+CONNECTION} = $self->_connect(%settings, debug => $self->{+DEBUG}, db_map => $self->_copy_map($given), rescan => $rescan, @dbh);
+    $self->_drop_absent_elective($conn->db_map);
     $self->_setup_map($conn->db_map, defined $given);
     $self->{+FINISHED_MAP} = $conn->db_map->shallow_copy;
 }
@@ -1471,7 +1503,7 @@ sub handle {
         : $type eq 'REF' && ref($$what) eq 'ARRAY' ? DBIx::QuickORM::Source::Query->new(sql => $$what->[0], binds => [@{$$what}[1 .. $#$$what]])
         : $type || !defined($what)                 ? croak "handle() takes a table name, \\\$sql, \\[\$sql, \@binds], or a source"
         : $self->db_map->table($what)              ? $self->_table_source($what)
-        :                                            croak "The table '$what' is not in the database map" . $self->connection->_gone_note($what);
+        :                                            croak "The table '$what' is not in the database map" . $self->_absent_note($what);
 
     return DBIx::QuickORM::Handle->new(orm => $self, source => $source);
 }
@@ -1573,8 +1605,8 @@ sub txn {
 
     my $t = $orm->temp_table(sub {
         my $t = shift;
-        $t->add_field(id   => db_type => 'integer', primary_key => 1);
-        $t->add_field(name => db_type => 'varchar(50)');
+        $t->add_column('id',   {db_type => 'integer', primary_key => 1});
+        $t->add_column('name', {db_type => 'varchar(50)'});
     });
     $t->handle->insert({id => 1, name => 'Alice'});
 
@@ -1608,8 +1640,11 @@ C<\$create_sql>.
 
 =item *
 
-A block describes it through the builder, and the table is built when the
-block returns.
+A block describes it through the builder, or the keywords of
+L<DBIx::QuickORM::DSL>'s C<:temp>, and the table is built when the block
+returns. A block that returns a handle or C<\[$select_sql, @binds]> fills
+the table from it, as the builder's C<fill> does (croaking when C<fill> got
+something else).
 
 =item *
 
@@ -2094,6 +2129,8 @@ my %SHAPES = (
         }
     ],
 
+    elective => ['an arrayref of table names', sub { $STR_LIST->($_[0]) }],
+
     where_builders => [
         'a non-empty arrayref of where builders: classes or objects',
         sub {
@@ -2102,7 +2139,7 @@ my %SHAPES = (
     ],
 );
 
-%ARGS = map { $_ => 1 } keys(%SHAPES), qw/datetime_parsers isolation tz dbh connect credentials db_map rescan row_classes omit default_fields types type_options autotype append_autotype fks pks sql_builder/;
+%ARGS = map { $_ => 1 } keys(%SHAPES), qw/datetime_parsers isolation tz dbh connect credentials db_map rescan row_classes omit default_fields types type_options autotype append_autotype fks pks sql_builder _build_schema _offline/;
 
 =pod
 
@@ -2403,7 +2440,13 @@ sub _temp_table {
         croak "temp_table() takes 'pk' only with a handle or a SELECT; a builder declares its own key" if exists $opts{pk};
         my $builder = DBIx::QuickORM::SchemaBuilder::Table::Temp->new(orm => $self, name => $name);
         return $builder unless $what;
-        $what->($builder);
+        require DBIx::QuickORM::DSL;
+        my $got = DBIx::QuickORM::DSL->_temp_building($builder, $what);
+        if ((blessed($got) && $got->isa('DBIx::QuickORM::Handle')) || (ref($got) eq 'REF' && ref($$got) eq 'ARRAY')) {
+            my $fill = $builder->_fill;
+            croak "The temp_table() callback called fill() and returned something else to fill from; give one" if $fill && $fill != $got;
+            $builder->fill($got) unless $fill;
+        }
         return $builder->build;
     }
 
@@ -2497,9 +2540,10 @@ sub _temp_select {
 =item $temp = $orm->_build_temp_table($builder)
 
 Creates the table a L<DBIx::QuickORM::SchemaBuilder::Table::Temp> describes: resolves each
-field's C<db_type> and C<orm_type>, has the dialect write the SQL (with the
-C<INSERT ... SELECT> of its C<fill>, if any), and creates it through
-C<_create_temp>.
+column's C<db_type> and C<type> (an enum column is C<text> with a check where
+the database has enum types, which would outlive the table), has the dialect
+write the SQL (with the C<INSERT ... SELECT> of its C<fill>, if any), and
+creates it through C<_create_temp>.
 
 =back
 
@@ -2513,12 +2557,20 @@ sub _build_temp_table {
     my $conn      = $self->connection;
     my $dialect   = $conn->dialect;
 
-    for my $field (grep { defined $_->{name} } @{$spec->{fields}}) {
-        $field->{orm_type} = $self->require_type($field->{orm_type}, "add_field('$field->{name}')") if defined $field->{orm_type};
-        $field->{db_type}  = $self->_temp_db_type($dialect, $field);
+    for my $column (grep { !exists $_->{sql} } @{$spec->{columns}}) {
+        if (exists $column->{enum}) {
+            require DBIx::QuickORM::DSL;
+            my $what = "The column '$column->{name}' of the temporary table '$name'";
+            my ($enum, $values)   = DBIx::QuickORM::DSL->enum_values($self->isa('DBIx::QuickORM::ORM') ? ref($self) : undef, delete($column->{enum}), $what);
+            my ($db_type, $check) = $dialect->enum_column($column->{name}, $enum // "${name}_enum", $values, temp => 1);
+            $column->{db_type} = $db_type;
+            push @{$spec->{checks}} => {sql => \$check} if defined $check;
+        }
+        $column->{type}    = $self->require_type($column->{type}, "column '$column->{name}'") if defined $column->{type};
+        $column->{db_type} = $dialect->column_type($column);
     }
 
-    my @create = $dialect->create_table_sql($conn->dbh, $name, $spec, temp => 1);
+    my @create = $dialect->create_table_sql($name, $spec, temp => 1);
     my @drop   = $dialect->drop_sql($name, 'table', $spec, temp => 1);
     if (my $fill = $builder->_fill) {
         my ($source, $sql, $binds) = $self->_temp_select(fill => $fill, 1);
@@ -2552,37 +2604,9 @@ sub _fill_columns {
     my $fields = $source->select_fields($handle->fields);
     croak "fill() needs to know the handle's column names; give the handle fields(), or give fill() \\[\$select_sql, \@binds]" unless ref($fields);
     my @names = ref($fields) eq 'HASH' ? sort keys %$fields : @$fields;
-    my %have  = map { defined($_->{name}) ? ($_->{name} => 1) : () } @{$spec->{fields}};
+    my %have  = map { ($_->{name} => 1) } @{$spec->{columns}};
     $have{$_} or croak "fill(): the handle selects '$_', which the temporary table does not have" for @names;
     return \@names;
-}
-
-=pod
-
-=over 4
-
-=item $db_type = $orm->_temp_db_type($dialect, \%field)
-
-A builder field's column type on this database: a string as given, the
-first of the dialect's C<db_type_keys> in a hash, else the field's type's
-C<db_type_for>. Croaks when none gives one.
-
-=back
-
-=cut
-
-sub _temp_db_type {
-    my $self = shift;
-    my ($dialect, $field) = @_;
-    my $given = $field->{db_type};
-    return $given if defined($given) && !ref($given);
-    if (ref($given)) {
-        defined($given->{$_}) and return $given->{$_} for $dialect->db_type_keys;
-    }
-    my $type    = $field->{orm_type};
-    my $db_type = $type ? $type->db_type_for($dialect) : undef;
-    return $db_type if defined $db_type;
-    croak "The field '$field->{name}' has no column type for " . $dialect->name . ": give it a 'db_type'" . ($type ? " ($type names none)" : '');
 }
 
 =pod
@@ -2594,7 +2618,7 @@ sub _temp_db_type {
 Creates a temporary table or view through the Connection's C<create_temp>,
 then adjusts the record the database reports, as C<new> would a scanned one,
 but with only what concerns this table: autotyping, then the spec's types,
-row class, map-only foreign keys (C<references>), and a declared primary key
+row class, map-only foreign keys (C<references> and C<foreign_keys>), and a declared primary key
 (C<declare_pk>, for a view or a table made from a query), then the key types
 and passthrough fields. Returns its L<DBIx::QuickORM::Source::Table::Temp>, marked as made
 by a handle when C<$from_handle> is true.
@@ -2630,15 +2654,22 @@ sub _setup_temp {
     my $fields = $record->{fields};
     $self->_autotype($one, 0);
 
-    for my $field (grep { defined $_->{name} } @{$spec->{fields} // []}) {
-        my $rec = $fields->{$field->{name}} or croak "The database reports no field '$field->{name}' in the temporary table '$name'";
-        $rec->{orm_type} = $field->{orm_type} if $field->{orm_type};
-        my $refs = $field->{references} or next;
-        my ($other, $their) = %$refs;
+    my @links;
+    for my $column (@{$spec->{columns} // []}) {
+        my $rec = $fields->{$column->{name}} or croak "The database reports no field '$column->{name}' in the temporary table '$name'";
+        $rec->{orm_type} = $column->{type} if $column->{type};
+        my $refs = $column->{references} or next;
+        push @links => ["The column '$column->{name}'", $refs->{table}, [$column->{name}], [$refs->{column}]];
+    }
+    push @links => map { ["The foreign key on (" . join(', ' => @{$_->{columns}}) . ")", $_->{table}, $_->{columns}, $_->{their_columns}] } @{$spec->{foreign_keys} // []};
+    for my $link (@links) {
+        my ($what, $other, $ours, $theirs) = @$link;
         my $target = $other eq $name ? $record : $self->db_map->table($other);
-        croak "The field '$field->{name}' references the table '$other', which is not in the database map"   unless $target;
-        croak "The field '$field->{name}' references the field '$their' of '$other', which it does not have" unless $target->{fields}->{$their};
-        push @{$record->{fk}->{$other}} => {$field->{name} => $their};
+        croak "$what references the table '$other', which is not in the database map" unless $target;
+        $target->{fields}->{$_} or croak "$what references the column '$_' of '$other', which it does not have" for @$theirs;
+        my %link;
+        @link{@$ours} = @$theirs;
+        push @{$record->{fk}->{$other}} => \%link;
     }
 
     if (my $pk = $spec->{declare_pk}) {
@@ -2792,10 +2823,29 @@ sub _fk_handle {
 True unless the ORM was given a C<dbh>: whether the connector can open another
 connection.
 
+=item _offline => {dialect => $dialect, db_map => $map, raw_tables => \%names}
+
+A private C<new> argument from L<DBIx::QuickORM::ORM>'s C<offline>: C<init>
+connects through a L<DBIx::QuickORM::Connection::Offline> with these instead
+of a database, and needs no connection argument.
+
+=item _build_schema => sub { my ($dbh) = @_; ... }
+
+A private C<new> argument from L<DBIx::QuickORM::ORM>'s C<deploy>: C<init>
+calls it with the first handle before connecting on that handle, and the
+connection rescans.
+
 =item $code = $orm->_build_connector
 
 Turns the one connection argument into the connector, removing it from the
 object, and sets C<_can_connect>.
+
+=item ($code, $can_connect) = $class->_connector_for(\%args)
+
+What C<_build_connector> builds, from the connection form in C<%args>,
+which it removes: the connector, and whether it can open more than one
+handle (not for a C<dbh>). Croaks as C<new> does for a missing, doubled, or
+malformed form.
 
 =back
 
@@ -2803,27 +2853,36 @@ object, and sets C<_can_connect>.
 
 sub _build_connector {
     my $self = shift;
+    my ($code, $can_connect) = $self->_connector_for($self);
+    $self->{+_CAN_CONNECT} = $can_connect;
+    return $code;
+}
 
-    my @forms = grep { exists $self->{$_} } qw/dbh connect credentials/;
+sub _connector_for {
+    my $class = shift;
+    my ($args) = @_;
+
+    my @forms = grep { exists $args->{$_} } qw/dbh connect credentials/;
     croak "new() needs exactly one of 'dbh', 'connect', or 'credentials'" . (@forms ? ", got: " . join(', ' => @forms) : '') unless @forms == 1;
 
     my ($form) = @forms;
-    my $arg = delete $self->{$form};
-    $self->{+_CAN_CONNECT} = $form ne 'dbh';
+    my $arg    = delete $args->{$form};
+    my $can    = $form ne 'dbh';
 
     if ($form eq 'connect') {
         croak "'connect' must be a code reference" unless ref($arg) eq 'CODE';
-        return $arg;
+        return ($arg, $can);
     }
 
     if ($form eq 'dbh') {
         croak "'dbh' must be a DBI database handle" unless blessed($arg) && $arg->isa('DBI::db');
-        return sub {
+        my $code = sub {
             croak "This ORM was given a 'dbh', so it cannot open another database connection" unless $arg;
             my $dbh = $arg;
             undef $arg;
             return $dbh;
         };
+        return ($code, $can);
     }
 
     croak "'credentials' must be a hashref with a 'dsn'" unless ref($arg) eq 'HASH' && $STR->($arg->{dsn});
@@ -2836,7 +2895,7 @@ sub _build_connector {
         if $arg->{attrs} && exists($arg->{attrs}->{AutoCommit}) && !$arg->{attrs}->{AutoCommit};
 
     my $attrs = {%{$arg->{attrs} // {}}, RaiseError => 1, AutoCommit => 1};
-    return sub { DBI->connect($dsn, $user, $pass, $attrs) };
+    return (sub { DBI->connect($dsn, $user, $pass, $attrs) }, $can);
 }
 
 =pod
@@ -2903,7 +2962,8 @@ sub _where_builders {
 
 =item $conn = $orm->_connect(%args)
 
-A new Connection with these arguments and a handle from the connector.
+A new Connection with these arguments, on a new handle from the connector
+unless they give a C<dbh>.
 
 =back
 
@@ -2911,7 +2971,9 @@ A new Connection with these arguments and a handle from the connector.
 
 sub _connect {
     my $self = shift;
-    return DBIx::QuickORM::Connection->new(@_, dbh => $self->{+CONNECTOR}->());
+    my %args = @_;
+    $args{dbh} //= $self->{+CONNECTOR}->();
+    return DBIx::QuickORM::Connection->new(%args);
 }
 
 =pod
@@ -2963,6 +3025,16 @@ sub _copy_map {
 
 =over 4
 
+=item $orm->_drop_absent_elective($map)
+
+Drops the per-table arguments naming an C<elective> table the map lacks, as
+the table or as an C<fks> target, before C<_setup_map> checks them.
+
+=item $note = $orm->_absent_note($name)
+
+What a "not in the database map" error adds: the Connection's
+C<_gone_note>, or that the table is elective and absent.
+
 =item $orm->_setup_map($map, $given)
 
 Adjusts the Connection's map in place by the arguments, in the order C<new>
@@ -2972,6 +3044,37 @@ from C<db_map> rather than a scan.
 =back
 
 =cut
+
+sub _drop_absent_elective {
+    my $self   = shift;
+    my ($map)  = @_;
+    my @absent = grep { !$map->table($_) } @{$self->{+ELECTIVE} // []} or return;
+    my %absent = map  { $_ => 1 } @absent;
+
+    for my $arg (TYPES(), OMIT(), DEFAULT_FIELDS(), PKS(), ROW_CLASSES()) {
+        my $given = $self->{$arg};
+        next unless ref($given) eq 'HASH';
+        $self->{$arg} = {map { $absent{$_} ? () : ($_ => $given->{$_}) } keys %$given};
+    }
+    if (ref(my $fks = $self->{+FKS}) eq 'HASH') {
+        $self->{+FKS} = {
+            map {
+                my $t = $_;
+                $absent{$t} ? () : ($t => ref($fks->{$t}) eq 'HASH' ? {map { $absent{$_} ? () : ($_ => $fks->{$t}->{$_}) } keys %{$fks->{$t}}} : $fks->{$t})
+            } keys %$fks
+        };
+    }
+    return;
+}
+
+sub _absent_note {
+    my $self   = shift;
+    my ($name) = @_;
+    my $gone   = $self->connection->_gone_note($name);
+    return $gone                                                   if length $gone;
+    return " (it is elective, and this database does not have it)" if grep { $_ eq $name } @{$self->{+ELECTIVE} // []};
+    return '';
+}
 
 sub _setup_map {
     my $self = shift;
@@ -3159,10 +3262,12 @@ is not a view and for a field the view lacks.
 sub _apply_pks {
     my $self  = shift;
     my ($map) = @_;
-    my $pks   = $self->_table_arg($map, PKS(), 'a hashref of view => [fields]', $STR_LIST);
+    my $pks   = $self->_table_arg($map, PKS(), 'a hashref of table or view => [fields]', $STR_LIST);
     for my $name (sort keys %$pks) {
-        croak "'pks' names '$name', which is a table, not a view; a table's primary key comes from the database" unless $map->table($name)->{view};
-        croak "'pks' gives the view '$name' no fields"                                                           unless @{$pks->{$name}};
+        my $record = $map->table($name);
+        croak "'pks' gives '$name' no fields" unless @{$pks->{$name}};
+        croak "'pks' names the table '$name', which has a primary key (" . join(', ' => @{$record->{pk}}) . "), so 'pk' cannot declare one"
+            if !$record->{view} && $record->{pk} && @{$record->{pk}};
         $self->_check_fields($map, PKS(), $name, @{$pks->{$name}});
         $map->table($name)->{pk} = [@{$pks->{$name}}];
     }

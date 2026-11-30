@@ -41,9 +41,7 @@ would look like one that matched nothing.
 
 =item @keys = $dialect->db_type_keys
 
-C<mariadb>, then C<mysql>: a field's MySQL column type serves MariaDB when it
-names none for MariaDB. The reverse is not safe, so MySQL never reads
-C<mariadb>.
+C<mariadb>, then C<any_mysql>, then C<any>. C<mysql> is MySQL's alone.
 
 =item \%kinds = $dialect->native_error_kinds
 
@@ -56,7 +54,7 @@ MySQL's.
 
 sub supports_returning_insert { 1 }
 sub supports_returning_delete { 1 }
-sub db_type_keys              { ('mariadb', 'mysql') }
+sub db_type_keys              { ('mariadb', 'any_mysql', 'any') }
 
 # supports_returning_update stays false (inherited from MySQL). MariaDB 13.0.1+ has UPDATE ... RETURNING, but
 # https://jira.mariadb.org/browse/MDEV-41113 (open as of 2026-11-28, fix version 13.1 rolling, still present in

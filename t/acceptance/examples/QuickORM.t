@@ -326,8 +326,8 @@ do_for_pg {
     {
         my $t = $orm->temp_table(sub {
             my $t = shift;
-            $t->add_field(id   => db_type => 'integer', primary_key => 1);
-            $t->add_field(name => db_type => 'varchar(50)');
+            $t->add_column('id',   {db_type => 'integer', primary_key => 1});
+            $t->add_column('name', {db_type => 'varchar(50)'});
         });
         $t->handle->insert({id => 1, name => 'Alice'});
 
