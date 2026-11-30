@@ -11,6 +11,7 @@ use List::Util qw/first/;
 use DBIx::QuickORM::Dialect();
 use DBIx::QuickORM::Exception::DB();
 use DBIx::QuickORM::LookupTable();
+use DBIx::QuickORM::RowState();
 use DBIx::QuickORM::Map();
 use DBIx::QuickORM::Txn();
 
@@ -36,6 +37,7 @@ use Object::HashBase qw{
     +rescan
     +temps
     +gone_temps
+    +row_states
 };
 
 # Scans by scan_cache_key, as maps that are only ever cloned (see "The scan cache").
@@ -314,8 +316,22 @@ The Connection's L<DBIx::QuickORM::LookupTable>, built on first use.
 
 sub lookup {
     my $self = shift;
-    return $self->{+LOOKUP} //= DBIx::QuickORM::LookupTable->new(db_map => $self->{+DB_MAP}, connection => $self, retain => $self->{+RETAIN_CACHE}, debug => $self->{+DEBUG});
+    return $self->{+LOOKUP} //= DBIx::QuickORM::LookupTable->new(db_map => $self->{+DB_MAP}, connection => $self, retain => $self->{+RETAIN_CACHE}, debug => $self->{+DEBUG}, row_states => $self->row_states);
 }
+
+=over 4
+
+=item $rs = $conn->row_states
+
+The Connection's L<DBIx::QuickORM::RowState>, built on first use. Its
+transaction code drives it, so marks follow transactions whatever the lookup
+table.
+
+=back
+
+=cut
+
+sub row_states { $_[0]->{+ROW_STATES} //= DBIx::QuickORM::RowState->new(debug => $_[0]->{+DEBUG}) }
 
 =over 4
 
@@ -470,7 +486,7 @@ sub insert {
         $out = $pk ? $lookup->store($table, $data) : $data;
     }
 
-    $lookup->mark_inserted($out);
+    $self->row_states->mark_inserted($out);
     return $out;
 }
 
@@ -616,7 +632,7 @@ sub insert_many {
 
     my $lookup = $self->lookup;
     @got = map { $lookup->store($table, $_) } @got if $pk;
-    $lookup->mark_inserted(@got);
+    $self->row_states->mark_inserted(@got);
     return \@got;
 }
 
@@ -837,7 +853,9 @@ sub update_row {
         $new = $self->_plain({map { $_ => exists($changes->{$_}) ? $changes->{$_} : $pk->{$_} } keys %$pk});
     }
 
-    return $self->lookup->_update_entry($table, $self->_plain($pk), $data, $new);
+    my $out = $self->lookup->_update_entry($table, $self->_plain($pk), $data, $new);
+    $self->row_states->carry_inserted($data, $out);
+    return $out;
 }
 
 =over 4
@@ -846,7 +864,7 @@ sub update_row {
 
 Deletes one row, found by the primary key in the row data, and returns how
 many rows were deleted (0 or 1). Its lookup table entry is removed, and the
-row data and that entry are marked deleted (see L<DBIx::QuickORM::LookupTable/Row state>).
+row data and that entry are marked deleted (see L<DBIx::QuickORM::RowState>).
 C<enforce_canon> is as for C<update_row>.
 
     my $ann   = $conn->insert(users => {name => 'Ann'});
@@ -879,7 +897,8 @@ sub delete_row {
     my $sql = $self->_statement($marked ? undef : join("\0" => 'delete', $table, $where_sql), sub { 'DELETE FROM ' . $self->{+DIALECT}->quote_identifier($table) . " WHERE $where_sql" });
     my $sth = $self->_run($t->{fields}, $sql, $where_binds, undef, !$marked);
 
-    $self->lookup->gone($table, $self->_plain($pk), $data);
+    $self->row_states->mark_deleted($data);
+    $self->lookup->gone($table, $self->_plain($pk));
     return $sth->rows;
 }
 
@@ -996,11 +1015,12 @@ sub refresh_row {
     my $row = $self->_fetch($t->{fields}, $self->_run($t->{fields}, $sql, $binds, undef, !$marked))->[0];
     if ($row) {
         my $canon = $lookup->ingest($table, $row);
-        $lookup->carry_inserted($given, $canon) if $given;
+        $self->row_states->carry_inserted($given, $canon) if $given;
         return $canon;
     }
 
-    $lookup->gone($table, $self->_plain($pk), $given);
+    $self->row_states->mark_deleted($given) if $given;
+    $lookup->gone($table, $self->_plain($pk));
     return undef;
 }
 
@@ -1431,6 +1451,7 @@ sub commit_txn {
 
     pop @{$self->{+TXNS}};
     $self->lookup->commit_level;
+    $self->row_states->commit_level;
     $self->_temps_committed($txn->depth) if $self->{+TEMPS};
     return 1;
 }
@@ -2693,11 +2714,13 @@ sub _begin {
         confess "The " . $dialect->name . " dialect has no savepoints, so transactions cannot be nested" unless $dialect->supports_savepoints;
         $self->_do("SAVEPOINT $name");
         $self->lookup->push_level;
+        $self->row_states->push_level;
     }
     else {
         $level //= $self->{+ISOLATION} // ($dialect->supports_isolation ? 'read committed' : 'server');
         $self->_do($_) for $dialect->begin_sql($level eq 'server' ? undef : uc $level);
         $self->lookup->begin_root;
+        $self->row_states->push_level;
     }
 
     my $txn = DBIx::QuickORM::Txn->new(connection => $self, name => $name, depth => @$txns + 1, caller => $caller);
@@ -2866,6 +2889,7 @@ sub _drop_levels {
         my $level = @$txns;
         pop @$txns;
         $lookup->rollback_level;
+        $self->row_states->rollback_level;
         $self->_temps_rolled_back($level, $unknown) if $self->{+TEMPS};
     }
 }
@@ -2889,6 +2913,7 @@ sub _abandon {
     my ($txn) = @_;
     $self->_drop_levels($txn, 1);
     $self->lookup->clear_txn_levels;
+    $self->row_states->clear_levels;
 }
 
 =pod

@@ -4,11 +4,15 @@ use Test2::V0;
 use DBIx::QuickORM::Debug;
 use DBIx::QuickORM::LookupTable;
 use DBIx::QuickORM::Map;
+use DBIx::QuickORM::RowState;
 
 my $MAP = DBIx::QuickORM::Map->new(tables => {users => {pk => ['id']}, pairs => {pk => ['a', 'b']}, nopk => {pk => undef}});
 
+sub rs { DBIx::QuickORM::RowState->new(@_) }
+
 sub lookup {
-    DBIx::QuickORM::LookupTable->new(db_map => $MAP, @_);
+    my %args = @_;
+    DBIx::QuickORM::LookupTable->new(db_map => $MAP, row_states => rs(debug => $args{debug}), %args);
 }
 
 subtest construction => sub {
@@ -58,7 +62,7 @@ subtest typed_keys => sub {
         },
     );
     my $conn = bless {}, 'Some::Connection';
-    my $lt   = DBIx::QuickORM::LookupTable->new(db_map => $map, connection => $conn, retain => 1);
+    my $lt   = DBIx::QuickORM::LookupTable->new(db_map => $map, connection => $conn, retain => 1, row_states => rs());
 
     my $tag = $lt->store(tags => {name => 'Perl'});
     ref_is($lt->lookup(tags => {name => 'PERL'}), $tag, "A typed key field is keyed by its type's canonical_key_value");
@@ -196,7 +200,7 @@ subtest ingest_many => sub {
     ref_is($again->ingest_many(users => [$second])->[0], $second, "A collected weak entry is replaced by the next read of its key");
 
     my $map   = DBIx::QuickORM::Map->new(tables => {tags => {pk => ['name'], pk_types => ['My::Key::Type'], fields => {name => {type => 'text'}}}});
-    my $typed = DBIx::QuickORM::LookupTable->new(db_map => $map, connection => bless({}, 'Some::Connection'), retain => 1);
+    my $typed = DBIx::QuickORM::LookupTable->new(db_map => $map, connection => bless({}, 'Some::Connection'), retain => 1, row_states => rs());
     my $tag   = $typed->ingest_many(tags => [{name => 'Perl'}])->[0];
     is([keys %{$typed->stack->[0]->{tags}}], ['perl'], "A typed key goes through its type, as ingest does");
     ref_is($typed->ingest_many(tags => [{name => 'Perl', n => 1}])->[0], $tag, "and a later read of it matches the entry");
@@ -207,7 +211,7 @@ subtest ingest_many => sub {
         our @ISA = ('DBIx::QuickORM::LookupTable');
         sub differ { lc($_[1] // '') eq lc($_[2] // '') ? 0 : 1 }
     }
-    my $loose = My::Loose::Lookup->new(db_map => $MAP, retain => 1);
+    my $loose = My::Loose::Lookup->new(db_map => $MAP, retain => 1, row_states => rs());
     my $orig  = $loose->ingest(users => {id => 1, name => 'A'});
     ref_is($loose->ingest_many(users => [{id => 1, name => 'a'}])->[0], $orig, "A subclass's differ is honored");
 
@@ -218,7 +222,7 @@ subtest ingest_many => sub {
         our @SEEN;
         sub _replace { push @SEEN => $_[4]; shift->SUPER::_replace(@_) }
     }
-    my $spy  = My::Spy::Lookup->new(db_map => $MAP, retain => 1);
+    my $spy  = My::Spy::Lookup->new(db_map => $MAP, retain => 1, row_states => rs());
     my $keep = $spy->ingest_many(users => [{id => 1, name => 'a'}, {id => 1, name => 'b'}, {id => 1}]);
     is(\@My::Spy::Lookup::SEEN, [1, 1], "Each replacement in a batch goes through _replace");
 
@@ -228,7 +232,7 @@ subtest ingest_many => sub {
         our @ISA = ('DBIx::QuickORM::LookupTable');
         sub _replace { my $self = shift; $self->clear; $self->SUPER::_replace(@_) }
     }
-    my $clearing = My::Clearing::Lookup->new(db_map => $MAP, retain => 1);
+    my $clearing = My::Clearing::Lookup->new(db_map => $MAP, retain => 1, row_states => rs());
     $clearing->ingest_many(users => [{id => 1, v => 1}, {id => 1, v => 2}, {id => 2}]);
     is([sort keys %{$clearing->stack->[0]->{users}}], [1, 2], "A replacement that clears the cache does not lose the rows after it");
 
@@ -243,7 +247,7 @@ subtest ingest_many => sub {
             $self->SUPER::_replace(@_);
         }
     }
-    my $opening = My::Opening::Lookup->new(db_map => $MAP, retain => 1);
+    my $opening = My::Opening::Lookup->new(db_map => $MAP, retain => 1, row_states => rs());
     $opening->ingest_many(users => [{id => 1, v => 1}, {id => 1, v => 2}, {id => 3}]);
     ok(!$opening->stack->[0]->{users}->{3}, "A replacement that opens a transaction sends the rows after it into the transaction");
 
@@ -609,146 +613,7 @@ subtest root_marks => sub {
     is($lt->stack, [{}], "Clearing everything in the root level empties the outside level on commit");
 };
 
-subtest row_state => sub {
-    my $LT = 'DBIx::QuickORM::LookupTable';
-    my $lt = lookup(retain => 1);
-
-    my $viv = {id => 1};
-    is($LT->row_state($viv), undef, "A hash starts with no state");
-    $LT->mark_vivified($viv);
-    is($LT->row_state($viv), 'vivified', "mark_vivified marks it");
-    is($viv,                 {id => 1},  "without touching the hash");
-
-    my $one = $lt->store(users => {id => 1});
-    $lt->mark_deleted($one);
-    is($lt->row_state($one), 'deleted', "mark_deleted outside a transaction");
-
-    my $two   = $lt->store(users => {id => 2});
-    my $three = $lt->store(users => {id => 3});
-    $lt->begin_root;
-    $lt->mark_deleted($two);
-    $lt->push_level;
-    $lt->mark_deleted($three, $one);
-    $lt->rollback_level;
-    is($lt->row_state($three), undef,     "A savepoint rollback unmarks what it marked");
-    is($lt->row_state($one),   'deleted', "but not a hash marked before it");
-    is($lt->row_state($two),   'deleted', "nor one its parent marked");
-
-    $lt->push_level;
-    $lt->mark_deleted($three);
-    $lt->commit_level;
-    is($lt->row_state($three), 'deleted', "A savepoint commit keeps its marks");
-    $lt->rollback_level;
-    is($lt->row_state($three), undef, "carried into its parent, whose rollback unmarks them");
-    is($lt->row_state($two),   undef, "with the parent's own");
-
-    $lt->begin_root;
-    $lt->mark_deleted($two);
-    $lt->commit_level;
-    is($lt->row_state($two), 'deleted', "A root commit keeps them");
-};
-
-subtest mark_inserted => sub {
-    my $LT = 'DBIx::QuickORM::LookupTable';
-    my $lt = lookup(retain => 1);
-
-    my $out = $lt->store(users => {id => 1});
-    $lt->mark_inserted($out);
-    $lt->begin_root;
-    $lt->rollback_level;
-    is($LT->row_state($out), undef, "Nothing is recorded outside a transaction");
-
-    my ($one, $two, $three) = map { {id => $_} } 1 .. 3;
-    $lt->begin_root;
-    $lt->mark_inserted($one);
-    $lt->push_level;
-    $lt->mark_inserted($two);
-    $lt->rollback_level;
-    is($LT->row_state($two), 'vivified', "A savepoint rollback marks what it inserted vivified");
-    is($LT->row_state($one), undef,      "but not what its parent inserted");
-
-    $lt->push_level;
-    $lt->mark_inserted($three);
-    $lt->commit_level;
-    is($LT->row_state($three), undef, "A savepoint commit marks nothing");
-    $lt->rollback_level;
-    is([map { $LT->row_state($_) } $one, $three], ['vivified', 'vivified'], "and carries its inserts to the parent, whose rollback marks them");
-
-    my $gone = {id => 4};
-    $lt->begin_root;
-    $lt->mark_inserted($gone);
-    $lt->mark_deleted($gone);
-    my $copy = {%$gone};
-    $LT->copy_row_state($gone, $copy);
-    $lt->rollback_level;
-    is([map { $LT->row_state($_) } $gone, $copy], ['vivified', 'vivified'], "A hash inserted then deleted ends up vivified, and so does its copy");
-
-    my $kept = {id => 5};
-    $lt->begin_root;
-    $lt->mark_inserted($kept);
-    $lt->commit_level;
-    is($LT->row_state($kept), undef, "A root commit drops the inserts");
-};
-
-subtest carry_inserted => sub {
-    my $LT = 'DBIx::QuickORM::LookupTable';
-    my $lt = lookup(retain => 1);
-
-    my ($old, $new, $newer, $other) = map { {id => $_} } 1 .. 4;
-    $lt->carry_inserted($old, $new);
-    $lt->begin_root;
-    $lt->mark_inserted($old);
-    $lt->push_level;
-    $lt->carry_inserted($old,   $new);
-    $lt->carry_inserted($other, $newer);
-    $lt->rollback_level;
-    is($LT->row_state($new), undef, "A savepoint rollback leaves a hash carried to its parent's insert");
-    $lt->carry_inserted($new, $newer);
-    $lt->rollback_level;
-    is([map { $LT->row_state($_) } $old, $new, $newer], ['vivified', 'vivified', 'vivified'], "which marks it and what it was carried to when it rolls back");
-    is($LT->row_state($other),                          undef,                                "A hash not inserted carries nothing");
-
-    my ($kept, $then) = map { {id => $_} } 5, 6;
-    $lt->begin_root;
-    $lt->mark_inserted($kept);
-    $lt->carry_inserted($kept, $then);
-    $lt->commit_level;
-    is($LT->row_state($then), undef, "A root commit drops it");
-};
-
-subtest copy_row_state => sub {
-    my $LT = 'DBIx::QuickORM::LookupTable';
-    my $lt = lookup(retain => 1);
-
-    my $viv = {id => 9};
-    $LT->mark_vivified($viv);
-    my $vcopy = {%$viv};
-    $LT->copy_row_state($viv, $vcopy);
-    is($LT->row_state($vcopy), 'vivified', "A vivified hash's copy is vivified");
-    my $plain = {id => 8};
-    $LT->copy_row_state({id => 8}, $plain);
-    is($LT->row_state($plain), undef, "A hash with no state gives none");
-
-    my $old = $lt->store(users => {id => 1});
-    $lt->begin_root;
-    $lt->mark_deleted($old);
-    my $copy  = {%$old};
-    my $copy2 = {%$old};
-    $LT->copy_row_state($old,  $copy);
-    $LT->copy_row_state($copy, $copy2);
-    is([map { $LT->row_state($_) } $copy, $copy2], ['deleted', 'deleted'], "Copies of a deleted hash, and copies of those, are deleted");
-    $lt->rollback_level;
-    is([map { $LT->row_state($_) } $old, $copy, $copy2], [undef, undef, undef], "and unmarked when the delete rolls back");
-
-    $lt->begin_root;
-    $lt->mark_deleted($copy);
-    is($LT->row_state($copy), 'deleted', "A copy still following an unmarked hash can be marked deleted again");
-    $lt->rollback_level;
-    is($LT->row_state($copy), undef, "and that mark rolls back too");
-};
-
 subtest canon_status => sub {
-    my $LT  = 'DBIx::QuickORM::LookupTable';
     my $lt  = lookup(retain => 1, debug => DBIx::QuickORM::Debug->new);
     my $one = ['main', 'one.pl', 1, 'DBIx::QuickORM::find'];
     my $two = ['main', 'two.pl', 2, 'DBIx::QuickORM::Handle::all'];
@@ -794,17 +659,19 @@ subtest canon_status => sub {
     is($lt->canon_status(users => $gone), {cause => 'deleted', by => $two}, "A row found gone is deleted, naming the call that marked it");
 
     my $new = {id => 5};
-    $LT->mark_vivified($new);
+    DBIx::QuickORM::RowState->mark_vivified($new);
     is($lt->canon_status(users => $new), {cause => 'not_in_db'}, "A vivified hash is not in the database");
 
     my $before = $lt->store(users => {id => 6});
     $lt->begin_root;
+    $lt->row_states->push_level;
     is($lt->canon_status(users => $before), {cause => 'txn'}, "Inside a transaction, the outside entry is not canon");
     my $marked = $lt->store(users => {id => 7});
-    { local $lt->debug->{caller} = $one; $lt->mark_deleted($marked) }
+    { local $lt->debug->{caller} = $one; $lt->row_states->mark_deleted($marked) }
     $lt->rollback_level;
-    is($lt->canon_status(users => $before), undef, "and is again after it");
-    is($lt->row_state($marked),             undef, "A rollback unmarks a delete, and its caller goes with it");
+    $lt->row_states->rollback_level;
+    is($lt->canon_status(users => $before),      undef, "and is again after it");
+    is(DBIx::QuickORM::RowState->state($marked), undef, "A rollback unmarks a delete");
 
     $lt->begin_root;
     my $root = $lt->store(users => {id => 9});
@@ -856,7 +723,7 @@ subtest canon_status_without_debug => sub {
 
     my $traced  = lookup(retain => 1, debug => DBIx::QuickORM::Debug->new);
     my $deleted = $traced->store(users => {id => 1, name => 'a'});
-    { local $traced->debug->{caller} = $one; $traced->store(users => {id => 1, name => 'b'}); $traced->mark_deleted($deleted) }
+    { local $traced->debug->{caller} = $one; $traced->store(users => {id => 1, name => 'b'}); $traced->row_states->mark_deleted($deleted) }
     is($traced->canon_status(users => $deleted), {cause => 'deleted', by => $one}, "A lookup table with debug notes who deleted a hash");
     is($lt->canon_status(users => $deleted),     {cause => 'deleted'},             "and one without leaves out the call another one noted");
 
@@ -878,7 +745,6 @@ subtest update_entry_bad_key => sub {
 };
 
 subtest _update_entry => sub {
-    my $LT = 'DBIx::QuickORM::LookupTable';
     my $lt = lookup(debug => DBIx::QuickORM::Debug->new);
     my $by = ['main', 'up.pl', 1, 'DBIx::QuickORM::Role::Row::update'];
 
@@ -893,16 +759,22 @@ subtest _update_entry => sub {
     is($lt->canon_status(users => $other), {cause => 'replaced', by => $by}, "A key changed onto another entry notes that entry too");
     is($lt->lookup(users => {id => 1}),    undef,                            "and the old key is empty");
 
+    my $rs = $lt->row_states;
     $lt->begin_root;
+    $rs->push_level;
     my $ins = $lt->store(users => {id => 5});
-    $lt->mark_inserted($ins);
+    $rs->mark_inserted($ins);
     my $upd = $lt->_update_entry(users => {id => 5}, $ins, {id => 5, name => 'x'});
+    is($rs->state($upd), undef, "Updating from the canonical copy itself leaves carrying its insert mark to the caller");
+    $rs->carry_inserted($ins, $upd);    # as the Connection does
+    my $bare = $lt->_update_entry(users => {id => 5}, {%$upd}, {id => 5, name => 'y'});
     $lt->push_level;
-    my $up2 = $lt->_update_entry(users => {id => 5}, $upd, {id => 5, name => 'y'});
+    $lt->_update_entry(users => {id => 5}, $bare, {id => 5, name => 'z'});
     $lt->rollback_level;
-    ref_is($lt->lookup(users => {id => 5}), $upd, "A savepoint rollback brings back the enclosing level's entry");
+    ref_is($lt->lookup(users => {id => 5}), $bare, "A savepoint rollback brings back the enclosing level's entry");
     $lt->rollback_level;
-    is([map { $LT->row_state($_) } $ins, $upd], ['vivified', 'vivified'], "An insert's mark carries through updates, so a root rollback leaves each not in the database");
+    $rs->rollback_level;
+    is([map { $rs->state($_) } $ins, $upd, $bare], ['vivified', 'vivified', 'vivified'], "An update from another hash carries the canonical copy's insert mark to the new entry");
 
     my $outside = $lt->store(users => {id => 6});
     $lt->begin_root;

@@ -112,6 +112,7 @@ Keep the set small. Add a module only when a real need appears.
 | `DBIx::QuickORM::Connection` | The data layer: dbh, dialect, pid, the map, `retain_cache`, `enforce_canon`, `isolation`, `time_zone`, `datetime_parsers`, transaction stack, lookup table, and the CRUD operations over hashrefs. Holds no reference to the ORM. |
 | `DBIx::QuickORM::LookupTable` | Lookup levels, canon checks, ingest rules, cache clearing (section 6). |
 | `DBIx::QuickORM::Debug` | What `debug => 1` records: the caller slot, why hashes stopped being canon, the last clears (section 6.8). |
+| `DBIx::QuickORM::RowState` | Whether a row hash is stored (deleted, vivified), and the per-transaction undo of those marks (section 6.7). |
 | `DBIx::QuickORM::Txn` | A transaction or savepoint: commit, rollback. |
 | `DBIx::QuickORM::Map` | The database map: one object over plain data. |
 | `DBIx::QuickORM::SchemaBuilder::Table` | A table's description as plain data: fields, indexes, primary key, constraints, foreign keys, row class, `fill`. The base for every table builder, and what a `schema` block builds. |
@@ -600,7 +601,9 @@ and the call behind it when known.
 ### 6.7 Row state
 
 Whether a row is stored lives beside its row data, never in it: one
-fieldhash in `LookupTable`, keyed by the row data hash. Each key is present
+fieldhash in `DBIx::QuickORM::RowState`, keyed by the row data hash, shared by
+every connection and read through class methods (`state`, `mark_vivified`,
+`copy`). Each key is present
 only when it applies (`RULINGS.md`):
 
 - `deleted`: set by a row `delete`, a `delete_row`, and a refresh or find
@@ -611,18 +614,23 @@ only when it applies (`RULINGS.md`):
   state, so unmarking that hash unmarks the copy.
 - `vivified`: built by `$orm->vivify`, never read from the database, or its
   insert was rolled back.
+
 Nothing else is kept there: the lookup key string is built each time it is
 needed (`RULINGS.md`). Why and by which call a hash stopped being canon, or
 was marked deleted, are `debug` notes the Debug object keeps (section 6.8).
 
-Row state follows the transaction. Each transaction level records, beside its
-clear marks, the hashes it marked deleted (a list) and the hashes it inserted
-(a set keyed by address). `LookupTable::mark_inserted(@hashes)` records
-inserts. `insert`, and `insert_many` outside void context and without `count`,
+Row state follows the transaction. Each Connection holds a RowState instance
+(`row_states`) whose levels its transaction code pushes and pops directly,
+beside the lookup table's, so this works the same under any lookup table. Each
+level records the hashes it marked deleted (a list) and the hashes it inserted
+(a set keyed by address). `mark_inserted(@hashes)` records inserts. `insert`, and `insert_many` outside void context and without `count`,
 call it. Outside a transaction it records nothing. A write or refresh that
 gives an inserted row new row data (`update_row`, so `cas_update`, and
 `refresh_row` given a row) calls `carry_inserted($old, $new)`, which records
-the new hash in every open level that holds the old one. A rollback of a level
+the new hash in every open level that holds the old one. The Connection marks
+and carries the row data it is given. The lookup table marks the hashes only
+it holds (below, and an entry an ingest or an update replaces) through the same
+instance. A rollback of a level
 unmarks its deletes, then marks its inserted hashes vivified, so a row
 inserted and then deleted in it ends up vivified. A savepoint commit carries
 both records to its parent, and a root commit drops them. Inside a

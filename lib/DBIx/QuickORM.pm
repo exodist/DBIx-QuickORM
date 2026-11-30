@@ -11,7 +11,7 @@ use DBI();
 
 use DBIx::QuickORM::Connection();
 use DBIx::QuickORM::Handle();
-use DBIx::QuickORM::LookupTable();
+use DBIx::QuickORM::RowState();
 use DBIx::QuickORM::Map();
 use DBIx::QuickORM::SchemaBuilder::Table::Temp();
 use DBIx::QuickORM::Source::Table::Temp();
@@ -1222,7 +1222,7 @@ C<RETURNING>, but nothing can be written or fetched through it.
 sub insert {
     my $self  = shift;
     my $debug = $self->{+DEBUG};
-    local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};    # see LookupTable, "Who made a hash stop being canon"
+    local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};    # see DBIx::QuickORM::Debug, "The caller slot"
     $self->_primitive(insert => @_);
 }
 
@@ -1437,7 +1437,7 @@ sub cas_update {
     local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};
 
     my $data = blessed($row) && $row->can('row_data') ? $row->row_data : $row;
-    croak "Cannot cas_update a row that is not in the database; insert it first" if ref($data) eq 'HASH' && DBIx::QuickORM::LookupTable->row_state($data);
+    croak "Cannot cas_update a row that is not in the database; insert it first" if ref($data) eq 'HASH' && DBIx::QuickORM::RowState->state($data);
 
     # The row data is compared as fetched, so only the changes are deflated.
     $changes = $self->connection->deflate($table, $changes) unless delete $params{raw};
@@ -1724,7 +1724,7 @@ sub vivify {
     croak "Unknown argument(s) to vivify(): " . join(', ' => sort keys %opts) if %opts;
 
     my $data = $self->connection->deflate($table, $fields);
-    DBIx::QuickORM::LookupTable->mark_vivified($data);
+    DBIx::QuickORM::RowState->mark_vivified($data);
     return $self->_row($table, $data, @build);
 }
 
@@ -2794,7 +2794,7 @@ sub _insert_fk {
 
     $data = $data->row_data if blessed($data) && $data->can('row_data');
     _croak_at($frame, "$name() needs row data (a hashref) or a row object") unless ref($data) eq 'HASH';
-    _croak_at($frame, "Cannot insert rows linked to a '$table' row that is not in the database") if DBIx::QuickORM::LookupTable->row_state($data);
+    _croak_at($frame, "Cannot insert rows linked to a '$table' row that is not in the database") if DBIx::QuickORM::RowState->state($data);
     if (my @missing = grep { !exists $data->{$_} } sort keys %$link) {
         $data = $conn->refresh_row($table, $data, fields => $self->_with_held($table, $data, @missing)) or _croak_at($frame, "Cannot insert linked rows: the row is no longer in the table '$table'");
     }

@@ -7,7 +7,7 @@ our $VERSION = '0.000033';
 use Carp qw/croak/;
 use Hash::Util::FieldHash qw/fieldhash/;
 
-use DBIx::QuickORM::LookupTable();
+use DBIx::QuickORM::RowState();
 
 use Role::Tiny;
 
@@ -571,10 +571,10 @@ A delete inside a transaction or savepoint that rolls back is undone here too.
 
 =cut
 
-sub is_in_db { DBIx::QuickORM::LookupTable->row_state($_[0]->row_data) ? 0 : 1 }
+sub is_in_db { DBIx::QuickORM::RowState->state($_[0]->row_data) ? 0 : 1 }
 
 sub was_deleted {
-    my $state = DBIx::QuickORM::LookupTable->row_state($_[0]->row_data) // '';
+    my $state = DBIx::QuickORM::RowState->state($_[0]->row_data) // '';
     return $state eq 'deleted' ? 1 : 0;
 }
 
@@ -645,7 +645,7 @@ sub modify {
 
     my $old = $self->row_data;
     my $new = {%$old, %{$self->orm->connection->deflate($table, $changes)}};
-    DBIx::QuickORM::LookupTable->copy_row_state($old, $new);
+    DBIx::QuickORM::RowState->copy($old, $new);
     $self->set_row_data($new);
     return $self;
 }
@@ -829,7 +829,7 @@ sub _fetch_missing {
 
     my $data = $self->row_data;
     return unless grep { !exists $data->{$_} } @names;
-    return if (DBIx::QuickORM::LookupTable->row_state($data) // '') eq 'vivified';
+    return if (DBIx::QuickORM::RowState->state($data) // '') eq 'vivified';
     $self->_require_in_db('fetch missing fields of');
 
     $self->_require_pk('fetch missing fields of');
@@ -865,7 +865,8 @@ A supported override point.
 
 When the row data has been replaced since the cache was built, a new cache is
 started, keeping the values of fields present in both whose raw values do not
-differ by C<< DBIx::QuickORM::LookupTable->differ >>.
+differ by the lookup table's C<differ>, so a lookup table that overrides it
+decides here too.
 
 =back
 
@@ -880,9 +881,11 @@ sub _inflation_cache {
     my %keep;
     if ($old) {
         my $was = $old->{data};
+        # The ORM's Connection as it stands, without the reconnect connection() does in a forked child: no query follows.
+        my $lookup = $self->orm->{connection}->lookup;
         for my $name (keys %{$old->{values}}) {
             next unless exists $data->{$name};
-            next if DBIx::QuickORM::LookupTable->differ($was->{$name}, $data->{$name});
+            next if $lookup->differ($was->{$name}, $data->{$name});
             $keep{$name} = $old->{values}->{$name};
         }
     }

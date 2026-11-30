@@ -5,8 +5,9 @@ use warnings;
 our $VERSION = '0.000033';
 
 use Carp qw/croak confess/;
-use Hash::Util::FieldHash qw/fieldhash/;
-use Scalar::Util qw/refaddr weaken/;
+use Scalar::Util qw/weaken/;
+
+use DBIx::QuickORM::RowState();
 
 use Object::HashBase qw{
     <db_map
@@ -14,6 +15,7 @@ use Object::HashBase qw{
     <retain
     <debug
     <stack
+    <row_states
     +marks
 };
 
@@ -103,44 +105,10 @@ reference in an untyped key field.
 
 =head2 Row state
 
-Beside the levels, the lookup table keeps a little state for row hashes,
-keyed by the hash itself (a fieldhash), never stored in it:
-
-=over 4
-
-=item *
-
-C<deleted>: set by a row C<delete>, a C<delete_row>, and a refresh or find
-that finds nothing in the database. A miss from the cache alone marks
-nothing. A handle's bulk delete marks nothing, unless given C<mark_deleted>.
-
-=item *
-
-C<vivified>: the hash was built by the ORM's C<vivify>, never read from the
-database, or its insert was rolled back.
-
-=back
-
-Each is present only when it applies. Row state follows the transaction:
-
-=over 4
-
-=item *
-
-A hash marked deleted inside a transaction is unmarked when that level rolls
-back, and so is every copy made of it with C<copy_row_state>.
-
-=item *
-
-A hash inserted inside a transaction (C<mark_inserted>) is marked vivified
-when that level rolls back. A hash inserted and then deleted in it ends up
-vivified too, and so does the new hash of a row inserted and then updated or
-refreshed in it (C<carry_inserted>).
-
-=back
-
-A savepoint commit carries both lists to its parent. A root commit drops
-them.
+Whether a row hash is stored (deleted, vivified) is kept by
+L<DBIx::QuickORM::RowState>. The lookup table marks the hashes only it holds
+(the entries C<gone> drops, and an entry C<ingest> or an update replaces)
+through the Connection's row state, passed as C<row_states>.
 
 =head2 Who made a hash stop being canon
 
@@ -227,21 +195,22 @@ look up no entry just to note it.
 =item $levels = $lookup->stack
 
 The levels, each C<< {table => {key => $row_hash}} >>. The first is the
-outside level, the last is the top. Each transaction level's clear marks,
-and the row hashes it marked deleted or inserted, are kept beside it,
-privately.
+outside level, the last is the top. Each transaction level's clear marks are
+kept beside it, privately.
+
+=item $rs = $lookup->row_states
+
+Required: the Connection's L<DBIx::QuickORM::RowState>, through which it marks
+the hashes only it holds.
 
 =back
 
 =cut
 
-# Inside-out row state, keyed by row hash: {deleted => 1 or the hash a copy follows, vivified => 1}, each only
-# when it applies.
-fieldhash my %STATE;
-
 sub init {
     my $self = shift;
-    croak "'db_map' is required" unless $self->{+DB_MAP};
+    croak "'db_map' is required"     unless $self->{+DB_MAP};
+    croak "'row_states' is required" unless $self->{+ROW_STATES};
     weaken($self->{+CONNECTION}) if $self->{+CONNECTION};
     $self->{+STACK} = [{}];
     $self->{+MARKS} = [undef];
@@ -338,8 +307,7 @@ sub commit_level {
 =item $lookup->rollback_level
 
 Rolls back the innermost savepoint, or the root transaction when no savepoint
-is open: discards the top level, unmarks the hashes it marked deleted, then
-marks the hashes it inserted vivified. Croaks when no transaction is open.
+is open: discards the top level. Croaks when no transaction is open.
 
 =back
 
@@ -349,12 +317,7 @@ sub rollback_level {
     my $self = shift;
     croak "No transaction is open" unless $self->in_txn;
     pop @{$self->{+STACK}};
-    my $mark = pop @{$self->{+MARKS}} or return;
-    for my $data (@{$mark->{deleted} // []}) {
-        delete $STATE{$data}->{deleted};
-        delete $STATE{$data} unless %{$STATE{$data}};
-    }
-    $STATE{$_}->{vivified} = 1 for values %{$mark->{inserted} // {}};
+    pop @{$self->{+MARKS}};
     return;
 }
 
@@ -426,11 +389,9 @@ sub canon_status {
     my $self = shift;
     my ($table, $data) = @_;
 
-    my $state = $self->row_state($data) // '';
+    my $state = DBIx::QuickORM::RowState->state($data) // '';
     if ($state eq 'deleted') {
-        my $origin = $data;
-        $origin = $STATE{$origin}->{deleted} while ref $STATE{$origin}->{deleted};    # a copy follows the hash first marked
-        my $by = $self->{+DEBUG} && $self->{+DEBUG}->deleted_by($origin);
+        my $by = $self->{+DEBUG} && $self->{+DEBUG}->deleted_by(DBIx::QuickORM::RowState->deleted_origin($data));
         return {cause => 'deleted', $by ? (by => $by) : ()};
     }
     return {cause => 'not_in_db'} if $state eq 'vivified';
@@ -686,9 +647,10 @@ sub clear {
 =item $row_data = $lookup->_update_entry($table, $old_pk, \%old_data, \%row_data)
 
 The write path of an update: makes C<%row_data> the entry for its primary key
-in place of the entry for C<$old_pk>, and returns it, carrying a mark that
-C<%old_data>, or inside a transaction the entry for C<$old_pk>, was inserted. With the key unchanged that is C<_store> over the
-entry. A changed key first clears the old key (noting C<replaced>), as
+in place of the entry for C<$old_pk>, and returns it. Inside a transaction a
+mark that the entry for C<$old_pk> was inserted carries over, when that entry
+is not C<%old_data> (the caller carries that one). With the key unchanged that
+is C<_store> over the entry. A changed key first clears the old key (noting C<replaced>), as
 C<forget> does.
 
 =item $lookup->_clear_key($table, $key, $cause)
@@ -722,8 +684,7 @@ sub _update_entry {
         $self->_touch($table, $old_key, 'replaced');
         die $err unless defined $key;
     }
-    $self->carry_inserted($old_data, $data);
-    $self->carry_inserted($canon,    $data) if $canon && $canon != $old_data;
+    $self->{+ROW_STATES}->carry_inserted($canon, $data) if $canon && $canon != $old_data;
 
     # The entry being replaced is only needed for the note.
     return $self->_store($table, $data, $key, $self->{+DEBUG} ? $self->_find($table, $key) : undef);
@@ -776,129 +737,10 @@ sub forget {
 
 =over 4
 
-=item $state = DBIx::QuickORM::LookupTable->row_state(\%row_data)
+=item $lookup->gone($table, \%key)
 
-C<'deleted'>, C<'vivified'>, or undef for a hash with neither mark (see
-L</Row state>). It may be called on the class or on an instance.
-
-=back
-
-=cut
-
-sub row_state {
-    my $state = $STATE{$_[1]} or return undef;
-    my $del   = $state->{deleted};
-    return $_[0]->row_state($del) if ref $del;    # a copy follows the hash it was copied from
-    return $del ? 'deleted' : $state->{vivified} ? 'vivified' : undef;
-}
-
-=over 4
-
-=item DBIx::QuickORM::LookupTable->mark_vivified(\%row_data)
-
-Marks a hash vivified (built by C<vivify>). No rollback undoes it.
-
-=back
-
-=cut
-
-sub mark_vivified { $STATE{$_[1]}->{vivified} = 1; return }
-
-=over 4
-
-=item DBIx::QuickORM::LookupTable->copy_row_state(\%from, \%to)
-
-Gives a copy of a row hash the original's state. A deleted copy follows the
-hash first marked deleted, so a rollback that unmarks that hash unmarks the
-copy too. It may be called on the class or on an instance.
-
-=back
-
-=cut
-
-sub copy_row_state {
-    my (undef, $from, $to) = @_;
-    my $state = $STATE{$from} or return;
-    $STATE{$to}->{vivified} = 1                                                  if $state->{vivified};
-    $STATE{$to}->{deleted}  = ref($state->{deleted}) ? $state->{deleted} : $from if $state->{deleted};
-    return;
-}
-
-=over 4
-
-=item $lookup->mark_deleted(@row_data)
-
-Marks each hash deleted, unless it already reads as deleted. Inside a
-transaction the top level records the hashes it newly marked, so rolling that
-level back unmarks them.
-
-A copy that follows a hash a rollback unmarked is marked in its own right.
-
-=back
-
-=cut
-
-sub mark_deleted {
-    my $self  = shift;
-    my $level = $self->in_txn ? ($self->{+MARKS}->[-1] //= {}) : undef;
-    for my $data (@_) {
-        next if ($self->row_state($data) // '') eq 'deleted';
-        $STATE{$data}->{deleted} = 1;    # also replaces a copy's stale follow of an unmarked hash
-        $self->{+DEBUG}->note_deleted($data) if $self->{+DEBUG};
-        push @{$level->{deleted}} => $data if $level;
-    }
-    return;
-}
-
-=over 4
-
-=item $lookup->mark_inserted(@row_data)
-
-Records each hash as inserted in the top level, so rolling that level back
-marks it vivified. Does nothing outside a transaction.
-
-=back
-
-=cut
-
-sub mark_inserted {
-    my $self = shift;
-    return unless $self->in_txn;
-    my $set = ($self->{+MARKS}->[-1] //= {})->{inserted} //= {};
-    $set->{refaddr($_)} = $_ for @_;
-    return;
-}
-
-=over 4
-
-=item $lookup->carry_inserted(\%old, \%new)
-
-For a write or refresh that gave a row new row data: when an open level
-recorded the old hash as inserted, it records the new one too, so a rollback
-of that level marks both vivified. Does nothing outside a transaction.
-
-=back
-
-=cut
-
-sub carry_inserted {
-    my $self = shift;
-    my ($old, $new) = @_;
-    return unless $self->in_txn && $new && $old != $new;
-    my $id = refaddr($old);
-    for my $mark (@{$self->{+MARKS}}) {
-        my $set = $mark && $mark->{inserted} or next;
-        $set->{refaddr($new)} = $new if $set->{$id};
-    }
-    return;
-}
-
-=over 4
-
-=item $lookup->gone($table, \%key, \%row_data)
-
-Forgets a row the database no longer has and marks its entry, and the row
-data when given, deleted.
+Forgets a row the database no longer has and marks its entry deleted. The
+caller marks the row data it holds itself.
 
 Inside a transaction the outside level's entry is marked too, and a rollback
 unmarks it.
@@ -909,14 +751,14 @@ unmarks it.
 
 sub gone {
     my $self = shift;
-    my ($table, $key, $data) = @_;
+    my ($table, $key) = @_;
     my $canon = $self->lookup($table, $key);
 
     # A lookup inside a transaction never reads the outside level, so its held hash is fetched directly before forget drops it.
     my $outside = $self->in_txn ? $self->_get(0, $table, $self->_key($table, $key)) : undef;
 
     $self->forget($table, $key);
-    $self->mark_deleted(grep { $_ } $data, $canon, $outside);
+    $self->{+ROW_STATES}->mark_deleted(grep { $_ } $canon, $outside);
 }
 
 =over 4
@@ -1022,7 +864,7 @@ entries between levels on its own.
 sub _replace {
     my $self = shift;
     my ($table, $old, $data, $key) = @_;
-    $self->carry_inserted($old, $data);
+    $self->{+ROW_STATES}->carry_inserted($old, $data);
     return $self->_store($table, $data, $key, $old);
 }
 
@@ -1110,8 +952,7 @@ sub _find {
 =item $lookup->_merge(\%child, \%mark)
 
 A savepoint commit: applies the popped level's marks to its parent with
-C<_apply_marks>, carrying them and its deleted and inserted hashes into the
-parent's marks, then copies the popped level's entries into the parent.
+C<_apply_marks>, carrying them into the parent's marks, then copies the popped level's entries into the parent.
 
 =back
 
@@ -1122,12 +963,7 @@ sub _merge {
     my ($child, $mark) = @_;
     my $parent = $self->{+STACK}->[-1];
 
-    if ($mark) {
-        my $into = $self->{+MARKS}->[-1] //= {};
-        $self->_apply_marks($parent, $mark, $into);
-        push @{$into->{deleted}} => @{$mark->{deleted}} if $mark->{deleted};
-        $into->{inserted}->{refaddr($_)} = $_ for values %{$mark->{inserted} // {}};
-    }
+    $self->_apply_marks($parent, $mark, $self->{+MARKS}->[-1] //= {}) if $mark;
 
     for my $table (keys %$child) {
         my $rows = $parent->{$table} //= {};
