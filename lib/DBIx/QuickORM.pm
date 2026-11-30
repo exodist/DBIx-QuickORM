@@ -897,6 +897,11 @@ The row cache holds no copy of it: it was read around the cache (C<no_cache>,
 C<bare>), its transaction rolled back, or its table or the whole cache was
 cleared.
 
+=item C<rolled_back>
+
+With C<< lookup => 'Scoped' >>: it was read or written in a transaction that
+rolled back.
+
 =back
 
 C<by> is the call behind a C<replaced>, C<cache_cleared>, or C<deleted>, and

@@ -129,8 +129,8 @@ Whether writes may use the row data.
 
 =item $status = $lookup->canon_status($table, \%row_data)
 
-Undef while canonical, otherwise C<< {cause => $cause, ...} >>. See
-L<DBIx::QuickORM::LookupTable::Identity/canon_status> for the causes that ship.
+Undef while canonical, otherwise C<< {cause => $cause, ...} >>. The ORM's
+C<canon_status> lists the causes that ship (L<DBIx::QuickORM/canon_status>).
 
 =item $lookup->begin_root
 
@@ -200,8 +200,9 @@ sub differ {
 =item $text = $lookup->canon_reason(\%status)
 
 The cause in a C<canon_status> result as sentences for the non-canonical
-croak, with the call behind it when known. It covers the causes that ship. An
-implementation with causes of its own overrides it and calls this one for the
+croak, with the call behind it when known. It covers the causes every shipped
+implementation may give. One with causes of its own (C<rolled_back> in
+L<DBIx::QuickORM::LookupTable::Scoped>) overrides it and calls this one for the
 rest. Without C<debug>, no call is recorded, so it says how to record one.
 
 =back

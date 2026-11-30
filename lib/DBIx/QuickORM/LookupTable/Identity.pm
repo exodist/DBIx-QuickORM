@@ -380,12 +380,8 @@ sub canon_status {
     my $self = shift;
     my ($table, $data) = @_;
 
-    my $state = DBIx::QuickORM::RowState->state($data) // '';
-    if ($state eq 'deleted') {
-        my $by = $self->{+DEBUG} && $self->{+DEBUG}->deleted_by(DBIx::QuickORM::RowState->deleted_origin($data));
-        return {cause => 'deleted', $by ? (by => $by) : ()};
-    }
-    return {cause => 'not_in_db'} if $state eq 'vivified';
+    my $stored = $self->_stored_status($data);
+    return $stored if $stored;
 
     my $key   = $self->_key($table, $data);
     my $canon = $self->_find($table, $key);

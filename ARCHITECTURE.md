@@ -113,6 +113,7 @@ Keep the set small. Add a module only when a real need appears.
 | `DBIx::QuickORM::Role::LookupTable` | What a Connection calls on its lookup table, with defaults for `differ`, `canon_reason`, and `lookup_value` (section 6). |
 | `DBIx::QuickORM::LookupTable` | Base class: the weakly held connection and the settings taken from it (section 6). |
 | `DBIx::QuickORM::LookupTable::Identity` | The default lookup table: levels, canon checks, ingest rules, cache clearing (section 6). |
+| `DBIx::QuickORM::LookupTable::Scoped` | No cache, canon only within the transaction boundary (section 6). |
 | `DBIx::QuickORM::Debug` | What `debug => 1` records: the caller slot, why hashes stopped being canon, the last clears (section 6.8). |
 | `DBIx::QuickORM::RowState` | Whether a row hash is stored (deleted, vivified), and the per-transaction undo of those marks (section 6.7). |
 | `DBIx::QuickORM::Txn` | A transaction or savepoint: commit, rollback. |
@@ -476,6 +477,19 @@ used once the connection is gone. The base class `DBIx::QuickORM::LookupTable`
 takes the connection, weakens it, and takes `db_map`, `retain`, `debug`, and
 `row_states` from it. Role defaults are installed even over a parent's method,
 so an implementation composes the role in its root class only.
+
+`Scoped` caches nothing (`caches` is false) and guards only the transaction
+boundary. Row data read or written inside a transaction is tagged with its
+level's token in an instance fieldhash. A savepoint commit forwards the token
+to its parent's, a root commit marks it outside, and a rollback marks it dead
+(`rolled_back`), as does `clear_txn_levels` for every open level, which then
+get fresh tokens. Untagged row data is outside: canon outside a transaction,
+`txn` inside one. Outside rows are never tagged, so outside a transaction a
+read costs only returning the row. Its documented risks (`RULINGS.md`): no
+check at all outside a transaction (stale copies, rows inherited across a
+fork, raw hashes from another connection), and row data from before a
+transaction is canon again after it, even after a commit that changed the
+row.
 
 Identity's merge policy is one hook, `merge_or_replace($table, $canon,
 $data)`, returning `merge` or `replace` (section 6.4), and its mechanics stay

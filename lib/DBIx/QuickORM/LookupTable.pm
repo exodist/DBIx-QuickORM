@@ -7,6 +7,8 @@ our $VERSION = '0.000033';
 use Carp qw/croak/;
 use Scalar::Util qw/weaken/;
 
+use DBIx::QuickORM::RowState();
+
 use Object::HashBase qw{
     <connection
     <db_map
@@ -38,6 +40,12 @@ L<DBIx::QuickORM::Role::LookupTable>, which says what the Connection calls.
 
 The default. One canonical hash per table and primary key, cached, with
 writes and re-reads replacing it, inside and outside transactions.
+
+=item L<DBIx::QuickORM::LookupTable::Scoped>
+
+No cache, and every copy of a row canonical, except across a transaction
+boundary: row data from outside a transaction, or from one that rolled back,
+cannot write in it.
 
 =back
 
@@ -92,6 +100,29 @@ sub init {
     $self->{+DEBUG}      = $conn->debug        unless exists $self->{+DEBUG};
     $self->{+ROW_STATES} = $conn->row_states   unless exists $self->{+ROW_STATES};
     weaken($self->{+CONNECTION});
+}
+
+=head1 PRIVATE METHODS
+
+=over 4
+
+=item $status = $lookup->_stored_status(\%row_data)
+
+The C<canon_status> of row data that is not in the database, from its
+L<DBIx::QuickORM::RowState>: C<deleted> (with the marking call under
+C<debug>) or C<not_in_db>. Undef for row data with neither mark.
+
+=back
+
+=cut
+
+sub _stored_status {
+    my $self   = shift;
+    my ($data) = @_;
+    my $state  = DBIx::QuickORM::RowState->state($data) or return undef;
+    return {cause => 'not_in_db'} if $state eq 'vivified';
+    my $by = $self->{+DEBUG} && $self->{+DEBUG}->deleted_by(DBIx::QuickORM::RowState->deleted_origin($data));
+    return {cause => 'deleted', $by ? (by => $by) : ()};
 }
 
 1;
