@@ -604,9 +604,9 @@ the default.
 =back
 
 C<row_class>, C<sql_builder>, C<where_builders>, and C<like_aggregates> are
-described under L</ATTRIBUTES>. C<retain_cache>, C<enforce_canon>, C<debug>,
-C<isolation>, C<time_zone> (or C<tz>), and C<datetime_parsers> are described
-under L</Settings>. A setting of the wrong type croaks.
+described under L</ATTRIBUTES>. C<lookup>, C<retain_cache>, C<enforce_canon>,
+C<debug>, C<isolation>, C<time_zone> (or C<tz>), and C<datetime_parsers> are
+described under L</Settings>. A setting of the wrong type croaks.
 
 A subclass constructor can pass C<< caller => [caller] >> so errors from
 C<new> name its own caller's line. It is not kept on the object.
@@ -645,7 +645,8 @@ sub init {
     $self->{+ROW_CLASS} = 'DBIx::QuickORM::Row' unless exists $self->{+ROW_CLASS};
 
     my %settings = map { exists($self->{$_}) ? ($_ => delete $self->{$_}) : () } qw/retain_cache enforce_canon isolation time_zone datetime_parsers/;
-    my $given    = delete $self->{db_map};
+    $settings{lookup_class} = $self->_lookup_class(delete $self->{lookup}) if exists $self->{lookup};
+    my $given = delete $self->{db_map};
     $self->{+DEBUG} = $self->{+DEBUG} ? $self->_build_debug : undef;    # kept here too, so a call checks it without reaching the Connection
     my $rescan = delete $self->{rescan};
     my @dbh;
@@ -712,13 +713,24 @@ sub connection {
 The current Connection's L<DBIx::QuickORM::Map>: the one built when the ORM
 was constructed, plus the Connection's temporary tables and views.
 
+=item $class = $orm->lookup_class
+
+The lookup table class, from the C<lookup> argument to C<new>:
+L<DBIx::QuickORM::LookupTable::Identity> unless given. A bare name gets the
+C<DBIx::QuickORM::LookupTable::> prefix, and a leading C<+> marks a fully
+qualified class. L<DBIx::QuickORM::LookupTable> lists the classes that ship
+and what each protects.
+
+    my $orm = DBIx::QuickORM->new(credentials => \%credentials, lookup => 'Identity');
+
 =item $bool = $orm->retain_cache
 
 Whether canonical copies stay in the row cache outside a transaction.
 Default 0.
 
 With 0 they are held weakly and freed once nothing else uses them. With 1 they
-stay until C<clear_cache>.
+stay until C<clear_cache>. Croaks at construction when true and the lookup
+table does not cache.
 
 =item $bool = $orm->enforce_canon
 
@@ -805,6 +817,7 @@ child's new Connection keeps the changed values.
 =cut
 
 sub db_map            { $_[0]->connection->db_map }
+sub lookup_class      { $_[0]->connection->lookup_class }
 sub retain_cache      { $_[0]->connection->retain_cache }
 sub enforce_canon     { $_[0]->connection->enforce_canon }
 sub set_enforce_canon { $_[0]->connection->set_enforce_canon($_[1]) }
@@ -844,11 +857,9 @@ for its primary key.
         ->all;
     my $other = $orm->is_canon(users => $bare);
 
-False when it is not, or when the row cache has no copy for that key. Croaks
-when the primary key cannot be determined.
-
-So a row missing part of its key (a new row from C<vivify>, say) croaks here,
-while the row's own C<is_canon> answers false.
+False when it is not, when the row cache has no copy for that key, and for row
+data that is deleted or not in the database (a new row from C<vivify>, say),
+key or no key. Otherwise croaks when the primary key cannot be determined.
 
 =item $status = $orm->canon_status($table, $row_or_data)
 
@@ -2605,13 +2616,14 @@ my $LINK = sub {
 };
 
 my %SHAPES = (
-    row_class      => ['a class name or undef', $OPT_STR],
-    row_namespace  => ['a package name',        sub { $STR->($_[0]) && $_[0] =~ m/^\w+(?:::\w+)*\z/ }],
-    row_class_name => ['a code reference',      sub { ref($_[0]) eq 'CODE' }],
-    retain_cache   => ['a boolean',             sub { !ref($_[0]) }],
-    enforce_canon  => ['a boolean',             sub { !ref($_[0]) }],
-    debug          => ['a boolean',             sub { !ref($_[0]) }],
-    time_zone      => ['a time zone name',      $STR],
+    row_class      => ['a class name or undef',     $OPT_STR],
+    row_namespace  => ['a package name',            sub { $STR->($_[0]) && $_[0] =~ m/^\w+(?:::\w+)*\z/ }],
+    row_class_name => ['a code reference',          sub { ref($_[0]) eq 'CODE' }],
+    retain_cache   => ['a boolean',                 sub { !ref($_[0]) }],
+    enforce_canon  => ['a boolean',                 sub { !ref($_[0]) }],
+    debug          => ['a boolean',                 sub { !ref($_[0]) }],
+    lookup         => ['a lookup table class name', sub { $STR->($_[0]) && $_[0] =~ m/^\+?\w+(?:::\w+)*\z/ }],
+    time_zone      => ['a time zone name',          $STR],
 
     auto_omit => [
         'undef, or a hashref of types => [type names] and db_types => [type names]',
@@ -3502,7 +3514,7 @@ connection.
 sub _connect_like {
     my $self = shift;
     my ($conn) = @_;
-    return $self->_connect(db_map => $self->{+FINISHED_MAP}, map { $_ => $conn->$_ } qw/retain_cache enforce_canon debug isolation time_zone datetime_parsers/);
+    return $self->_connect(db_map => $self->{+FINISHED_MAP}, map { $_ => $conn->$_ } qw/retain_cache enforce_canon debug isolation time_zone datetime_parsers lookup_class/);
 }
 
 my @DEFAULT_AUTOTYPE = qw/UUID JSON DateTime/;
@@ -4031,6 +4043,11 @@ sub _check_fields {
 
 =over 4
 
+=item $class = $orm->_lookup_class($name)
+
+The full class name for the C<lookup> argument. The Connection loads it and
+checks its role.
+
 =item $class = $orm->_type_class($type)
 
 The full class name for a type name.
@@ -4038,6 +4055,13 @@ The full class name for a type name.
 =back
 
 =cut
+
+sub _lookup_class {
+    my $self = shift;
+    my ($name) = @_;
+
+    return $name =~ m/^\+(.+)$/ ? $1 : "DBIx::QuickORM::LookupTable::$name";
+}
 
 sub _type_class {
     my $self = shift;

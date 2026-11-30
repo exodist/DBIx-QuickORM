@@ -110,7 +110,9 @@ Keep the set small. Add a module only when a real need appears.
 | `DBIx::QuickORM::ORM` | Base class for class-based ORMs (`My::ORM`). Its `new` collects DSL specs (section 13). |
 | `DBIx::QuickORM::DSL` | The `orm`, `table`, and `row` blocks and their keywords. |
 | `DBIx::QuickORM::Connection` | The data layer: dbh, dialect, pid, the map, `retain_cache`, `enforce_canon`, `isolation`, `time_zone`, `datetime_parsers`, transaction stack, lookup table, and the CRUD operations over hashrefs. Holds no reference to the ORM. |
-| `DBIx::QuickORM::LookupTable` | Lookup levels, canon checks, ingest rules, cache clearing (section 6). |
+| `DBIx::QuickORM::Role::LookupTable` | What a Connection calls on its lookup table, with defaults for `differ`, `canon_reason`, and `lookup_value` (section 6). |
+| `DBIx::QuickORM::LookupTable` | Base class: the weakly held connection and the settings taken from it (section 6). |
+| `DBIx::QuickORM::LookupTable::Identity` | The default lookup table: levels, canon checks, ingest rules, cache clearing (section 6). |
 | `DBIx::QuickORM::Debug` | What `debug => 1` records: the caller slot, why hashes stopped being canon, the last clears (section 6.8). |
 | `DBIx::QuickORM::RowState` | Whether a row hash is stored (deleted, vivified), and the per-transaction undo of those marks (section 6.7). |
 | `DBIx::QuickORM::Txn` | A transaction or savepoint: commit, rollback. |
@@ -182,7 +184,8 @@ DBIx::QuickORM->new(
     autotype        => [...],          # default [UUID, JSON, DateTime], undef or [] = off
     append_autotype => [...],
     fks             => {table => {other_table => [{our_field => other_field}]}},
-    retain_cache    => $bool,          # default 0
+    lookup          => $name,          # lookup table class, default 'Identity' (section 6)
+    retain_cache    => $bool,          # default 0, croaks with a lookup table that does not cache
     enforce_canon   => $bool,          # outside transactions, default 1
     isolation       => $level,         # root transactions, default 'read committed' (section 10.1)
     time_zone       => $tz,            # default 'UTC' (section 7.3), alias: tz
@@ -454,6 +457,33 @@ keep what the map had.
 
 ## 6. Row lookup table and canon
 
+The Connection talks to its lookup table through
+`DBIx::QuickORM::Role::LookupTable`, and builds it from the class the ORM's
+`lookup` argument names (type-style: a bare name gets the
+`DBIx::QuickORM::LookupTable::` prefix, `+` marks a full class, the class is
+loaded when needed and must compose the role). The default, `Identity`, is
+what this section describes. The role is the contract: the transaction events
+the Connection sends after its own stack changes (`begin_root`, `push_level`,
+`commit_level`, `rollback_level`, `clear_txn_levels`), the reads and writes
+(`ingest`, `ingest_many`, `store`, `update_entry`, `lookup`, `gone`, `forget`,
+`clear`, `remove_table`), `is_canon`, `canon_status`, and `caches`, which is
+false for a lookup table that finds no rows by key: its `lookup` and
+`lookup_value` always give undef, so `cache` options miss, and `retain_cache`
+croaks. Whether a transaction is open is
+the Connection's to say (`txns`), never the lookup table's. The lookup table
+holds the connection weakly, since the Connection holds it, and cannot be
+used once the connection is gone. The base class `DBIx::QuickORM::LookupTable`
+takes the connection, weakens it, and takes `db_map`, `retain`, `debug`, and
+`row_states` from it. Role defaults are installed even over a parent's method,
+so an implementation composes the role in its root class only.
+
+Identity's merge policy is one hook, `merge_or_replace($table, $canon,
+$data)`, returning `merge` or `replace` (section 6.4), and its mechanics stay
+private. A merge only adds fields the held hash lacks, so a row's inflated
+values stay true to the hash they were built from whatever a subclass
+decides: a merge despite a difference keeps the stale value, the subclass's
+risk.
+
 ### 6.1 What canon means
 
 The lookup table maps each table and primary key to the ORM's canonical copy
@@ -687,7 +717,7 @@ row hash), and the last-clear records.
   fields, a write, a primary key change, an outside entry a transaction drops),
   `cache_cleared` for a key cleared on its own (the hash canon for it at any
   level, since the clear hides the levels below). `update_row` hands the
-  lookup table's `_update_entry` the old key, the old data, and the new data:
+  lookup table's `update_entry` the old key, the old data, and the new data:
   it carries an inserted mark and stores the new data over the entry, working
   out each key once. Only a changed key first clears the old key (noting
   `replaced`), and only `debug` looks up the entry being replaced.

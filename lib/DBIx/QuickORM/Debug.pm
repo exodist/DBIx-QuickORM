@@ -28,7 +28,7 @@ C<debug> none is built, this module is never loaded, and C<< $orm->debug >>
 is undef.
 
 It records who made a row hash stop being canonical (see
-L<DBIx::QuickORM::LookupTable/"Who made a hash stop being canon">):
+L<DBIx::QuickORM::LookupTable::Identity/"Who made a hash stop being canon">):
 
 =over 4
 

@@ -10,7 +10,7 @@ use List::Util qw/first/;
 
 use DBIx::QuickORM::Dialect();
 use DBIx::QuickORM::Exception::DB();
-use DBIx::QuickORM::LookupTable();
+use DBIx::QuickORM::LookupTable::Identity();
 use DBIx::QuickORM::RowState();
 use DBIx::QuickORM::Map();
 use DBIx::QuickORM::Txn();
@@ -38,6 +38,7 @@ use Object::HashBase qw{
     +temps
     +gone_temps
     +row_states
+    <lookup_class
 };
 
 # Scans by scan_cache_key, as maps that are only ever cloned (see "The scan cache").
@@ -202,7 +203,15 @@ Checked as the ORM's C<new> describes. C<set_datetime_parsers> changes it.
 
 =item $bool = $conn->retain_cache
 
-Passed to the lookup table as C<retain>. 0 unless given.
+Passed to the lookup table as C<retain>. 0 unless given. Croaks when true and
+the lookup table does not cache.
+
+=item $class = $conn->lookup_class
+
+The class of the lookup table, which is built on first use. The ORM resolves its
+C<lookup> argument to it. L<DBIx::QuickORM::LookupTable::Identity> unless
+given. It is loaded when needed, and construction croaks unless it composes
+L<DBIx::QuickORM::Role::LookupTable>.
 
 =item $bool = $conn->enforce_canon
 
@@ -308,7 +317,8 @@ sub set_datetime_parsers {
 
 =item $lookup = $conn->lookup
 
-The Connection's L<DBIx::QuickORM::LookupTable>, built on first use.
+The Connection's lookup table, an instance of C<lookup_class> (see
+L<DBIx::QuickORM::LookupTable>), built on first use.
 
 =back
 
@@ -316,7 +326,7 @@ The Connection's L<DBIx::QuickORM::LookupTable>, built on first use.
 
 sub lookup {
     my $self = shift;
-    return $self->{+LOOKUP} //= DBIx::QuickORM::LookupTable->new(db_map => $self->{+DB_MAP}, connection => $self, retain => $self->{+RETAIN_CACHE}, debug => $self->{+DEBUG}, row_states => $self->row_states);
+    return $self->{+LOOKUP} //= $self->{+LOOKUP_CLASS}->new(connection => $self);
 }
 
 =over 4
@@ -337,8 +347,10 @@ sub row_states { $_[0]->{+ROW_STATES} //= DBIx::QuickORM::RowState->new(debug =>
 
 =item $bool = $conn->is_canon($table, $row_or_data)
 
-True when the row data (or a row object's C<row_data>) is the lookup table's
-entry for its primary key. Croaks when the primary key cannot be determined.
+The lookup table's C<is_canon> for the row data (or a row object's
+C<row_data>): for the default, whether it is the entry for its primary key.
+Croaks when the primary key cannot be determined, unless the row data is
+deleted or not in the database.
 
     my $ann  = $conn->insert(users => {name => 'Ann'});
     my $copy = {%$ann};
@@ -853,7 +865,7 @@ sub update_row {
         $new = $self->_plain({map { $_ => exists($changes->{$_}) ? $changes->{$_} : $pk->{$_} } keys %$pk});
     }
 
-    my $out = $self->lookup->_update_entry($table, $self->_plain($pk), $data, $new);
+    my $out = $self->lookup->update_entry($table, $self->_plain($pk), $data, $new);
     $self->row_states->carry_inserted($data, $out);
     return $out;
 }
@@ -996,8 +1008,8 @@ sub refresh_row {
         @select = $fields ? grep { !$seen{$_}++ } sort(@$fields, @{$t->{pk}}) : @{$self->_read_back_fields($table, sort grep { $t->{fields}->{$_} } keys %{$given // {}})};
     }
 
-    if ($cache) {
-        my $canon = $fast ? $lookup->_find($table, "$data") : $lookup->lookup($table, $self->_plain($pk));
+    if ($cache) {    # a lookup table that does not cache finds nothing
+        my $canon = $fast ? $lookup->lookup_value($table, $fast->{field}, $data) : $lookup->lookup($table, $self->_plain($pk));
         return $canon if $canon && (!$db || !grep { !exists $canon->{$_} } @select);
     }
     return undef unless $db;
@@ -1349,7 +1361,8 @@ C<begin_work>. Nesting croaks on a dialect without savepoints (DuckDB).
 C<caller> is where it was opened, for warnings and errors. It is the caller of
 this method unless given.
 
-Opening one begins a lookup table level (see L<DBIx::QuickORM::LookupTable>).
+Opening one begins a lookup table level (see
+L<DBIx::QuickORM::Role::LookupTable>).
 
 The block is called in list context when C<txn> is, otherwise in scalar
 context. A normal return commits,
@@ -1421,8 +1434,8 @@ process that opened it, and no async query is pending.
 Committing a transaction marked failed rolls it back instead, then croaks
 (see C<_run>).
 
-Ending a transaction ends its lookup table level, as
-L<DBIx::QuickORM::LookupTable> describes. A failed commit or rollback is
+Ending a transaction ends its lookup table level (see
+L<DBIx::QuickORM::Role::LookupTable>). A failed commit or rollback is
 handled as L<DBIx::QuickORM::Txn> describes.
 
 =back
@@ -1807,8 +1820,8 @@ sub release_inherited {
 =item $conn->_init_settings
 
 Checks the settings and fills in their defaults (C<time_zone>,
-C<datetime_parsers>, C<retain_cache>, C<enforce_canon>, C<isolation>), for
-C<init>.
+C<datetime_parsers>, C<retain_cache>, C<lookup_class>, C<enforce_canon>,
+C<isolation>), for C<init>.
 
 =item DBIx::QuickORM::Connection->_forget_scans
 
@@ -1829,7 +1842,10 @@ sub _init_settings {
     my $self = shift;
     $self->{+TIME_ZONE} //= 'UTC';
     $self->{+DATETIME_PARSERS} = exists($self->{+DATETIME_PARSERS}) ? $self->_check_datetime_parsers($self->{+DATETIME_PARSERS}) : [];
-    $self->{+RETAIN_CACHE}  //= 0;
+    $self->{+RETAIN_CACHE} //= 0;
+    $self->{+LOOKUP_CLASS} //= 'DBIx::QuickORM::LookupTable::Identity';
+    $self->_check_lookup_class($self->{+LOOKUP_CLASS});
+    croak "'retain_cache' needs a lookup table that caches, and $self->{+LOOKUP_CLASS} does not" if $self->{+RETAIN_CACHE} && !$self->{+LOOKUP_CLASS}->caches;
     $self->{+ENFORCE_CANON} //= 1;
     $self->{+ISOLATION} = $self->_isolation($self->{+ISOLATION}) if defined $self->{+ISOLATION};
     return;
@@ -2255,6 +2271,32 @@ sub _check_datetime_parsers {
 
 =over 4
 
+=item $conn->_check_lookup_class($class)
+
+Loads the lookup table class unless it has a C<new>, and croaks when it cannot
+be loaded or does not compose L<DBIx::QuickORM::Role::LookupTable>.
+
+=back
+
+=cut
+
+sub _check_lookup_class {
+    my $self = shift;
+    my ($class) = @_;
+
+    my $role = 'DBIx::QuickORM::Role::LookupTable';
+    unless ($class->can('new')) {
+        require DBIx::QuickORM;
+        DBIx::QuickORM->load_class("The lookup table class '$class'", $class);
+    }
+    croak "The lookup table class '$class' does not compose $role" unless $class->DOES($role);
+    return;
+}
+
+=pod
+
+=over 4
+
 =item $conn->_enforce_canon($table, \%data, $flag)
 
 Croaks unless the data is canon, when C<$flag> (or its default) says to check.
@@ -2270,43 +2312,10 @@ sub _enforce_canon {
     my ($table, $data, $flag) = @_;
 
     my $lookup = $self->lookup;
-    $flag //= $lookup->in_txn ? 1 : $self->{+ENFORCE_CANON};
+    $flag //= @{$self->{+TXNS}} ? 1 : $self->{+ENFORCE_CANON};
     return unless $flag;
     my $status = $lookup->canon_status($table, $data) or return;
-    confess "The row data for '$table' is no longer canonical: " . $self->_canon_reason($status) . " Refresh the row (\$row->refresh), update it with cas_update(), which writes only while the database still holds what the row read, or pass enforce_canon => 0";
-}
-
-=pod
-
-=over 4
-
-=item $text = $conn->_canon_reason(\%status)
-
-The cause in a C<canon_status> result as sentences for an error message, with
-the call behind it when known. Without C<debug>, no call is recorded, so it
-says how to record one instead.
-
-=back
-
-=cut
-
-my %CANON_REASON = (
-    replaced      => ['the row was fetched or written again elsewhere in the code, leaving this copy stale.', 'Last replaced by'],
-    cache_cleared => ['its cached copy was cleared.',                                                         'Last cleared by'],
-    deleted       => ['the row was deleted.',                                                                 'Deleted by'],
-    not_in_db     => ['the row is not in the database.'],
-    txn           => ['it was read before the open transaction began, and rows from before a transaction are not canonical in it.'],
-    not_cached    => ['the row cache holds no copy of it (it was read around the cache, its transaction rolled back, or the cache was cleared).', 'Last cache clear:'],
-);
-
-sub _canon_reason {
-    my $self = shift;
-    my ($status) = @_;
-    my ($text, $lead) = @{$CANON_REASON{$status->{cause}} // ["the cause is '$status->{cause}'."]};
-    my $frame = $status->{by} // $status->{last_clear};
-    return "$text $lead $frame->[3] call in $frame->[1] at line $frame->[2]."     if $lead && $frame;
-    return "$text Construct the ORM with debug => 1 to record which call did it." if $lead && !$self->{+DEBUG};
-    return $text;
+    confess "The row data for '$table' is no longer canonical: " . $lookup->canon_reason($status) . " Refresh the row (\$row->refresh), update it with cas_update(), which writes only while the database still holds what the row read, or pass enforce_canon => 0";
 }
 
 =pod

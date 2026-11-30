@@ -168,7 +168,7 @@ do_for_all_dbs {
     subtest without_debug => sub {
         my $plain = DBIx::QuickORM->new(dbh => $dbh);
         my $slot  = 0;
-        my $mock  = mock 'DBIx::QuickORM::LookupTable' => (around => [_store => sub { my $orig = shift; $slot++ if $_[0]->{debug} && $_[0]->{debug}->{caller}; $orig->(@_) }]);
+        my $mock  = mock 'DBIx::QuickORM::LookupTable::Identity' => (around => [_store => sub { my $orig = shift; $slot++ if $_[0]->{debug} && $_[0]->{debug}->{caller}; $orig->(@_) }]);
 
         my $one = $plain->find(people => 10);
         my $two = $plain->handle('people')->fields(['name'])->where({id => 10})->only;

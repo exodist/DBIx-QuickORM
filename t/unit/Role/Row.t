@@ -158,7 +158,7 @@ subtest inflation_cache => sub {
     is($DBIx::QuickORM::Test::Type::Box::INFLATED, 1, "without inflating again");
 
     {
-        my $mock = mock 'DBIx::QuickORM::LookupTable' => (override => [differ => sub { 0 }]);
+        my $mock = mock 'DBIx::QuickORM::LookupTable::Identity' => (override => [differ => sub { 0 }]);
         my $was  = $row->field('tags');
         $row->set_row_data({%{$row->row_data}, tags => 'z'});
         ref_is($row->field('tags'), $was, "The lookup table's differ decides what counts as changed");

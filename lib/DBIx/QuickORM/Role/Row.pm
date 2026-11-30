@@ -498,8 +498,8 @@ sub refresh {
 =item $bool = $row->is_canon
 
 True when the row data is the ORM's canonical copy of the row. False for a row
-not in the database, even one without its key (the ORM's C<is_canon> croaks
-for that). Croaks when a row in the database has no usable primary key.
+not in the database, even one without its key. Croaks when a row in the
+database has no usable primary key.
 
 =back
 
