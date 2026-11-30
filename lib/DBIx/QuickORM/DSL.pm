@@ -292,19 +292,57 @@ L<DBIx::QuickORM::ORM>, whose C<new> uses what the block collected.
 =item retain_cache $bool
 
 The L<DBIx::QuickORM's C<new>|DBIx::QuickORM/"PUBLIC METHODS"> arguments of
-the same names. C<autotype> with no types turns autotyping off.
+the same names:
+
+    orm {
+        row_class 'My::ORM::Row';    # every table's rows
+        autotype 'JSON';             # only JSON: users.created stays a string
+        retain_cache 1;
+    };
+
+C<autotype> with no types turns autotyping off:
+
+    orm { autotype };    # no automatic types: only those given (a table class's type, or types)
+
+C<append_autotype> adds types after the C<autotype> list, or after the
+default one:
+
+    orm {
+        append_autotype '+My::Type::Email';    # UUID, JSON, DateTime, then this
+    };
+
+L<DBIx::QuickORM::Role::Type> shows a type such as C<My::Type::Email>.
 
 =item auto_omit types => \@types, db_types => \@db_types
 
 The C<auto_omit> argument of L<DBIx::QuickORM's C<new>|DBIx::QuickORM/"PUBLIC METHODS">,
-given as a list. A table class's bare C<omit;> selects every field again.
+given as a list:
+
+    orm {
+        auto_omit
+            types    => ['DateTime'],    # users.created, by its ORM type
+            db_types => ['json'];        # users.prefs, by its database type
+    };
+
+Both are left out of default selects, and fetched when a row reads them.
+
+A table class's bare C<omit;> selects every field again (see L</omit @fields>).
 
 =item tables $namespace
 
 =item tables \@classes
 
 Where the table classes are, instead of the classes directly under the ORM
-class's own namespace.
+class's own namespace:
+
+    orm { tables 'My::ORM' };    # the classes directly under My::ORM
+
+Or a list of classes:
+
+    orm { tables ['My::ORM::Users'] };    # this class only: posts keeps the defaults
+
+A listed class is loaded unless its C<table> block has run, so it may be
+defined in the same file.
 
 =back
 
@@ -333,7 +371,17 @@ sub tables          { _building('tables')->{spec}->{tables}                   = 
 =item override(%args)
 
 Any other L<DBIx::QuickORM's C<new>|DBIx::QuickORM/"PUBLIC METHODS">
-arguments. They beat the keywords above, and several calls add up.
+arguments. They beat the keywords above, and several calls add up:
+
+    orm {
+        retain_cache 1;
+        override(retain_cache => 0);                       # beats the keyword
+        override(types => {users => {prefs => undef}});    # another argument: both calls apply
+    };
+
+The arguments of all calls are gathered into one set. A later call's
+argument replaces an earlier call's argument of the same name whole: two
+calls giving C<types> do not merge.
 
 The connection arguments (C<dbh>, C<connect>, C<credentials>) croak.
 
@@ -363,7 +411,38 @@ Inside an C<orm> block, what schema building creates before and after the
 tables (see L<DBIx::QuickORM::Manual::SchemaBuilding>). Like a table's
 C<schema> block, it runs only when schema building needs it, once. Its
 keywords are the methods of L<DBIx::QuickORM::SchemaBuilder::ORM> of the same
-name, and the block also gets the builder:
+name, and the block also gets the builder. In F<lib/My/App.pm>:
+
+    package My::App;
+    use DBIx::QuickORM::DSL ':orm';
+
+    orm {
+        schema {
+            my $builder = shift;    # the same as the keywords: $builder->extension('citext')
+
+            setting client_min_messages => 'warning';
+            extension 'citext';
+            schema_sql
+                postgresql => q{COMMENT ON TABLE users IS 'People who sign in'},
+                after      => 1;    # after the tables and views: users exists by then
+        };
+    };
+
+    1;
+
+With its table class, in F<lib/My/App/Users.pm>:
+
+    package My::App::Users;
+    use DBIx::QuickORM::DSL qw/:table :schema/;
+
+    table { name 'users' };
+
+    schema {
+        column 'id'    => sub { db_type 'integer'; primary_key; identity };
+        column 'email' => sub { db_type 'citext'; unique };    # the extension's type
+    };
+
+    1;
 
 =item setting $name => $value
 
@@ -411,13 +490,32 @@ anything.
 =item default_fields @fields
 
 The table's entry in the L<DBIx::QuickORM's C<new>|DBIx::QuickORM/"PUBLIC METHODS">
-argument of the same name. Several calls add up. A bare C<omit;> selects every
-field, in place of what C<auto_omit> would leave out.
+argument of the same name. Several calls add up:
+
+    table {
+        name 'posts';
+        default_fields qw/title/;    # and the primary key: id, title
+    };
+
+A bare C<omit;> selects every field, in place of what C<auto_omit> would
+leave out:
+
+    table {
+        name 'users';
+        omit;    # every field, prefs too
+    };
 
 =item row_class $class_or_undef
 
-The table's entry in C<row_classes>. In a package that also runs a C<row>
-block it may only name that package. Otherwise that block croaks.
+The table's entry in C<row_classes>. Undef gives hashrefs:
+
+    table {
+        name 'posts';
+        row_class undef;    # posts come back as hashrefs
+    };
+
+In a package that also runs a C<row> block it may only name that package.
+Otherwise that block croaks.
 
 =back
 
@@ -439,7 +537,15 @@ sub default_fields { push @{_building('default_fields')->{spec}->{default_fields
 
 The field's entry in C<types>: a type name (C<JSON>, or C<+My::Type> for a
 full class name), undef to remove the field's type, or the hashref form with
-field hints (see L<DBIx::QuickORM::Role::Type/Field hints>).
+field hints (see L<DBIx::QuickORM::Role::Type/Field hints>):
+
+    table {
+        name 'tokens';    # token CHAR(36): a legacy table of upper case UUIDs
+        type token => {
+            class  => 'UUID',
+            format => sub { uc $_[0] },    # gets the text written, returns what is sent: 0190A6E8-...
+        };
+    };
 
 =back
 
@@ -458,7 +564,16 @@ sub type {
 
 =item fk $other_table => {$our_field => $their_field}
 
-A foreign key to add, as in C<fks>. Several may name one table.
+A foreign key to add, as in C<fks>. Several may name one table. A view has
+no keys in the database, so its class (see L</":view">) declares them for
+C<follow_fk> and joins:
+
+    # CREATE VIEW popular_posts AS SELECT * FROM posts WHERE views > 100
+    view {
+        name 'popular_posts';
+        pk 'id';
+        fk users => {user_id => 'id'};
+    };
 
 =back
 
@@ -478,6 +593,11 @@ sub fk {
 The entry in C<pks>: the primary key of a view, or of a table the database
 reports none for. See C<pks> in L<DBIx::QuickORM/"PUBLIC METHODS">.
 
+    table {
+        name 'post_tags';     # no primary key in the database
+        pk qw/post_id tag/;
+    };
+
 =back
 
 =cut
@@ -492,8 +612,15 @@ sub pk { _building('pk')->{spec}->{pks} = [@_] }
 
 The table may be missing from the database: C<new> leaves it out instead of
 croaking, with what this class says about it. A handle on it then croaks,
-saying it is elective and absent. Needed for a C<schema_sql> or C<view_sql>
-entry of undef, which builds without the table on that database.
+saying it is elective and absent.
+
+    table {
+        name 'audit';
+        elective;    # new works without an audit table
+    };
+
+Needed for a C<schema_sql> or C<view_sql> entry of undef, which builds
+without the table on that database (see C<schema_sql> under L</":schema">).
 
 =back
 
@@ -547,7 +674,21 @@ sub row(&) { _run(row => scalar(caller), @_) }
 
 =item with_role $role
 
-Applies the role, L<DBIx::QuickORM::Role::Row> unless given.
+Applies the role, L<DBIx::QuickORM::Role::Row> unless given. A row class
+that is no L<DBIx::QuickORM::Row> takes the row logic this way:
+
+    package My::RawRow;
+    use Object::HashBase qw{<orm <table row_data};
+    use DBIx::QuickORM::DSL ':row';
+
+    row {
+        with_role;                     # DBIx::QuickORM::Role::Row
+        with_role 'My::Role::Audit';   # and a Role::Tiny role of your own
+    };
+
+    # The role gives field(), but a method of the class itself wins over a
+    # role's: this one returns values as the database returned them.
+    sub field { my $self = shift; $self->raw_field(@_) }
 
 =back
 
@@ -607,23 +748,71 @@ does not run when the class loads: its code is kept, and runs only when
 schema building needs it, once. The package needs a C<table> block naming
 the table.
 
+The keywords and the builder's methods mix:
+
+    schema {
+        my $builder = shift;
+        $builder->add_column('id', {db_type => 'integer', primary_key => 1});
+        column 'name' => {db_type => 'text'};
+    };
+
 =item schema_sql dialect => $sql, ..., depends => \@tables
 
 At a table class's top level, the table as the SQL that creates it, per
-dialect (see L</"Per-dialect SQL">). A dialect without an entry croaks when
-the schema is built there, and an undef entry builds without the table.
+dialect (see L</"Per-dialect SQL">):
+
+    package My::ORM::Audit;
+    use DBIx::QuickORM::DSL qw/:table :schema/;
+
+    table { name 'audit'; elective };
+
+    schema_sql
+        postgresql => 'CREATE TABLE audit (id bigserial PRIMARY KEY, user_id integer REFERENCES users (id))',
+        depends    => ['users'];
+    schema_sql
+        any_mysql => 'CREATE TABLE audit (id bigint AUTO_INCREMENT PRIMARY KEY, user_id integer)';
+    schema_sql any => undef;    # no audit table elsewhere
+
+A dialect without an entry croaks when the schema is built there, and an
+undef entry builds without the table, so the table must be C<elective>.
+
 C<depends> names the tables it references, created first, for this call's
 dialects: several calls may give dialects their own. A dialect in two calls
 croaks, and so does C<schema_sql> with a C<schema> block.
 
 =item view_sql dialect => $query, ..., depends => \@names, columns => \%types
 
-Inside a C<schema> block, makes the table class's table a view, per dialect,
-with the same rules as C<schema_sql>. A query may also be a code reference
-that gets an offline ORM and returns a handle (see
-L<DBIx::QuickORM::SchemaBuilder::View>, which also covers C<columns>). Views
-come after every table. The block then describes no table. What a scan
-cannot tell about a view, such as its C<pk>, belongs in its C<view> block.
+Inside the C<schema> block of a view class (a C<view> block, see
+L</":view">), the view's query, per dialect, with the same rules as
+C<schema_sql>. A query is SQL, or a code reference that gets an offline ORM
+and returns a handle:
+
+    package My::Shop::OrderCents;    # over the SYNOPSIS's orders table
+    use DBIx::QuickORM::DSL qw/:view :schema/;
+
+    view { name 'order_cents'; pk 'id' };
+
+    schema {
+        view_sql
+            postgresql => 'SELECT id, total * 100 AS cents FROM orders',
+            depends    => ['orders'];
+        view_sql
+            any => sub {
+                my $orm = shift;
+                $orm->handle('orders')->fields({
+                    id    => 'id',
+                    cents => \'total * 100',
+                });
+            },
+            depends => ['orders'],
+            columns => {cents => 'numeric'};    # cents is computed: no table field gives its type
+    };
+
+C<columns> gives the column type of each computed column a handle selects,
+which no table field gives (see L<DBIx::QuickORM::SchemaBuilder::View>).
+Views come after every table. The block describes no table, and croaks in a
+C<table> class. What a scan cannot tell about a view, such as its C<pk>,
+belongs in its C<view> block.
 
 =back
 
@@ -652,12 +841,26 @@ SQL is everything after the column's name, written as given.
 
 =item db_type {postgresql => $type, any_mysql => $type, any => $type, ...}
 
-The column's type as the database spells it, or one per database.
+The column's type as the database spells it, or one per database:
+
+    column 'title' => sub {
+        db_type {
+            any_mysql => 'varchar(200)',    # MySQL and MariaDB
+            any       => 'text',            # PostgreSQL and the others
+        };
+    };
 
 =item type $type
 
-The field's type class in the ORM (C<JSON>, C<UUID>, or C<+My::Type>), as
-C<type> in a C<table> block. Without a C<db_type>, it gives the column type.
+A type class (C<JSON>, C<UUID>, or C<+My::Type>) whose C<db_type_for> gives
+the column type when there is no C<db_type>
+(L<DBIx::QuickORM::Role::Type/db_type_for>):
+
+    column 'prefs' => sub { type 'JSON' };    # jsonb on PostgreSQL 9.4 and later
+
+In a table's C<schema> block that is all it does: the field's type in the
+ORM comes from the scan's autotyping, or from C<type> in the C<table> block.
+In a C<temp_table> callback it also sets the field's type.
 
 =item not_null
 
@@ -672,7 +875,18 @@ C<type> in a C<table> block. Without a C<db_type>, it gives the column type.
 =item indexed {postgresql => \%options, sqlite => undef, ...}
 
 The column is C<NOT NULL>, part of the primary key, numbered by the database,
-unique, or indexed (per dialect with the hash).
+unique, or indexed (per dialect with the hash):
+
+    column 'id'    => sub { db_type 'integer'; primary_key; identity };
+    column 'email' => sub { db_type 'text'; unique };
+    column 'name'  => sub { db_type 'text'; not_null; indexed };
+    column 'title' => sub {
+        db_type 'text';
+        indexed {
+            postgresql => {using => 'hash'},
+            sqlite     => undef,    # no index on SQLite
+        };
+    };
 
 =item default $value | \$sql | sql(...)
 
@@ -682,7 +896,22 @@ unique, or indexed (per dialect with the hash).
 
 =item collate $name | {postgresql => $name, ...}
 
-The column's default, check, generating expression, and collation.
+The column's default, check, generating expression, and collation. A plain
+default is a value, and a reference to SQL or an C<sql()> marker
+(L<DBIx::QuickORM::Value>) is an SQL expression:
+
+    use DBIx::QuickORM::Value 'sql';
+
+    column 'views'   => sub { db_type 'integer'; not_null; default 0; check \'views >= 0' };
+    column 'created' => sub { db_type 'timestamp'; default \'now()' };
+    column 'slug'    => sub { db_type 'text'; generated sql('lower(title)') };
+    column 'title'   => sub {
+        db_type 'text';
+        collate {
+            postgresql => 'C',
+            any_mysql  => 'utf8mb4_bin',
+        };
+    };
 
 =item references $table
 
@@ -693,7 +922,16 @@ The column's default, check, generating expression, and collation.
 =item references $table, {on_delete => $action}
 
 A foreign key to the other table's column, the column of the same name when
-not given.
+not given:
+
+    table { name 'profiles' };
+
+    schema {
+        # users.id, since the column is named id too
+        column 'id'        => sub { db_type 'integer'; primary_key; references 'users', {on_delete => 'cascade'} };
+        column 'mentor_id' => sub { db_type 'integer'; references 'users', 'id', {on_delete => 'set null'} };
+        column 'pinned'    => sub { db_type 'integer'; references 'posts', 'id' };
+    };
 
 =item enum $name
 
@@ -704,6 +942,10 @@ not given.
 The column holds one of an enum's values: one defined for the ORM class
 being built, one defined for the namespace given, or a one-off enum for this
 column alone. See L</enum> below.
+
+    column 'status'   => sub { enum 'status' };             # defined for the ORM class
+    column 'mood'     => sub { enum 'My::ORM', 'mood' };    # defined for My::ORM
+    column 'priority' => sub { enum [qw/low high/] };       # this column's own
 
 =back
 
@@ -727,7 +969,29 @@ Each takes what it applies to, then an optional hashref of options.
 =item add_index $column | \@columns => {name => $name, unique => $bool, using => $type, dialect => \%by_dialect}
 
 The table's primary key, a unique constraint, a check, a foreign key (to the
-other table's columns of the same names without C<columns>), and an index.
+other table's columns of the same names without C<columns>), and an index:
+
+    table { name 'post_roles' };
+
+    schema {
+        column 'user_id' => {db_type => 'integer'};
+        column 'post_id' => {db_type => 'integer'};
+        column 'role'    => {db_type => 'text'};
+
+        primary_key ['user_id', 'post_id'];
+        unique ['post_id', 'role'] => {name => 'one_role_per_post'};
+        check \"role <> ''" => {name => 'role_given'};
+        foreign_key ['user_id', 'post_id'] => {
+            table     => 'post_authors',
+            columns   => ['author_id', 'post_id'],
+            on_delete => 'cascade',
+        };
+        add_index ['user_id', 'role'] => {
+            name    => 'post_roles_user_role',
+            dialect => {sqlite => undef},    # no index on SQLite
+        };
+    };
+
 C<primary_key>, C<unique>, and C<check> mean the column's own inside a
 column. The builder's C<add_index>, C<add_unique>, C<add_check>,
 C<add_foreign_key>, and C<primary_key> describe the options.
@@ -756,6 +1020,10 @@ definition waits until an ORM builds, and croaks then if none was found.
     enum status => [qw/open closed/];
 
     1;
+
+With a namespace, it is for that ORM class, wherever the module is:
+
+    enum 'My::Shop', size => [qw/small large/];
 
 =back
 
@@ -948,7 +1216,24 @@ blocks first, then C<use DBIx::QuickORM::DSL ':temp'>:
 
 =item row_class $class_or_undef
 
-The builder's C<fill> and C<row_class>.
+The builder's C<fill> and C<row_class>. A handle fills the columns by name,
+whatever their order:
+
+    my $copy = $orm->temp_table(sub {
+        column 'title' => {db_type => 'text'};
+        column 'id'    => {db_type => 'integer'};
+        fill $orm->handle('posts')->fields(['id', 'title']);
+    });
+
+A C<SELECT> fills them by position. The arrayref holds the SQL first, then
+its binds:
+
+    my $popular = $orm->temp_table(sub {
+        column 'post_id' => {db_type => 'integer'};    # gets the posts' id
+        column 'title'   => {db_type => 'text'};
+        fill \['SELECT id, title FROM posts WHERE views > ?', 100];
+        row_class undef;    # rows come back as hashrefs
+    });
 
 =back
 
@@ -975,7 +1260,14 @@ sub fill {
 =item $spec = DBIx::QuickORM::DSL->table_spec($package)
 
 What the package's C<orm> or C<table> block collected, or undef when it has
-none. It is the registry's own hash, so do not change it.
+none. It is the registry's own hash, so do not change it. These methods load
+nothing: load the class first.
+
+    require My::ORM::Users;
+
+    my $spec = DBIx::QuickORM::DSL->table_spec('My::ORM::Users');
+    my $name = $spec->{name};     # 'users'
+    my $omit = $spec->{omit};     # ['prefs']
 
 =back
 
@@ -994,16 +1286,45 @@ What the C<schema> block inside the package's C<orm> block describes, as
 L<DBIx::QuickORM::SchemaBuilder::ORM>'s C<spec>, or undef without one. The
 block runs on the first call, and its spec is kept.
 
+    my $spec = DBIx::QuickORM::DSL->orm_schema('My::App');
+    my $exts = $spec->{extensions};    # ['citext']
+
 =item \%schema = DBIx::QuickORM::DSL->table_schema($package)
 
 The schema a table class defines, for schema building, or undef when it
-defines none: C<< {name => $table, spec => \%spec} >> from a C<schema> block
-(the block runs on the first call, and its spec is kept),
-C<< {name => $view, view => {entries => [...]}} >> from one that gives
-C<view_sql> (L<DBIx::QuickORM::SchemaBuilder::View>'s C<spec>), or
-C<< {name => $table, raw => [{sql => \%by_dialect, depends => [...]}, ...]} >>
-from C<schema_sql>, one entry per call.
+defines none. Its shape depends on how the class defines it:
+
+=over 4
+
+=item C<< {name => $table, spec => \%spec} >>
+
+A C<schema> block with columns:
+L<DBIx::QuickORM::SchemaBuilder::Table>'s C<spec>. The block runs on the
+first call, and its spec is kept.
+
+=item C<< {name => $view, view => {entries => [...]}} >>
+
+A view class's C<schema> block, which gives C<view_sql>:
+L<DBIx::QuickORM::SchemaBuilder::View>'s C<spec>.
+
+=item C<< {name => $table, raw => [{sql => \%by_dialect, depends => [...]}, ...]} >>
+
+C<schema_sql>, one entry per call.
+
+=back
+
 Croaks when the package has no C<table> block naming its table.
+Like C<table_spec>, it loads nothing.
+
+    require My::Shop::Orders;
+
+    my $schema  = DBIx::QuickORM::DSL->table_schema('My::Shop::Orders');
+    my $table   = $schema->{name};                                       # 'orders'
+    my @columns = map { $_->{name} } @{$schema->{spec}->{columns}};    # id, status, total
+
+    require My::ORM::Audit;
+    my $audit = DBIx::QuickORM::DSL->table_schema('My::ORM::Audit');
+    my $pg    = $audit->{raw}->[0]->{sql}->{postgresql};                 # 'CREATE TABLE audit ...'
 
 =back
 
@@ -1068,6 +1389,22 @@ C<< {namespace => $class, name => $name} >>, or else C<$namespace> (the ORM
 class being built). Definitions still waiting for their namespace are
 placed first, croaking for any that has none. Croaks, starting with
 C<$what>, when no namespace is given or the enum is not defined.
+
+    # ('status', ['open', 'shipped']): My::Shop's own
+    my ($name, $values) = DBIx::QuickORM::DSL->enum_values('My::Shop', 'status', "column 'status'");
+
+    # ('mood', ['happy', 'sad']): the namespace given wins
+    my ($mood, $moods) = DBIx::QuickORM::DSL->enum_values(
+        'My::Shop',
+        {
+            namespace => 'My::ORM',
+            name      => 'mood',
+        },
+        "column 'mood'",
+    );
+
+    # (undef, ['low', 'high']): a one-off
+    my (undef, $levels) = DBIx::QuickORM::DSL->enum_values(undef, [qw/low high/], "column 'level'");
 
 =back
 
