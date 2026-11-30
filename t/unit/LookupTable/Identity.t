@@ -5,6 +5,7 @@ use DBIx::QuickORM::Debug;
 use DBIx::QuickORM::LookupTable::Identity;
 use DBIx::QuickORM::Map;
 use DBIx::QuickORM::RowState;
+use DBIx::QuickORM::Test::LookupConformance;
 
 my $MAP = DBIx::QuickORM::Map->new(tables => {users => {pk => ['id']}, pairs => {pk => ['a', 'b']}, nopk => {pk => undef}});
 
@@ -829,5 +830,7 @@ subtest update_entry => sub {
     undef $kept;
     is($weak->lookup(users => {id => 7}), undef, "and weakly");
 };
+
+lookup_conformance('DBIx::QuickORM::LookupTable::Identity');
 
 done_testing;
