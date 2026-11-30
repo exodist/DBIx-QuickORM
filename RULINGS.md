@@ -18,6 +18,258 @@ See `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-11-30 — Schema DSL redesign (after the old DSL review)
+
+**Ruling: the schema DSL takes the old (archive old/old1) DSL's column style,
+keeping today's split of scans/overrides (`table`/`view` blocks) from SQL
+generation (`schema` blocks).** The owner: "We want to keep the current
+seperation of scans, overrides, and sql building, but some of the
+terminology, function forms, etc might be worth brigning in."
+
+- Columns: `column NAME => sub { db_type '...'; not_null; ... }`, or a
+  hashref of the same keywords (`{db_type => 'citext', not_null => 1}`), or
+  `\'sql'` for everything after the name. A keyword with several arguments
+  takes an arrayref in the hash form. Column keywords: `db_type` (SQL type),
+  `type` (ORM type, as in `table` blocks), `not_null` (no `nullable`),
+  `primary_key`, `identity`, `unique`, `default`, `check`, `collate`,
+  `generated`, `references TABLE, COLUMN => {on_delete, on_update}` (column
+  optional: the same name), `indexed` (not `index`, a Perl builtin), `enum`.
+- Table level: target, then one options hashref. `primary_key $col |
+  \@cols`, `unique $col | \@cols => {name}`, `check \'sql' => {name}`,
+  `foreign_key $col | \@cols => {table, columns, ...}` (columns optional:
+  the same names), `add_index $col | \@cols => {name, unique, using,
+  dialect}`. `unique`, `primary_key`, and `check` are shared with the
+  column-level keywords, their meaning taken from the block they run in.
+- "field" is the ORM's word (map, rows, handles, `table` blocks), "column"
+  schema building's (keywords, builder methods, spec key `columns`,
+  `view_sql`'s `columns` option, messages, docs). The builder keeps `add_`
+  method names with the same hashref shapes: `add_column` (alias
+  `add_field`, since temporary tables are created and mapped in one call),
+  `add_unique`, `add_check`, `add_foreign_key`, `add_index`, `primary_key`.
+- Enums: `enum NAME => \@values` only outside blocks, registered with an ORM
+  class (given first, `enum 'My::ORM', name => [...]`, or the nearest parent
+  package that is an ORM, loaded if needed, resolved later when nothing is
+  found yet). Identical redefinitions are fine, different values croak. In a
+  column, `enum 'name'` uses the building ORM's (`enum 'NS', 'name'` another
+  namespace's), `enum \@values` is a one-off named `<table>_enum_N`, emitted
+  before its table. No sharing machinery between ORMs, no inheritance. The
+  orm block defines none. `enum_sql` gives the named ones. Temporary tables
+  take enums as a `CHECK` on PostgreSQL and DuckDB.
+- A `:temp` tag lets `temp_table`'s callback use these keywords on its
+  builder (found through the building context), plus `fill` and `row_class`.
+  The callback may return a handle (or `\[$sql, @binds]`) to fill from,
+  croaking when it differs from `fill`'s. `:temp` goes alone in its own
+  `use`, after the package's blocks: it unimports every DSL name first.
+  `no DBIx::QuickORM::DSL` after the last use keeps keywords from staying
+  as methods. Any keyword is importable by name (Importer), not only whole
+  tags.
+- Temporary tables keep map-only references, and `on_delete` and
+  `on_update` croak there.
+- History: squashed into the existing commits during implementation.
+- This supersedes the spellings in the earlier 2026-11-30 entries (`add_field`
+  with trailing pairs, `index`, `null`, `orm_type`, `fields` on `view_sql`,
+  and the orm block's `enum`). Their substance stands.
+
+---
+
+## 2026-11-30 — Indexes in schema building
+
+**Ruling: indexes are declared on fields (`index`) or tables (`add_index`),
+with per-dialect options, raw `using` tails, and full statements as escape
+hatches. The database validates SQL, not the ORM.**
+
+- `index => 1` on a field: a plain index everywhere, named
+  `<table>_<field>_idx`. With `unique => 1` it croaks (unique already
+  indexes).
+- `index => {dialect => \%options | undef | \'statement'}` and
+  `add_index(\@fields, ..., dialect => {...})`: keyed as other per-dialect
+  values. A missing dialect gets the plain index (field) or the base
+  options (`add_index`), `undef` skips it there, a reference to a string is
+  the whole statement, placed right after its table and refused on
+  temporary tables (on MySQL it would commit an open transaction). A plain
+  string entry croaks as ambiguous.
+- `using => \'...'` replaces everything after `USING` (method, columns,
+  anything after), unchecked: the owner, "I think the parentheses check is
+  overengineering, we can let the database just fail if someone puts
+  something bad into `using => \'...'`, extra protections on our end are not
+  needed so long as the database exception also include the statement".
+- So schema building's errors name the failing statement, since drivers do
+  not reliably include it.
+- `add_index` keeps its positional fields (no `fields =>` named form).
+
+---
+
+## 2026-11-30 — The :view tag, and pk on tables
+
+**Ruling: view classes use their own `:view` tag and `view { ... }` block,
+which promises the class names a view. `pk` declares a key on a view, or on
+a table the database reports no primary key for.**
+
+- `view { ... }` takes the `table` block's keywords and registers the same
+  spec. `new` croaks when a `view` class names a table, or a `table` class a
+  view. `view_sql` needs a `view` class, whose `schema` block gives only
+  `view_sql`. `:view` and `:table` never share a package. `:view` combines
+  with `:row` and `:schema` as `:table` does.
+- `pk` (and `pks` in `new`) works on tables with no primary key: legacy and
+  staging tables, or a `UNIQUE NOT NULL` key. It croaks for a table that has
+  one. The database need not enforce the declared key: the ORM trusts it,
+  and the docs say what breaks when it is not unique.
+- No backward compatibility is kept here. The owner: "no backwords
+  compatibility concerns, no current users."
+
+---
+
+## 2026-11-30 — Elective tables
+
+**Ruling: a table the database may lack is declared elective. Absence of
+any other table class's table still croaks at `new`.**
+
+- `table { name 'pg_only'; elective }` marks the class's table elective.
+  Plain `DBIx::QuickORM->new` takes `elective => \@tables` for the same
+  purpose. An ORM class unions its table classes' flags with any `elective`
+  given to `new` or `override`.
+- An absent elective table is left out quietly: the class's claim, the
+  per-table arguments naming it (`types`, `omit`, `default_fields`, `pks`,
+  `row_classes`, `fks`, also as an `fks` target) go. A handle on it croaks,
+  noting it is elective and absent. A present one behaves like any table.
+- A `dialect => undef` or `any => undef` entry in `schema_sql` or
+  `view_sql` croaks at schema-building time unless the class is elective.
+  The check needs no schema block at load.
+- No method on row classes: row classes are never checked against tables
+  (`row_namespace` goes from table to class).
+- The offline ORM keeps its own rule: it leaves out tables it cannot map
+  (raw SQL, no schema) without needing `elective`.
+
+Rejected: moving `view_sql` to the top level so skips are known at load,
+and treating every schema-defined table as possibly absent (loses the early
+typo croak).
+
+---
+
+## 2026-11-30 — Views built from handles
+
+**Ruling: what the database cannot report about a view lives in the
+table/view class's `table` block, never in the schema definition.**
+
+- `pk`, `fk`, types, `omit`, `row_class`, and the like stay in the `table`
+  block, which is read at class load and applies online and offline alike.
+  `view_sql` takes no such settings. Settings inside the deferred `schema`
+  block would apply after `deploy` or offline but vanish on a plain `new()`
+  against the built database. The owner: "The pk, fk, and similar things
+  that cannot be scanned from a view must be specified in the table/view
+  definition, not the schema one."
+- `view_sql`'s code gets an offline ORM of the ORM's own class over the map
+  built so far (table-class settings for tables not in it yet are dropped),
+  so the handle behaves as it would in the application: binds deflate by
+  the declared types, and default fields follow `omit`.
+- Joins and computed fields are allowed. A column traceable to one source
+  field keeps that field's facts. Any other column needs its column type in
+  `view_sql`'s `fields => {name => $db_type}` (scannable facts, so they
+  belong to the schema definition), and a missing one croaks.
+
+---
+
+## 2026-11-30 — MySQL literals mirror mysql_real_escape_string in Perl
+
+**Ruling: every literal the ORM writes into SQL (DDL defaults, `sql()`
+binds, settings, enum values, binds written into views) goes through the
+dialect's `quote_literal`, online and offline. The MySQL family's mirrors
+`mysql_real_escape_string` in pure Perl: `\0 \n \r \\ \' \" \Z`, for
+the `utf8mb4` session the ORM sets.**
+
+- The C function needs a live `MYSQL*` connection and is reachable from Perl
+  only through a DBD's `$dbh->quote`, so offline SQL cannot use it. Using
+  `$dbh->quote` online and the mirror offline was rejected: two paths, and
+  online and offline SQL could differ.
+- Known gap: under the server mode `NO_BACKSLASH_ESCAPES` the mirror is
+  wrong (`$dbh->quote` only doubles quotes there). Documented, not handled.
+- Revisit if a reasonable way to reach the C implementation without a
+  connection appears. The owner: "I do not like it, but without a reasonable
+  way to access the C implementation I think it is out only choice."
+
+---
+
+## 2026-11-30 — Per-dialect SQL in schema building
+
+**Ruling: raw SQL in schema building is given as `dialect => $sql` pairs,
+with these keys and rules:**
+
+- `sql`, `schema_sql`, and `view_sql` take `dialect => $sql` pairs (plus
+  `after` or `depends`). The bare-string and hashref forms are gone:
+  `any => $sql` replaces the bare string.
+- Keys, lowercase: `postgresql`, `mysql`, `mariadb`, `sqlite`, `duckdb`,
+  `any_mysql` (MySQL and MariaDB), `any` (every dialect). Precedence: the
+  exact dialect, then `any_mysql`, then `any`. `mysql` means MySQL only.
+  The field options `db_type` and `collate` use the same keys and
+  precedence (MariaDB no longer falls back to `mysql`).
+- ORM-level `sql`: a dialect with no entry skips it, since it probably does
+  not need it. Tables and views: a dialect with no entry croaks, and
+  `dialect => undef` builds without that table or view there.
+  `any => undef` plus specific dialects means only those.
+- `schema_sql` and `view_sql` may be called several times in one class, each
+  call's `depends` for its own dialects. One dialect key in two calls
+  croaks.
+- A table or view skipped on a dialect is left out of `build_sql`,
+  `build_schema`, `deploy`, and the offline map. References to it are the
+  database's to report. A `view_sql` code reference works as any value.
+
+- The ORM-level keyword is `schema_sql`, not `sql`: the same sub as a table
+  class's `schema_sql`, its meaning taken from where it runs (a table
+  class's top level: the table's SQL, with `depends`; the orm block's
+  `schema` block: ORM-level SQL, with `after`). The bare name `sql` would
+  collide with `DBIx::QuickORM::Value`'s `sql()` marker.
+
+The owner: "For orm overall there is no fatal, correct, if nothing is listed
+for a specific dialect it probably does not need it. If building a table
+though yes, we need to have one defined for the dialect or it is an
+exception."
+
+---
+
+## 2026-11-29 — Schema building
+
+**Ruling: the ORM can write a database's schema from definitions in code
+(`AI_DOCS/2026-11-29-schema-building.md` has the spec). The calls that could
+be raised again:**
+
+- **The database stays canonical.** This widens the temp-table exception to
+  "the database is the only schema" (`ARCHITECTURE.md` section 1). Schema
+  building writes SQL for setting up databases and for people who would
+  rather not write it by hand. Once the tables exist, what the scan reads is
+  the source of truth. For an existing database the definitions are ignored.
+  Only the offline ORM maps the definitions, and only to generate SQL, test,
+  and validate. The owner: "the data read from the db after the creation is
+  what is canonical source of truth. For an already deployed DB we connect
+  to the schema builder definitions are completely unused and ignored."
+- **`schema { ... }` blocks never run at class load.** They are stashed and
+  run only when schema building is used, results cached. The owner: "We do
+  not want to make bootstrap take longer by running the `schema {...}`
+  blocks".
+- **All or nothing, no transaction.** `new(deploy => 1)` assumes none of the
+  schema exists, creates all of it, and throws on any failure. Without it
+  `new` only scans. No partial schemas, and no transaction around the build:
+  "If we are deploying to a new DB then wiping it and starting over is
+  trivial". `deploy` is allowed as this one option name.
+- **SQL without a database.** `My::ORM->build_sql(dialect => ..., version =>
+  ...)` requires a dialect name. With no version the newest server is
+  assumed. No method on table classes, and no file output.
+- **Scope, in four commits:** tables, views, the ORM-level block (`sql`,
+  `extension`, `enum`, `setting`, portable enum columns), and the offline
+  ORM (`db_map_from_schema`, `offline`, views from handles).
+- **Real foreign keys** for ordinary tables, with `on_delete` / `on_update`
+  and compound keys (`add_foreign_key`). Field options `null`, `check`,
+  `collate` (resolved like `db_type`), and table methods `add_check`,
+  `add_unique`.
+- **Raw SQL** (`schema_sql`, `view_sql`) takes one string or one per
+  database, with `depends` so it joins the build order. Raw tables are left
+  out of the derived map.
+
+Rejected: building on a live ORM after construction (needs the map rebuilt,
+and all-or-nothing makes `new(deploy => 1)` enough), and a transaction
+around the build. A schema-diff migration tool is a later TODO.
+
+---
+
 ## 2026-11-29 — Temp tables and views
 
 **Ruling: the ORM creates temporary tables and views and scans ordinary views.
