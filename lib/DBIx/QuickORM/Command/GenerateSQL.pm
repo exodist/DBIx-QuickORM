@@ -31,7 +31,7 @@ no database.
 
 From Perl:
 
-    my $exit = DBIx::QuickORM::Command::GenerateSQL->run('--dialect', 'sqlite', 'My::App');
+    my $exit = DBIx::QuickORM::Command::GenerateSQL->run('--pretty', '--dialect', 'postgresql', 'My::App');
 
 =head1 OPTIONS
 
@@ -91,7 +91,9 @@ newest is assumed.
 
 =item --table NAME, -t NAME
 
-Write only this table or view. Repeat for more.
+Write only this table or view. Repeat for more. The settings, extensions,
+SQL from the ORM's C<schema> block, and the named enums the tables use are
+still written.
 
 =item --pretty, -p
 
@@ -117,9 +119,21 @@ Print the usage and exit.
 
 =item $exit = DBIx::QuickORM::Command::GenerateSQL->run(@args)
 
-Parses C<@args> as the command line (options and the ORM class name), prints
-the SQL to standard output, and returns the exit status: 0 on success, 1 for
-an error (printed to standard error), 2 for bad usage.
+A class method that runs the command on the command-line arguments given:
+prints the SQL and returns the exit status.
+
+    # the users table (and what goes around the tables), for PostgreSQL 13
+    my $exit = DBIx::QuickORM::Command::GenerateSQL->run(
+        '--pretty',
+        '--dialect', 'postgresql',
+        '--version', '13',
+        '--table',   'users',
+        'My::App',
+    );
+
+C<@args> is the command line: options and the ORM class name. The SQL goes
+to standard output. The exit status is 0 on success, 1 for an error (printed
+to standard error), and 2 for bad usage.
 
 =back
 

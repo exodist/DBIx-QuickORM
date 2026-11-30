@@ -13,7 +13,13 @@ do_for_pg {
     my $orm = DBIx::QuickORM->new(dbh => $db->connect, row_class => undef);
 
     # SYNOPSIS
-    my $t = $orm->temp_table(sub { $_[0]->add_column('id', {db_type => 'integer', primary_key => 1}) });
+    my $t = $orm->temp_table(sub {
+        my $t = shift;
+        $t->add_column('id', {
+            db_type     => 'integer',
+            primary_key => 1,
+        });
+    });
 
     $t->handle->insert({id => 1});
     my @rows = $orm->handle($t)->all;
@@ -22,6 +28,35 @@ do_for_pg {
 
     is(\@rows, [{id => 1}], "the temporary table held its row");
     ok(!$t->is_live, "until dropped");
+
+    # drop
+    {
+        my $t = $orm->temp_table(sub { $_[0]->add_column('id', {db_type => 'integer'}) });
+
+        my $txn = $orm->txn;
+        $t->drop;
+        $txn->rollback;
+        my $back = $t->is_live;    # true: the rollback undid the drop
+
+        ok($back, "the rollback undid the drop");
+        ok(lives { $t->handle->all }, "and the table is usable again");
+
+        # is_live
+        my $name = $t->name;
+        $t->drop;
+
+        my $new = $orm->temp_table(
+            sub { $_[0]->add_column('id', {db_type => 'integer'}) },
+            name => $name,
+        );
+
+        my $old_live = $t->is_live;      # false: $t was dropped
+        my $new_live = $new->is_live;    # true
+
+        ok(!$old_live, "the dropped table is not live");
+        ok($new_live,  "the new one with its name is");
+        is($new->name, $name, "they share the name");
+    }
 };
 
 done_testing;

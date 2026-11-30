@@ -31,10 +31,37 @@ defined with the DSL's C<enum>, outside any block.
 
 =head1 SYNOPSIS
 
-    my $builder = DBIx::QuickORM::SchemaBuilder::ORM->new;
-    $builder->setting(search_path => 'app');
-    $builder->extension('pgcrypto');
-    $builder->schema_sql(postgresql => 'CREATE FUNCTION ...', after => 1);
+The C<orm> block's C<schema> block gets the builder:
+
+    orm {
+        tables ['My::App::Users'];
+
+        schema {
+            my $builder = shift;
+            $builder->setting(search_path => 'public');
+            $builder->extension('pg_trgm');
+            $builder->schema_sql(
+                postgresql => 'CREATE INDEX users_name_trgm ON users USING gin (name gin_trgm_ops)',
+                after      => 1,
+            );
+        };
+    };
+
+On PostgreSQL, around the tables, that builds:
+
+=for highlighter language=sql
+
+    SET search_path = 'public';
+    CREATE EXTENSION IF NOT EXISTS "pg_trgm";
+
+    -- the tables and views
+
+    CREATE INDEX users_name_trgm ON users USING gin (name gin_trgm_ops);
+
+=for highlighter language=perl
+
+The DSL's C<setting>, C<extension>, and C<schema_sql> keywords call the
+methods of the same names.
 
 =cut
 
@@ -66,8 +93,15 @@ none, so building croaks there.
 
 =item $builder->schema_sql(dialect => $sql, ..., after => $bool)
 
-SQL to run before the tables, or after the tables and views with C<after>,
-as C<< dialect => $sql >> pairs keyed as L<DBIx::QuickORM::Dialect>'s
+SQL to run before the tables, or after the tables and views with C<after>.
+
+    $builder->schema_sql(
+        postgresql => 'CREATE INDEX users_name_lower ON users (lower(name))',
+        any_mysql  => 'CREATE INDEX users_name_prefix ON users (name(20))',
+        after      => 1,
+    );    # none on SQLite and DuckDB
+
+The SQL is given as C<< dialect => $sql >> pairs keyed as L<DBIx::QuickORM::Dialect>'s
 C<dialect_keys> (C<any_mysql> for MySQL and MariaDB, C<any> for every
 database), the exact dialect first. A dialect with no entry, or an undef
 one, skips it: such SQL is usually for some databases only.
