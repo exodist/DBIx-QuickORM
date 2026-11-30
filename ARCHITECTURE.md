@@ -111,6 +111,7 @@ Keep the set small. Add a module only when a real need appears.
 | `DBIx::QuickORM::DSL` | The `orm`, `table`, and `row` blocks and their keywords. |
 | `DBIx::QuickORM::Connection` | The data layer: dbh, dialect, pid, the map, `retain_cache`, `enforce_canon`, `isolation`, `time_zone`, `datetime_parsers`, transaction stack, lookup table, and the CRUD operations over hashrefs. Holds no reference to the ORM. |
 | `DBIx::QuickORM::LookupTable` | Lookup levels, canon checks, ingest rules, cache clearing (section 6). |
+| `DBIx::QuickORM::Debug` | What `debug => 1` records: the caller slot, why hashes stopped being canon, the last clears (section 6.8). |
 | `DBIx::QuickORM::Txn` | A transaction or savepoint: commit, rollback. |
 | `DBIx::QuickORM::Map` | The database map: one object over plain data. |
 | `DBIx::QuickORM::SchemaBuilder::Table` | A table's description as plain data: fields, indexes, primary key, constraints, foreign keys, row class, `fill`. The base for every table builder, and what a `schema` block builds. |
@@ -610,11 +611,9 @@ only when it applies (`RULINGS.md`):
   state, so unmarking that hash unmarks the copy.
 - `vivified`: built by `$orm->vivify`, never read from the database, or its
   insert was rolled back.
-- `decanon` and `deleted_by`: why and by which call the hash stopped being
-  canon, or was marked deleted (section 6.8).
-
 Nothing else is kept there: the lookup key string is built each time it is
-needed (`RULINGS.md`).
+needed (`RULINGS.md`). Why and by which call a hash stopped being canon, or
+was marked deleted, are `debug` notes the Debug object keeps (section 6.8).
 
 Row state follows the transaction. Each transaction level records, beside its
 clear marks, the hashes it marked deleted (a list) and the hashes it inserted
@@ -640,15 +639,19 @@ is unaffected. `is_canon` is false for a row not in the database. `update`,
 and `LookupTable` do the work), and `$row->canon_status` calls it. It returns
 undef for canon data, otherwise `{cause => ...}` with `by` or `last_clear`
 when known (`RULINGS.md`). Recording the call is opt-in: the ORM's
-`debug => 1`, kept on the ORM (so a call checks it without reaching the
-Connection), on the Connection, and on the lookup table. Without it no slot
-is set and no note is written.
+`debug => 1` builds one `DBIx::QuickORM::Debug`, held by the ORM (so a call
+checks it without reaching the Connection), the Connection, and the lookup
+table, and passed to the new Connection on a reconnect. Without it
+`$orm->debug` is undef, the module is never loaded, no slot is set, and no
+note is written. The Debug object refers to nothing, so anything may hold it
+strongly. It holds the `caller` slot, the notes (its own fieldhash, keyed by
+row hash), and the last-clear records.
 
-- The lookup table has a `caller` slot that the public APIs which may write
-  or replace canon row data set, and modules of the distribution set it
-  directly, only with `debug`, as a frame of package, file, line, and the
-  call: `local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup &&
-  !$lookup->{caller}`, with `$lookup` false unless `debug`. A call made while
+- The Debug object's `caller` slot is a documented contract. The public APIs
+  which may write or replace canon row data set it, and modules of the
+  distribution set it directly, as a frame of package, file, line, and the
+  call: `local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug &&
+  !$debug->{caller}`, with `$debug = $orm->debug`. A call made while
   the slot is set builds no frame and sets nothing, so a row method that calls
   an ORM method sets it once.
   The outermost such call wins, as with `Test2::API::Context`, and it clears
@@ -670,8 +673,8 @@ is set and no note is written.
 - A note is written only with `debug`, and only when a hash stops being
   canon, never on an ordinary ingest (a fieldhash write costs about a quarter
   of a cached fetch's time per row). Without `debug`, `store` and a keyed
-  `clear` look up no entry just to note it. It goes on the old hash as
-  `decanon => [$cause, $frame]`: `replaced`
+  `clear` look up no entry just to note it. The Debug object notes the old
+  hash as `decanon => [$cause, $frame]`: `replaced`
   where `_store` replaces an entry (an ingest of changed data or of fewer
   fields, a write, a primary key change, an outside entry a transaction drops),
   `cache_cleared` for a key cleared on its own (the hash canon for it at any
@@ -682,7 +685,8 @@ is set and no note is written.
   `replaced`), and only `debug` looks up the entry being replaced.
 - Clearing a whole table or everything records the call once (per table, or
   for everything, which resets the per-table records), reported as
-  `last_clear`. A rollback records nothing.
+  `last_clear`. A reconnect records a clear of everything, since the new
+  lookup table holds nothing. A rollback records nothing.
 - `canon_status` checks in order: `deleted` (with the marking call),
   `not_in_db`, canon (undef), `txn` (the hash is the outside entry while a
   transaction is open), the note, then, without `debug`, `replaced` when

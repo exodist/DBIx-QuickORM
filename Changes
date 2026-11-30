@@ -24,6 +24,7 @@
     - New :view DSL tag and view block, for view classes: a table block's keywords, and new() croaks when a view class names a table or a table class a view. view_sql needs a view class.
     - pk (and pks in new) also declares a key for a table the database reports no primary key for.
     - New DBIx::QuickORM::Manual::SchemaBuilding, ending with a complete example and the SQL it generates.
+    - debug => 1 builds a DBIx::QuickORM::Debug that $orm->debug returns (undef without debug), and canon_status names a forked child's reconnect as the last clear.
     - New temp_table and temp_view create temporary tables and views on every database, from a builder, SQL, or a handle, and temp_tables and temp list and reach them.
     - Temporary tables and views follow transactions the same way everywhere: a rollback removes what it created and restores what it dropped, emulated on MySQL and MariaDB.
     - temp_table takes a handle or a SELECT with binds to create a table from the query's rows, and the builder's fill() inserts them, by name from a handle.

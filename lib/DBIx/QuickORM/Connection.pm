@@ -207,10 +207,10 @@ Passed to the lookup table as C<retain>. 0 unless given.
 The default C<enforce_canon> for C<update_row> and C<delete_row> outside a
 transaction. 1 unless given. C<set_enforce_canon> changes it.
 
-=item $bool = $conn->debug
+=item $debug = $conn->debug
 
-Passed to the lookup table: whether it records which call made a hash stop
-being canon. 0 unless given.
+The ORM's L<DBIx::QuickORM::Debug>, passed to the lookup table, or undef
+(the default) when nothing is recorded.
 
 =item $level = $conn->isolation
 
@@ -1786,8 +1786,8 @@ sub release_inherited {
 =item $conn->_init_settings
 
 Checks the settings and fills in their defaults (C<time_zone>,
-C<datetime_parsers>, C<retain_cache>, C<debug>, C<enforce_canon>,
-C<isolation>), for C<init>.
+C<datetime_parsers>, C<retain_cache>, C<enforce_canon>, C<isolation>), for
+C<init>.
 
 =item DBIx::QuickORM::Connection->_forget_scans
 
@@ -1809,7 +1809,6 @@ sub _init_settings {
     $self->{+TIME_ZONE} //= 'UTC';
     $self->{+DATETIME_PARSERS} = exists($self->{+DATETIME_PARSERS}) ? $self->_check_datetime_parsers($self->{+DATETIME_PARSERS}) : [];
     $self->{+RETAIN_CACHE}  //= 0;
-    $self->{+DEBUG}         //= 0;
     $self->{+ENFORCE_CANON} //= 1;
     $self->{+ISOLATION} = $self->_isolation($self->{+ISOLATION}) if defined $self->{+ISOLATION};
     return;

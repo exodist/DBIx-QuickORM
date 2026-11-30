@@ -344,10 +344,10 @@ sub update {
     croak "update() always returns the row itself, so it takes no row_class"         if exists $params{row_class};
 
     $self->_require_in_db('update');
-    my $table  = $self->_require_pk('update');
-    my $orm    = $self->orm;
-    my $lookup = $orm->debug && $orm->connection->lookup;
-    local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup && !$lookup->{caller};
+    my $table = $self->_require_pk('update');
+    my $orm   = $self->orm;
+    my $debug = $orm->debug;
+    local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};
     return $orm->update_row($table, $self, $orm->connection->deflate($table, $changes), %params, raw => 1);
 }
 
@@ -413,10 +413,10 @@ sub cas_update {
     croak "cas_update() takes only the 'cas' option" if grep { $_ ne 'cas' } keys %params;
 
     $self->_require_in_db('cas_update');
-    my $table  = $self->_require_pk('cas_update');
-    my $orm    = $self->orm;
-    my $lookup = $orm->debug && $orm->connection->lookup;
-    local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup && !$lookup->{caller};
+    my $table = $self->_require_pk('cas_update');
+    my $orm   = $self->orm;
+    my $debug = $orm->debug;
+    local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};
     return $orm->cas_update($table, $self, $changes, %params);
 }
 
@@ -457,9 +457,9 @@ sub delete {
     my $self = shift;
     my (%params) = @_;
     $self->_require_in_db('delete');
-    my $table  = $self->_require_pk('delete');
-    my $lookup = $self->orm->debug && $self->orm->connection->lookup;
-    local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup && !$lookup->{caller};
+    my $table = $self->_require_pk('delete');
+    my $debug = $self->orm->debug;
+    local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};
     return $self->orm->connection->delete_row($table, $self->row_data, %params, raw => 1);
 }
 
@@ -485,9 +485,9 @@ sub refresh {
     croak "refresh() takes no arguments" if @_;
 
     $self->_require_in_db('refresh');
-    my $table  = $self->_require_pk('refresh');
-    my $lookup = $self->orm->debug && $self->orm->connection->lookup;
-    local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup && !$lookup->{caller};
+    my $table = $self->_require_pk('refresh');
+    my $debug = $self->orm->debug;
+    local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};
     return $self->orm->refresh_row($table, $self, cache => 0, raw => 1) // croak "The row is no longer in the table '$table'";
 }
 
@@ -610,8 +610,8 @@ sub insert {
     croak "insert() takes no arguments" if @_;
     my $table = $self->_require_table('insert');
     croak "Cannot insert a row that is already in the database (table '$table')" if $self->is_in_db;
-    my $lookup = $self->orm->debug && $self->orm->connection->lookup;
-    local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup && !$lookup->{caller};
+    my $debug = $self->orm->debug;
+    local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};
     $self->set_row_data($self->orm->insert($table => $self->row_data, data => 1, raw => 1));
     return $self;
 }
@@ -836,9 +836,9 @@ sub _fetch_missing {
 
     # The reader that called this is the public call, one frame up. When it was called through another reader of
     # this role (field() through inflated_field()), that frame is ours, so none is recorded.
-    my $lookup = $self->orm->debug && $self->orm->connection->lookup;
-    my @frame  = $lookup ? (caller(1))[0 .. 3] : ();
-    local $lookup->{caller} = ($frame[0] eq __PACKAGE__ ? undef : \@frame) if $lookup && !$lookup->{caller};
+    my $debug = $self->orm->debug;
+    my @frame = $debug ? (caller(1))[0 .. 3] : ();
+    local $debug->{caller} = ($frame[0] eq __PACKAGE__ ? undef : \@frame) if $debug && !$debug->{caller};
 
     # A row that is not canon reads around the row cache and keeps its own data.
     unless ($self->is_canon) {

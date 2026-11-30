@@ -247,6 +247,36 @@ subtest fresh_lookup_after_fork => sub {
     is($?, 0, "A forked child's new Connection has a fresh lookup table, its own copy of the map, and the old settings");
 };
 
+subtest debug => sub {
+    is(DBIx::QuickORM->new(dbh => dbh())->debug, undef, "No Debug object without debug");
+    ok(!$INC{'DBIx/QuickORM/Debug.pm'}, "and none is loaded");
+
+    my $orm   = DBIx::QuickORM->new(dbh => dbh(), debug => 1);
+    my $debug = $orm->debug;
+    isa_ok($debug, ['DBIx::QuickORM::Debug'], "debug => 1 builds one");
+    ref_is($orm->connection->debug,         $debug, "passed to the Connection");
+    ref_is($orm->connection->lookup->debug, $debug, "and its lookup table");
+
+    skip_all "fork is emulated with threads on Windows" if $Config{d_pseudofork};
+    my $file = tempdir(CLEANUP => 1) . '/db.sqlite';
+    DBI->connect("dbi:SQLite:dbname=$file", '', '', {RaiseError => 1})->do("CREATE TABLE users (id INTEGER PRIMARY KEY)");
+    $orm = DBIx::QuickORM->new(connect => sub { DBI->connect("dbi:SQLite:dbname=$file", '', '', {RaiseError => 1}) }, debug => 1);
+    my $row = $orm->insert(users => {id => 1});
+    my $pid = fork // die "Could not fork: $!";
+    unless ($pid) {
+        my $frame;
+        {
+            local $orm->debug->{caller} = $frame = ['main', __FILE__, __LINE__, 'test'];
+            $orm->connection;
+        }
+        my $ok = $orm->connection->debug == $orm->debug;
+        $ok &&= ($row->canon_status->{last_clear} // 0) == $frame;
+        POSIX::_exit($ok ? 0 : 1);
+    }
+    waitpid($pid, 0);
+    is($?, 0, "A forked child's new Connection keeps the Debug object, which records the reconnect as clearing everything");
+};
+
 subtest in_memory_fork => sub {
     skip_all "fork is emulated with threads on Windows" if $Config{d_pseudofork};
     my $orm = DBIx::QuickORM->new(connect => sub { dbh() });

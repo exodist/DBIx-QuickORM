@@ -15,8 +15,6 @@ use Object::HashBase qw{
     <debug
     <stack
     +marks
-    +caller
-    +clears
 };
 
 =pod
@@ -146,25 +144,18 @@ them.
 
 =head2 Who made a hash stop being canon
 
-Only with C<debug> (the ORM's C<< debug => 1 >>). Without it nothing below is
-recorded, no caller slot is set, and C<canon_status> works out what it can.
+Only with C<debug> (the ORM's C<< debug => 1 >>, a L<DBIx::QuickORM::Debug>).
+Without it nothing below is recorded, and C<canon_status> works out what it
+can.
 
-The public APIs that may write or replace canon row data set the lookup
-table's C<caller> slot to their caller, unless it is already set, and it
-clears when they return. Modules of this distribution set it directly, as a
-frame of package, file, line, and the call:
-
-    my $lookup = $orm->debug && $orm->connection->lookup;
-    local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup && !$lookup->{caller};
-
-So the outermost such call is the one recorded, as with
-L<Test2::API::Context>. No call stack is walked. Building row objects from
-rows already read runs outside the reader's frame: a public call a row
+The public APIs that may write or replace canon row data set the Debug
+object's C<caller> slot (see L<DBIx::QuickORM::Debug>). Building row objects
+from rows already read runs outside the reader's frame: a public call a row
 class's C<init> makes is recorded as itself, unless an enclosing call (a
 C<txn>, say) already set the slot.
 
-When a hash stops being canon, the lookup table notes why in its row state,
-with that caller when one is set:
+When a hash stops being canon, the lookup table notes why in the Debug
+object, with that caller when one is set:
 
 =over 4
 
@@ -227,9 +218,9 @@ when it builds its lookup table.
 
 When true, entries outside a transaction are held strongly until cleared.
 
-=item $bool = $lookup->debug
+=item $debug = $lookup->debug
 
-When true, notes who made a hash stop being canon (see L</Who made a hash
+The L<DBIx::QuickORM::Debug>, or undef. With one, notes who made a hash stop being canon (see L</Who made a hash
 stop being canon>). Without it no note is written, and C<store> and C<clear>
 look up no entry just to note it.
 
@@ -244,8 +235,8 @@ privately.
 
 =cut
 
-# Inside-out row state, keyed by row hash: {deleted => 1 or the hash a copy follows, deleted_by => \@frame,
-# vivified => 1, decanon => [$cause, \@frame or undef]}, each only when it applies.
+# Inside-out row state, keyed by row hash: {deleted => 1 or the hash a copy follows, vivified => 1}, each only
+# when it applies.
 fieldhash my %STATE;
 
 sub init {
@@ -360,7 +351,7 @@ sub rollback_level {
     pop @{$self->{+STACK}};
     my $mark = pop @{$self->{+MARKS}} or return;
     for my $data (@{$mark->{deleted} // []}) {
-        delete @{$STATE{$data}}{qw/deleted deleted_by/};
+        delete $STATE{$data}->{deleted};
         delete $STATE{$data} unless %{$STATE{$data}};
     }
     $STATE{$_}->{vivified} = 1 for values %{$mark->{inserted} // {}};
@@ -437,9 +428,10 @@ sub canon_status {
 
     my $state = $self->row_state($data) // '';
     if ($state eq 'deleted') {
-        my $s = $STATE{$data};
-        $s = $STATE{$s->{deleted}} while ref $s->{deleted};    # a copy follows the hash first marked
-        return {cause => 'deleted', $self->{+DEBUG} && $s->{deleted_by} ? (by => $s->{deleted_by}) : ()};
+        my $origin = $data;
+        $origin = $STATE{$origin}->{deleted} while ref $STATE{$origin}->{deleted};    # a copy follows the hash first marked
+        my $by = $self->{+DEBUG} && $self->{+DEBUG}->deleted_by($origin);
+        return {cause => 'deleted', $by ? (by => $by) : ()};
     }
     return {cause => 'not_in_db'} if $state eq 'vivified';
 
@@ -448,14 +440,12 @@ sub canon_status {
     return undef            if $canon        && $canon == $data;
     return {cause => 'txn'} if $self->in_txn && ($self->_get(0, $table, $key) // 0) == $data;
 
-    # Row state is shared by every lookup table, so only one with debug reads the notes another one wrote.
     return {cause => 'replaced'} if $canon && !$self->{+DEBUG};    # no note without debug, but another hash holds the key
-    if (my $note = $self->{+DEBUG} && $STATE{$data} && $STATE{$data}->{decanon}) {
+    if (my $note = $self->{+DEBUG} && $self->{+DEBUG}->decanon($data)) {
         return {cause => $note->[0], $note->[1] ? (by => $note->[1]) : ()};
     }
 
-    my $clears = $self->{+CLEARS} // {};
-    my $clear  = exists $clears->{$table} ? $clears->{$table} : $clears->{'*'};    # a table record with no known caller still wins
+    my $clear = $self->{+DEBUG} && $self->{+DEBUG}->last_clear($table);
     return {cause => 'not_cached', $clear ? (last_clear => $clear) : ()};
 }
 
@@ -676,14 +666,14 @@ sub clear {
     # Inside a transaction a mark hides the same from the levels below, and a root commit applies it outside.
     my $mark = @$stack > 1 ? ($self->{+MARKS}->[-1] //= {}) : undef;
     if (!defined $table) {
-        $stack->[-1]     = {};
-        $mark->{all}     = 1                         if $mark;
-        $self->{+CLEARS} = {'*' => $self->{+CALLER}} if $self->{+DEBUG};
+        $stack->[-1] = {};
+        $mark->{all} = 1 if $mark;
+        $self->{+DEBUG}->note_clear if $self->{+DEBUG};
     }
     elsif (@_ < 2) {
         delete $top->{$table};
-        $mark->{tables}->{$table}  = 1                if $mark;
-        $self->{+CLEARS}->{$table} = $self->{+CALLER} if $self->{+DEBUG};
+        $mark->{tables}->{$table} = 1       if $mark;
+        $self->{+DEBUG}->note_clear($table) if $self->{+DEBUG};
     }
     else {
         $self->_clear_key($table, $self->_key($table, $pk), 'cache_cleared');
@@ -853,8 +843,8 @@ sub mark_deleted {
     my $level = $self->in_txn ? ($self->{+MARKS}->[-1] //= {}) : undef;
     for my $data (@_) {
         next if ($self->row_state($data) // '') eq 'deleted';
-        $STATE{$data}->{deleted}    = 1;    # also replaces a copy's stale follow of an unmarked hash
-        $STATE{$data}->{deleted_by} = $self->{+CALLER} if $self->{+DEBUG} && $self->{+CALLER};
+        $STATE{$data}->{deleted} = 1;    # also replaces a copy's stale follow of an unmarked hash
+        $self->{+DEBUG}->note_deleted($data) if $self->{+DEBUG};
         push @{$level->{deleted}} => $data if $level;
     }
     return;
@@ -967,9 +957,9 @@ touched are already gone from it.
 sub clear_txn_levels {
     my $self  = shift;
     my $stack = $self->{+STACK};
-    $_               = {}    for @$stack[1 .. $#$stack];
-    $_               = undef for @{$self->{+MARKS}}[1 .. $#$stack];
-    $self->{+CLEARS} = {'*' => $self->{+CALLER}} if $self->{+DEBUG};
+    $_ = {}    for @$stack[1 .. $#$stack];
+    $_ = undef for @{$self->{+MARKS}}[1 .. $#$stack];
+    $self->{+DEBUG}->note_clear if $self->{+DEBUG};
     return;
 }
 
@@ -1071,8 +1061,8 @@ sub _store {
 
 =item $lookup->_decanon($cause, \%row_data)
 
-Notes in the hash's row state that it stopped being canon, and why, with the
-C<caller> slot's frame. Does nothing for undef.
+Notes in the Debug object that the hash stopped being canon, and why. Does
+nothing for undef.
 
 =back
 
@@ -1081,7 +1071,7 @@ C<caller> slot's frame. Does nothing for undef.
 sub _decanon {
     my $self = shift;
     my ($cause, $data) = @_;
-    $STATE{$data}->{decanon} = [$cause, $self->{+CALLER}] if $data && $self->{+DEBUG};
+    $self->{+DEBUG}->note_decanon($cause, $data) if $self->{+DEBUG};
     return;
 }
 
