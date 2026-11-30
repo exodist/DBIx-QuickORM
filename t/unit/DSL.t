@@ -366,6 +366,20 @@ subtest schema => sub {
     is($DSL->table_schema('DSLT::Schema::None'), undef, "A package with no schema gives undef");
 
     load(<<'    EOT');
+        package DSLT::SchemaFill;
+        use DBIx::QuickORM::DSL qw/:table :schema/;
+        table { name 'filled' };
+        schema { my $b = shift; column 'id' => sub { db_type 'integer' }; $b->fill(\['SELECT 1']) };
+
+        package DSLT::SchemaRowClass;
+        use DBIx::QuickORM::DSL qw/:table :schema/;
+        table { name 'classed' };
+        schema { my $b = shift; column 'id' => sub { db_type 'integer' }; $b->row_class(undef) };
+    EOT
+    like(dies { $DSL->table_schema('DSLT::SchemaFill') },     qr/calls fill\(\), which is for temporary tables only/,      "fill() in a schema block croaks");
+    like(dies { $DSL->table_schema('DSLT::SchemaRowClass') }, qr/calls row_class\(\), which is for temporary tables only/, "row_class() in a schema block croaks");
+
+    load(<<'    EOT');
         package DSLT::SchemaView;
         use DBIx::QuickORM::DSL qw/:view :schema/;
         view { name 'active' };

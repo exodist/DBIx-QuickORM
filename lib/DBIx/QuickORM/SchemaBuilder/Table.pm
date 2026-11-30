@@ -444,7 +444,7 @@ Sets the primary key, in place of C<< primary_key => 1 >> on columns.
 
 The table's row class, as in C<row_classes>. Undef gives hashrefs.
 
-Temporary tables only: schema building ignores it. A table class sets its
+Temporary tables only: a C<schema> block calling it croaks. A table class sets its
 row class in its C<table> block.
 
 =item $builder->fill($handle)
@@ -479,7 +479,7 @@ handle over SQL without C<fields>, croaks: give a C<SELECT> instead, whose
 columns match by position, in the order columns were added. A handle with a
 background mode croaks at build.
 
-Schema building ignores it.
+Temporary tables only: a C<schema> block calling it croaks.
 
 =back
 

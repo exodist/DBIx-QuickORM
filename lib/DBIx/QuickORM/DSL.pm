@@ -1362,6 +1362,8 @@ sub table_schema {
         local $BUILDING = {block => 'schema', package => $package, builder => $builder};
         $schema->{code}->($builder);
         my $spec = $builder->spec;
+        croak "The 'schema' block in $package calls fill(), which is for temporary tables only" if $builder->_fill;
+        croak "The 'schema' block in $package calls row_class(), which is for temporary tables only: set the row class in its 'table' block" if exists $spec->{row_class};
         croak "$package gives 'view_sql', so it names a view: use a 'view' block (import :view) in place of its 'table' block" if $BUILDING->{view} && !$is_view;
         croak "$package is a view class, so its 'schema' block gives its query with 'view_sql'"                                if $is_view          && !$BUILDING->{view};
 

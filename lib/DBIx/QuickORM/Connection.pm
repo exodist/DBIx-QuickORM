@@ -1495,7 +1495,7 @@ fields as a query's are), reads the new table or view back (the dialect's
 C<scan_temp>), passes its map record to C<setup> to adjust in place, and adds
 it to the map. C<$kind> is C<table> or C<view>. C<@drop_sql> is what drops it
 later. Returns the record. C<setup> is required, even one that changes
-nothing.
+nothing: without it C<create_temp> croaks before creating anything.
 
     my $record = $conn->create_temp(
         'popular',
@@ -1574,6 +1574,7 @@ sub temp_kind {
 sub create_temp {
     my $self = shift;
     my ($name, $kind, $create, $drop, $setup) = @_;
+    croak "create_temp() needs a setup code reference, even one that changes nothing" unless ref($setup) eq 'CODE';
 
     my $map = $self->{+DB_MAP};
     croak "'$name' is already a table or view in the database map"                                                                                         if $map->table($name);
