@@ -144,6 +144,39 @@ project also requires:
 
 ---
 
+## Review files
+
+`reviews/` at the main worktree root is a git worktree on the orphan branch
+`reviews`, with no code history. Each review has its own directory there, and
+all reviews share `breakdowns/`. The code worktrees ignore it through the
+common `info/exclude`.
+
+A review's files stay uncommitted while it is open. Commit them early only
+when the owner asks to share the review.
+
+A review is live until its branch merges, then it is a record that must stay
+usable after the fact: its notes, flags, guide and discussion shown against
+the commits it reviewed. **When a branch or worktree merges to master, close
+its review in the same session:**
+
+1. Point `review.json` at fixed commit ids (`base` and `head`), never a
+   branch name or `master`. A deleted branch, or a base that moved, leaves
+   the review unreadable.
+2. When its commits, or contents its records anchor to, will not stay
+   reachable from master (a squash, rebase or fold rather than a merge
+   commit), pin them under `refs/reviews/<name>` and push that ref. The
+   review-build skill gives the recipe.
+3. Commit the review's directory plus every breakdown written for it, in
+   one commit on `reviews` ("Close the <name> review, merged to master").
+
+A review the owner closes without a merge is closed the same way, or deleted
+when the owner says so. Afterward `git -C reviews status` should list only
+the reviews still open. `review-helper unused-breakdowns --delete` removes
+breakdowns no review uses. It names any broken review and deletes nothing
+until that review is fixed.
+
+---
+
 ## Complexity auditor
 
 The rewrite is a from-scratch foundations effort. Treat all rewrite
