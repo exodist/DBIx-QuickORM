@@ -1,8 +1,10 @@
 # Test origin: AI
+use Test2::Require::AuthorTesting;
 # This test runs copies of the code examples in lib/DBIx/QuickORM/Source/Table/Temp.pm. Whenever an example there
 # changes, change its copy here to match: t/acceptance/Examples.t fails while any example has no copy
 # in an example test.
 use Test2::V0;
+
 use lib 't/lib';
 
 use DBIx::QuickORM;
@@ -39,7 +41,6 @@ do_for_pg {
         my $back = $t->is_live;    # true: the rollback undid the drop
 
         ok($back, "the rollback undid the drop");
-        ok(lives { $t->handle->all }, "and the table is usable again");
 
         # is_live
         my $name = $t->name;

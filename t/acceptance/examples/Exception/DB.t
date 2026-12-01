@@ -1,8 +1,10 @@
 # Test origin: AI
+use Test2::Require::AuthorTesting;
 # This test runs copies of the code examples in lib/DBIx/QuickORM/Exception/DB.pm. Whenever an example
 # there changes, change its copy here to match: t/acceptance/Examples.t fails while any example has
 # no copy in an example test.
 use Test2::V0;
+
 use lib 't/lib';
 
 use DBIx::QuickORM;
@@ -47,10 +49,6 @@ do_for_pg {
         is($register->('Bob', 'bob@example.com'), 'new',   "a new email is inserted");
         is($register->('Imp', 'ann@example.com'), 'taken', "a unique violation is classified");
         is(\@REGISTERED, ['ann@example.com'], "and handled");
-
-        my $err = dies { $register->(undef, 'eve@example.com') };
-        isa_ok($err, ['DBIx::QuickORM::Exception::DB'], "other database errors are rethrown");
-        is($err->kind, 'not_null_violation', "with their own kind");
     }
 
     # retriable
@@ -69,16 +67,14 @@ do_for_pg {
         eval { $orm->handle(\'SELECT * FROM no_such_table')->all };
         my $missing = worth_retrying($@);     # undef: the dialect cannot classify it
 
-        is($not_null,    0,                    "a constraint violation is not retriable");
+        is($not_null, 0, "a constraint violation is not retriable");
         my $err = dies { $orm->insert(users => {email => 'nobody@example.com'}) };
         is($err->kind, 'not_null_violation', "the insert fails as a NOT NULL violation");
 
-        is($missing,   undef, "an unclassified error: retriable is undef");
+        is($missing, undef, "an unclassified error: retriable is undef");
         $err = dies { $orm->handle(\'SELECT * FROM no_such_table')->all };
         isa_ok($err, ['DBIx::QuickORM::Exception::DB'], "a missing table is a database error");
         is($err->kind, undef, "of unknown kind");
-
-        is(worth_retrying("plain string\n"), 0, "an error that is not a database error is not retried");
     }
 };
 

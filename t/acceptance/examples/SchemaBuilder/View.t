@@ -1,4 +1,5 @@
 # Test origin: AI
+use Test2::Require::AuthorTesting;
 # This test runs copies of the code examples in lib/DBIx/QuickORM/SchemaBuilder/View.pm. Whenever an example
 # there changes, change its copy here to match: t/acceptance/Examples.t fails while any example has no
 # copy in an example test.
@@ -60,16 +61,6 @@ use DBIx::QuickORM::DSL();
     package My::App;
     use DBIx::QuickORM::DSL qw/:orm/;
     orm { tables ['My::App::Users', 'My::App::ExampleUsers', 'My::App::Shouted'] };
-
-    # Without elective, the undef entry croaks
-    package My::App::Strict;
-    use DBIx::QuickORM::DSL qw/:view :schema/;
-    view { name 'strict_users' };
-    schema { view_sql(postgresql => 'SELECT id FROM users', any => undef, depends => ['users']) };
-
-    package My::App2;
-    use DBIx::QuickORM::DSL qw/:orm/;
-    orm { tables ['My::App::Users', 'My::App::Strict'] };
 }
 ## use critic
 
@@ -93,8 +84,6 @@ use DBIx::QuickORM::DSL();
         },
         "view_sql passes its arguments to add_sql",
     );
-
-    ok(dies { My::App2->build_sql(dialect => 'sqlite') }, "an undef query on a view without elective croaks");
 }
 
 # add_sql: the view's SQL on PostgreSQL, its bind written in

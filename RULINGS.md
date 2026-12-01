@@ -18,6 +18,36 @@ See `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-11-30 — Documentation example tests are author tests
+
+**Ruling: the tests that copy documentation examples (`t/acceptance/examples/`,
+`t/acceptance/Manual/`) check only what the examples show, and run only under
+`AUTHOR_TESTING`, as do the example guard (`t/acceptance/Examples.t`), the
+Manual index check (`t/acceptance/Manual.t`), and the test-harness check
+(`t/01-test-support.t`). Behavior those mirrors tested beyond their examples
+lives in the regular unit and acceptance tests, at the database scope it had.**
+This replaces the 2026-11-23 ruling's "an ordinary acceptance test" for the
+mirrors. Duplication between an example and an independent test is fine.
+
+The owner: the mirrors "should focus only on the examples, and can be
+AUTHOR_TESTING, but the "only tested here" stuff in them needs to exist
+elsware." Installers and smokers run the behavior tests, not the documentation
+checks.
+
+Revisit if: a release ships an example that no longer runs, which the author
+run should have caught.
+
+Author tests skip with `use Test2::Require::AuthorTesting;` at the top of the
+file, before anything else runs, not a runtime `skip_all`: it acts at compile
+time, so `BEGIN` blocks that build fixtures never run for an installer. Every
+author test uses it unless it has a compelling reason not to.
+
+Regular tests may also check a database's own behavior that QuickORM or its
+manual relies on (an isolation level overwriting a concurrent update, a
+`citext` unique column, the order temporary-table drops are sent in). The
+owner: "good to notice if a database breaks a contract on a specific version
+with tests like these."
+
 ## 2026-11-30 — Minimum MariaDB 10.5 and SQLite 3.35, checked at connect
 
 **Ruling: QuickORM needs MariaDB 10.5 or later and an SQLite library of 3.35
@@ -1546,6 +1576,10 @@ values the caller decided on.
 Revisit if: callers want a refresh-and-retry variant.
 
 ## 2026-11-23 — Documentation examples are copied into tests
+
+Superseded in part on 2026-11-30 ("Documentation example tests are author
+tests"): the mirrors check only their examples and run only under
+`AUTHOR_TESTING`.
 
 **Ruling: the POD of user-facing modules leads with code examples, and every
 code block in it (and in the Manual) is copied into an ordinary acceptance

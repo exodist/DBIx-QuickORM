@@ -105,12 +105,17 @@ tests run through `t/lib/DBIx/QuickORM/Test.pm`, which starts every set
 ### Documentation examples
 
 Every code block in the POD of a user-facing module or Manual page has a copy
-in an acceptance test that runs it on PostgreSQL: `t/acceptance/examples/`
-for modules, the Manual pages' own mirrors under `t/acceptance/Manual/`.
-`t/acceptance/Examples.t` fails when a covered module has a block with no
-copy. Change the copy whenever the example changes. Add a module to that
-test's `@COVERED` list when it gains examples (`RULINGS.md`, "Documentation
-examples are copied into tests").
+in an author test that runs it on PostgreSQL (or the database the example
+documents): `t/acceptance/examples/` for modules, the Manual pages' own mirrors
+under `t/acceptance/Manual/`. `t/acceptance/Examples.t` fails when a covered
+module has a block with no copy. Change the copy whenever the example changes,
+and add a module to that test's `@COVERED` list when it gains examples.
+
+These mirrors check only what their examples show, and start with
+`use Test2::Require::AuthorTesting;`. Behavior they exercise belongs in the
+regular unit and acceptance tests as well, which installers run. Do not add
+behavior checks to a mirror (`RULINGS.md`, "Documentation example tests are
+author tests").
 
 ### BSD smoker failures: check SysV semaphores first
 

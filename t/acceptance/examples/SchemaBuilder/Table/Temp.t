@@ -1,8 +1,10 @@
 # Test origin: AI
+use Test2::Require::AuthorTesting;
 # This test runs copies of the code examples in lib/DBIx/QuickORM/SchemaBuilder/Table/Temp.pm. Whenever an example
 # there changes, change its copy here to match: t/acceptance/Examples.t fails while any example has no
 # copy in an example test.
 use Test2::V0;
+
 use lib 't/lib';
 
 use DBIx::QuickORM;
@@ -43,12 +45,6 @@ do_for_pg {
 
         is([$scores->handle->all], [{user_id => 999, score => 1}], "a key no user has is stored");
         is($orm->db_map->table($scores->name)->{fk}, {users => [{user_id => 'id'}]}, "the map links the temp table to users");
-
-        like(
-            dies { $orm->temp_table(sub { $_[0]->add_column('user_id', {db_type => 'integer', references => ['users', 'id', {on_delete => 'cascade'}]}) }) },
-            qr/links in the map only/,
-            "an action croaks",
-        );
     }
 };
 

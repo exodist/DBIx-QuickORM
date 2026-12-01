@@ -1,4 +1,5 @@
 # Test origin: AI
+use Test2::Require::AuthorTesting;
 # This test runs copies of the code examples in lib/DBIx/QuickORM/RowState.pm. Whenever an example
 # there changes, change its copy here to match: t/acceptance/Examples.t fails while any example has
 # no copy in an example test.

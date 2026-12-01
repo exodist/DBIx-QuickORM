@@ -1,8 +1,10 @@
 # Test origin: AI
+use Test2::Require::AuthorTesting;
 # This test runs copies of the code examples in lib/DBIx/QuickORM/SQLBuilder/SQLAbstract.pm. Whenever
 # an example there changes, change its copy here to match: t/acceptance/Examples.t fails while any
 # example has no copy in an example test.
 use Test2::V0;
+
 use lib 't/lib';
 
 use DBIx::QuickORM;
@@ -101,19 +103,6 @@ do_for_pg {
 
         is($sql,   'UPDATE "posts" SET "views" = views + ? WHERE ( "id" = ? )', "update: the SQL");
         is($binds, [[undef, 1], ['id', 7]],                                     "update: the binds");
-
-        use DBIx::QuickORM::Value qw/binary/;
-        is(
-            [$builder->update($orm->handle('posts')->source, $dialect, {title => binary('x')})]->[1],
-            [['title', binary('x')]],
-            "a binary marker keeps its field name",
-        );
-
-        like(
-            dies { $builder->update($orm->handle('posts')->source, $dialect, {}) },
-            qr/update\(\) needs a hashref of at least one value/,
-            "update: croaks without a value",
-        );
     }
 
     # combine_where
@@ -134,9 +123,6 @@ do_for_pg {
 
         is($both, {-and => [{name => 'Bob'}, \['( id > 10 OR id < 5 )']]}, "combine_where: a string side is grouped");
         is($any,  {},                                                       "combine_where: an empty side under or");
-
-        is($builder->combine_where(op => 'and', left => {}, right => {name => 'Bob'}), {name => 'Bob'}, "an empty side under and gives the other side");
-        like(dies { $builder->combine_where(op => 'xor', left => {}, right => {}) }, qr/takes op 'and' or 'or'/, "combine_where: croaks on another op");
     }
 
     # convert_where
@@ -163,16 +149,7 @@ do_for_pg {
             },
             "convert_where: markers in SQL::Abstract's forms",
         );
-
-        my ($sql, @binds) = $builder->sqla($dialect)->where($where);
-        is($sql,    ' WHERE ( ( "email" IS NULL AND "id" = ? AND "name" = lower(?) ) )', "the sql marker supplies its own operator");
-        is(\@binds, [['id', raw(5)], [undef, 'BOB']],                                   "the raw marker is bound as its field, the sql bind as no field");
-
-        $orm->insert(users => {name => 'bob'});
-        is($orm->handle('users')->where({name => sql('= lower(?)', 'BOB')})->count, 1, "a handle where with the marker matches");
     }
-
-    like(dies { $builder->count($users, $dialect, limit => 1) }, qr/Unknown request key\(s\) for count\(\): limit/, "an unknown request key croaks");
 };
 
 done_testing;

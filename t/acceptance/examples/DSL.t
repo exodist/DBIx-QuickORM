@@ -1,8 +1,10 @@
 # Test origin: AI
+use Test2::Require::AuthorTesting;
 # This test runs copies of the code examples in lib/DBIx/QuickORM/DSL.pm. Whenever an example
 # there changes, change its copy here to match: t/acceptance/Examples.t fails while any example has
 # no copy in an example test.
 use Test2::V0 '!check';    # the DSL's :temp has a check keyword
+
 use lib 't/lib';
 
 use File::Path qw/make_path/;
@@ -603,7 +605,6 @@ subtest schema_sql => sub {
         is([$mood, $moods],  ['mood',   ['happy', 'sad']],    "an enum of the namespace given");
         is($levels,          ['low', 'high'],                 "a one-off enum");
         is([DBIx::QuickORM::DSL->enum_values(undef, {namespace => 'My::Shop', name => 'size'}, 'x')], ['size', ['small', 'large']], "enum with a namespace defines it for that ORM class");
-        like(dies { DBIx::QuickORM::DSL->enum_values(undef, 'status', "column 'status'") }, qr/^column 'status' uses the enum 'status'/, "no namespace croaks, starting with \$what");
     }
 
     my $mixed = Ex::Cols->build_sql(dialect => 'postgresql', tables => ['mixed']);
@@ -816,12 +817,6 @@ do_for_pg {
         is($dbh->selectrow_array('SELECT token FROM tokens'), '0190A6E8-1D2C-7C3B-9F00-123456789ABC', "a type with a format hint");
         is($few->db_map->table('popular_posts')->{fk}, {users => [{user_id => 'id'}]}, "fk gives a view a foreign key");
         is($few->db_map->pk('popular_posts'),          ['id'],                          "and pk its key");
-        my $author  = $few->insert(users => {name => 'Popular'});
-        my $hit     = $few->insert(posts => {user_id => $author->field('id'), title => 'Hit', views => 101});
-        my $popular = $few->handle('popular_posts')->where({id => $hit->field('id')})->only;
-        is($popular->follow_fk('users')->only->field('id'), $author->field('id'), "follow_fk from a view row, through the declared key");
-        my ($pair) = grep { $_->row('popular_posts')->field('id') == $hit->field('id') } $few->handle('popular_posts')->join('users')->all;
-        is($pair->row('users')->field('name'), 'Popular', "and a join on it finds the same user");
         is($few->db_map->pk('post_tags'),              ['post_id', 'tag'],              "pk over several fields, on a table without one");
         like(dies { $few->handle('audit')->all }, qr/elective/, "an elective table may be absent: a handle on it croaks");
 

@@ -1,4 +1,5 @@
 # Test origin: AI
+use Test2::Require::AuthorTesting;
 # This test runs copies of the code examples in lib/DBIx/QuickORM/Command/GenerateSQL.pm. Whenever an example
 # there changes, change its copy here to match: t/acceptance/Examples.t fails while any example has no
 # copy in an example test.
@@ -81,27 +82,6 @@ CREATE TABLE "users" (
     PRIMARY KEY ("id")
 );
 SQL
-}
-
-# Exit statuses
-{
-    my $err = '';
-    local *STDERR;
-    open(STDERR, '>', \$err) or die;
-    my ($exit) = capture(sub { DBIx::QuickORM::Command::GenerateSQL->run('My::App') });
-    is($exit, 2, "bad usage returns 2");
-    like($err, qr/--dialect is required/, "and says why on standard error");
-
-    $err = '';
-    ($exit) = capture(sub { DBIx::QuickORM::Command::GenerateSQL->run('--dialect', 'postgresql', 'No::Such::App') });
-    is($exit, 1, "an error returns 1");
-    like($err, qr/No.Such.App/, "and prints it on standard error");
-}
-
-# --version reaches build_sql
-{
-    my (undef, $old) = capture(sub { DBIx::QuickORM::Command::GenerateSQL->run('--dialect', 'postgresql', '--version', '9.3', '--table', 'users', 'My::App') });
-    like($old, qr/"prefs"\s+json\b/, "PostgreSQL 9.3 gets json, not jsonb");
 }
 
 done_testing;
