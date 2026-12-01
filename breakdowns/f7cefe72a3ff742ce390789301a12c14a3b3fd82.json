@@ -1,0 +1,32 @@
+[
+   {
+      "first_line" : "sub inflate {",
+      "lines" : [
+         [
+            50,
+            63
+         ]
+      ],
+      "name" : "My::Type::Compact->inflate"
+   },
+   {
+      "first_line" : "sub deflate {",
+      "lines" : [
+         [
+            65,
+            69
+         ]
+      ],
+      "name" : "My::Type::Compact->deflate"
+   },
+   {
+      "first_line" : "sub inflated_is_immutable_for_cache { 1 }",
+      "lines" : [
+         [
+            72,
+            72
+         ]
+      ],
+      "name" : "My::Type::Compact->inflated_is_immutable_for_cache"
+   }
+]

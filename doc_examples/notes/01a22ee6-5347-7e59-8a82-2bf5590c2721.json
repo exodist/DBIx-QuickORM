@@ -1,0 +1,17 @@
+{
+   "anchors" : [
+      {
+         "blob" : "ce5ea864ad991cf212fc1a2153999577fe54cbe9",
+         "lines" : [
+            [
+               143,
+               143
+            ]
+         ],
+         "path" : "t/acceptance/Examples.t"
+      }
+   ],
+   "kind" : "note",
+   "sentence" : "The SQL-block guard now accepts SET and PRAGMA, so a pretty schema build that starts with a setting can be shown as SQL.",
+   "time" : 1796083176
+}

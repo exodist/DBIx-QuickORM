@@ -1,0 +1,262 @@
+[
+   {
+      "first_line" : "sub matches { my ($class, $name, $field, $dialect) = @_; $name eq 'email' }",
+      "lines" : [
+         [
+            24,
+            24
+         ]
+      ],
+      "name" : "My::Type::Email->matches"
+   },
+   {
+      "first_line" : "sub inflate { my ($class, $raw,   $field, $conn) = @_; $raw }",
+      "lines" : [
+         [
+            26,
+            26
+         ]
+      ],
+      "name" : "My::Type::Email->inflate"
+   },
+   {
+      "first_line" : "sub deflate { my ($class, $value, $field, $conn) = @_; lc $value }",
+      "lines" : [
+         [
+            27,
+            27
+         ]
+      ],
+      "name" : "My::Type::Email->deflate"
+   },
+   {
+      "first_line" : "sub canonical_key_value { my ($class, $value, $field, $conn) = @_; lc $value }",
+      "lines" : [
+         [
+            30,
+            30
+         ]
+      ],
+      "name" : "My::Type::Email->canonical_key_value"
+   },
+   {
+      "first_line" : "sub is_inflated                     { 1 }    # deflate every plain value sent",
+      "lines" : [
+         [
+            32,
+            32
+         ]
+      ],
+      "name" : "My::Type::Email->is_inflated"
+   },
+   {
+      "first_line" : "sub inflated_is_immutable_for_cache { 1 }    # plain strings: nothing to copy",
+      "lines" : [
+         [
+            33,
+            33
+         ]
+      ],
+      "name" : "My::Type::Email->inflated_is_immutable_for_cache"
+   },
+   {
+      "first_line" : "sub inflate             { my ($class, $raw,   $field, $conn) = @_; $raw }",
+      "lines" : [
+         [
+            102,
+            102
+         ]
+      ],
+      "name" : "My::Type::RequestId->inflate"
+   },
+   {
+      "first_line" : "sub deflate             { my ($class, $value, $field, $conn) = @_; lc $value }",
+      "lines" : [
+         [
+            103,
+            103
+         ]
+      ],
+      "name" : "My::Type::RequestId->deflate"
+   },
+   {
+      "first_line" : "sub canonical_key_value { my ($class, $value, $field, $conn) = @_; lc $value }",
+      "lines" : [
+         [
+            104,
+            104
+         ]
+      ],
+      "name" : "My::Type::RequestId->canonical_key_value"
+   },
+   {
+      "first_line" : "sub is_inflated { 1 }    # deflate every plain value sent, given or generated",
+      "lines" : [
+         [
+            106,
+            106
+         ]
+      ],
+      "name" : "My::Type::RequestId->is_inflated"
+   },
+   {
+      "first_line" : "sub generate_key_value {",
+      "lines" : [
+         [
+            109,
+            112
+         ]
+      ],
+      "name" : "My::Type::RequestId->generate_key_value"
+   },
+   {
+      "first_line" : "sub inflate { my ($class, $raw, $field, $conn) = @_; [split /,/ => $raw] }",
+      "lines" : [
+         [
+            148,
+            148
+         ]
+      ],
+      "name" : "My::Type::Tags->inflate"
+   },
+   {
+      "first_line" : "sub deflate {",
+      "lines" : [
+         [
+            151,
+            155
+         ]
+      ],
+      "name" : "My::Type::Tags->deflate"
+   },
+   {
+      "first_line" : "sub clone_inflated { my ($class, $value) = @_; [@$value] }",
+      "lines" : [
+         [
+            158,
+            158
+         ]
+      ],
+      "name" : "My::Type::Tags->clone_inflated"
+   },
+   {
+      "first_line" : "sub inflate { $_[1] }",
+      "lines" : [
+         [
+            193,
+            193
+         ]
+      ],
+      "name" : "My::Type::Short->inflate"
+   },
+   {
+      "first_line" : "sub deflate { $_[1] }",
+      "lines" : [
+         [
+            194,
+            194
+         ]
+      ],
+      "name" : "My::Type::Short->deflate"
+   },
+   {
+      "first_line" : "sub db_type_for {",
+      "lines" : [
+         [
+            197,
+            200
+         ]
+      ],
+      "name" : "My::Type::Short->db_type_for"
+   },
+   {
+      "first_line" : "sub inflate { $_[1] }",
+      "lines" : [
+         [
+            217,
+            217
+         ]
+      ],
+      "name" : "My::Type::Inet->inflate"
+   },
+   {
+      "first_line" : "sub deflate { $_[1] }",
+      "lines" : [
+         [
+            218,
+            218
+         ]
+      ],
+      "name" : "My::Type::Inet->deflate"
+   },
+   {
+      "first_line" : "sub base_types { 'inet' }",
+      "lines" : [
+         [
+            221,
+            221
+         ]
+      ],
+      "name" : "My::Type::Inet->base_types"
+   },
+   {
+      "first_line" : "sub inflate { $_[1] }",
+      "lines" : [
+         [
+            234,
+            234
+         ]
+      ],
+      "name" : "My::Type::Compact->inflate"
+   },
+   {
+      "first_line" : "sub deflate { (my $v = $_[1]) =~ s/-//g; $v }",
+      "lines" : [
+         [
+            235,
+            235
+         ]
+      ],
+      "name" : "My::Type::Compact->deflate"
+   },
+   {
+      "first_line" : "sub is_inflated {",
+      "lines" : [
+         [
+            238,
+            241
+         ]
+      ],
+      "name" : "My::Type::Compact->is_inflated"
+   },
+   {
+      "first_line" : "sub inflate { my ($class, $raw, $field) = @_; ($field->{affinity} // '') eq 'binary' ? unpack('H*', $raw) : $raw }",
+      "lines" : [
+         [
+            263,
+            263
+         ]
+      ],
+      "name" : "My::Type::Hex->inflate"
+   },
+   {
+      "first_line" : "sub deflate { my ($class, $value, $field) = @_; ($field->{affinity} // '') eq 'binary' ? pack('H*', $value) : $value }",
+      "lines" : [
+         [
+            264,
+            264
+         ]
+      ],
+      "name" : "My::Type::Hex->deflate"
+   },
+   {
+      "first_line" : "sub inflate_is_identity {",
+      "lines" : [
+         [
+            267,
+            270
+         ]
+      ],
+      "name" : "My::Type::Hex->inflate_is_identity"
+   }
+]

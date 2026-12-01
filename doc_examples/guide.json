@@ -1,0 +1,111 @@
+[
+   {
+      "target": {},
+      "commentary": "This branch is mostly documentation. Every method that is not a plain getter now shows a code example, and each example has a copy in a test that runs it. At the end come a few small code changes the owner ruled on while walking the findings."
+   },
+   {
+      "target": {
+         "path": "lib/DBIx/QuickORM/Handle.pm",
+         "block": "where",
+         "mode": "asis"
+      },
+      "commentary": "Here is the pattern every module now follows. The entry opens with one summary line, then the code, then only what the code leaves out. Notice each comment says what the line gives back, so a reader can skip the prose.",
+      "highlight": [
+         [
+            213,
+            240
+         ]
+      ]
+   },
+   {
+      "target": {
+         "path": "t/acceptance/Examples.t",
+         "mode": "asis"
+      },
+      "commentary": "This guard is what keeps the examples honest. It fails when any code block in a listed module has no copy in a test. The list grew by fourteen modules, and SQL blocks may now start with a setting.",
+      "highlight": [
+         [
+            8,
+            65
+         ],
+         [
+            143,
+            143
+         ]
+      ]
+   },
+   {
+      "target": {
+         "path": "lib/DBIx/QuickORM/Role/WhereBuilder.pm",
+         "block": "SYNOPSIS",
+         "mode": "asis"
+      },
+      "commentary": "One review catch worth seeing. The first version of this custom builder declined an empty list, so a delete with no ids would have run with no condition at all. Now an empty list matches nothing, and the test proves it."
+   },
+   {
+      "target": {
+         "path": "lib/DBIx/QuickORM/Manual/Dialects.pm",
+         "block": "DIFFERENCES THE ORM HIDES",
+         "mode": "asis"
+      },
+      "commentary": "This is the new part of the Dialects manual. Each entry says what the databases do natively, then what the ORM does so your code behaves the same everywhere. Temporary tables inside transactions come first.",
+      "highlight": [
+         [
+            516,
+            549
+         ]
+      ]
+   },
+   {
+      "target": {
+         "path": "lib/DBIx/QuickORM/Manual/Dialects.pm",
+         "block": "DIFFERENCES THE ORM HIDES",
+         "mode": "asis"
+      },
+      "commentary": "Enums are the other big one. PostgreSQL wants a named type and MySQL wants it inline, and the builder takes either from you. In temporary tables the ORM writes a check instead, not because PostgreSQL forbids enums there, but because a type made for the table would outlive it.",
+      "highlight": [
+         [
+            550,
+            620
+         ]
+      ]
+   },
+   {
+      "target": {
+         "path": "lib/DBIx/QuickORM/Dialect.pm",
+         "block": "unsupported",
+         "mode": "asis"
+      },
+      "commentary": "Now the code changes. The first ruling sets minimum versions. MariaDB needs 10.5 and SQLite 3.35, the first versions with returning, and connecting to anything older croaks and names what it found."
+   },
+   {
+      "target": {
+         "path": "t/lib/DBIx/QuickORM/Test/SQLite.pm",
+         "block": "import",
+         "mode": "asis"
+      },
+      "commentary": "Tests skip instead of dying on those old versions. A database set skips in the shared harness, and a unit test that opens SQLite itself loads this small helper, which skips the whole file."
+   },
+   {
+      "target": {
+         "path": "lib/DBIx/QuickORM/Dialect/MySQL.pm",
+         "block": "quote_literal",
+         "mode": "asis"
+      },
+      "commentary": "Literals now go through the live connection's own quoting, so a session with backslash escapes turned off works. This replaced an earlier ruling that kept one Perl path for everything, and the owner confirmed the change. Offline SQL still assumes the default mode."
+   },
+   {
+      "target": {
+         "path": "lib/DBIx/QuickORM/DSL.pm",
+         "block": "table_schema",
+         "mode": "asis"
+      },
+      "commentary": "Two small croaks round it out. A schema block that calls fill or row class used to ignore them silently, and now says they are for temporary tables only. The connection's create temp does the same when it gets no setup code.",
+      "highlight": [
+         [
+            1365,
+            1366
+         ]
+      ]
+   }
+]

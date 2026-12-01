@@ -1,0 +1,12 @@
+{
+   "anchor" : {
+      "note" : "01a22ee6-523c-7bea-8543-33151d535186"
+   },
+   "archived" : {
+      "by" : "Claude",
+      "time" : 1796085592
+   },
+   "author" : "Claude",
+   "body" : "Owner ruled B: dropped the unverified MariaDB 11.2 version (12ae4076). The isolation claims stay as documented database behavior.",
+   "time" : 1796085592
+}

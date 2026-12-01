@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done: insert_many now shows every form its item lines list: plain (row objects), data, count, raw, and void context. Tested.",
+   "parent" : "01a22eee-09d4-71f3-8e29-35b8b3511175",
+   "time" : 1796085955
+}

@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "3e3d85602fb0c101330437da5ee0a3b2a2f29228",
+         "lines" : [
+            [
+               516,
+               530
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Manual/Dialects.pm"
+      }
+   ],
+   "detail" : "Most claims were tied to code or probed on the test servers. Not probed: SQLite always serializable and DuckDB snapshot isolation (from their docs), and MariaDB listing temporary tables in information_schema since 11.2 (probed on 11.8 to 13.1 only). Codex claimed InnoDB rejects FK SET DEFAULT. The writer probed and it does not, so the manual says nothing. Skim the native claims you know.",
+   "kind" : "note",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Owner ruled B: dropped the unverified MariaDB 11.2 version (12ae4076). The isolation claims stay as documented database behavior.",
+      "time" : 1796085592
+   },
+   "sentence" : "The Dialects manual grew a DIFFERENCES THE ORM HIDES section and many native-database claims, a few not probed live.",
+   "time" : 1796083175
+}

@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done: find_or_insert now shows matching by primary key without by, matching only email with by, deflation of a hashref and a DateTime without raw, and the same values given as database text with raw. The test traces the SQL to prove what each one matched and inserted.",
+   "parent" : "01a22eef-cd2e-7539-8bf3-c9a285d9db5c",
+   "time" : 1796085955
+}

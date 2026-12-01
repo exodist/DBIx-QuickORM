@@ -1,0 +1,702 @@
+[
+   {
+      "doc_lines" : [
+         [
+            16,
+            23
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            24,
+            75
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            76,
+            103
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            104,
+            127
+         ]
+      ],
+      "name" : "REQUIRED METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            132,
+            135
+         ],
+         [
+            154,
+            157
+         ],
+         [
+            185,
+            188
+         ],
+         [
+            214,
+            217
+         ],
+         [
+            245,
+            248
+         ],
+         [
+            262,
+            265
+         ],
+         [
+            287,
+            290
+         ],
+         [
+            295,
+            298
+         ],
+         [
+            308,
+            311
+         ],
+         [
+            334,
+            337
+         ],
+         [
+            354,
+            357
+         ],
+         [
+            402,
+            405
+         ],
+         [
+            423,
+            426
+         ],
+         [
+            451,
+            454
+         ],
+         [
+            466,
+            469
+         ],
+         [
+            478,
+            481
+         ],
+         [
+            494,
+            497
+         ],
+         [
+            503,
+            506
+         ],
+         [
+            515,
+            516
+         ],
+         [
+            528,
+            531
+         ],
+         [
+            538,
+            539
+         ],
+         [
+            552,
+            552
+         ],
+         [
+            569,
+            572
+         ],
+         [
+            581,
+            584
+         ],
+         [
+            603,
+            606
+         ],
+         [
+            619,
+            622
+         ],
+         [
+            634,
+            637
+         ],
+         [
+            653,
+            656
+         ],
+         [
+            681,
+            684
+         ],
+         [
+            694,
+            697
+         ],
+         [
+            709,
+            712
+         ],
+         [
+            728,
+            731
+         ],
+         [
+            739,
+            742
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "first_line" : "sub _direct_field {",
+      "lines" : [
+         [
+            162,
+            165
+         ]
+      ],
+      "name" : "_direct_field"
+   },
+   {
+      "doc_lines" : [
+         [
+            136,
+            153
+         ]
+      ],
+      "first_line" : "sub field {",
+      "lines" : [
+         [
+            169,
+            181
+         ]
+      ],
+      "name" : "field"
+   },
+   {
+      "doc_lines" : [
+         [
+            138,
+            153
+         ]
+      ],
+      "first_line" : "sub fields { my $self = shift; $self->inflated_fields(@_) }",
+      "lines" : [
+         [
+            183,
+            183
+         ]
+      ],
+      "name" : "fields"
+   },
+   {
+      "doc_lines" : [
+         [
+            189,
+            213
+         ]
+      ],
+      "first_line" : "sub inflated_field {",
+      "lines" : [
+         [
+            220,
+            230
+         ]
+      ],
+      "name" : "inflated_field"
+   },
+   {
+      "doc_lines" : [
+         [
+            191,
+            213
+         ]
+      ],
+      "first_line" : "sub inflated_fields {",
+      "lines" : [
+         [
+            232,
+            243
+         ]
+      ],
+      "name" : "inflated_fields"
+   },
+   {
+      "doc_lines" : [
+         [
+            249,
+            261
+         ]
+      ],
+      "first_line" : "sub raw_field {",
+      "lines" : [
+         [
+            267,
+            271
+         ]
+      ],
+      "name" : "raw_field"
+   },
+   {
+      "doc_lines" : [
+         [
+            251,
+            261
+         ]
+      ],
+      "first_line" : "sub raw_fields {",
+      "lines" : [
+         [
+            274,
+            285
+         ]
+      ],
+      "name" : "raw_fields"
+   },
+   {
+      "doc_lines" : [
+         [
+            291,
+            294
+         ]
+      ],
+      "first_line" : "sub pk {",
+      "lines" : [
+         [
+            300,
+            306
+         ]
+      ],
+      "name" : "pk"
+   },
+   {
+      "doc_lines" : [
+         [
+            312,
+            333
+         ]
+      ],
+      "first_line" : "sub update {",
+      "lines" : [
+         [
+            339,
+            352
+         ]
+      ],
+      "name" : "update"
+   },
+   {
+      "doc_lines" : [
+         [
+            358,
+            401
+         ]
+      ],
+      "first_line" : "sub cas_update {",
+      "lines" : [
+         [
+            407,
+            421
+         ]
+      ],
+      "name" : "cas_update"
+   },
+   {
+      "doc_lines" : [
+         [
+            427,
+            450
+         ]
+      ],
+      "first_line" : "sub delete {",
+      "lines" : [
+         [
+            456,
+            464
+         ]
+      ],
+      "name" : "delete"
+   },
+   {
+      "doc_lines" : [
+         [
+            470,
+            477
+         ]
+      ],
+      "first_line" : "sub refresh {",
+      "lines" : [
+         [
+            483,
+            492
+         ]
+      ],
+      "name" : "refresh"
+   },
+   {
+      "doc_lines" : [
+         [
+            498,
+            502
+         ]
+      ],
+      "first_line" : "sub is_canon {",
+      "lines" : [
+         [
+            508,
+            513
+         ]
+      ],
+      "name" : "is_canon"
+   },
+   {
+      "doc_lines" : [
+         [
+            517,
+            527
+         ]
+      ],
+      "first_line" : "sub canon_status {",
+      "lines" : [
+         [
+            533,
+            536
+         ]
+      ],
+      "name" : "canon_status"
+   },
+   {
+      "doc_lines" : [
+         [
+            540,
+            551
+         ]
+      ],
+      "first_line" : "sub is_in_db { DBIx::QuickORM::LookupTable->row_state($_[0]->row_data) ? 0 : 1 }",
+      "lines" : [
+         [
+            574,
+            574
+         ]
+      ],
+      "name" : "is_in_db"
+   },
+   {
+      "doc_lines" : [
+         [
+            553,
+            568
+         ]
+      ],
+      "first_line" : "sub was_deleted {",
+      "lines" : [
+         [
+            576,
+            579
+         ]
+      ],
+      "name" : "was_deleted"
+   },
+   {
+      "doc_lines" : [
+         [
+            585,
+            602
+         ]
+      ],
+      "first_line" : "sub insert {",
+      "lines" : [
+         [
+            608,
+            617
+         ]
+      ],
+      "name" : "insert"
+   },
+   {
+      "doc_lines" : [
+         [
+            623,
+            633
+         ]
+      ],
+      "first_line" : "sub modify {",
+      "lines" : [
+         [
+            639,
+            651
+         ]
+      ],
+      "name" : "modify"
+   },
+   {
+      "doc_lines" : [
+         [
+            657,
+            680
+         ]
+      ],
+      "first_line" : "sub follow_fk {",
+      "lines" : [
+         [
+            686,
+            692
+         ]
+      ],
+      "name" : "follow_fk"
+   },
+   {
+      "doc_lines" : [
+         [
+            698,
+            708
+         ]
+      ],
+      "first_line" : "sub insert_fk {",
+      "lines" : [
+         [
+            714,
+            719
+         ]
+      ],
+      "name" : "insert_fk"
+   },
+   {
+      "doc_lines" : [
+         [
+            700,
+            708
+         ]
+      ],
+      "first_line" : "sub insert_many_fk {",
+      "lines" : [
+         [
+            721,
+            726
+         ]
+      ],
+      "name" : "insert_many_fk"
+   },
+   {
+      "doc_lines" : [
+         [
+            732,
+            738
+         ]
+      ],
+      "first_line" : "sub fast_bless { 0 }",
+      "lines" : [
+         [
+            744,
+            744
+         ]
+      ],
+      "name" : "fast_bless"
+   },
+   {
+      "doc_lines" : [
+         [
+            746,
+            749
+         ],
+         [
+            754,
+            757
+         ],
+         [
+            771,
+            774
+         ],
+         [
+            778,
+            778
+         ],
+         [
+            782,
+            785
+         ],
+         [
+            801,
+            804
+         ],
+         [
+            815,
+            818
+         ],
+         [
+            857,
+            860
+         ],
+         [
+            869,
+            872
+         ],
+         [
+            894,
+            897
+         ],
+         [
+            922,
+            925
+         ]
+      ],
+      "name" : "PRIVATE METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            750,
+            753
+         ]
+      ],
+      "first_line" : "sub _require_pk {",
+      "lines" : [
+         [
+            759,
+            769
+         ]
+      ],
+      "name" : "_require_pk"
+   },
+   {
+      "doc_lines" : [
+         [
+            775,
+            777
+         ]
+      ],
+      "first_line" : "sub _require_in_db {",
+      "lines" : [
+         [
+            787,
+            791
+         ]
+      ],
+      "name" : "_require_in_db"
+   },
+   {
+      "doc_lines" : [
+         [
+            779,
+            781
+         ]
+      ],
+      "first_line" : "sub _require_table {",
+      "lines" : [
+         [
+            793,
+            799
+         ]
+      ],
+      "name" : "_require_table"
+   },
+   {
+      "doc_lines" : [
+         [
+            805,
+            814
+         ]
+      ],
+      "first_line" : "sub _fetch_missing {",
+      "lines" : [
+         [
+            820,
+            855
+         ]
+      ],
+      "name" : "_fetch_missing"
+   },
+   {
+      "doc_lines" : [
+         [
+            861,
+            868
+         ]
+      ],
+      "first_line" : "sub _inflation_cache {",
+      "lines" : [
+         [
+            874,
+            892
+         ]
+      ],
+      "name" : "_inflation_cache"
+   },
+   {
+      "doc_lines" : [
+         [
+            898,
+            921
+         ]
+      ],
+      "first_line" : "sub _inflated_value {",
+      "lines" : [
+         [
+            927,
+            941
+         ]
+      ],
+      "name" : "_inflated_value"
+   },
+   {
+      "doc_lines" : [
+         [
+            947,
+            951
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            952,
+            959
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            960,
+            967
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            968,
+            977
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

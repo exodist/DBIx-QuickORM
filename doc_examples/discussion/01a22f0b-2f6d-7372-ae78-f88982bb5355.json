@@ -1,0 +1,12 @@
+{
+   "anchor" : {
+      "note" : "01a22ee6-5151-7d25-8d5b-5e395d00560c"
+   },
+   "archived" : {
+      "by" : "Claude",
+      "time" : 1796085591
+   },
+   "author" : "Claude",
+   "body" : "Owner ruled A: keep the quiet fallback to default-mode escaping when the handle is gone, since no SQL can run on that session.",
+   "time" : 1796085591
+}

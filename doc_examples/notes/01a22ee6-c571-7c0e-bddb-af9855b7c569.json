@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "4df27b7dad23d2966228e51ad4ac1facf0d0bca6",
+         "lines" : [
+            [
+               213,
+               231
+            ]
+         ],
+         "path" : "RULINGS.md"
+      }
+   ],
+   "detail" : "This ruling rejected using $dbh->quote online and the Perl mirror offline, because online and offline SQL could differ, and left NO_BACKSLASH_ESCAPES documented as a known gap. In the decision walk the agent said no recorded ruling covered the items, without having read this one, and the owner chose D1-lite (commit 22530d7a). The owner must decide: keep D1-lite and supersede this ruling, or revert 22530d7a (keeping the MySQL quote_binary part, ruled separately) and leave the gap documented.",
+   "kind" : "deviation",
+   "resolved" : {
+      "color" : "red",
+      "reason" : "Owner ruled A: keep quoting through the connection. The earlier ruling is marked superseded for connected dialects (12ae4076): online SQL follows the session, and both paths agree in the default mode.",
+      "time" : 1796085591
+   },
+   "sentence" : "Quoting MySQL literals through the handle reverses this earlier ruling, which the owner did not see when ruling on it today.",
+   "time" : 1796083205
+}

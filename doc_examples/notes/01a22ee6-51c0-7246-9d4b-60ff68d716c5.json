@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "622227c729d04945d9441707b937aeff493343bb",
+         "lines" : [
+            [
+               47,
+               52
+            ]
+         ],
+         "path" : "t/lib/DBIx/QuickORM/Test/SQLite.pm"
+      }
+   ],
+   "detail" : "Owner asked that tests skip rather than die on too-old SQLite or MariaDB. Database sets skip in DBIx::QuickORM::Test. The 21 unit tests that open dbi:SQLite directly load this helper, which skip_alls at import. Two acceptance tests guard just their SQLite block. A whole-file skip also skips non-SQLite assertions in those files, which only matters with an old DBD::SQLite build.",
+   "kind" : "deviation",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Owner ruled A: keep the whole-file skip for an SQLite library older than 3.35.",
+      "time" : 1796085592
+   },
+   "sentence" : "Unit tests that open SQLite themselves now skip the whole file when the SQLite library is older than 3.35.",
+   "time" : 1796083175
+}

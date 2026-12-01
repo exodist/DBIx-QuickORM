@@ -1,0 +1,502 @@
+[
+   {
+      "doc_lines" : [
+         [
+            24,
+            31
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            32,
+            44
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            45,
+            63
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            64,
+            78
+         ]
+      ],
+      "name" : "ATTRIBUTES"
+   },
+   {
+      "first_line" : "sub init {",
+      "lines" : [
+         [
+            86,
+            94
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            96,
+            99
+         ],
+         [
+            262,
+            265
+         ],
+         [
+            311,
+            314
+         ],
+         [
+            380,
+            380
+         ],
+         [
+            395,
+            395
+         ],
+         [
+            402,
+            402
+         ],
+         [
+            436,
+            436
+         ],
+         [
+            442,
+            442
+         ],
+         [
+            449,
+            449
+         ],
+         [
+            483,
+            486
+         ],
+         [
+            564,
+            567
+         ],
+         [
+            592,
+            595
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            106,
+            261
+         ]
+      ],
+      "first_line" : "sub add_field { my $self = shift; $self->add_column(@_) }",
+      "lines" : [
+         [
+            267,
+            267
+         ]
+      ],
+      "name" : "add_field"
+   },
+   {
+      "doc_lines" : [
+         [
+            100,
+            261
+         ]
+      ],
+      "first_line" : "sub add_column {",
+      "lines" : [
+         [
+            269,
+            309
+         ]
+      ],
+      "name" : "add_column"
+   },
+   {
+      "doc_lines" : [
+         [
+            315,
+            379
+         ]
+      ],
+      "first_line" : "sub add_index {",
+      "lines" : [
+         [
+            488,
+            498
+         ]
+      ],
+      "name" : "add_index"
+   },
+   {
+      "doc_lines" : [
+         [
+            437,
+            441
+         ]
+      ],
+      "first_line" : "sub primary_key {",
+      "lines" : [
+         [
+            500,
+            507
+         ]
+      ],
+      "name" : "primary_key"
+   },
+   {
+      "doc_lines" : [
+         [
+            443,
+            448
+         ]
+      ],
+      "first_line" : "sub row_class {",
+      "lines" : [
+         [
+            509,
+            515
+         ]
+      ],
+      "name" : "row_class"
+   },
+   {
+      "doc_lines" : [
+         [
+            381,
+            394
+         ]
+      ],
+      "first_line" : "sub add_check {",
+      "lines" : [
+         [
+            517,
+            527
+         ]
+      ],
+      "name" : "add_check"
+   },
+   {
+      "doc_lines" : [
+         [
+            396,
+            401
+         ]
+      ],
+      "first_line" : "sub add_unique {",
+      "lines" : [
+         [
+            529,
+            537
+         ]
+      ],
+      "name" : "add_unique"
+   },
+   {
+      "doc_lines" : [
+         [
+            403,
+            435
+         ]
+      ],
+      "first_line" : "sub add_foreign_key {",
+      "lines" : [
+         [
+            539,
+            553
+         ]
+      ],
+      "name" : "add_foreign_key"
+   },
+   {
+      "doc_lines" : [
+         [
+            450,
+            482
+         ]
+      ],
+      "first_line" : "sub fill {",
+      "lines" : [
+         [
+            555,
+            562
+         ]
+      ],
+      "name" : "fill"
+   },
+   {
+      "doc_lines" : [
+         [
+            568,
+            591
+         ]
+      ],
+      "first_line" : "sub spec {",
+      "lines" : [
+         [
+            597,
+            616
+         ]
+      ],
+      "name" : "spec"
+   },
+   {
+      "doc_lines" : [
+         [
+            618,
+            621
+         ],
+         [
+            625,
+            625
+         ],
+         [
+            629,
+            629
+         ],
+         [
+            634,
+            634
+         ],
+         [
+            638,
+            638
+         ],
+         [
+            643,
+            643
+         ],
+         [
+            648,
+            648
+         ],
+         [
+            654,
+            654
+         ],
+         [
+            658,
+            658
+         ],
+         [
+            664,
+            667
+         ]
+      ],
+      "name" : "PRIVATE METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            630,
+            633
+         ]
+      ],
+      "first_line" : "sub _target {",
+      "lines" : [
+         [
+            669,
+            677
+         ]
+      ],
+      "name" : "_target"
+   },
+   {
+      "doc_lines" : [
+         [
+            635,
+            637
+         ]
+      ],
+      "first_line" : "sub _options {",
+      "lines" : [
+         [
+            679,
+            685
+         ]
+      ],
+      "name" : "_options"
+   },
+   {
+      "doc_lines" : [
+         [
+            639,
+            642
+         ]
+      ],
+      "first_line" : "sub _check_enum {",
+      "lines" : [
+         [
+            687,
+            702
+         ]
+      ],
+      "name" : "_check_enum"
+   },
+   {
+      "doc_lines" : [
+         [
+            644,
+            647
+         ]
+      ],
+      "first_line" : "sub _check_references {",
+      "lines" : [
+         [
+            704,
+            714
+         ]
+      ],
+      "name" : "_check_references"
+   },
+   {
+      "doc_lines" : [
+         [
+            649,
+            653
+         ]
+      ],
+      "first_line" : "sub _check_using {",
+      "lines" : [
+         [
+            716,
+            721
+         ]
+      ],
+      "name" : "_check_using"
+   },
+   {
+      "doc_lines" : [
+         [
+            651,
+            653
+         ]
+      ],
+      "first_line" : "sub _check_index_dialects {",
+      "lines" : [
+         [
+            723,
+            738
+         ]
+      ],
+      "name" : "_check_index_dialects"
+   },
+   {
+      "doc_lines" : [
+         [
+            622,
+            624
+         ]
+      ],
+      "first_line" : "sub _check_open {",
+      "lines" : [
+         [
+            740,
+            744
+         ]
+      ],
+      "name" : "_check_open"
+   },
+   {
+      "doc_lines" : [
+         [
+            655,
+            657
+         ]
+      ],
+      "first_line" : "sub _fill { $_[0]->{+FILL} }",
+      "lines" : [
+         [
+            746,
+            746
+         ]
+      ],
+      "name" : "_fill"
+   },
+   {
+      "doc_lines" : [
+         [
+            659,
+            663
+         ]
+      ],
+      "first_line" : "sub _finish {",
+      "lines" : [
+         [
+            748,
+            756
+         ]
+      ],
+      "name" : "_finish"
+   },
+   {
+      "doc_lines" : [
+         [
+            626,
+            628
+         ]
+      ],
+      "first_line" : "sub _is_sql { blessed($_[1]) && $_[1]->isa('DBIx::QuickORM::Value') && $_[1]->kind eq 'sql' ? 1 : 0 }",
+      "lines" : [
+         [
+            758,
+            758
+         ]
+      ],
+      "name" : "_is_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            764,
+            768
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            769,
+            776
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            777,
+            784
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            785,
+            794
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

@@ -1,0 +1,137 @@
+[
+   {
+      "doc_lines" : [
+         [
+            15,
+            22
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            23,
+            28
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            29,
+            36
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            37,
+            55
+         ]
+      ],
+      "name" : "ATTRIBUTES"
+   },
+   {
+      "first_line" : "sub init {",
+      "lines" : [
+         [
+            57,
+            62
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            64,
+            67
+         ],
+         [
+            71,
+            74
+         ],
+         [
+            78,
+            81
+         ],
+         [
+            90,
+            93
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            68,
+            70
+         ]
+      ],
+      "first_line" : "sub aliases { @{$_[0]->{+ALIASES}} }",
+      "lines" : [
+         [
+            76,
+            76
+         ]
+      ],
+      "name" : "aliases"
+   },
+   {
+      "doc_lines" : [
+         [
+            82,
+            89
+         ]
+      ],
+      "first_line" : "sub row {",
+      "lines" : [
+         [
+            95,
+            100
+         ]
+      ],
+      "name" : "row"
+   },
+   {
+      "doc_lines" : [
+         [
+            106,
+            110
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            111,
+            118
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            119,
+            126
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            127,
+            136
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

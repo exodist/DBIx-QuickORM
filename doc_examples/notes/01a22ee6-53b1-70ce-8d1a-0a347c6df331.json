@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "804033d8afc314f338a2c94663f5004aa809ad5b",
+         "lines" : [
+            [
+               55,
+               60
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Role/WhereBuilder.pm"
+      }
+   ],
+   "detail" : "Codex caught that the first version declined an empty list, which then fell through to SQL::Abstract as no WHERE at all, so a delete with zero ids would delete every row. The example now takes an explicit {ids => [...]} shape and the test proves zero ids delete nothing.",
+   "kind" : "note",
+   "sentence" : "The custom where-builder example returns 1 = 0 for an empty id list on purpose.",
+   "time" : 1796083176
+}

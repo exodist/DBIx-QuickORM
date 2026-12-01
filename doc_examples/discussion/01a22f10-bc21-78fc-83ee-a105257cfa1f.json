@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done: is_canon now shows a row object, its row data hashref, and a bare hashref of the same row (false, since the cache never saw it). Tested.",
+   "parent" : "01a22eed-7784-7ac6-8f58-516101794176",
+   "time" : 1796085955
+}

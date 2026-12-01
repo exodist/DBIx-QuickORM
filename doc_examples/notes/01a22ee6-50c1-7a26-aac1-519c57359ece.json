@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "3bf5e1cc1d0f4de8e2f6edf5e43ee70c96941b8b",
+         "lines" : [
+            [
+               125,
+               132
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect.pm"
+      }
+   ],
+   "detail" : "Owner ruled this in the decision walk (item 6, option D1-lite) and the 2026-11-23 ruling in RULINGS.md carries an amendment. It lets the MySQL family quote through $dbh->quote so NO_BACKSLASH_ESCAPES sessions work, instead of passing a handle through about 12 SQL-building methods. Weak, so the dialect never keeps the handle alive. A reconnect replaces Connection and dialect together. Confirm the trade is acceptable.",
+   "kind" : "deviation",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Owner ruled A: keep the weak handle on the dialect, public as documented.",
+      "time" : 1796085591
+   },
+   "sentence" : "A connected dialect now holds a weak reference to its handle, amending the ruling that its only state is the server version.",
+   "time" : 1796083175
+}

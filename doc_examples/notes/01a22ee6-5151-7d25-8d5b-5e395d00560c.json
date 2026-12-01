@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "bd540ad9ed3449025b0b1a193478ca8f0b40b39b",
+         "lines" : [
+            [
+               175,
+               182
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/MySQL.pm"
+      }
+   ],
+   "detail" : "Offline dialects (for_name, build_sql, qorm-generate-sql) have no handle, so generated SQL still assumes the default sql_mode. The manual says so. A dialect whose handle disconnected also falls back. Check the fallback condition is what you want.",
+   "kind" : "note",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Owner ruled A: keep the quiet fallback to default-mode escaping when the handle is gone, since no SQL can run on that session.",
+      "time" : 1796085591
+   },
+   "sentence" : "MySQL quote_literal uses the handle only while it is Active, otherwise the default-mode backslash escaping.",
+   "time" : 1796083175
+}

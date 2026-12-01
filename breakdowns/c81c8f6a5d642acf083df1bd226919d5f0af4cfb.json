@@ -1,0 +1,142 @@
+[
+   {
+      "first_line" : "sub label { my $self = shift; $self->table . ' ' . $self->field('id') }",
+      "lines" : [
+         [
+            36,
+            36
+         ]
+      ],
+      "name" : "My::ORM::Row->label"
+   },
+   {
+      "first_line" : "sub display_name { $_[0]->field('name') }",
+      "lines" : [
+         [
+            54,
+            54
+         ]
+      ],
+      "name" : "My::ORM::Users->display_name"
+   },
+   {
+      "first_line" : "sub name { $_[0]->field('title') }    # a row method named like the keyword",
+      "lines" : [
+         [
+            72,
+            72
+         ]
+      ],
+      "name" : "My::ORM::Posts->name"
+   },
+   {
+      "first_line" : "sub matches             { my ($class, $name, $field, $dialect) = @_; $name eq 'email' || $name eq 'created' }    # created too: DateTime still wins it",
+      "lines" : [
+         [
+            200,
+            200
+         ]
+      ],
+      "name" : "My::Type::Email->matches"
+   },
+   {
+      "first_line" : "sub inflate             { my ($class, $raw,   $field, $conn) = @_; $raw }",
+      "lines" : [
+         [
+            201,
+            201
+         ]
+      ],
+      "name" : "My::Type::Email->inflate"
+   },
+   {
+      "first_line" : "sub deflate             { my ($class, $value, $field, $conn) = @_; lc $value }",
+      "lines" : [
+         [
+            202,
+            202
+         ]
+      ],
+      "name" : "My::Type::Email->deflate"
+   },
+   {
+      "first_line" : "sub canonical_key_value { my ($class, $value, $field, $conn) = @_; lc $value }",
+      "lines" : [
+         [
+            203,
+            203
+         ]
+      ],
+      "name" : "My::Type::Email->canonical_key_value"
+   },
+   {
+      "first_line" : "sub is_inflated                     { 1 }",
+      "lines" : [
+         [
+            204,
+            204
+         ]
+      ],
+      "name" : "My::Type::Email->is_inflated"
+   },
+   {
+      "first_line" : "sub inflated_is_immutable_for_cache { 1 }",
+      "lines" : [
+         [
+            205,
+            205
+         ]
+      ],
+      "name" : "My::Type::Email->inflated_is_immutable_for_cache"
+   },
+   {
+      "first_line" : "sub audited { 1 }",
+      "lines" : [
+         [
+            210,
+            210
+         ]
+      ],
+      "name" : "My::Role::Audit->audited"
+   },
+   {
+      "first_line" : "sub field { my $self = shift; $self->raw_field(@_) }",
+      "lines" : [
+         [
+            361,
+            361
+         ]
+      ],
+      "name" : "My::RawRow->field"
+   },
+   {
+      "first_line" : "subtest schema_sql => sub {",
+      "lines" : [
+         [
+            533,
+            649
+         ]
+      ],
+      "name" : "schema_sql"
+   },
+   {
+      "first_line" : "subtest postgresql => sub {",
+      "lines" : [
+         [
+            653,
+            892
+         ]
+      ],
+      "name" : "postgresql"
+   },
+   {
+      "first_line" : "sub ranked {",
+      "lines" : [
+         [
+            908,
+            911
+         ]
+      ],
+      "name" : "My::App::Reports->ranked"
+   }
+]

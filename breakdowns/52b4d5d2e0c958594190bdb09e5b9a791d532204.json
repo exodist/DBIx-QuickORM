@@ -1,0 +1,151 @@
+[
+   {
+      "doc_lines" : [
+         [
+            15,
+            22
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            23,
+            37
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            38,
+            51
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            52,
+            64
+         ],
+         [
+            84,
+            85
+         ],
+         [
+            92,
+            93
+         ],
+         [
+            120,
+            129
+         ]
+      ],
+      "name" : "EXPORTS"
+   },
+   {
+      "first_line" : "sub do_for_all_dbs(&) {",
+      "lines" : [
+         [
+            66,
+            82
+         ]
+      ],
+      "name" : "do_for_all_dbs"
+   },
+   {
+      "doc_lines" : [
+         [
+            86,
+            91
+         ]
+      ],
+      "first_line" : "sub db_sets {",
+      "lines" : [
+         [
+            106,
+            118
+         ]
+      ],
+      "name" : "db_sets"
+   },
+   {
+      "first_line" : "sub on_execute(&) {",
+      "lines" : [
+         [
+            131,
+            142
+         ]
+      ],
+      "name" : "on_execute"
+   },
+   {
+      "first_line" : "sub _reap {",
+      "lines" : [
+         [
+            144,
+            159
+         ]
+      ],
+      "name" : "_reap"
+   },
+   {
+      "first_line" : "sub _run_set {",
+      "lines" : [
+         [
+            161,
+            186
+         ]
+      ],
+      "name" : "_run_set"
+   },
+   {
+      "doc_lines" : [
+         [
+            192,
+            206
+         ]
+      ],
+      "name" : "ENVIRONMENT"
+   },
+   {
+      "doc_lines" : [
+         [
+            207,
+            211
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            212,
+            219
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            220,
+            227
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            228,
+            237
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

@@ -1,0 +1,6 @@
+{
+   "detail" : "LookupTable.pm was skipped on purpose: the unmerged lookup_role branch rewrites it, and AI_DOCS/2026-11-30-lookup-doc-examples.md in that worktree (uncommitted) tells its agent to do the same work there. Internal plumbing (Connection::Offline, Process::BuildSchema, Map, Role::Source, Source::Table/Query/Join) has no examples by ruling. The complexity auditor was not run: docs plus small fixes.",
+   "kind" : "other",
+   "sentence" : "Every module group was written by Opus agents and reviewed by Haiku (clarity), Gemini, and Codex, each round fixed and re-tested.",
+   "time" : 1796083181
+}

@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "3e3d85602fb0c101330437da5ee0a3b2a2f29228",
+         "lines" : [
+            [
+               602,
+               620
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Manual/Dialects.pm"
+      }
+   ],
+   "detail" : "Verified live: a pg_temp enum type works, and a temp table can use a permanent enum. The ORM uses text plus CHECK because a type made for the table would outlive it, and a named enum type may not exist in the database. The manual states that reason.",
+   "kind" : "note",
+   "sentence" : "Enums in PostgreSQL temporary tables are emulated with a CHECK, but PostgreSQL does not forbid a real enum there.",
+   "time" : 1796083176
+}

@@ -1,0 +1,12 @@
+{
+   "anchors" : [
+      {
+         "blob" : "cd77f1dc0b736e8e44295275f2dc3a5207437cf4",
+         "path" : "t/acceptance/examples/Dialect.t"
+      }
+   ],
+   "detail" : "A cancel reaching PostgreSQL before the query starts is lost, so under -j16 the 10 second sleep sometimes ran out (seen on PostgreSQL 9.5 and 14). The example still checks the handle works after a cancel.",
+   "kind" : "other",
+   "sentence" : "The async cancel example lost its timing check, which raced on a loaded machine.",
+   "time" : 1796083176
+}
