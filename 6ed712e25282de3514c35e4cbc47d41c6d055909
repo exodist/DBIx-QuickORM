@@ -1,0 +1,96 @@
+{{$NEXT}}
+    - A handle caches its query's results once sent, until $h->clear; first, last, all, only, ready, next and iter share that one query.
+    - iter returns a new iterator over the handle's cached rows, with its own position; new_iter is gone.
+    - async, aside and forked run one background query per handle; collecting through any of its iterators collects for all.
+    - $h->next and $h->reset work again, on the handle's own iterator.
+    - fields() takes \"SQL" as shorthand for sql("SQL") in a computed column.
+    - Manual: pages link to the pages covering what they mention; the Quickstart shows loading row classes from a namespace.
+    - insert_many returns an arrayref of rows outside void context; the returning option is removed.
+    - insert_many takes count => 1 to return how many rows went in, on every database.
+    - row_namespace warns and skips a table whose derived class name part is not valid.
+    - New row_class_name constructor option names row_namespace classes; undef keeps the default row class.
+    - Table handles have find_or_insert, using the handle's table and row class.
+    - Lazy DateTime values have only datetime (a copy), datetime_ref (read only), and string (ISO 8601); call DateTime methods through the first two.
+    - Every root transaction states its isolation level: read committed by default; the isolation argument or txn(isolation => ...) changes it; 'server' sends a plain BEGIN.
+    - $h->delete(mark_deleted => 1) marks held rows for the deleted keys as deleted; a rollback undoes it.
+    - A rollback now undoes inserts too, including a row inserted and then updated or refreshed in the rolled-back transaction.
+    - insert_many with no rows sends nothing.
+    - find_or_insert croaks on an unknown field whether or not the row exists.
+    - require_type and load_row_class are public.
+    - Add $orm->vivify and row is_in_db, was_deleted, insert and modify: rows know whether they are stored; writes on a row not in the database croak.
+    - LookupTable: a clear in the root transaction now reaches the outside level on commit.
+    - Add find_or_insert: find a row by its key or given fields, inserting it when missing; recovers from a concurrent insert, except in a REPEATABLE READ or SERIALIZABLE transaction.
+    - Add the row_namespace constructor argument: per-table row classes named from the table under a namespace.
+    - Add the data_only handle modifier, shorthand for row_class(undef).
+    - load_class is now a public class method (was _load_class).
+    - Manual: examples split and spaced; CAS as a retry loop; isolation with retry; join and aggregate row operations; HAVING on PostgreSQL and MySQL; DBIC page links the modules behind each concept.
+    - Savepoints no longer slow down as more rows are held.
+    - Faster row reads and field access.
+    - The ORM keeps one table source per table; field_records is built once per source and shared read-only.
+    - New handle modifier no_cache, undone by cache: reads skip the lookup table; the rows are not current.
+    - The single-row primitives build their SQL once per shape and reuse prepared statements (prepare_cached).
+    - find is a primitive taking a primary key; refresh_row accepts a primary key in any form.
+    - insert_many does its per-column work once per call.
+    - A handle's where is rendered by the first where builder that accepts it, set by the where_builders argument or modifier.
+    - and/or put a side that is wholly literal SQL (a string, sql(), or \[...]) in parentheses, so an OR in it stays grouped.
+    - Rows are built by one builder per result set; DBIx::QuickORM::Row is blessed directly when safe (fast_bless).
+    - New optional type method inflate_is_identity; UUID text fields skip inflation.
+    - A handle's row_class loads the class it names when that class is not loaded yet.
+    - Handles gain can_async, can_aside, and can_forked, and maybe_async, maybe_aside, and maybe_forked, which use the mode where it can run and otherwise run the query normally.
+    - Add manual pages for classes, row classes, custom types, database dialects, and readers coming from DBIx::Class, with tested examples.
+    - Inside a transaction insert_many always takes a savepoint, so a caught failure leaves the transaction usable on PostgreSQL even for a single statement.
+    - txn takes isolation => $level ('read committed', 'repeatable read', 'serializable', or 'read uncommitted') for a root transaction, kept across retries; a level croaks on SQLite and DuckDB.
+    - A computed column's aggregate may take '*' as its field, so [count => '*'] selects COUNT(*) without writing SQL.
+    - Add manual pages for bulk inserts, transactions, caching, keys, values, and errors, with tested examples.
+    - Typed primary key fields an insert leaves out get a value from their type (UUID: version 7); the new generate hint controls when.
+    - The scan marks fields the database fills (db_fills) and those it refuses explicit values for (db_refuses_value).
+    - Parse date and time text the database's own parser cannot read with DateTime::Format::ISO8601, then the new datetime_parsers argument.
+    - Add a format hint for fields, given per field in types or per type with type_options, applied to text values after their type deflates them.
+    - Dates and timestamps without a time zone inflate to floating DateTimes and are written as their own wall clock, never converted.
+    - MySQL and MariaDB TIMESTAMP columns hold an instant: they inflate in the session time zone, and DateTimes are converted to it when written.
+    - A DSL row block's parent may be another DSL row class that is not loaded yet.
+    - Typed primary keys match the row cache in any form (a timestamp with time zone in any offset, a UUID in any case or as bytes); a JSON key must be made plain with types.
+    - Add DBIx::QuickORM::Manual and its Quickstart: short, tested examples of connecting, rows, handles, joins, aggregates, transactions, and background queries.
+    - Dialects are objects holding the server version, server_version, read once at connect (undef when the version string cannot be read), and give their short name with name.
+    - Add cas_update to rows: an update that writes only while the database still holds the row's values for the changed fields, even for a row that is not current.
+    - Add $orm->find($table, $pk), a shortcut for finding one row by primary key through the table's handle.
+    - Primary-key arguments to find and clear_cache take a hashref of the key fields, a row object, an arrayref of values in key order, or a single value, deflated like any value.
+    - The JSON type's is_inflated is true for a reference and undef for a plain value, which it cannot tell apart from JSON text.
+    - Handle modifiers such as where() croak in void context, since they return a new handle and leave the original unchanged.
+    - insert takes as_given => 1 to return a copy of the fields as sent plus the new primary key, never held as current, instead of reading the row back.
+    - update_row and refresh_row return the row object they were given, and the row primitives take data => 1 to return the row data instead of a row.
+    - Computed rows are DBIx::QuickORM::AggregateRow objects that inflate and follow foreign keys per column, unless the resolved row class is undef.
+    - Computed fields take [func, field] and hash specs whose type and foreign keys come from a field (like), with like_aggregates extending the min and max set.
+    - Import the DSL by tag (:orm, :table, :row) through Importer, which can rename a keyword such as type => {-as => 'col_type'}.
+    - Connect to PostgreSQL, MySQL, MariaDB, SQLite, or DuckDB from a handle, a connect sub, or credentials, with UTF-8 and time zone session setup.
+    - Accept tz as an alias for the time_zone argument.
+    - Scan the database into a map of tables, fields, and keys, adjusted by the autotype, types, fks, omit, default_fields, and row_classes arguments.
+    - Add the JSON and UUID types, chosen for fields by declared type or by name such as owner_uuid or extra_json.
+    - Track the current row data for each primary key, with is_canon, clear_cache, and the retain_cache and enforce_canon arguments.
+    - Throw database errors as DBIx::QuickORM::Exception::DB objects, classified by kind such as unique_violation or deadlock, with a retriable flag.
+    - Add the insert, update_row, delete_row, and refresh_row primitives, taking the table and row data positionally and options by name.
+    - Add insert_many, inserting rows in batched multi-row statements as one atomic operation, and returning them with returning => 1.
+    - Insert in void context sends no RETURNING and builds no row; in other contexts, inserting into a table without a primary key croaks when the database cannot return the row.
+    - Add DBIx::QuickORM::Row, the default row class: inflated, cached field reads that fetch fields not yet fetched, and update, delete, refresh, and is_canon.
+    - Add the DateTime type, chosen for date and timestamp fields, which inflates to a DateTime built on first use.
+    - Add transactions with savepoints, as an object or around a block, rolling back with a warning any left unfinished.
+    - Add retry => N to transaction blocks, rerunning an outermost block after a deadlock, serialization failure, or lock timeout.
+    - Stop holding rows from inside a transaction as current when its outcome is unknown, so they are refreshed before their next write.
+    - Keep rows held before a transaction current after it ends unless it changed them, and reuse them when read unchanged inside it.
+    - Add the sql_builder argument and DBIx::QuickORM::SQLBuilder::SQLAbstract, the default SQL builder, using SQL::Abstract syntax for where and order.
+    - Add handles over tables and SQL queries: where, order_by, limit, offset, fields, and row_class modifiers, iterators, count, bulk update and delete, and table primitives.
+    - Add and and or to handles, combining a condition with the handle's where; where replaces it.
+    - Add DBIx::QuickORM::Value with the raw, inflated, binary, and sql value markers, honored in primitive values and handle where clauses.
+    - Add follow_fk on the ORM and on rows, returning a handle on the rows a foreign key links to, in either direction.
+    - Add DBIx::QuickORM::DSL with table and row blocks for adjusting a table and setting up a row class in a package, removing their keywords once they run.
+    - Add the orm block and DBIx::QuickORM::ORM, its base class, which builds an ORM from its orm block and the table classes found under its namespace.
+    - Add group_by, having, and computed fields({name => expr}) to handles, returning hashref rows of aggregates.
+    - Add join, inner_join, and left_join to handles, returning DBIx::QuickORM::JoinRow rows that give each joined table's row.
+    - Croak in a forked child instead of reconnecting to an in-memory SQLite database (which would be a new, empty one) or to DuckDB.
+    - Add async to handles: on PostgreSQL, MySQL, and MariaDB the query runs without waiting, behind a pending iterator, and the connection is busy until it is collected.
+    - Add aside to handles: an async query on a second connection, whose rows are held as current only when collected outside a transaction.
+    - Add forked to handles: the query runs in a child process on its own connection and sends its rows back over Atomic::Pipe.
+    - Cancel an async query still pending when a failing block or an object going out of scope rolls its transaction back, so the rollback goes through.
+    - Croak at aside or forked on an ORM given a dbh, and in new for an ORM class without its own orm block.
+    - Add raw_field and raw_fields to rows for values as fetched, and inflated_field and inflated_fields for the inflated form, which field and fields return.
+    - Add inflated_is_immutable_for_cache and clone_inflated to the type role; rows hand out copies of mutable inflated values such as JSON, so changing one leaves the row alone.
