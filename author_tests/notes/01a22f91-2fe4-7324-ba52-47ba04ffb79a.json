@@ -1,0 +1,6 @@
+{
+   "detail" : "Only Manual/Caching.t conflicted: kept the branch trimming plus master new lookup-table example block. The 7 new mirrors (LookupTable, Identity, Scoped, Unchecked, Role/LookupTable, RowState, Debug) gained the author line. Two beyond-example checks were removed, both already covered (t/unit/QuickORM.t lookup, LookupTables.t unchecked). Identity.t keeps a default-ORM replaced check the example comment mentions, also covered by CanonStatus.t. Both suite modes pass: 158 files, 3892 author tests, 1614 installer tests.",
+   "kind" : "other",
+   "sentence" : "Rebased onto master after lookup_role merged; its 7 new example tests got the same treatment.",
+   "time" : 1796094373
+}

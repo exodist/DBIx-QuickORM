@@ -1,0 +1,27 @@
+{
+   "anchors" : [
+      {
+         "blob" : "4e09024eaaf17f5df1b8008b1f11512e08769e8d",
+         "lines" : [
+            [
+               134,
+               140
+            ]
+         ],
+         "path" : "t/acceptance/Manual/Dialects.t"
+      },
+      {
+         "blob" : "b8f39985a5ece50ddc6486692c842b3f9d3ad052",
+         "path" : "t/acceptance/Manual/Dialects.t"
+      }
+   ],
+   "detail" : "They check the manual prose about each database (MySQL temp DDL not rolled back, time zone tables, JSON compared as text, DBD::MariaDB JSON bytes, DuckDB quoted names). The two visible through the ORM (DuckDB offset time_zone, MariaDB JSON scanned as longtext) also got regular tests in Session.t and Types.t, as ruled. Both reviewers noted the rest conflict with \"focus only on the examples\". Confirm keeping them author-only.",
+   "kind" : "deviation",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Owner ruled C: the probes QuickORM relies on moved to regular tests (TempTables.t native_ddl_in_transactions on every database, Rows.t mysql_family_json_cas on MySQL and MariaDB; strict-mode enum already covered by TempTables.t). The pure documentation facts stay author-only in the mirror.",
+      "time" : 1796094373
+   },
+   "sentence" : "Manual/Dialects.t keeps native-database probes beyond its code blocks, now run only for authors.",
+   "time" : 1796093659
+}

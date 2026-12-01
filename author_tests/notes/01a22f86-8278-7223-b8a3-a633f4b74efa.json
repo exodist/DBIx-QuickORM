@@ -1,0 +1,6 @@
+{
+   "detail" : "Measured on Abydos with --no-author. CPAN Testers for 0.000032: median 58.5 s over 108 reports, slowest a Raspberry Pi at 3559 s and lab Cygwin at 915 s, so slow platforms gain the most. Two independent reviews (fresh Claude, Codex) ran and every finding was ruled on and fixed. The complexity auditor ran throughout: two plan flags taken, none on the commits.",
+   "kind" : "other",
+   "sentence" : "Installer runs got much faster: 105 s to 57 s wall on all databases, and 76 s to 46 s with prove -j1 on SQLite, one MariaDB, one PostgreSQL.",
+   "time" : 1796093674
+}

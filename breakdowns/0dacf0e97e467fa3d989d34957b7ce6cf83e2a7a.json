@@ -1,0 +1,12 @@
+[
+   {
+      "first_line" : "sub merge_or_replace {",
+      "lines" : [
+         [
+            18,
+            25
+         ]
+      ],
+      "name" : "My::LookupTable::Trusting->merge_or_replace"
+   }
+]

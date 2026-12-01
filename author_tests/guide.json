@@ -1,0 +1,110 @@
+[
+   {
+      "target": {},
+      "commentary": "This branch splits the tests in two. The tests that copy documentation examples now check only the examples, and run only for the author. Everything else they used to check moved into the regular tests, which installers and CPAN testers still run."
+   },
+   {
+      "target": {
+         "path": "t/acceptance/Examples.t",
+         "mode": "asis"
+      },
+      "commentary": "Every author test starts with this one line. It skips the whole file at compile time unless author testing is on, so setup in BEGIN blocks never runs for an installer.",
+      "highlight": [
+         [
+            2,
+            2
+         ]
+      ]
+   },
+   {
+      "target": {
+         "path": "t/acceptance/Manual/Dialects.t",
+         "mode": "asis"
+      },
+      "commentary": "The biggest mirror shrank the most. Its examples stay, and so do a few labeled probes of documentation facts. The probes QuickORM relies on moved to regular tests, as the owner ruled.",
+      "highlight": [
+         [
+            195,
+            200
+         ]
+      ]
+   },
+   {
+      "target": {
+         "path": "t/acceptance/TempTables.t",
+         "mode": "asis"
+      },
+      "commentary": "Here is where moved coverage lands. Temporary tables got the named enum, the transaction safety of temp DDL, and the exact timing of drops per database. Notice the enum helper follows the MySQL strict mode setting.",
+      "highlight": [
+         [
+            88,
+            100
+         ]
+      ]
+   },
+   {
+      "target": {
+         "path": "t/acceptance/Rows.t",
+         "mode": "asis"
+      },
+      "commentary": "This one forces a competing write in the middle of a compare and swap, then checks the retry lands on the recomputed value. It runs on every database, which the owner confirmed.",
+      "highlight": [
+         [
+            219,
+            224
+         ]
+      ]
+   },
+   {
+      "target": {
+         "path": "t/acceptance/Transactions.t",
+         "mode": "asis"
+      },
+      "commentary": "Some restored checks test the database itself. This one shows a plain read and write at the default isolation level silently overwriting another session's commit. The owner wanted these to catch a database changing its contract.",
+      "highlight": [
+         [
+            552,
+            560
+         ]
+      ]
+   },
+   {
+      "target": {
+         "path": "t/acceptance/Connections.t",
+         "mode": "asis"
+      },
+      "commentary": "Releasing an inherited handle is now tested on a live PostgreSQL connection. The child reports its state over a pipe, and the parent checks its own session still works.",
+      "highlight": [
+         [
+            150,
+            155
+         ]
+      ]
+   },
+   {
+      "target": {
+         "path": "lib/DBIx/QuickORM/Manual/Transactions.pm",
+         "mode": "asis"
+      },
+      "commentary": "Restoring a test turned up a documentation gap. After a rolled back savepoint update, the row keeps the written values only where updates return rows. On MySQL and MariaDB it holds just its key, and the manual now says so.",
+      "highlight": [
+         [
+            299,
+            303
+         ]
+      ]
+   },
+   {
+      "target": {
+         "path": "t/lib/DBIx/QuickORM/Test.pm",
+         "mode": "asis"
+      },
+      "commentary": "One small fix from the CPAN Testers reports. Smokers without a home directory got a warning in every run, so the versioned database sets are skipped when it is unset.",
+      "highlight": [
+         [
+            109,
+            109
+         ]
+      ]
+   }
+]

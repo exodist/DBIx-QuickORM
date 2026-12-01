@@ -1,0 +1,132 @@
+[
+   {
+      "first_line" : "subtest for_name => sub {",
+      "lines" : [
+         [
+            9,
+            23
+         ]
+      ],
+      "name" : "for_name"
+   },
+   {
+      "first_line" : "subtest quote_literal => sub {",
+      "lines" : [
+         [
+            25,
+            31
+         ]
+      ],
+      "name" : "quote_literal"
+   },
+   {
+      "first_line" : "subtest dialect_values => sub {",
+      "lines" : [
+         [
+            33,
+            61
+         ]
+      ],
+      "name" : "dialect_values"
+   },
+   {
+      "first_line" : "subtest create_table => sub {",
+      "lines" : [
+         [
+            63,
+            89
+         ]
+      ],
+      "name" : "create_table"
+   },
+   {
+      "first_line" : "subtest duckdb => sub {",
+      "lines" : [
+         [
+            91,
+            99
+         ]
+      ],
+      "name" : "duckdb"
+   },
+   {
+      "first_line" : "subtest pretty => sub {",
+      "lines" : [
+         [
+            101,
+            108
+         ]
+      ],
+      "name" : "pretty"
+   },
+   {
+      "first_line" : "subtest pretty_layout => sub {",
+      "lines" : [
+         [
+            110,
+            147
+         ]
+      ],
+      "name" : "pretty_layout"
+   },
+   {
+      "first_line" : "subtest indexes => sub {",
+      "lines" : [
+         [
+            149,
+            185
+         ]
+      ],
+      "name" : "indexes"
+   },
+   {
+      "first_line" : "subtest add_foreign_key => sub {",
+      "lines" : [
+         [
+            187,
+            192
+         ]
+      ],
+      "name" : "add_foreign_key"
+   },
+   {
+      "first_line" : "subtest views => sub {",
+      "lines" : [
+         [
+            194,
+            197
+         ]
+      ],
+      "name" : "views"
+   },
+   {
+      "first_line" : "subtest orm_level => sub {",
+      "lines" : [
+         [
+            199,
+            220
+         ]
+      ],
+      "name" : "orm_level"
+   },
+   {
+      "first_line" : "subtest column_type => sub {",
+      "lines" : [
+         [
+            222,
+            225
+         ]
+      ],
+      "name" : "column_type"
+   },
+   {
+      "first_line" : "subtest rowid_alias => sub {",
+      "lines" : [
+         [
+            227,
+            233
+         ]
+      ],
+      "name" : "rowid_alias"
+   }
+]

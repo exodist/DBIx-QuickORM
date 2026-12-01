@@ -1,0 +1,28 @@
+{
+   "anchors" : [
+      {
+         "blob" : "dd224fd3f41cfe569a3ac14e2aad461f153fdc1b",
+         "lines" : [
+            [
+               2,
+               2
+            ]
+         ],
+         "path" : "t/acceptance/Examples.t"
+      },
+      {
+         "blob" : "da3a225201836e96ec879ecb5971b7128ce67984",
+         "lines" : [
+            [
+               2,
+               2
+            ]
+         ],
+         "path" : "t/acceptance/Examples.t"
+      }
+   ],
+   "detail" : "Verified with strace and an @INC hook that no mkdir or module load happens in any of the 58 author tests without AUTHOR_TESTING. Recorded in RULINGS.md and AGENTS.md.",
+   "kind" : "note",
+   "sentence" : "Author tests skip through Test2::Require::AuthorTesting at compile time, so BEGIN-time fixtures never run for an installer.",
+   "time" : 1796093660
+}

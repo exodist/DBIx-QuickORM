@@ -1,0 +1,27 @@
+{
+   "anchors" : [
+      {
+         "blob" : "cf4aee0ff4456489c7fda636727a3a5e26f170d5",
+         "lines" : [
+            [
+               88,
+               100
+            ]
+         ],
+         "path" : "t/acceptance/TempTables.t"
+      },
+      {
+         "blob" : "3ba808df378e23297e88b618ce60fcafeb1014f1",
+         "lines" : [
+            [
+               88,
+               100
+            ]
+         ],
+         "path" : "t/acceptance/TempTables.t"
+      }
+   ],
+   "kind" : "note",
+   "sentence" : "Enum refusal follows the MySQL session strict mode: a non-strict server stores an empty string instead.",
+   "time" : 1796093659
+}

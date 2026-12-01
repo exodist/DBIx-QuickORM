@@ -1,0 +1,62 @@
+[
+   {
+      "first_line" : "sub datetime_format { ('DateTime::Format::MySQL', 'DateTime::Format::MySQL', {timestamp => 1}) }",
+      "lines" : [
+         [
+            20,
+            20
+         ]
+      ],
+      "name" : "My::Dialect->datetime_format"
+   },
+   {
+      "first_line" : "sub scan_cache_key {",
+      "lines" : [
+         [
+            30,
+            35
+         ]
+      ],
+      "name" : "My::Dialect->scan_cache_key"
+   },
+   {
+      "first_line" : "sub text_from_db { shift; utf8::decode($_) for grep { defined } @_; return }",
+      "lines" : [
+         [
+            43,
+            43
+         ]
+      ],
+      "name" : "My::Dialect->text_from_db"
+   },
+   {
+      "first_line" : "sub text_to_db   { shift; utf8::upgrade($_) for grep { defined } @_; return }",
+      "lines" : [
+         [
+            44,
+            44
+         ]
+      ],
+      "name" : "My::Dialect->text_to_db"
+   },
+   {
+      "first_line" : "sub native_error_kinds { \\%KIND }",
+      "lines" : [
+         [
+            63,
+            63
+         ]
+      ],
+      "name" : "My::Dialect->native_error_kinds"
+   },
+   {
+      "first_line" : "subtest postgresql => sub { do_for_pg {",
+      "lines" : [
+         [
+            157,
+            661
+         ]
+      ],
+      "name" : "postgresql"
+   }
+]

@@ -1,0 +1,12 @@
+{
+   "anchor" : {
+      "note" : "01a22f86-486b-738e-879b-d77e4252bbaf"
+   },
+   "archived" : {
+      "by" : "Claude",
+      "time" : 1796094373
+   },
+   "author" : "Claude",
+   "body" : "Owner ruled C: the probes QuickORM relies on moved to regular tests (TempTables.t native_ddl_in_transactions on every database, Rows.t mysql_family_json_cas on MySQL and MariaDB; strict-mode enum already covered by TempTables.t). The pure documentation facts stay author-only in the mirror.",
+   "time" : 1796094373
+}

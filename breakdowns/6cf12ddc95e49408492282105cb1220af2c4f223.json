@@ -1,0 +1,22 @@
+[
+   {
+      "first_line" : "sub field  { my $self = shift; $self->raw_field(@_) }",
+      "lines" : [
+         [
+            25,
+            25
+         ]
+      ],
+      "name" : "My::Row->field"
+   },
+   {
+      "first_line" : "sub fields { my $self = shift; $self->raw_fields(@_) }",
+      "lines" : [
+         [
+            26,
+            26
+         ]
+      ],
+      "name" : "My::Row->fields"
+   }
+]

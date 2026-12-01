@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "46f0cf087b6b82f9e8ceae1f8cb091888ec9d164",
+         "lines" : [
+            [
+               299,
+               303
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Manual/Transactions.pm"
+      }
+   ],
+   "detail" : "On MySQL and MariaDB there is no UPDATE RETURNING, so the row holds only its key after the update, and a field read fetches the database value. The manual now says so. The savepoint test guards on supports_returning_update.",
+   "kind" : "note",
+   "sentence" : "Found while restoring tests: a rolled-back savepoint update leaves the written values only where UPDATE returns the row.",
+   "time" : 1796093660
+}

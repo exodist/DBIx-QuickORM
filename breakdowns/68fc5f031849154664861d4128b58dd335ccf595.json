@@ -1,0 +1,32 @@
+[
+   {
+      "first_line" : "sub display_name {",
+      "lines" : [
+         [
+            37,
+            40
+         ]
+      ],
+      "name" : "My::Tables::Users->display_name"
+   },
+   {
+      "first_line" : "sub popular {",
+      "lines" : [
+         [
+            221,
+            224
+         ]
+      ],
+      "name" : "My::Tables::Users->popular"
+   },
+   {
+      "first_line" : "sub display_name {",
+      "lines" : [
+         [
+            411,
+            414
+         ]
+      ],
+      "name" : "My::User->display_name"
+   }
+]

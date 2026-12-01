@@ -1,0 +1,42 @@
+[
+   {
+      "first_line" : "sub traced {",
+      "lines" : [
+         [
+            19,
+            25
+         ]
+      ],
+      "name" : "traced"
+   },
+   {
+      "first_line" : "subtest lookup => sub {",
+      "lines" : [
+         [
+            27,
+            40
+         ]
+      ],
+      "name" : "lookup"
+   },
+   {
+      "first_line" : "subtest deflation => sub {",
+      "lines" : [
+         [
+            42,
+            53
+         ]
+      ],
+      "name" : "deflation"
+   },
+   {
+      "first_line" : "subtest raw => sub {",
+      "lines" : [
+         [
+            55,
+            91
+         ]
+      ],
+      "name" : "raw"
+   }
+]

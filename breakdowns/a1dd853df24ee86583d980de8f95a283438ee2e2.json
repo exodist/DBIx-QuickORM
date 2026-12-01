@@ -1,0 +1,112 @@
+[
+   {
+      "first_line" : "sub fake_dbh {",
+      "lines" : [
+         [
+            9,
+            20
+         ]
+      ],
+      "name" : "fake_dbh"
+   },
+   {
+      "first_line" : "subtest facts => sub {",
+      "lines" : [
+         [
+            22,
+            29
+         ]
+      ],
+      "name" : "facts"
+   },
+   {
+      "first_line" : "subtest begin_sql => sub {",
+      "lines" : [
+         [
+            31,
+            35
+         ]
+      ],
+      "name" : "begin_sql"
+   },
+   {
+      "first_line" : "subtest dialect_choice => sub {",
+      "lines" : [
+         [
+            37,
+            47
+         ]
+      ],
+      "name" : "dialect_choice"
+   },
+   {
+      "first_line" : "subtest namespace => sub {",
+      "lines" : [
+         [
+            49,
+            54
+         ]
+      ],
+      "name" : "namespace"
+   },
+   {
+      "first_line" : "subtest init_session => sub {",
+      "lines" : [
+         [
+            56,
+            65
+         ]
+      ],
+      "name" : "init_session"
+   },
+   {
+      "first_line" : "subtest error_kind => sub {",
+      "lines" : [
+         [
+            67,
+            82
+         ]
+      ],
+      "name" : "error_kind"
+   },
+   {
+      "first_line" : "subtest release_inherited => sub {",
+      "lines" : [
+         [
+            84,
+            94
+         ]
+      ],
+      "name" : "release_inherited"
+   },
+   {
+      "first_line" : "subtest index_using_sql => sub {",
+      "lines" : [
+         [
+            96,
+            99
+         ]
+      ],
+      "name" : "index_using_sql"
+   },
+   {
+      "first_line" : "subtest quote_literal => sub {",
+      "lines" : [
+         [
+            101,
+            113
+         ]
+      ],
+      "name" : "quote_literal"
+   },
+   {
+      "first_line" : "subtest field_facts => sub {",
+      "lines" : [
+         [
+            115,
+            119
+         ]
+      ],
+      "name" : "field_facts"
+   }
+]

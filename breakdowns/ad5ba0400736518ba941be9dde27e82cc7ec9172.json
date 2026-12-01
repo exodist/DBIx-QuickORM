@@ -1,0 +1,52 @@
+[
+   {
+      "first_line" : "sub inflate { \"in:$_[1]\" }",
+      "lines" : [
+         [
+            9,
+            9
+         ]
+      ],
+      "name" : "My::Type->inflate"
+   },
+   {
+      "first_line" : "sub deflate { \"out:$_[1]\" }",
+      "lines" : [
+         [
+            10,
+            10
+         ]
+      ],
+      "name" : "My::Type->deflate"
+   },
+   {
+      "first_line" : "subtest cache_facts => sub {",
+      "lines" : [
+         [
+            18,
+            35
+         ]
+      ],
+      "name" : "cache_facts"
+   },
+   {
+      "first_line" : "subtest _for_field => sub {",
+      "lines" : [
+         [
+            37,
+            42
+         ]
+      ],
+      "name" : "_for_field"
+   },
+   {
+      "first_line" : "subtest db_type_for => sub {",
+      "lines" : [
+         [
+            52,
+            72
+         ]
+      ],
+      "name" : "db_type_for"
+   }
+]

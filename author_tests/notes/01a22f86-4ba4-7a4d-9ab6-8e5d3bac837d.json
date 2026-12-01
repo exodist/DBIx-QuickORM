@@ -1,0 +1,17 @@
+{
+   "anchors" : [
+      {
+         "blob" : "2d6a34b824b6af6f2aea340422eedad4ba132572",
+         "lines" : [
+            [
+               150,
+               155
+            ]
+         ],
+         "path" : "t/acceptance/Connections.t"
+      }
+   ],
+   "kind" : "note",
+   "sentence" : "release_inherited is tested on a live inherited PostgreSQL handle, reporting InactiveDestroy from the child over a pipe.",
+   "time" : 1796093660
+}

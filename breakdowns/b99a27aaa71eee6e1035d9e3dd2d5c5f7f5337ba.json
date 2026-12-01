@@ -1,0 +1,22 @@
+[
+   {
+      "first_line" : "sub do_something_else { $polls++ }",
+      "lines" : [
+         [
+            14,
+            14
+         ]
+      ],
+      "name" : "main->do_something_else"
+   },
+   {
+      "first_line" : "sub greeting { 'Hello, ' . $_[0]->field('name') }",
+      "lines" : [
+         [
+            415,
+            415
+         ]
+      ],
+      "name" : "My::User->greeting"
+   }
+]

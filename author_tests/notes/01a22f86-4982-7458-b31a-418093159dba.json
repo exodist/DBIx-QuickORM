@@ -1,0 +1,33 @@
+{
+   "anchors" : [
+      {
+         "blob" : "f2511832e086d20ddca5ae0fd87ef028ae310bb9",
+         "lines" : [
+            [
+               200,
+               205
+            ]
+         ],
+         "path" : "t/acceptance/Rows.t"
+      },
+      {
+         "blob" : "a35a509b5609ac311c203d9d76ecbc07499991af",
+         "lines" : [
+            [
+               219,
+               224
+            ]
+         ],
+         "path" : "t/acceptance/Rows.t"
+      }
+   ],
+   "detail" : "The CAS retry under a competing write, the root-rollback row state, omitted-field query counts, and the declared view key run on all databases. The plan said move at current scope, but the owner later asked for database-contract tests to catch version breakage, and these pass everywhere. The plain overwrite test skips SQLite (file lock) and DuckDB (no second connection).",
+   "kind" : "deviation",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Owner ruled A: keep them on every database. They are ORM contracts that should hold everywhere, and they pass on all 31 sets.",
+      "time" : 1796093859
+   },
+   "sentence" : "Some moved checks that were PostgreSQL-only now run on every database where they pass.",
+   "time" : 1796093659
+}

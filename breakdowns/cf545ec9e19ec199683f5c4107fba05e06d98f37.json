@@ -1,0 +1,52 @@
+[
+   {
+      "first_line" : "subtest table => sub {",
+      "lines" : [
+         [
+            34,
+            56
+         ]
+      ],
+      "name" : "table"
+   },
+   {
+      "first_line" : "subtest join => sub {",
+      "lines" : [
+         [
+            58,
+            68
+         ]
+      ],
+      "name" : "join"
+   },
+   {
+      "first_line" : "subtest columns => sub {",
+      "lines" : [
+         [
+            70,
+            96
+         ]
+      ],
+      "name" : "columns"
+   },
+   {
+      "first_line" : "subtest aggregate_rows => sub {",
+      "lines" : [
+         [
+            98,
+            158
+         ]
+      ],
+      "name" : "aggregate_rows"
+   },
+   {
+      "first_line" : "subtest sqlite_having_binds => sub {",
+      "lines" : [
+         [
+            160,
+            166
+         ]
+      ],
+      "name" : "sqlite_having_binds"
+   }
+]

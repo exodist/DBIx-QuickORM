@@ -1,0 +1,22 @@
+[
+   {
+      "first_line" : "sub already_registered { push @REGISTERED => $_[0]; return 'taken' }",
+      "lines" : [
+         [
+            15,
+            15
+         ]
+      ],
+      "name" : "already_registered"
+   },
+   {
+      "first_line" : "sub worth_retrying {",
+      "lines" : [
+         [
+            58,
+            62
+         ]
+      ],
+      "name" : "worth_retrying"
+   }
+]

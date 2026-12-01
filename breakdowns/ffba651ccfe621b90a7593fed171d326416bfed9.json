@@ -1,0 +1,12 @@
+[
+   {
+      "first_line" : "sub display_name {",
+      "lines" : [
+         [
+            120,
+            124
+         ]
+      ],
+      "name" : "My::User->display_name"
+   }
+]
