@@ -49,6 +49,13 @@ my @COVERED = qw{
     DBIx::QuickORM::Role::Row
     DBIx::QuickORM::Role::Type
     DBIx::QuickORM::Connection
+    DBIx::QuickORM::LookupTable
+    DBIx::QuickORM::LookupTable::Identity
+    DBIx::QuickORM::LookupTable::Scoped
+    DBIx::QuickORM::LookupTable::Unchecked
+    DBIx::QuickORM::Role::LookupTable
+    DBIx::QuickORM::RowState
+    DBIx::QuickORM::Debug
     DBIx::QuickORM::Exception::DB
     DBIx::QuickORM::Dialect
     DBIx::QuickORM::Dialect::PostgreSQL

@@ -87,6 +87,12 @@ always miss.
 
     my $orm = DBIx::QuickORM->new(credentials => \%credentials, lookup => 'Scoped');
 
+    my $ann = $orm->insert(users => {name => 'Ann'});
+    my $id  = $ann->field('id');
+
+    my $one = $orm->find(users => $id);
+    my $two = $orm->find(users => $id);    # new row data: both are canonical
+
 =cut
 
 sub init {
@@ -101,7 +107,7 @@ sub init {
 
 The role's, as described in L<DBIx::QuickORM::Role::LookupTable>. Those that
 drop rows (C<gone>, C<forget>, C<clear>, C<remove_table>) do nothing, since
-nothing is held.
+nothing is held. The examples continue the SYNOPSIS.
 
 =cut
 
@@ -131,10 +137,23 @@ sub ingest_many {
 
 =item $status = $lookup->canon_status($table, \%row_data)
 
-Undef while canonical. Otherwise C<deleted> or C<not_in_db> (from the row's
+Undef while canonical, otherwise a hashref with its C<cause>. The ORM's
+C<canon_status> calls it with a row's row data:
+
+    my $txn    = $orm->txn;
+    my $before = $orm->canon_status(users => $ann);    # {cause => 'txn'}
+
+    my $read = $orm->find(users => $id);
+    my $in   = $orm->canon_status(users => $read);     # undef
+    $txn->rollback;
+
+    my $after = $orm->canon_status(users => $ann);     # undef: outside again
+    my $dead  = $orm->canon_status(users => $read);    # {cause => 'rolled_back'}
+
+The causes: C<deleted> or C<not_in_db> (from the row's
 L<DBIx::QuickORM::RowState>), C<txn> for row data from outside the open
 transaction, or C<rolled_back> for row data from a transaction or savepoint
-that rolled back.
+that rolled back, or whose outcome is unknown (C<clear_txn_levels>).
 
 =back
 
@@ -161,6 +180,9 @@ sub canon_status {
 =item $text = $lookup->canon_reason(\%status)
 
 Adds C<rolled_back> to the role's.
+
+    my $text = $orm->connection->lookup->canon_reason({cause => 'rolled_back'});
+    # 'it was read or written in a transaction that rolled back.'
 
 =back
 

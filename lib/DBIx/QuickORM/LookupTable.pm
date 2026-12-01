@@ -59,9 +59,14 @@ itself.
 
 =head1 SYNOPSIS
 
-    my $orm = DBIx::QuickORM->new(credentials => \%credentials, lookup => 'Identity');
+    # one that ships, by its short name
+    my $orm    = DBIx::QuickORM->new(credentials => \%credentials, lookup => 'Scoped');
+    my $lookup = $orm->connection->lookup;    # a DBIx::QuickORM::LookupTable::Scoped
 
-    my $lookup = $orm->connection->lookup;
+    # one of your own, by its full name
+    my $mine = DBIx::QuickORM->new(credentials => \%credentials, lookup => '+My::LookupTable');
+
+L<DBIx::QuickORM::Role::LookupTable> shows how to write one.
 
 =head1 ATTRIBUTES
 

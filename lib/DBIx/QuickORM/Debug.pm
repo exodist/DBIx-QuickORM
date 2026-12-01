@@ -104,6 +104,19 @@ C<cache_cleared>), with the C<caller> slot's frame. Does nothing for undef.
 
 The note: C<[$cause, $frame_or_undef]>, or undef.
 
+    my $debug = DBIx::QuickORM::Debug->new;
+    my $data  = {
+        id   => 1,
+        name => 'Ann',
+    };
+    {
+        local $debug->{caller} = ['My::App', 'lib/My/App.pm', 12, 'DBIx::QuickORM::find'];
+        $debug->note_decanon(replaced => $data);
+    }
+
+    my $note = $debug->decanon($data);
+    # ['replaced', ['My::App', 'lib/My/App.pm', 12, 'DBIx::QuickORM::find']]
+
 =back
 
 =cut
@@ -127,6 +140,20 @@ replacing any older note (undef when the slot is empty).
 =item $frame = $debug->deleted_by(\%row_data)
 
 That frame, or undef.
+
+    my $debug = DBIx::QuickORM::Debug->new;
+    my $data  = {
+        id   => 1,
+        name => 'Ann',
+    };
+    {
+        local $debug->{caller} = ['main', 'app.pl', 7, 'DBIx::QuickORM::Row::delete'];
+        $debug->note_deleted($data);
+    }
+    my $by = $debug->deleted_by($data);    # ['main', 'app.pl', 7, 'DBIx::QuickORM::Row::delete']
+
+    $debug->note_deleted($data);            # again, with no call in progress
+    my $now = $debug->deleted_by($data);    # undef: the older frame is gone
 
 =back
 
@@ -152,8 +179,17 @@ every table's record) or the table, even when the slot is empty.
 
 =item $frame = $debug->last_clear($table)
 
-The call that last cleared the table or everything, or undef. A table record
-with no known caller still wins over an older clear of everything.
+The call that last cleared the table or everything, or undef.
+
+    my $debug = DBIx::QuickORM::Debug->new;
+    {
+        local $debug->{caller} = ['main', 'app.pl', 3, 'DBIx::QuickORM::clear_cache'];
+        $debug->note_clear;    # everything
+    }
+    $debug->note_clear('posts');    # one table, with no call in progress
+
+    my $users = $debug->last_clear('users');    # ['main', 'app.pl', 3, 'DBIx::QuickORM::clear_cache']
+    my $posts = $debug->last_clear('posts');    # undef: a table's own record wins over an older clear of everything
 
 =back
 

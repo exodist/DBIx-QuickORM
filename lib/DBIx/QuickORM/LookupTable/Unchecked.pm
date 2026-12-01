@@ -41,6 +41,12 @@ miss.
 
     my $orm = DBIx::QuickORM->new(credentials => \%credentials, lookup => 'Unchecked');
 
+    my $ann = $orm->insert(users => {name => 'Ann'});
+    $ann->delete;
+
+    my $status = $orm->canon_status(users => $ann);    # undef: all row data is canonical
+    my $stored = $ann->is_in_db;                       # 0: this is what tells
+
 =cut
 
 sub caches { 0 }

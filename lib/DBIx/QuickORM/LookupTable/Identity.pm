@@ -149,21 +149,35 @@ so a note can be older than a later clear of the whole table.
 
 =head1 SYNOPSIS
 
-    my $lookup = $conn->lookup;    # with the default lookup => 'Identity'
+    # one of its own, with its own row state, apart from the ORM's
+    my $lookup = DBIx::QuickORM::LookupTable::Identity->new(
+        connection => $orm->connection,
+        row_states => DBIx::QuickORM::RowState->new,
+    );
 
-    my $canon = $lookup->ingest(
+    my $bob = $lookup->ingest(
         users => {
             id   => 1,
-            name => 'bob',
+            name => 'Bob',
         },
     );
-    $lookup->is_canon(users => $canon);    # true
+    my $canon = $lookup->is_canon(users => $bob);    # 1
 
-    $lookup->begin_root;
-    $lookup->push_level;
-    $lookup->store(users => $new_data);
-    $lookup->rollback_level;               # savepoint rollback
-    $lookup->commit_level;                 # root commit
+    $lookup->begin_root;                               # a transaction
+    my $held = $lookup->lookup(users => {id => 1});    # undef: it never reads the outside level
+
+    $lookup->push_level;                               # a savepoint
+    my $robert = $lookup->store(
+        users => {
+            id   => 1,
+            name => 'Robert',
+        },
+    );
+    $lookup->commit_level;                             # savepoint commit
+    $lookup->commit_level;                             # root commit
+
+    my $now = $lookup->lookup(users => {id => 1});     # $robert
+    my $old = $lookup->is_canon(users => $bob);        # 0
 
 =head1 ATTRIBUTES
 
@@ -192,6 +206,10 @@ sub init {
 }
 
 =head1 PUBLIC METHODS
+
+The examples use a lookup table of their own, built as the SYNOPSIS shows,
+and drive its levels by hand. The ORM's lookup table follows its
+Connection's transactions instead.
 
 =over 4
 
@@ -334,8 +352,32 @@ sub is_canon {
 
 =item $status = $lookup->canon_status($table, \%row_data)
 
-Undef while the hash is canon. Otherwise a hashref saying why not, with
-C<cause> one of:
+Undef while the hash is canon. Otherwise a hashref saying why not.
+
+    my $one = $lookup->ingest(
+        users => {
+            id   => 1,
+            name => 'Ann',
+        },
+    );
+    my $two = $lookup->ingest(
+        users => {
+            id   => 1,
+            name => 'Annie',
+        },
+    );
+
+    my $canon = $lookup->canon_status(users => $two);    # undef
+    my $stale = $lookup->canon_status(users => $one);    # {cause => 'replaced'}
+
+    $lookup->begin_root;
+    my $before = $lookup->canon_status(users => $two);    # {cause => 'txn'}
+    $lookup->rollback_level;
+
+    $lookup->clear('users');
+    my $cleared = $lookup->canon_status(users => $two);    # {cause => 'not_cached'}
+
+Its C<cause> is one of:
 
 =over 4
 
@@ -418,6 +460,32 @@ sub lookup {
 =item $row_data = $lookup->ingest($table, \%row_data)
 
 Takes in a row read from the database and returns the canon hash.
+
+    my $ann = $lookup->ingest(
+        users => {
+            id   => 1,
+            name => 'Ann',
+        },
+    );
+
+    # it agrees on every field both hold: the read's new field joins the entry
+    my $same = $lookup->ingest(
+        users => {
+            id    => 1,
+            name  => 'Ann',
+            email => 'ann@example.com',
+        },
+    );    # $ann, now with an email
+
+    # a field differs: the read replaces the entry
+    my $new = $lookup->ingest(
+        users => {
+            id    => 1,
+            name  => 'Annie',
+            email => 'ann@example.com',
+        },
+    );
+    my $stale = $lookup->is_canon(users => $ann);    # 0
 
 When an entry exists, holds no field the given hash lacks, and agrees on
 every field both hold (NULL and missing differ), new fields are added to it
@@ -539,6 +607,35 @@ The policy C<ingest> follows for a read of a row the lookup table holds:
 C<'merge'> keeps the held hash, adding the read's new fields to it, and
 C<'replace'> makes the read the entry.
 
+    package My::LookupTable::Trusting;
+    use parent 'DBIx::QuickORM::LookupTable::Identity';
+
+    # a read of fewer fields keeps the held hash, instead of replacing it
+    sub merge_or_replace {
+        my ($self, $table, $canon, $data) = @_;
+        for my $field (keys %$data) {
+            next unless exists $canon->{$field};
+            return 'replace' if $self->differ($canon->{$field}, $data->{$field});
+        }
+        return 'merge';
+    }
+
+Then:
+
+    my $orm = DBIx::QuickORM->new(credentials => \%credentials, lookup => '+My::LookupTable::Trusting');
+
+    my $ann = $orm->insert(
+        users => {
+            name  => 'Ann',
+            email => 'ann@example.com',
+        },
+    );
+    my $short = $orm->handle('users')
+        ->fields(['id', 'name'])
+        ->where({id => $ann->field('id')})
+        ->only;
+    my $kept = $ann->is_canon;    # 1, though the read lacks email (the default would replace it)
+
 It replaces when a field both hold differs (by C<differ>), or when the read
 lacks a field the held hash has, since a read cannot vouch for a field it did
 not fetch. Otherwise it merges.
@@ -591,11 +688,28 @@ sub store {
 
 =item $lookup->clear($table, $pk)
 
-Clears everything, one table, or one row from the top level only. Inside a
-transaction it also marks them as cleared there, so the levels below no longer
-show them. A savepoint rollback brings them back. A root commit clears them
-from the outside level, and a root rollback leaves the outside level as it
-was.
+Clears everything, one table, or one row from the top level only.
+
+    $lookup->begin_root;
+    my $ann = $lookup->store(
+        users => {
+            id   => 1,
+            name => 'Ann',
+        },
+    );
+
+    $lookup->push_level;
+    $lookup->clear('users');                             # hides the rows the levels below hold
+    my $hidden = $lookup->lookup(users => {id => 1});    # undef
+    $lookup->rollback_level;
+
+    my $back = $lookup->lookup(users => {id => 1});    # $ann
+    $lookup->commit_level;
+
+Inside a transaction it also marks them as cleared there, so the levels below
+no longer show them. A savepoint rollback brings them back. A root commit
+clears them from the outside level, and a root rollback leaves the outside
+level as it was.
 
 With a key and C<debug>, the hash that was canon for it is noted as
 C<cache_cleared> (see L</Who made a hash stop being canon>).
@@ -633,11 +747,33 @@ sub clear {
 =item $row_data = $lookup->update_entry($table, $old_pk, \%old_data, \%row_data)
 
 The write path of an update: makes C<%row_data> the entry for its primary key
-in place of the entry for C<$old_pk>, and returns it. Inside a transaction a
-mark that the entry for C<$old_pk> was inserted carries over, when that entry
-is not C<%old_data> (the caller carries that one). With the key unchanged that
-is C<_store> over the entry. A changed key first clears the old key (noting C<replaced>), as
-C<forget> does.
+in place of the entry for C<$old_pk>, and returns it.
+
+    my $old = $lookup->store(
+        users => {
+            id   => 1,
+            name => 'Ann',
+        },
+    );
+    my $new = $lookup->update_entry(
+        users => {id => 1},
+        $old,
+        {
+            id   => 2,
+            name => 'Ann',
+        },
+    );
+
+    my $was = $lookup->lookup(users => {id => 1});    # undef: the old key is gone
+    my $now = $lookup->lookup(users => {id => 2});    # $new
+
+A changed key first clears the old key (noting C<replaced>), as C<forget>
+does. So does a new key that cannot be read (a key field set to NULL, say),
+which then croaks as C<lookup> does.
+
+Inside a transaction a mark that the entry for C<$old_pk> was inserted
+carries over, when that entry is not C<%old_data> (the caller carries that
+one).
 
 =back
 
@@ -680,9 +816,28 @@ sub update_entry {
 =item $lookup->forget($table, $pk)
 
 What C<clear> does, and inside a transaction the same from the outside level,
-noting its entry the same way. A root commit then merges what the transaction
-holds at that point (rows read or written again after the forget). A root
-rollback brings back nothing.
+noting its entry the same way.
+
+    my $ann = $lookup->store(
+        users => {
+            id   => 1,
+            name => 'Ann',
+        },
+    );
+
+    $lookup->begin_root;
+    $lookup->clear(users => {id => 1});    # the outside level keeps it
+    $lookup->rollback_level;
+    my $kept = $lookup->is_canon(users => $ann);    # 1
+
+    $lookup->begin_root;
+    $lookup->forget(users => {id => 1});            # the outside level drops it at once
+    $lookup->rollback_level;
+    my $lost = $lookup->is_canon(users => $ann);    # 0
+
+A root commit then merges what the transaction holds at that point (rows
+read or written again after the forget). A root rollback brings back
+nothing.
 
 This is how C<clear_cache>, a delete, a primary key change, a row found gone,
 or a bulk update or delete drops entries.
@@ -710,11 +865,24 @@ sub forget {
 
 =item $lookup->gone($table, \%key)
 
-Forgets a row the database no longer has and marks its entry deleted. The
-caller marks the row data it holds itself.
+Forgets a row the database no longer has and marks its entry deleted.
 
-Inside a transaction the outside level's entry is marked too, and a rollback
-unmarks it.
+    my $ann = $lookup->store(
+        users => {
+            id   => 1,
+            name => 'Ann',
+        },
+    );
+    $lookup->gone(users => {id => 1});
+
+    my $held  = $lookup->lookup(users => {id => 1});      # undef
+    my $state = DBIx::QuickORM::RowState->state($ann);    # 'deleted'
+
+The caller marks the row data it holds itself.
+
+Inside a transaction the outside level's entry is marked too. Rolling back
+the row state's level unmarks it, as the Connection's rollback does. The
+lookup table's own C<rollback_level> does not.
 
 =back
 
@@ -759,9 +927,22 @@ sub remove_table {
 
 Empties every level above the outside level, keeping the number of levels.
 
+    $lookup->begin_root;
+    my $ann = $lookup->store(
+        users => {
+            id   => 1,
+            name => 'Ann',
+        },
+    );
+
+    $lookup->clear_txn_levels;                         # the outcome is unknown
+    my $held = $lookup->lookup(users => {id => 1});    # undef
+    $lookup->rollback_level;                           # the level is still there to end
+
 For a transaction whose outcome is unknown, after which no row held from
 inside it can be trusted. The outside level is kept: keys the transaction
-touched are already gone from it.
+stored, replaced, or forgot are already gone from it. With C<debug> it
+records a clear of everything.
 
 =back
 
