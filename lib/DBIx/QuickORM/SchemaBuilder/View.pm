@@ -28,9 +28,24 @@ traced to a table.
 
 =head1 SYNOPSIS
 
-    my $view = DBIx::QuickORM::SchemaBuilder::View->new(name => 'active_users');
-    $view->add_sql(postgresql => 'SELECT id, name FROM users WHERE active', any_mysql => 'SELECT id, name FROM users WHERE active = 1', depends => ['users']);
-    $view->add_sql(sqlite => undef);    # no view on SQLite
+A view class's C<view_sql> passes its arguments to C<add_sql>:
+
+    package My::App::ExampleUsers;
+    use DBIx::QuickORM::DSL qw/:view :schema/;
+
+    view { name 'example_users'; elective };    # may be missing: none on SQLite
+
+    schema {
+        view_sql(
+            postgresql => q{SELECT id, name FROM users WHERE email ILIKE '%@example.com'},
+            any_mysql  => q{SELECT id, name FROM users WHERE email LIKE '%@example.com'},
+            any        => undef,
+            depends    => ['users'],
+        );
+    };
+
+An undef query builds no view on that dialect, so the view class needs
+C<elective>, or C<new> croaks there for the missing view.
 
 =head1 ATTRIBUTES
 
@@ -57,13 +72,49 @@ sub init {
 
 =item $view->add_sql(dialect => $query, ..., depends => \@names, columns => \%types)
 
-Queries per dialect, keyed as L<DBIx::QuickORM::Dialect>'s C<dialect_keys>
+Adds the view's query for some dialects. Here a query comes from a handle,
+through C<view_sql> in a view class:
+
+    package My::App::Shouted;
+    use DBIx::QuickORM::DSL qw/:view :schema/;
+
+    view { name 'shouted' };
+
+    schema {
+        view_sql(
+            any => sub {
+                my $orm = shift;    # offline: builds SQL, has no database connection
+                return $orm->handle('users')
+                    ->where({name => {'!=' => 'admin'}})
+                    ->fields({
+                        id    => 'id',
+                        shout => \'upper(name)',
+                    });
+            },
+            depends => ['users'],
+            columns => {shout => 'text'},    # a computed column's type
+        );
+    };
+
+On PostgreSQL that builds:
+
+=for highlighter language=sql
+
+    CREATE VIEW "shouted" AS SELECT "id" AS "id", upper(name) AS "shout" FROM "users" WHERE ( "name" != 'admin' );
+
+=for highlighter language=perl
+
+Queries are given per dialect, keyed as L<DBIx::QuickORM::Dialect>'s C<dialect_keys>
 (C<any_mysql> for MySQL and MariaDB, C<any> for every database), the exact
 dialect first, then C<any_mysql>, then C<any>. A query is a string or a
 reference to one, undef for no view on that dialect, or a code reference: it
-gets an offline ORM of the ORM's class over the tables and the views built
-before it, and returns a handle, whose C<SELECT>, binds written in, is the
-query.
+gets an offline ORM of the ORM's class (one built for SQL only, with no
+database connection) and returns a handle, whose C<SELECT>, binds written
+in, is the query.
+
+That ORM's map holds the tables built from C<schema> blocks and the views
+built from handles before this one. Tables and views given as SQL are not in
+it, even when C<depends> names them, so a handle cannot read them.
 
 C<depends> names the tables and views these queries read, created first.
 C<columns> gives the column type of each column a handle selects that is not

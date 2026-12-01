@@ -42,7 +42,13 @@ one that reuses the name.
 
 =head1 SYNOPSIS
 
-    my $t = $orm->temp_table(sub { $_[0]->add_column('id', {db_type => 'integer', primary_key => 1}) });
+    my $t = $orm->temp_table(sub {
+        my $t = shift;
+        $t->add_column('id', {
+            db_type     => 'integer',
+            primary_key => 1,
+        });
+    });
 
     $t->handle->insert({id => 1});
     my @rows = $orm->handle($t)->all;
@@ -95,14 +101,34 @@ A L<DBIx::QuickORM::Handle> over it, the same as C<< $orm->handle($temp) >>.
 
 =item $temp->drop
 
-Drops it. Dropped inside a transaction, a rollback of that transaction brings
-it back, unless the same transaction created it (see
+Drops it.
+
+    my $txn = $orm->txn;
+    $t->drop;
+    $txn->rollback;
+    my $back = $t->is_live;    # true: the rollback undid the drop
+
+Dropped inside a transaction, a rollback of that transaction brings it back,
+unless the same transaction created it (see
 L<DBIx::QuickORM::Manual::TempTables>).
 
 =item $bool = $temp->is_live
 
-True while it exists for the ORM's current connection. False once it is gone,
-even when another temporary table or view now has its name.
+True while it exists for the ORM's current connection.
+
+    my $name = $t->name;
+    $t->drop;
+
+    my $new = $orm->temp_table(
+        sub { $_[0]->add_column('id', {db_type => 'integer'}) },
+        name => $name,
+    );
+
+    my $old_live = $t->is_live;      # false: $t was dropped
+    my $new_live = $new->is_live;    # true
+
+False once it is gone, even when another temporary table or view now has its
+name.
 
 =back
 

@@ -139,8 +139,13 @@ fieldhash my %CACHE;
 
 =item @values = $row->fields(@names)
 
-The inflated form: C<inflated_field> and C<inflated_fields>. Override these
-to give a row class another default form.
+The inflated form: C<inflated_field> and C<inflated_fields>.
+
+    my $name          = $row->field('name');
+    my ($nick, $mail) = $row->fields('name', 'email');
+    my @both          = $row->fields(['name', 'email']);
+
+Override these to give a row class another default form.
 
 A row whose class keeps this role's C<inflated_field> and C<_inflated_value>
 reads a field it holds without going through C<inflated_field>, which is
@@ -187,7 +192,14 @@ sub fields { my $self = shift; $self->inflated_fields(@_) }
 
 =item @values = $row->inflated_fields(@names)
 
-Values inflated through each field's type: the cached value, a fresh
+Values inflated through each field's type.
+
+    my $prefs = $row->inflated_field('prefs');    # {theme => 'dark'}
+    $prefs->{theme} = 'light';                    # yours alone: the row still holds dark
+
+    my ($name, $settings) = $row->inflated_fields('name', 'prefs');
+
+Each value is the cached value, a fresh
 inflation, or a copy of the cached value, as the type says (see
 L</DESCRIPTION>). The raw value for an untyped field,
 undef for NULL, and undef for an undef inflated value (a JSON C<null>).
@@ -240,7 +252,12 @@ sub inflated_fields {
 
 =item @raw = $row->raw_fields(@names)
 
-Values as the database returned them, never inflated. Missing fields are
+Values as the database returned them, never inflated.
+
+    my $json        = $row->raw_field('prefs');    # '{"theme":"dark"}'
+    my ($id, $text) = $row->raw_fields(['id', 'prefs']);
+
+Missing fields are
 fetched and unknown ones croak, as for C<inflated_fields>.
 
 =back
@@ -294,9 +311,18 @@ sub pk {
 
 =item $row = $row->update(\%changes, %update_row_options)
 
-Writes the changes with C<update_row> and takes the new row data. Returns the
-row, or undef when no row matched (a compare-and-swap failed, or the row is
-gone), leaving the row as it was.
+Writes the changes with C<update_row> and takes the new row data.
+
+    $row->update({name => 'Ann Smith'});
+
+    # Only while email still holds what this row read. Undef otherwise.
+    my $ok = $row->update({name => 'Ann Jones'}, cas => ['email']);
+
+    # Only while each changed field the row holds still has the value it read.
+    $ok = $row->update({email => 'ann@example.org'}, auto_cas => 1);
+
+Returns the row, or undef when no row matched (a compare-and-swap failed, or
+the row is gone), leaving the row as it was.
 
 Each change is deflated through its field's type. The options are those of
 C<update_row>: C<enforce_canon>, C<cas>, C<auto_cas>. A row that is not
@@ -334,8 +360,23 @@ sub update {
 =item $row = $row->cas_update(\%changes, cas => \@fields)
 
 Writes the changes only if the database still holds the row's values for the
-changed fields (or the C<cas> fields). Returns the row with the new data, or
-undef on a conflict, leaving the row as it was.
+changed fields (or the C<cas> fields).
+
+    my $ann = $orm->find(users => $id);
+
+    $orm->txn(sub {
+        # Read before the transaction, so update() would croak here.
+        $ann->cas_update({name => 'Ann B'}) or die "Ann changed since we read her\n";
+    });
+
+    # JSON cannot be compared, so compare the name: the prefs write goes through
+    # only while the name is still what this row read. A change to prefs alone
+    # since then is not caught, and is overwritten.
+    my $saved = $ann->cas_update({prefs => {theme => 'light'}}, cas => ['name']);
+    warn "Ann was renamed, prefs not saved\n" unless $saved;
+
+Returns the row with the new data, or undef on a conflict, leaving the row as
+it was.
 
 The row need not be canonical, even inside a transaction, so this is how
 to write a row read before the transaction began. The changes are deflated as
@@ -383,10 +424,25 @@ sub cas_update {
 
 =over 4
 
-=item $count = $row->delete(%delete_row_options)
+=item $count = $row->delete
 
-Deletes the row with C<delete_row> and returns how many rows went. The row,
-and every row holding the same row data, is then marked deleted.
+=item $count = $row->delete(enforce_canon => $bool)
+
+Deletes the row with C<delete_row> and returns how many rows went.
+
+    my $count = $row->delete;         # 1
+    my $gone  = $row->was_deleted;    # 1
+    my $in_db = $row->is_in_db;       # 0
+
+    # Another user, read around the cache: not canonical, so a plain delete croaks.
+    my $copy = $orm->handle('users')
+        ->no_cache
+        ->where({id => $other_id})
+        ->only;
+    $count = $copy->delete(enforce_canon => 0);    # deleted by its key
+
+The row, and every row holding the same row data, is then marked deleted.
+C<enforce_canon> is as for C<update_row>.
 
 A delete that matches no row also marks it deleted (it is not in the
 database) and returns 0.
@@ -505,6 +561,10 @@ A bulk C<delete> on a handle marks nothing unless given
 C<< mark_deleted => 1 >>. Otherwise rows already held keep C<is_in_db> true,
 so refresh them to check.
 
+    my $dee = $orm->find(users => $dee_id);
+    $orm->handle('users')->where({id => $dee_id})->delete(mark_deleted => 1);
+    my $gone = $dee->was_deleted;    # 1, but 0 without mark_deleted
+
 A delete inside a transaction or savepoint that rolls back is undone here too.
 
 =back
@@ -525,8 +585,18 @@ sub was_deleted {
 =item $row = $row->insert
 
 Inserts a row that is not in the database, with the ORM's C<insert>, and takes
-the new row data. The row is then in the database, and canonical when the
-table has a primary key. Returns the row.
+the new row data.
+
+    my $draft = $orm->vivify(users => {name => 'Draft'});
+    $draft->modify({email => 'draft@example.com'});    # nothing written yet
+    my $in_db = $draft->is_in_db;                      # 0
+
+    $draft->insert;
+    $in_db = $draft->is_in_db;                         # 1
+    my $id = $draft->field('id');                      # filled in by the database
+
+The row is then in the database, and canonical when the table has a primary
+key. Returns the row.
 
 Croaks when given arguments, for a row with no table, and for a row already
 in the database.
@@ -553,7 +623,8 @@ sub insert {
 =item $row = $row->modify(\%changes)
 
 Changes the fields of a row that is not in the database, before its
-C<insert>. Nothing is written. Returns the row.
+C<insert>. Nothing is written. Returns the row. The example under C<insert>
+shows it.
 
 The changes are deflated as C<update> deflates them. The row takes a changed
 copy of its row data, so other rows holding the old row data are untouched.
@@ -583,11 +654,29 @@ sub modify {
 
 =over 4
 
+=item $h = $row->follow_fk($other_table)
+
 =item $h = $row->follow_fk($other_table, link => \%link)
 
 =item $h = $row->follow_fk($other_table, via => \%via)
 
 The ORM's C<follow_fk> from this row: a handle on the rows it links to.
+
+    my $author = $post->follow_fk('users')->only;    # the user this post's user_id points at
+
+    # The same key from the other side: posts whose user_id is this user's id.
+    my @posts = $author->follow_fk('posts')->all;
+
+    # users.referred_by points at users too, so give the direction.
+    # link is {this row's field => the other row's field}.
+    my $referrer = $author->follow_fk('users', link => {referred_by => 'id'})->only;    # the user who referred this one
+    my @referred = $author->follow_fk('users', link => {id => 'referred_by'})->all;    # the users this one referred
+
+    # posts.editor_id holds a user's id, but no key declares it. link only follows
+    # keys in the ORM's map, so it croaks here. via takes the same mapping and
+    # needs no key.
+    my $editor = $post->follow_fk('users', via => {editor_id => 'id'})->only;
+
 Croaks for a row with no table.
 
 =back

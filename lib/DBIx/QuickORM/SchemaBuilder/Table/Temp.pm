@@ -25,7 +25,10 @@ as a temporary table on the ORM's current connection.
 =head1 SYNOPSIS
 
     my $builder = $orm->temp_table(name => 'staged');
-    $builder->add_column('id', {db_type => 'integer', primary_key => 1});
+    $builder->add_column('id', {
+        db_type     => 'integer',
+        primary_key => 1,
+    });
     my $temp = $builder->build;
 
 =head1 ATTRIBUTES
@@ -48,10 +51,29 @@ sub init {
 
 =item $builder->add_foreign_key($columns, \%options)
 
-As inherited. A temporary table's foreign keys are links in the map only, so
-C<on_delete> and C<on_update> croak: no database key acts on them. An enum
-column is C<text> with a C<CHECK> on PostgreSQL and DuckDB, since a type
-created for it would outlive the table.
+As inherited, but a temporary table's foreign keys are links in the map
+only.
+
+    my $scores = $orm->temp_table(sub {
+        my $t = shift;
+        $t->add_column('user_id', {
+            db_type    => 'integer',
+            references => ['users', 'id'],    # for joins and follow_fk
+        });
+        $t->add_column('score', {db_type => 'integer'});
+    });
+
+    # users.id must be in the ORM's map, but the database does not check the
+    # key: no user 999 is needed
+    $scores->handle->insert({
+        user_id => 999,
+        score   => 1,
+    });
+
+No database key acts on them, so C<on_delete> and C<on_update> croak.
+
+An enum column is C<text> with a C<CHECK> on PostgreSQL and DuckDB, since a
+type created for it would outlive the table.
 
 =back
 

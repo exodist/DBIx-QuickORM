@@ -139,6 +139,34 @@ tables in a running process, or restart it.
     my $schema  = $conn->namespace;
     my $lookup  = $conn->lookup;
 
+    # CRUD on plain row data: hashrefs in, hashrefs out
+    my $ann   = $conn->insert(users => {name => 'Ann'});
+    my $new   = $conn->update_row(users => $ann, {email => 'ann@example.com'});
+    my $found = $conn->refresh_row(users => $new->{id});    # the canon entry update_row stored: $new
+    my $count = $conn->delete_row(users => $found);         # 1
+
+A Connection also works without an ORM. Given only a handle, as here, it
+scans the database for its map (or copies this process's cached scan), and no
+field gets a type. So C<prefs> takes JSON text, not a Perl structure.
+
+    use DBI;
+    use DBIx::QuickORM::Connection;
+
+    my $dbh = DBI->connect(
+        $dsn, $user, $pass,
+        {
+            RaiseError => 1,
+            AutoCommit => 1,
+        },
+    );
+    my $solo = DBIx::QuickORM::Connection->new(dbh => $dbh);
+    my $row  = $solo->insert(
+        users => {
+            name  => 'Solo',
+            prefs => '{"theme":"dark"}',
+        },
+    );
+
 =head1 ATTRIBUTES
 
 =over 4
@@ -228,6 +256,7 @@ sub init {
     $dbh->{AutoInactiveDestroy} = 1;
 
     my $dialect = $self->{+DIALECT} = DBIx::QuickORM::Dialect->for_dbh($dbh);
+    if (my $why = $dialect->unsupported) { croak $why }
     $dbh->{HandleError} = $self->_error_handler($dialect, $self->{+TXNS} = []);
     $dialect->init_session($dbh, $self->{+TIME_ZONE});
 
@@ -240,6 +269,11 @@ sub init {
 }
 
 =head1 PUBLIC METHODS
+
+The examples use the ORM's Connection, on PostgreSQL with the C<users> and
+C<posts> tables of L<DBIx::QuickORM::Manual::Quickstart>:
+
+    my $conn = $orm->connection;
 
 =over 4
 
@@ -290,6 +324,12 @@ sub lookup {
 True when the row data (or a row object's C<row_data>) is the lookup table's
 entry for its primary key. Croaks when the primary key cannot be determined.
 
+    my $ann  = $conn->insert(users => {name => 'Ann'});
+    my $copy = {%$ann};
+
+    $conn->is_canon(users => $ann);     # 1: the lookup table's entry
+    $conn->is_canon(users => $copy);    # 0: the same row, but another hash
+
 =back
 
 =cut
@@ -306,6 +346,12 @@ sub is_canon {
 
 The lookup table's C<canon_status> for the row data (or a row object's
 C<row_data>): undef while canonical, otherwise why not.
+
+    my $ann = $conn->insert(users => {name => 'Ann'});
+    $conn->canon_status(users => $ann);    # undef: canonical
+
+    my $anne = $conn->update_row(users => $ann, {name => 'Anne'});
+    $conn->canon_status(users => $ann);    # {cause => 'replaced'}
 
 =back
 
@@ -324,6 +370,30 @@ sub canon_status {
 Inserts one row and returns its new row data, now the lookup table's entry.
 Where the primary key comes from, C<as_given>, and the croaks, are as
 L<DBIx::QuickORM/"CRUD operations"> describes for C<insert>.
+
+    # the row as the database holds it, its generated id included
+    my $ann = $conn->insert(users => {name => 'Ann'});
+
+    # values already in database form
+    my $bo = $conn->insert(
+        users => {
+            name  => 'Bo',
+            prefs => '{"theme":"dark"}',
+        },
+        raw => 1,
+    );
+
+    # the values given plus the key the database generated: {id => $new_id, name => 'Cy'}
+    my $cy = $conn->insert(
+        users    => {name => 'Cy'},
+        as_given => 1,
+    );
+
+    # nothing read back or returned
+    $conn->insert(
+        users => {name => 'Di'},
+        void  => 1,
+    );
 
 Primary key fields left out may get generated values first (see
 C<_generate_keys>). C<as_given> includes them.
@@ -417,6 +487,20 @@ inserts the rows in multi-row C<INSERT> statements, each holding as many rows
 as the dialect's C<bind_limit> allows. The batching, the transaction around
 it, and the croaks are as L<DBIx::QuickORM/"CRUD operations"> describes for
 C<insert_many>.
+
+    # an arrayref of the new rows' row data
+    my $rows = $conn->insert_many(users => [{name => 'Ed'}, {name => 'Flo'}]);
+
+    # how many went in: 2
+    my $count = $conn->insert_many(
+        users => [{name => 'Gus'}, {name => 'Hal'}],
+        count => 1,
+    );
+
+    $conn->insert_many(
+        users => [{name => 'Ida'}],
+        void  => 1,
+    );
 
 It returns an arrayref of the new rows' row data, now the lookup table's
 entries (a table without a primary key bypasses it). Without C<RETURNING> each
@@ -656,6 +740,36 @@ sub _insert_many_rows {
 Updates one row, found by the primary key in the row data, and returns its new
 row data, or undef when no row matched.
 
+    my $ann = $conn->insert(users => {name => 'Ann'});
+
+    # the new row data, now the lookup table's entry: $ann is stale
+    my $new = $conn->update_row(users => $ann, {email => 'ann@example.com'});
+
+    # compare-and-swap: writes only while the database still holds the name
+    # $new read, else returns undef
+    my $renamed = $conn->update_row(
+        users => $new,
+        {name => 'Anne'},
+        cas => ['name'],
+    );
+    die "Ann was renamed elsewhere" unless $renamed;
+
+    # auto_cas: compare every changed field the row data holds
+    my $again = $conn->update_row(
+        users => $renamed,
+        {name => 'Annie'},
+        auto_cas => 1,
+    );
+
+    # stale row data croaks unless the check is off. Its name is not the
+    # database's any more, so this compare-and-swap misses: undef
+    my $missed = $conn->update_row(
+        users => $ann,
+        {name => 'Bob'},
+        cas           => ['name'],
+        enforce_canon => 0,
+    );
+
 The new row data replaces the old in the lookup table, re-keyed when the
 primary key changed. Undef leaves the lookup table alone. At least one change
 is required. Setting a primary key field with C<sql()> croaks on a database
@@ -735,6 +849,16 @@ many rows were deleted (0 or 1). Its lookup table entry is removed, and the
 row data and that entry are marked deleted (see L<DBIx::QuickORM::LookupTable/Row state>).
 C<enforce_canon> is as for C<update_row>.
 
+    my $ann   = $conn->insert(users => {name => 'Ann'});
+    my $count = $conn->delete_row(users => $ann);    # 1
+
+    # by the key alone: a hashref that is not the canon row data
+    my $bo   = $conn->insert(users => {name => 'Bo'});
+    my $gone = $conn->delete_row(
+        users         => {id => $bo->{id}},
+        enforce_canon => 0,
+    );
+
 =back
 
 =cut
@@ -766,6 +890,41 @@ sub delete_row {
 The canon row data for the primary key, or undef when there is no such row.
 C<$pk> is the key in any form C<_pk_values> takes, so row data works and its
 other fields are ignored. This is also C<find>.
+
+    my $ann = $conn->insert(users => {name => 'Ann'});
+    my $id  = $ann->{id};
+
+    # by key: the canon hashref the lookup table holds, $ann itself
+    my $found = $conn->refresh_row(users => $id);
+
+    # the key as a hashref, or row data: only id finds the row. Other values
+    # are ignored, but their field names join the fields read from the database
+    my $same = $conn->refresh_row(
+        users => {
+            id   => $id,
+            name => 'whatever',
+        },
+    );
+
+    # read from the database even when the lookup table holds the row
+    my $fresh = $conn->refresh_row(
+        users => $id,
+        cache => 0,
+    );
+
+    # the lookup table only: undef when it holds no such row
+    my $cached = $conn->refresh_row(
+        users => 9999,
+        db    => 0,
+    );
+
+    # only these fields and the primary key: {id => $id, name => 'Ann'}. Read
+    # from the database, it is now the canon entry, and $ann is replaced
+    my $named = $conn->refresh_row(
+        users  => $id,
+        cache  => 0,
+        fields => ['name'],
+    );
 
 Without C<fields> it reads the default fields and the fields the given row
 data holds, so a refreshed row keeps what it read.
@@ -907,6 +1066,34 @@ sub _select_sql {
 Runs SQL built elsewhere for a source (a L<DBIx::QuickORM::Role::Source>) and
 returns every row as fetched.
 
+    my $ann    = $conn->insert(users => {name => 'Ann'});
+    my $source = $orm->handle('users')->source;
+
+    # binds are [field, value] pairs. The rows come back as fetched, and are
+    # not added to the lookup table: [{id => $ann->{id}, name => 'Ann'}]
+    my $rows = $conn->select(
+        $source,
+        'SELECT id, name FROM users WHERE id = ?',
+        [[id => $ann->{id}]],
+    );
+
+    my $pending = $conn->select(
+        $source,
+        'SELECT 1 AS one',
+        [],
+        async => 1,
+    );
+    my $later = $pending->{collect}->();    # waits, then [{one => 1}]
+
+    my $slow = $conn->select(
+        $source,
+        'SELECT 1 FROM pg_sleep(30)',
+        [],
+        async => 1,
+    );
+    my $ready = $slow->{ready}->();    # false while the query runs
+    $slow->{cancel}->();
+
 Binds are C<[$name, $value]> pairs. The name (undef for none) is one of the
 source's C<field_records>, which also decide how fetched columns are read.
 Nothing is ingested here. The source's C<results> ingests the rows that
@@ -982,6 +1169,36 @@ sub select {
 
 Runs an C<UPDATE> or C<DELETE> built elsewhere for a table source and returns
 the number of rows the database reports. Binds are as for C<select>.
+
+    my $ann  = $conn->insert(users => {name => 'Ann'});
+    my $post = $conn->insert(
+        posts => {
+            user_id => $ann->{id},
+            title   => 'Hello',
+        },
+    );
+
+    my $source = $orm->handle('posts')->source;
+    my $binds  = [[user_id => $ann->{id}]];
+
+    my $bumped = $conn->bulk_write(
+        $source,
+        'UPDATE posts SET views = views + 1 WHERE user_id = ?',
+        $binds,
+    );
+
+    # the update cleared posts from the lookup table: hold the row again
+    $post = $conn->refresh_row(posts => $post->{id});
+
+    # a row held for a deleted key is marked deleted
+    my $deleted = $conn->bulk_write(
+        $source,
+        'DELETE FROM posts WHERE user_id = ?',
+        $binds,
+        mark_deleted => 1,
+        keys         => ['SELECT id FROM posts WHERE user_id = ?', $binds],    # needed on MySQL only
+    );
+    my $status = $conn->canon_status(posts => $post);    # {cause => 'deleted'}
 
 It cannot tell which rows changed, so it clears the table from the lookup
 table's top level and, inside a transaction, from its outside level. A source
@@ -1073,6 +1290,39 @@ sub bulk_write {
 Opens a transaction, or a savepoint when one is already open, and returns its
 L<DBIx::QuickORM::Txn>. Given a block, runs it in the transaction and returns
 what the block returns.
+
+    # object form: commit or roll back yourself
+    # sends BEGIN ISOLATION LEVEL REPEATABLE READ
+    my $txn = $conn->txn(isolation => 'repeatable read');
+    $conn->insert(users => {name => 'Jo'});
+    $txn->commit;
+
+    # block form: commits when the block returns, rolls back on an exception
+    my $kim = $conn->txn(sub {
+        my $txn = shift;
+        return $conn->insert(users => {name => 'Kim'});
+    });
+
+    # runs the block again, up to 3 more times, on a retriable error
+    my $id = $conn->txn(
+        sub { $conn->insert(users => {name => 'Lu'})->{id} },
+        retry     => 3,
+        isolation => 'serializable',
+    );
+
+    # inside another transaction: a savepoint
+    $conn->txn(sub {
+        $conn->insert(users => {name => 'Max'});
+        my $inner = $conn->txn;
+        $conn->insert(users => {name => 'Ned'});
+        $inner->rollback;    # undoes Ned only
+    });
+
+    # a wrapper names its own caller, for warnings and errors
+    sub in_txn {
+        my ($conn, $code) = @_;
+        return $conn->txn($code, caller => [caller]);
+    }
 
 The transaction statements are sent as SQL, never through DBI's
 C<begin_work>. Nesting croaks on a dialect without savepoints (DuckDB).
@@ -1245,7 +1495,33 @@ C<[$source, $sql, \@binds]> for one holding binds (bound for the source's
 fields as a query's are), reads the new table or view back (the dialect's
 C<scan_temp>), passes its map record to C<setup> to adjust in place, and adds
 it to the map. C<$kind> is C<table> or C<view>. C<@drop_sql> is what drops it
-later. Returns the record.
+later. Returns the record. C<setup> is required, even one that changes
+nothing: without it C<create_temp> croaks before creating anything.
+
+    my $record = $conn->create_temp(
+        'popular',
+        'view',
+        ['CREATE TEMPORARY VIEW popular AS SELECT id, title FROM posts WHERE views > 100'],
+        ['DROP VIEW popular'],
+        sub {
+            my ($record) = @_;
+            $record->{pk} = ['id'];    # a view has no primary key of its own
+        },
+    );
+
+    # a statement with binds, as [$source, $sql, \@binds]. Values are sent as
+    # given, in database form: wrap one in inflated() to deflate it by its field
+    my $source = $orm->handle('users')->source;
+    $conn->create_temp(
+        'recent',
+        'table',
+        [[$source, 'CREATE TEMPORARY TABLE recent AS SELECT * FROM users WHERE id > ?', [[id => 100]]]],
+        ['DROP TABLE recent'],
+        sub { },
+    );
+
+    my @names = $conn->temp_names;           # ('popular', 'recent')
+    my $kind  = $conn->temp_kind('recent');  # 'table'
 
 Croaks when C<$name> is in the map already, or names one dropped in a
 transaction still open. When reading it back or C<setup> fails, it is dropped
@@ -1255,6 +1531,16 @@ again and the error rethrown.
 
 Drops a temporary table or view this Connection created, as described above.
 Croaks for any other name.
+
+    $conn->drop_temp('popular');
+    my $why = $conn->temp_gone('popular');    # 'dropped'
+
+    # in a transaction the drop is pending: a rollback brings it back
+    my $txn = $conn->txn;
+    $conn->drop_temp('recent');
+    my $hidden = $conn->temp_kind('recent');    # undef
+    $txn->rollback;
+    my $back = $conn->temp_kind('recent');      # 'table'
 
 =item @names = $conn->temp_names
 
@@ -1289,6 +1575,7 @@ sub temp_kind {
 sub create_temp {
     my $self = shift;
     my ($name, $kind, $create, $drop, $setup) = @_;
+    croak "create_temp() needs a setup code reference, even one that changes nothing" unless ref($setup) eq 'CODE';
 
     my $map = $self->{+DB_MAP};
     croak "'$name' is already a table or view in the database map"                                                                                         if $map->table($name);
@@ -1344,6 +1631,24 @@ builder gives them, deflated for the source's fields as a query's would be. A
 binary value (a C<binary()> marker or a field of C<binary> affinity) goes
 through the dialect's C<quote_binary>, others through its C<quote_literal>.
 
+    my $source = $orm->handle('users')->source;
+
+    # SELECT id, name FROM users WHERE name = 'O''Neil' AND id > '10'
+    my $sql = $conn->inline_binds(
+        $source,
+        'SELECT id, name FROM users WHERE name = ? AND id > ?',
+        [[name => "O'Neil"], [id => 10]],
+    );
+
+    # [undef, $value] names no field, undef is written as NULL, and binary()
+    # bytes as a bytea literal: SELECT 'x', NULL, '\x00ff'::bytea
+    use DBIx::QuickORM::Value qw/binary/;
+    my $more = $conn->inline_binds(
+        $source,
+        'SELECT ?, ?, ?',
+        [[undef, 'x'], [email => undef], [undef, binary("\x00\xff")]],
+    );
+
 Each C<?> in the SQL is taken for a placeholder, so literal SQL holding a
 question mark in a string cannot be inlined. Croaks when the counts differ.
 
@@ -1388,6 +1693,28 @@ use it on every value they send, except the plain key of a C<refresh_row> with
 no options on a single untyped key field, which deflating would not change. Row objects use it for the changes they send
 raw.
 
+    use DBIx::QuickORM::Value qw/inflated/;
+
+    # {prefs => '{"theme":"dark"}'}: through the JSON type
+    my $db_form = $conn->deflate(users => {prefs => {theme => 'dark'}});
+
+    # raw: not deflated, the same hashref back
+    my $values = {prefs => '{"theme":"dark"}'};
+    my $as_is  = $conn->deflate(
+        users => $values,
+        raw   => 1,
+    );
+
+    # raw, but inflated() still deflates its value through the type:
+    # {name => 'Ann', prefs => '{"theme":"dark"}'}
+    my $mixed = $conn->deflate(
+        users => {
+            name  => 'Ann',
+            prefs => inflated({theme => 'dark'}),
+        },
+        raw => 1,
+    );
+
 Value markers (L<DBIx::QuickORM::Value>) are handled even under C<raw>: a
 C<raw> marker is unwrapped, an C<inflated> one is deflated through the type
 whatever C<is_inflated> says, and C<binary> and C<sql> markers are kept for
@@ -1418,7 +1745,15 @@ sub deflate {
 =item $conn->release_inherited
 
 In a forked child, lets go of the handle inherited from the parent without
-touching the parent's session.
+touching the parent's session. A Connection freed, or still held at exit, does
+this by itself, and so does C<< $orm->connection >>. Call it to let go sooner.
+
+    my $pid = fork // die "Could not fork: $!";
+    unless ($pid) {
+        $conn->release_inherited;    # the parent's session stays open
+        exit 0;
+    }
+    waitpid($pid, 0);
 
 An async query the parent left pending is cleared too, so nothing the child
 does later, or at exit, waits on it. It does nothing in the process that

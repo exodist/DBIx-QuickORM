@@ -6,33 +6,102 @@ use Test2::V0;
 
 use DBIx::QuickORM::Command::GenerateSQL;
 
+## no critic
 {
 
-    package My::App::Things;
+    package My::App::Users;
     use DBIx::QuickORM::DSL qw/:table :schema/;
-    table { name 'things' };
+    table { name 'users' };
+    schema {
+        column 'id'   => {db_type => 'integer', primary_key => 1};
+        column 'name' => {db_type => 'text',    not_null    => 1};
+        column 'prefs' => sub { type 'JSON' };    # jsonb from PostgreSQL 9.4, json before
+    };
+
+    package My::App::Posts;
+    use DBIx::QuickORM::DSL qw/:table :schema/;
+    table { name 'posts' };
     schema { column 'id' => {db_type => 'integer', primary_key => 1} };
 
     package My::App;
     use DBIx::QuickORM::DSL qw/:orm/;
-    orm { tables ['My::App::Things'] };
+    orm { tables ['My::App::Users', 'My::App::Posts'] };
 }
+## use critic
 
 # The shell form, as text:
 my $SHELL = <<'SH';
 qorm-generate-sql -I lib --pretty --dialect postgresql My::App > schema.sql
 SH
 
-my $out = '';
-{
+sub capture {
+    my ($code) = @_;
+    my $out = '';
     local *STDOUT;
     open(STDOUT, '>', \$out) or die;
-
-    # From Perl
-    my $exit = DBIx::QuickORM::Command::GenerateSQL->run('--dialect', 'sqlite', 'My::App');
-
-    is($exit, 0, "run() returns the exit status");
+    my $exit = $code->();
+    return ($exit, $out);
 }
-is($out, qq{CREATE TABLE "things" ("id" integer, PRIMARY KEY ("id"));\n}, "and prints the SQL");
+
+# SYNOPSIS, from Perl
+{
+    my ($exit, $out) = capture(sub {
+        my $exit = DBIx::QuickORM::Command::GenerateSQL->run('--pretty', '--dialect', 'postgresql', 'My::App');
+        return $exit;
+    });
+
+    is($exit, 0,                                                                    "run() returns the exit status");
+    is($out,  scalar(My::App->build_sql(dialect => 'postgresql', pretty => 1)), "and prints the pretty SQL");
+    like($out, qr/CREATE TABLE "posts"/, "for every table");
+}
+
+# run
+{
+    my ($exit, $out) = capture(sub {
+        # the users table (and what goes around the tables), for PostgreSQL 13
+        my $exit = DBIx::QuickORM::Command::GenerateSQL->run(
+            '--pretty',
+            '--dialect', 'postgresql',
+            '--version', '13',
+            '--table',   'users',
+            'My::App',
+        );
+        return $exit;
+    });
+
+    is($exit, 0, "run() succeeds");
+    is($out, scalar(My::App->build_sql(dialect => 'postgresql', version => '13', pretty => 1, tables => ['users'])), "with the version and table given");
+    is($out, <<'SQL', "and prints only the users table");
+CREATE TABLE "users" (
+    "id"       integer,
+
+    "name"     text       NOT NULL,
+    "prefs"    jsonb,
+
+    PRIMARY KEY ("id")
+);
+SQL
+}
+
+# Exit statuses
+{
+    my $err = '';
+    local *STDERR;
+    open(STDERR, '>', \$err) or die;
+    my ($exit) = capture(sub { DBIx::QuickORM::Command::GenerateSQL->run('My::App') });
+    is($exit, 2, "bad usage returns 2");
+    like($err, qr/--dialect is required/, "and says why on standard error");
+
+    $err = '';
+    ($exit) = capture(sub { DBIx::QuickORM::Command::GenerateSQL->run('--dialect', 'postgresql', 'No::Such::App') });
+    is($exit, 1, "an error returns 1");
+    like($err, qr/No.Such.App/, "and prints it on standard error");
+}
+
+# --version reaches build_sql
+{
+    my (undef, $old) = capture(sub { DBIx::QuickORM::Command::GenerateSQL->run('--dialect', 'postgresql', '--version', '9.3', '--table', 'users', 'My::App') });
+    like($old, qr/"prefs"\s+json\b/, "PostgreSQL 9.3 gets json, not jsonb");
+}
 
 done_testing;

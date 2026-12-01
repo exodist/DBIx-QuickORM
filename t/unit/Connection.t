@@ -1,6 +1,9 @@
 # Test origin: AI
 use Test2::V0;
 
+use lib 't/lib';
+use DBIx::QuickORM::Test::SQLite;
+
 use DBD::SQLite::Constants qw/DBD_SQLITE_STRING_MODE_UNICODE_STRICT/;
 
 use Config qw/%Config/;
@@ -147,6 +150,18 @@ subtest release_in_child => sub {
 
     undef $conn;
     is($released, 0, "Freed in the process that opened it, it does not");
+};
+
+subtest create_temp_needs_setup => sub {
+    my $dbh  = dbh();
+    my $conn = DBIx::QuickORM::Connection->new(dbh => $dbh, time_zone => 'UTC');
+
+    like(
+        dies { $conn->create_temp('scratch', 'table', ['CREATE TEMPORARY TABLE scratch (id INTEGER PRIMARY KEY)'], ['DROP TABLE scratch']) },
+        qr/create_temp\(\) needs a setup code reference/,
+        "croaks without a setup",
+    );
+    ok(!$dbh->selectrow_array(q{SELECT 1 FROM temp.sqlite_master WHERE name = 'scratch'}), "before creating anything");
 };
 
 done_testing;

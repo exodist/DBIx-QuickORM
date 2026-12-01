@@ -1,4 +1,9 @@
 {{$NEXT}}
+    - On MySQL and MariaDB, values written into SQL are quoted through the connection, so NO_BACKSLASH_ESCAPES sessions work, and binary view binds become hex literals.
+    - Connecting to MariaDB before 10.5, or through an SQLite library before 3.35, croaks and names the version found.
+    - Connection's create_temp() croaks before creating anything when given no setup code.
+    - fill() and row_class() in a schema block croak: both are for temporary tables only.
+    - Document every non-trivial method and export with a tested code example, and list every database difference and what the ORM hides in the Dialects manual.
     - New schema building: table classes describe their tables with the DSL's :schema tag (a schema block, run only when needed, or schema_sql), and ORM classes create them with new(deploy => 1) or build_schema, or give the SQL with no database through build_sql(dialect => $name, version => $v).
     - Schema blocks describe columns with column 'name' => sub { db_type 'integer'; not_null; ... }, a hashref of the same keywords, or SQL for everything after the name, and the table's constraints with primary_key, unique, check, foreign_key, and add_index, each taking what it applies to, then an optional hashref of options. Column keywords: db_type (the SQL type), type (the ORM type), not_null, primary_key, identity, unique, indexed, default, check, collate, generated, references, and enum. Schema building says column where the ORM says field.
     - Table builders take add_column($name, \%options) (add_field is the same method), add_index, add_unique, add_check, add_foreign_key, and primary_key in the same target-then-options form. On ordinary tables references are real foreign keys. Temporary tables keep map-only links, so on_delete and on_update croak there.

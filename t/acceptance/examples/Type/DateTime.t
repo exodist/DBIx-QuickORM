@@ -34,6 +34,35 @@ do_for_pg {
     is($year,                      2024,                  "a timestamp inflates to a DateTime");
     is("$when",                    '2024-02-03T00:00:00', "add leaves the value alone");
     is($ann->raw_field('created'), '2024-02-04 00:00:00', "and its new value is written back");
+
+    # canonical_key_value
+    {
+        my $type = 'DBIx::QuickORM::Type::DateTime';
+        my $conn = $orm->connection;
+
+        my $stamp = $type->canonical_key_value('2024-02-03 04:05:06.5', {type => 'timestamp'}, $conn);
+        # 2024-02-03T04:05:06.500000000
+
+        my $instant = $type->canonical_key_value('2024-02-03 04:05:06-07', {type => 'timestamptz'}, $conn);
+        # 2024-02-03T11:05:06.000000000Z
+
+        # no offset: taken to be in the ORM's time_zone, UTC by default
+        my $utc = $type->canonical_key_value('2024-02-03 04:05:06', {type => 'timestamptz'}, $conn);
+        # 2024-02-03T04:05:06.000000000Z
+
+        my $day = $type->canonical_key_value('2024-02-03', {type => 'date'}, $conn);
+        # 2024-02-03
+
+        is($stamp,   '2024-02-03T04:05:06.500000000',  "a timestamp keys its wall clock");
+        is($instant, '2024-02-03T11:05:06.000000000Z', "a timestamp with time zone keys its UTC instant");
+        is($utc,     '2024-02-03T04:05:06.000000000Z', "one without an offset is in the ORM's time_zone");
+        # another time_zone applies to text without an offset
+        my $ny = DBIx::QuickORM->new(connect => sub { $db->connect }, time_zone => 'America/New_York');
+        is($type->canonical_key_value('2024-02-03 04:05:06', {type => 'timestamptz'}, $ny->connection), '2024-02-03T09:05:06.000000000Z', "America/New_York text keys its UTC instant");
+        is($type->canonical_key_value('2024-02-03 04:05:06', {type => 'timestamp'},   $ny->connection), '2024-02-03T04:05:06.000000000',  "a timestamp keeps its wall clock");
+
+        is($day,     '2024-02-03',                     "a date keys its date");
+    }
 };
 
 done_testing;

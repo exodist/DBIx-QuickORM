@@ -213,8 +213,18 @@ latest when the query runs.
 =item $h2 = $h->where($where)
 
 The condition: a hashref or arrayref in the builder's syntax, an C<sql()>
-marker, or a plain string of SQL. The where builders render it (see
-C<where_builders>).
+marker, or a plain string of SQL.
+
+    use DBIx::QuickORM::Value qw/sql/;
+
+    my $users  = $orm->handle('users');
+    my $alice  = $users->where({name => 'Alice'});
+    my $either = $users->where([{name => 'Alice'}, {name => 'Bob'}]);    # an arrayref is OR
+    my $lower  = $users->where(sql('lower(name) = ?', 'alice'));    # SQL with binds
+    my $silent = $users->where('email IS NULL');                     # SQL used as written
+    my $where  = $alice->where;                                      # {name => 'Alice'}
+
+The where builders render it (see C<where_builders>).
 
 A plain string is raw SQL, used as written. Never interpolate untrusted input
 into it. Pass values as binds with C<sql('... ?', $value)>.
@@ -227,7 +237,14 @@ Use C<and> to narrow a handle's condition instead.
 =item $h2 = $h->or($where)
 
 The handle with its C<where> combined with C<$where>: rows must meet both
-(C<and>) or either (C<or>).
+(C<and>) or either (C<or>). See L</Narrow or widen a condition> for the
+common use.
+
+    # the string goes in parentheses, so its OR stays grouped:
+    # (name = 'Amy' OR name = 'Bob') AND email IS NOT NULL
+    my $emailed = $orm->handle('users')
+        ->where(q{name = 'Amy' OR name = 'Bob'})
+        ->and({email => {'!=' => undef}});
 
 Both need a condition to add to: on a handle without a C<where>, or with an
 empty one (C<{}>, C<[]>, or C<''>), they croak. Use C<where> there. Value
@@ -265,6 +282,29 @@ rows are computed rows.
 Group the rows by these fields, and keep the groups matching the condition.
 The rows are computed rows.
 
+    use DBIx::QuickORM::Value qw/sql/;
+
+    # one row per user with more than two posts, holding user_id
+    my @busy = $orm->handle('posts')
+        ->group_by('user_id')
+        ->having(sql('COUNT(*) > ?', 2))
+        ->all;
+
+    # a computed field's name works in having
+    my @read = $orm->handle('posts')
+        ->group_by('user_id')
+        ->fields({
+            user_id     => 'user_id',
+            total_views => [sum => 'views'],
+        })
+        ->having({total_views => {'>' => 100}})
+        ->all;
+
+    # several fields are a list, not an arrayref
+    my @pairs = $orm->handle('posts')
+        ->group_by('user_id', 'views')
+        ->all;    # one row per user and view count
+
 C<having> is in the builder's syntax, as for C<where>. It can name grouped
 fields and computed fields, or take an C<sql()> marker such as
 C<< sql('COUNT(*) > ?', 2) >>. A computed field's name goes to MySQL and
@@ -282,6 +322,18 @@ C<< sql('COUNT(*) > CAST(? AS INTEGER)', $n) >>.
 =item $h2 = $h->row_class($class_or_undef)
 
 The class rows from this handle are built with. Undef means row data.
+
+    package My::User;
+    use parent 'DBIx::QuickORM::Row';
+
+    sub greeting { 'Hello, ' . $_[0]->field('name') }
+
+    package main;
+
+    my $user  = $orm->handle('users')->row_class('My::User')->find($id);
+    my $hello = $user->greeting;
+
+    my $data = $orm->handle('users')->row_class(undef)->find($id);    # a hashref
 
 A class without a C<new> is loaded now, as the ORM loads its row classes. One
 that cannot be loaded croaks.
@@ -301,9 +353,16 @@ It takes no argument. C<row_class($class)> undoes it.
 
 =item $h2 = $h->no_cache
 
-Its queries skip the lookup table: rows come back as fetched, and nothing the
-ORM holds changes. C<find> and C<refresh_row> use the cache as their own
-options say. It takes no argument. Undo it with C<cache>.
+Its reads skip the lookup table: rows come back as fetched, and nothing the
+ORM holds changes. C<find> and C<refresh_row> are not such reads. They use the
+cache as their own options say.
+
+    my $fresh = $orm->handle('users')->no_cache;
+    my @seen  = $fresh->all;            # as fetched, not canonical
+    my $user  = $fresh->find($id);      # find still gives the canonical row
+    my @canon = $fresh->cache->all;     # back through the lookup table
+
+It takes no argument. Undo it with C<cache>.
 
 The rows, row objects or hashrefs, are not canonical. Writing with them
 croaks under the default C<enforce_canon>. C<find> or C<refresh_row> gives a
@@ -328,9 +387,16 @@ objects, and C<cache> brings back the lookup table.
 =item $h2 = $h->where_builders(\@builders)
 
 The where builders this handle's C<where> is rendered through, replacing the
-ORM's C<where_builders> (see L<DBIx::QuickORM>). Each class is loaded as the
-ORM loads them. Without an argument it returns the handle's own setting,
-undef unless set.
+ORM's C<where_builders> (see L<DBIx::QuickORM>).
+
+    # this handle's where always goes to SQL::Abstract
+    my $h = $orm->handle('users')
+        ->where_builders(['DBIx::QuickORM::WhereBuilder::SQLAbstract'])
+        ->where({name => 'Bob'});
+    my $builders = $h->where_builders;    # the handle's own list
+
+Each class is loaded as the ORM loads them. Without an argument it returns
+the handle's own setting, undef unless set.
 
 =back
 
@@ -400,6 +466,40 @@ column has no type or foreign key. A function that does not take C<*> fails
 when the query runs, with the database's error.
 
 =item $name => {sql => sql(...) | agg => [$func, 'field'], type => $type, db_type => $db_type, fk => $fk, like => 'field'}
+
+A column with its facts adjusted.
+
+    use DBIx::QuickORM::Value qw/sql/;
+
+    my $stats = $orm->handle('users')
+        ->fields({
+            # \'SQL' is short for sql('SQL')
+            users    => \'COUNT(*)',
+            # the created field's type (a lazy DateTime), declared as a date
+            newest   => {
+                sql     => sql('CAST(MAX(created) AS date)'),
+                like    => 'created',
+                db_type => 'date',
+            },
+            # a foreign key to a field: [$table, $field] or {$table => $field}
+            referrer => {
+                sql => sql('MIN(referred_by)'),
+                fk  => ['users', 'id'],
+            },
+            # a type of your choosing: an arrayref from JSON
+            names    => {
+                sql  => sql('json_agg(name ORDER BY name)'),
+                type => 'JSON',
+            },
+        })
+        ->only;
+
+    my $newest = $stats->field('newest');
+    my $day    = $newest->datetime_ref->ymd;              # datetime_ref gives the DateTime
+    my $names  = $stats->field('names');                  # ['Alice', 'Amy', ...]
+    my $first  = $stats->follow_fk('users')->only;        # the referrer's row
+
+Over no rows the aggregates give NULL, so those columns are undef then.
 
 Exactly one of C<sql> or C<agg>, which work as above. The other keys adjust
 the column:
@@ -518,8 +618,27 @@ True when the mode can run here, false where it would croak.
 
 =item $h2 = $h->maybe_forked
 
-The mode when it can run, otherwise no mode change. Either way a new handle
-without cached rows, as for any modifier. Void context croaks.
+The mode when it can run, otherwise no mode change.
+
+    my $posts = $orm->handle('posts');
+
+    # in a child process where this database and ORM allow one
+    my $it  = $posts->maybe_forked->iter;
+    my @all = $it->all;
+
+    # the same choice by hand
+    my $h = $posts->can_forked ? $posts->forked : $posts->sync;
+
+    # an ORM given a dbh has no second connection
+    my $given = DBIx::QuickORM->new(dbh => $dbh);
+    my $async = $given->handle('posts')->can_async;    # true: its own connection
+    my $aside = $given->handle('posts')->can_aside;    # false
+
+The check covers the database, the ORM, and temporary tables, not
+transactions. Inside one, C<aside> and C<forked> still croak when read.
+
+Either way a new handle without cached rows, as for any modifier. Void
+context croaks.
 
 On an ordinary handle, falling back runs the query normally on the ORM's
 connection. A handle already in another mode keeps it. Inside a
@@ -532,8 +651,15 @@ way.
 =item $h2 = $h->sync
 
 A new handle with the same query and no background mode: its reads run on the
-ORM's connection when asked for. Like any modifier, it keeps no cached rows,
-and void context croaks.
+ORM's connection when asked for.
+
+    my $aside = $orm->handle('posts')->aside;
+    my $now   = $aside->sync;    # $now->mode is undef
+
+    # a temporary table needs an ordinary handle
+    my $t = $orm->temp_table($aside->sync);
+
+Like any modifier, it keeps no cached rows, and void context croaks.
 
 =back
 
@@ -573,6 +699,30 @@ and void context croaks.
 Join another table to a table handle, or to a join handle (see
 L<DBIx::QuickORM::Source::Join>). C<join> and C<inner_join> are inner joins,
 C<left_join> a left join.
+
+    # Posts, their author, and whoever referred the author.
+    my @rows = $orm->handle('posts')
+        ->join('users', as => 'author')
+        ->left_join(
+            'users',
+            as   => 'referrer',
+            from => 'author',
+            link => {referred_by => 'id'},
+        )
+        ->all;
+    my $referrer = $rows[0]->row('referrer');    # undef when nobody referred the author
+
+    # Different users sharing a name. No key links the names, so via names the fields.
+    my @same = $orm->handle('users')
+        ->inner_join(
+            'users',
+            as  => 'twin',
+            via => {name => 'name'},
+        )
+        ->where('users.id <> twin.id')
+        ->data_only
+        ->all;
+    my $twin = $same[0]->{'twin.name'};    # row data, keyed component.field
 
 Options (an unknown one croaks):
 
@@ -703,6 +853,8 @@ sub group_by {
     while (my $user = $h->next) {    # the handle's own position
         push @names => $user->field('name');
     }
+    $h->reset;
+    my $again = $h->next;    # the first row again
 
     my $it = $h->iter;    # a new position over the same rows
     $h->clear;            # forget the rows, so the next read runs the query again
@@ -797,6 +949,20 @@ A temporary table (or view) made from the handle's query, as
 C<< $orm->temp_table($h, ...) >> and C<< $orm->temp_view($h, ...) >> make one,
 kept on this handle. C<name> and C<pk> are optional.
 
+    my $h = $orm->handle('posts')->where({views => 0});
+
+    my $t = $h->temp_table(
+        name => 'unread',
+        pk   => ['id'],
+    );
+    my $kept = $h->temp_table;    # the same table, not a new one
+    my @rows = $t->handle->all;
+
+    $t->drop;
+    my $live = $h->temp_table->is_live ? $h->temp_table : $h->temp_table(rebuild => 1);
+
+    my $v = $h->temp_view;    # a view over the same query, kept beside the table
+
 =over 4
 
 =item *
@@ -818,8 +984,6 @@ it. It croaks while the kept one still exists, on a handle that kept
 none, and with C<name> or C<pk>.
 
 =back
-
-    my $t = $h->temp_table->is_live ? $h->temp_table : $h->temp_table(rebuild => 1);
 
 A new handle from a modifier does not keep this handle's table or view.
 C<clear> leaves it kept.
@@ -975,7 +1139,15 @@ sub delete {
 =item $row = $h->refresh_row($row_or_data, %opts)
 
 The ORM's CRUD operations (see L<DBIx::QuickORM/"CRUD operations">) on the
-handle's table, with rows built as the handle builds them.
+handle's table, with rows built as the handle builds them. L</Writing> shows
+C<insert>, C<update_row>, and C<delete_row>.
+L</Insert many rows and get them back> shows C<insert_many>.
+
+    my $users = $orm->handle('users');
+    my $user  = $users->find($id);
+    $user = $users->refresh_row($user, cache => 0);    # read again from the database
+
+    my $data = $users->data_only->find($id);    # data_only makes rows plain hashrefs
 
 They follow the ORM's return rule, building rows with the handle's row class.
 
@@ -1009,6 +1181,19 @@ or C<having>.
 
 The ORM's C<find_or_insert> (see L<DBIx::QuickORM/Finding or inserting>) on
 the handle's table, building the row with the handle's row class.
+
+    my $users = $orm->handle('users');
+    my $gil   = $users->find_or_insert(
+        {
+            name  => 'Gil',
+            email => 'gil@example.com',
+        },
+        by => ['email'],
+    );
+    my $same = $users->data_only->find_or_insert(
+        {email => 'gil@example.com'},
+        by => ['email'],
+    );    # finds Gil's row as row data: no insert, so no name needed
 
 It croaks as the CRUD operations above do, and on a join or query handle.
 

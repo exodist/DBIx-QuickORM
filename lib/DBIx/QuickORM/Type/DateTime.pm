@@ -186,7 +186,25 @@ sub deflate {
 =item $key = $type->canonical_key_value($value, \%field, $conn)
 
 The key form of a value given as database text or as a DateTime (a lazy
-value counts). Database text is parsed as C<inflate> parses it.
+value counts).
+
+    my $type = 'DBIx::QuickORM::Type::DateTime';
+    my $conn = $orm->connection;
+
+    my $stamp = $type->canonical_key_value('2024-02-03 04:05:06.5', {type => 'timestamp'}, $conn);
+    # 2024-02-03T04:05:06.500000000
+
+    my $instant = $type->canonical_key_value('2024-02-03 04:05:06-07', {type => 'timestamptz'}, $conn);
+    # 2024-02-03T11:05:06.000000000Z
+
+    # no offset: taken to be in the ORM's time_zone, UTC by default
+    my $utc = $type->canonical_key_value('2024-02-03 04:05:06', {type => 'timestamptz'}, $conn);
+    # 2024-02-03T04:05:06.000000000Z
+
+    my $day = $type->canonical_key_value('2024-02-03', {type => 'date'}, $conn);
+    # 2024-02-03
+
+Database text is parsed as C<inflate> parses it.
 
 =over 4
 

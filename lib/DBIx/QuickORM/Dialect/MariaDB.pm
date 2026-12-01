@@ -53,6 +53,7 @@ MySQL's.
 =cut
 
 sub supports_returning_insert { 1 }
+sub unsupported               { $_[0]->_too_old(10_005_000, 'MariaDB 10.5', 'RETURNING') }
 sub supports_returning_delete { 1 }
 sub db_type_keys              { ('mariadb', 'any_mysql', 'any') }
 

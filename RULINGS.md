@@ -18,6 +18,47 @@ See `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-11-30 — Minimum MariaDB 10.5 and SQLite 3.35, checked at connect
+
+**Ruling: QuickORM needs MariaDB 10.5 or later and an SQLite library of 3.35
+or later, for `RETURNING`. The Dialects manual states both, and connecting to
+an older server or library croaks with the version found. Tests skip a set
+whose server or library is too old instead of dying. No version-gated
+fallback to the MySQL path.** MariaDB 10.5 shipped 2020-06-24 and reached end
+of life in June 2025. SQLite 3.35.0 shipped 2021-03-12. The required
+DBD::SQLite 1.70 bundles 3.36.0, but a DBD::SQLite built against an older
+system library (as some distribution packages are, e.g. Debian 11 with 3.34.1)
+has none, hence the check.
+
+Rules out: supporting older servers through a fallback we cannot test.
+
+Revisit if: someone needs an older MariaDB or SQLite and the test matrix can
+cover it.
+
+---
+
+## 2026-11-30 — Every non-trivial documented method gets a code example
+
+**Ruling: every documented public method or export whose use is not
+self-evident from its `=item` line gets a tested code example. That means
+several calling conventions, more than two `=item` forms, options that change
+behavior, or different uses in different situations. Plain getters and setters,
+even ones with a default, need none. Scope: user-facing modules,
+extension-author APIs (`Dialect` and its subclasses, `Role::Type`,
+`Role::SQLBuilder`, `Role::WhereBuilder`, `SQLBuilder::SQLAbstract`, the where
+builders), `DBIx::QuickORM::Connection`, and the lookup table classes. Other
+internal plumbing (`Connection::Offline`, `Process::BuildSchema`, `Map`,
+`Role::Source`, `Source::Table`, `Source::Query`, `Source::Join`) stays
+without. Examples are still copied into tests as the 2026-11-23 ruling below
+says.** This replaces that ruling's "not for rarely used one-liners or
+internal modules" bar.
+
+The owner: "Code examples speak louder than text." New examples are checked
+for clarity by a small model (Haiku) and reviewed by Gemini and Codex.
+
+Revisit if: the examples' upkeep outgrows their value for a module whose
+readers are few.
+
 ## 2026-11-30 — Schema DSL redesign (after the old DSL review)
 
 **Ruling: the schema DSL takes the old (archive old/old1) DSL's column style,
@@ -186,6 +227,12 @@ the `utf8mb4` session the ORM sets.**
 - Revisit if a reasonable way to reach the C implementation without a
   connection appears. The owner: "I do not like it, but without a reasonable
   way to access the C implementation I think it is out only choice."
+
+Superseded 2026-11-30 for connected dialects: the owner chose to quote
+through the connection's `$dbh->quote` online (the dialect holds a weak
+handle), keeping the Perl mirror offline. Online SQL runs on that session, so
+it must follow its `sql_mode`, and the two paths agree wherever the mirror is
+right (the default mode). Offline SQL still assumes the default mode.
 
 ---
 
@@ -1489,6 +1536,12 @@ the version on the dialect gives every backend one place to branch on it.
 
 Revisit if: a dialect needs more server facts than the version, or the
 version must be refreshed without reconnecting.
+
+Amended 2026-11-30: the dialect object also holds a weak reference to its
+connection's handle, so the MySQL family's `quote_literal` can quote through
+`$dbh->quote` and follow the session's `sql_mode` (`NO_BACKSLASH_ESCAPES`).
+An offline dialect (`for_name`) has no handle and assumes the default mode.
+The owner chose this over passing a handle through every SQL-building method.
 
 ## 2026-11-23 — Primary-key arguments take four forms; the lookup table takes raw row data
 

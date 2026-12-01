@@ -1,6 +1,9 @@
 # Test origin: AI
 use Test2::V0;
 
+use lib 't/lib';
+use DBIx::QuickORM::Test::SQLite;
+
 use DBI;
 use DBIx::QuickORM::Dialect;
 use DBIx::QuickORM::Value qw/sql/;
@@ -81,8 +84,8 @@ subtest generated => sub {
 
 subtest temp_only => sub {
     like(dies { $D{SQLite}->create_table_sql('t', {columns => [{name => 'a', db_type => 'integer'}]}, temp => 1, foreign_keys => [{columns => ['a'], table => 'o', their_columns => ['id']}]) }, qr/A temporary table writes no foreign keys/, "Temporary tables write no foreign keys");
-    like(dies { $D{SQLite}->create_table_as_sql('t', 'SELECT 1') },                                                                                                                              qr/builds temporary tables and views only/,   "Ordinary tables are not built from a query");
-    like(dies { $D{MySQL}->drop_sql('t', 'table') },                                                                                                                                             qr/builds temporary tables and views only/,   "and drops are for temporary ones");
+    like(dies { $D{SQLite}->create_table_as_sql('t', 'SELECT 1') },                                                                                                                              qr/is for temporary tables and views only/,    "Ordinary tables are not built from a query");
+    like(dies { $D{MySQL}->drop_sql('t', 'table') },                                                                                                                                             qr/is for temporary tables and views only/,    "and drops are for temporary ones");
 };
 
 subtest views_and_drops => sub {
@@ -97,7 +100,7 @@ subtest quote_binary => sub {
     is($D{PostgreSQL}->quote_binary($dbh, $bytes), q{'\x00ff41'::bytea}, "PostgreSQL: bytea hex");
     is($D{SQLite}->quote_binary($dbh, $bytes), q{X'00ff41'},            "SQLite: a blob literal");
     is($D{DuckDB}->quote_binary($dbh, $bytes), q{'\x00\xFF\x41'::BLOB}, "DuckDB: byte escapes");
-    like(dies { $D{MySQL}->quote_binary($dbh, $bytes) }, qr/cannot write a binary value into SQL/, "MySQL has no temporary views to need one");
+    is($D{MySQL}->quote_binary($dbh, $bytes), q{X'00ff41'},            "MySQL: a hex literal");
 };
 
 done_testing;

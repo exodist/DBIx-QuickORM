@@ -93,6 +93,10 @@ Walk new ones one at a time with
   leading-zero bug. Once it is released, raise the minimum version and drop
   the known limitation. **#51** (UTF-8): once a string mode exists, drop
   `text_from_db` / `text_to_db`.
+- **DBD::DuckDB #54** (`rollback` leaves a transaction open, so the next
+  `begin_work` dies): once fixed, drop the workaround comment in
+  `t/acceptance/Manual/Dialects.t`. QuickORM itself is unaffected, it sends
+  `BEGIN` as SQL.
 
 ---
 
@@ -100,6 +104,13 @@ Walk new ones one at a time with
 
 Not scheduled. Each needs its own decision before work starts.
 
+- Third-party dialects (wanted: the owner needs an Exasol dialect on a
+  proprietary driver that cannot ship on CPAN). A way to name a dialect class
+  for an ORM or Connection in place of the fixed driver map in
+  `Dialect::for_dbh`, and the dialect keys hardcoded across the code
+  (`postgresql`, `mysql`, `mariadb`, `any_mysql`, `any`, ...) coming from
+  the dialects instead, so a new dialect needs no change elsewhere. The
+  dialect method set then becomes a documented contract.
 - Collapsing join results into nested parent/children structures.
 - Right, full, and cross joins, and joins starting from query sources.
 - Handle `distinct`.

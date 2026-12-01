@@ -1,5 +1,5 @@
 # Test origin: AI
-# This test runs copies of the code examples in lib/DBIx/QuickORM/SchemaBuilder/Table.pm and SchemaBuilder/Table/Temp.pm. Whenever an example
+# This test runs copies of the code examples in lib/DBIx/QuickORM/SchemaBuilder/Table/Temp.pm. Whenever an example
 # there changes, change its copy here to match: t/acceptance/Examples.t fails while any example has no
 # copy in an example test.
 use Test2::V0;
@@ -10,38 +10,46 @@ use DBIx::QuickORM::Test::Examples;
 
 do_for_pg {
     my ($db) = @_;
-    my $orm = DBIx::QuickORM->new(dbh => $db->connect);
+    $db->connect->do($SCHEMA);
+    my $orm = DBIx::QuickORM->new(dbh => $db->connect, row_class => undef);
 
     # SYNOPSIS
-    my $t = $orm->temp_table(sub {
-        my $t = shift;
-        $t->add_column('id',   {type    => 'UUID',         primary_key => 1});
-        $t->add_column('name', {db_type => 'varchar(255)', unique      => 1});
-        $t->add_column('rank', {db_type => 'integer'});
-        $t->add_index('rank');
-    });
-
-    my $t2 = $orm->temp_table->add_column('n', {db_type => 'integer'})->build;
-
-    # SchemaBuilder::Table::Temp SYNOPSIS
     my $builder = $orm->temp_table(name => 'staged');
-    $builder->add_column('id', {db_type => 'integer', primary_key => 1});
+    $builder->add_column('id', {
+        db_type     => 'integer',
+        primary_key => 1,
+    });
     my $temp = $builder->build;
 
     is($temp->name, 'staged', "the named builder built its table");
 
-    is($orm->db_map->field($t->name, 'id')->{orm_type}, 'DBIx::QuickORM::Type::UUID', "the block's table has its typed key");
-    is($orm->db_map->table($t->name)->{unique},         [['name']],                   "and its unique field");
-    ok($orm->db_map->field($t2->name, 'n'), "the chained builder made the other table");
-};
+    # add_column and add_foreign_key
+    {
+        my $scores = $orm->temp_table(sub {
+            my $t = shift;
+            $t->add_column('user_id', {
+                db_type    => 'integer',
+                references => ['users', 'id'],    # for joins and follow_fk
+            });
+            $t->add_column('score', {db_type => 'integer'});
+        });
 
-# SchemaBuilder::Table's per-dialect index, on a builder alone.
-{
-    require DBIx::QuickORM::SchemaBuilder::Table;
-    my $t = DBIx::QuickORM::SchemaBuilder::Table->new(name => 'posts');
-    $t->add_column('body', {db_type => 'text'});
-    $t->add_index('body', {name => 'posts_body', dialect => {postgresql => {using => \'gin (body gin_trgm_ops)'}, sqlite => undef}});
-    is($t->spec->{indexes}->[0]->{dialect}->{postgresql}, {using => \'gin (body gin_trgm_ops)'}, "add_index takes per-dialect options");
-}
+        # users.id must be in the ORM's map, but the database does not check the
+        # key: no user 999 is needed
+        $scores->handle->insert({
+            user_id => 999,
+            score   => 1,
+        });
+
+        is([$scores->handle->all], [{user_id => 999, score => 1}], "a key no user has is stored");
+        is($orm->db_map->table($scores->name)->{fk}, {users => [{user_id => 'id'}]}, "the map links the temp table to users");
+
+        like(
+            dies { $orm->temp_table(sub { $_[0]->add_column('user_id', {db_type => 'integer', references => ['users', 'id', {on_delete => 'cascade'}]}) }) },
+            qr/links in the map only/,
+            "an action croaks",
+        );
+    }
+};
 
 done_testing;

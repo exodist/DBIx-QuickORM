@@ -96,7 +96,8 @@ A C<bytea> hex literal.
 
 =item $sql = $dialect->index_using_sql($type)
 
-C<USING $type>, as C<CREATE INDEX> takes it.
+C<USING $type>, as C<CREATE INDEX> takes it, or C<USING> and a reference's
+SQL as is.
 
 =item $sql = $dialect->collate_sql($collation)
 
@@ -109,7 +110,12 @@ C<CREATE EXTENSION IF NOT EXISTS>, since some extensions come installed.
 
 =item $number = $dialect->version_number($string)
 
-PostgreSQL's own numbering: C<'17.4'> is 170004 and C<'9.6.3'> is 90603.
+PostgreSQL's own numbering, which changed with version 10.
+
+    my $pg = DBIx::QuickORM::Dialect->for_name('postgresql');
+
+    my $old = $pg->version_number('9.6.3');    # 90603
+    my $new = $pg->version_number('17.4');     # 170004
 
 =back
 
@@ -236,15 +242,15 @@ sub init_session {
 
 =over 4
 
-=item $sql = $dialect->tables_sql
+=item $sql = $dialect->tables_sql($dbh, $temp)
 
-=item $sql = $dialect->fields_sql
+=item $sql = $dialect->fields_sql($dbh, $temp)
 
-=item $sql = $dialect->pk_sql
+=item $sql = $dialect->pk_sql($dbh, $temp)
 
-=item $sql = $dialect->unique_sql
+=item $sql = $dialect->unique_sql($dbh, $temp)
 
-=item $sql = $dialect->fk_sql
+=item $sql = $dialect->fk_sql($dbh, $temp)
 
 The scan queries (see L<C<scan>|DBIx::QuickORM::Dialect/"PUBLIC METHODS">),
 over the system catalogs for ordinary and partitioned tables, views, and

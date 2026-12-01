@@ -11,6 +11,7 @@ use DBIx::QuickORM::Test::Examples;
 do_for_pg {
     my ($db) = @_;
     $db->connect->do($SCHEMA);
+    $db->connect->do("ALTER TABLE posts ADD COLUMN editor_id INTEGER");    # for the via example: no key declared
     my %credentials = (dsn => $db->connect_string, user => $db->username, pass => $db->password);
 
     package My::Row;
@@ -63,6 +64,202 @@ do_for_pg {
 
         is($why->{cause}, 'replaced', "canon_status says why a row is not canonical");
         like($why->{by}->[3], qr/^DBIx::QuickORM::Handle::only\z/, "and names the call");
+    }
+    # The method entries, on the default row class.
+    {
+        my $orm = DBIx::QuickORM->new(credentials => \%credentials);
+        my $id  = $orm->insert(users => {name => 'Ann', email => 'ann@example.com', prefs => {theme => 'dark'}})->field('id');
+        my $row = $orm->find(users => $id);
+
+        # field / fields
+        my $name          = $row->field('name');
+        my ($nick, $mail) = $row->fields('name', 'email');
+        my @both          = $row->fields(['name', 'email']);
+
+        is([$name, $nick, $mail], ['Ann', 'Ann', 'ann@example.com'], "field and fields with a list");
+        is(\@both,                ['Ann', 'ann@example.com'],        "fields with an arrayref");
+
+        # inflated_field / inflated_fields
+        {
+            my $prefs = $row->inflated_field('prefs');    # {theme => 'dark'}
+            $prefs->{theme} = 'light';                    # yours alone: the row still holds dark
+
+            my ($name, $settings) = $row->inflated_fields('name', 'prefs');
+
+            is($prefs,                {theme => 'light'}, "inflated_field gives Perl data");
+            is($row->field('prefs'),  {theme => 'dark'},  "changing it does not change the row");
+            is([$name, $settings],    ['Ann', {theme => 'dark'}], "inflated_fields");
+        }
+
+        # raw_field / raw_fields
+        {
+            my $json        = $row->raw_field('prefs');    # '{"theme":"dark"}'
+            my ($id, $text) = $row->raw_fields(['id', 'prefs']);
+
+            is($json, '{"theme":"dark"}', "raw_field gives the JSON text");
+            is([$id, $text], [$row->field('id'), '{"theme":"dark"}'], "raw_fields");
+        }
+
+        # update
+        {
+            $row->update({name => 'Ann Smith'});
+
+            # Only while email still holds what this row read. Undef otherwise.
+            my $ok = $row->update({name => 'Ann Jones'}, cas => ['email']);
+
+            # Only while each changed field the row holds still has the value it read.
+            $ok = $row->update({email => 'ann@example.org'}, auto_cas => 1);
+
+            ok($ok, "auto_cas wrote the change");
+            is([$row->fields('name', 'email')], ['Ann Jones', 'ann@example.org'], "every update was written");
+
+            ref_is($row->update({name => 'Ann'}), $row, "update returns the row");
+            ref_is($row->update({name => 'Ann Jones'}, cas => ['email']), $row, "so does a compare-and-swap that matched");
+
+            # Change the row behind the ORM's back, so the row's email is out of date.
+            $db->connect->do("UPDATE users SET email = 'moved\@example.org' WHERE id = $id");
+            is($row->update({name => 'Nope'}, cas => ['email']),           undef, "cas: undef when the compared field changed");
+            is($row->update({email => 'x@example.org'}, auto_cas => 1),    undef, "auto_cas: undef when a changed field changed");
+            is($row->field('name'),                                         'Ann Jones', "the row is left as it was");
+            is($orm->handle('users')->no_cache->where({id => $id})->only->field('name'), 'Ann Jones', "and nothing was written");
+            is($row->field('email'), 'ann@example.org', "the row still holds the email it read");
+            is($orm->handle('users')->no_cache->where({id => $id})->only->field('email'), 'moved@example.org', "the database keeps the other writer's email");
+
+            $db->connect->do("UPDATE users SET email = 'ann\@example.org' WHERE id = $id");
+        }
+
+        # cas_update
+        {
+            my $ann = $orm->find(users => $id);
+
+            $orm->txn(sub {
+                # Read before the transaction, so update() would croak here.
+                $ann->cas_update({name => 'Ann B'}) or die "Ann changed since we read her\n";
+            });
+
+            # JSON cannot be compared, so compare the name: the prefs write goes through
+            # only while the name is still what this row read. A change to prefs alone
+            # since then is not caught, and is overwritten.
+            my $saved = $ann->cas_update({prefs => {theme => 'light'}}, cas => ['name']);
+            warn "Ann was renamed, prefs not saved\n" unless $saved;
+
+            $orm->txn(sub {
+                like(dies { $ann->update({name => 'Nope'}) }, qr/canon/i, "update() croaks on a row read before the transaction");
+            });
+
+            is($orm->handle('users')->no_cache->where({id => $id})->only->field('name'),  'Ann B',             "cas_update wrote inside the transaction");
+            is($orm->handle('users')->no_cache->where({id => $id})->only->field('prefs'), {theme => 'light'}, "cas_update with cas");
+
+            ok($saved, "the prefs write went through");
+
+            $db->connect->do("UPDATE users SET name = 'Renamed' WHERE id = $id");
+            my $warned = warnings {
+                my $saved = $ann->cas_update({prefs => {theme => 'light'}}, cas => ['name']);
+                warn "Ann was renamed, prefs not saved\n" unless $saved;
+            };
+            like($warned, [qr/prefs not saved/], "a rename stops the prefs write");
+            $db->connect->do("UPDATE users SET name = 'Ann B' WHERE id = $id");
+            $ann->refresh;
+
+            my $copy = $orm->handle('users')->no_cache->where({id => $id})->only;
+            $ann->update({name => 'Ann C'});
+            is($copy->cas_update({name => 'Ann D'}), undef, "cas_update returns undef on a conflict");
+        }
+
+        # insert / modify
+        {
+            my $draft = $orm->vivify(users => {name => 'Draft'});
+            $draft->modify({email => 'draft@example.com'});    # nothing written yet
+            my $in_db = $draft->is_in_db;                      # 0
+
+            $draft->insert;
+            $in_db = $draft->is_in_db;                         # 1
+            my $id = $draft->field('id');                      # filled in by the database
+
+            is($in_db, 1, "inserted");
+            ok($id, "the database filled the id");
+            is($orm->find(users => $id)->field('email'), 'draft@example.com', "with the modified field");
+
+            my $other = $orm->vivify(users => {name => 'Other'});
+            $other->modify({email => 'other@example.com'});
+            is($other->is_in_db,                                        0, "a vivified row is not in the database");
+            is($orm->handle('users')->where({name => 'Other'})->count, 0, "modify writes nothing");
+        }
+
+        # follow_fk
+        {
+            my $alice = $orm->insert(users => {name => 'Alice'});
+            my $kid   = $orm->insert(users => {name => 'Kid', referred_by => $alice->field('id')});
+            my $post  = $orm->insert(posts => {user_id => $kid->field('id'), title => 'Hi', editor_id => $alice->field('id')});
+
+            my $author = $post->follow_fk('users')->only;    # the user this post's user_id points at
+
+            # The same key from the other side: posts whose user_id is this user's id.
+            my @posts = $author->follow_fk('posts')->all;
+
+            # users.referred_by points at users too, so give the direction.
+            # link is {this row's field => the other row's field}.
+            my $referrer = $author->follow_fk('users', link => {referred_by => 'id'})->only;    # the user who referred this one
+            my @referred = $author->follow_fk('users', link => {id => 'referred_by'})->all;    # the users this one referred
+
+            # posts.editor_id holds a user's id, but no key declares it. link only follows
+            # keys in the ORM's map, so it croaks here. via takes the same mapping and
+            # needs no key.
+            my $editor = $post->follow_fk('users', via => {editor_id => 'id'})->only;
+
+            is($author->field('name'),                 'Kid',   "follow_fk to the row a key points at");
+            is([map { $_->field('title') } @posts],    ['Hi'],  "and back");
+            is($referrer->field('name'),               'Alice', "link picks the direction");
+            is(\@referred,                             [],      "the other way");
+            is([map { $_->field('name') } $alice->follow_fk('users', link => {id => 'referred_by'})->all], ['Kid'], "the users Alice referred");
+            is($editor->field('name'),                 'Alice', "via follows a field no key declares");
+            like(dies { $post->follow_fk('users', link => {editor_id => 'id'}) }, qr/matches no foreign key|no foreign key/i, "link will not");
+            like(dies { $author->follow_fk('users') }, qr/more than one foreign key/, "a self-reference needs link");
+        }
+
+        # delete
+        {
+            my $row = $orm->insert(users => {name => 'Gone'});
+            my $other_id = $orm->insert(users => {name => 'Copied'})->field('id');
+
+            my $count = $row->delete;         # 1
+            my $gone  = $row->was_deleted;    # 1
+            my $in_db = $row->is_in_db;       # 0
+
+            # Another user, read around the cache: not canonical, so a plain delete croaks.
+            my $copy = $orm->handle('users')
+                ->no_cache
+                ->where({id => $other_id})
+                ->only;
+            $count = $copy->delete(enforce_canon => 0);    # deleted by its key
+
+            is([$gone, $in_db], [1, 0], "delete marks the row deleted");
+            is($count, 1, "enforce_canon => 0 deletes a row that is not canonical");
+            is($orm->handle('users')->where({id => $other_id})->count, 0, "it is gone");
+
+            my $other = $orm->insert(users => {name => 'Copied'})->field('id');
+            my $copy2 = $orm->handle('users')->no_cache->where({id => $other})->only;
+            like(dies { $copy2->delete }, qr/canon/i, "without it the delete croaks");
+
+            my $row2 = $orm->insert(users => {name => 'Gone'});
+            is($row2->delete, 1, "delete returns the count");
+        }
+
+        # is_in_db / was_deleted
+        {
+            my $dee_id = $orm->insert(users => {name => 'Dee'})->field('id');
+            my $eve_id = $orm->insert(users => {name => 'Eve'})->field('id');
+
+            my $dee = $orm->find(users => $dee_id);
+            $orm->handle('users')->where({id => $dee_id})->delete(mark_deleted => 1);
+            my $gone = $dee->was_deleted;    # 1, but 0 without mark_deleted
+
+            is($gone, 1, "mark_deleted marks rows held");
+
+            my $eve = $orm->find(users => $eve_id);
+            $orm->handle('users')->where({id => $eve_id})->delete;
+            is([$eve->was_deleted, $eve->is_in_db], [0, 1], "without it they keep is_in_db");
+        }
     }
 };
 

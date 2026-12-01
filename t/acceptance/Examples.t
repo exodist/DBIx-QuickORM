@@ -48,6 +48,20 @@ my @COVERED = qw{
     DBIx::QuickORM::Type::DateTime::Lazy
     DBIx::QuickORM::Role::Row
     DBIx::QuickORM::Role::Type
+    DBIx::QuickORM::Connection
+    DBIx::QuickORM::Exception::DB
+    DBIx::QuickORM::Dialect
+    DBIx::QuickORM::Dialect::PostgreSQL
+    DBIx::QuickORM::Dialect::MySQL
+    DBIx::QuickORM::Dialect::MariaDB
+    DBIx::QuickORM::Dialect::SQLite
+    DBIx::QuickORM::Dialect::DuckDB
+    DBIx::QuickORM::Role::SQLBuilder
+    DBIx::QuickORM::Role::WhereBuilder
+    DBIx::QuickORM::SQLBuilder::SQLAbstract
+    DBIx::QuickORM::WhereBuilder::RawSQL
+    DBIx::QuickORM::WhereBuilder::Simple
+    DBIx::QuickORM::WhereBuilder::SQLAbstract
 };
 
 # Documentation blocks that are not code, with all whitespace removed (see normalize()).
@@ -126,7 +140,7 @@ for my $module (@COVERED) {
 
 # =for highlighter applies to every verbatim block after it until the next one, so a block must match the
 # language in effect: SQL blocks under language=sql, and no SQL statement left under language=perl.
-my $SQL = qr/^\s*(?:CREATE|SELECT|INSERT|UPDATE|DELETE|ALTER|DROP|WITH)\b/;
+my $SQL = qr/^\s*(?:CREATE|SELECT|INSERT|UPDATE|DELETE|ALTER|DROP|WITH|SET|PRAGMA)\b/;
 my @modules;
 find({no_chdir => 1, wanted => sub { push @modules => $_ if m/\.pm\z/ }}, 'lib');
 for my $file (sort @modules) {

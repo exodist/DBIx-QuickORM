@@ -112,26 +112,41 @@ C<AUTO_INCREMENT>. The column must be a key.
 No enum types: an enum column is C<ENUM('a', 'b')>, temporary or not, and
 nothing is created for the enum.
 
+    my @none = $dialect->create_enum_sql(post_status => ['draft', 'live']);    # ()
+
+    my ($type, $check) = $dialect->enum_column('status', 'post_status', ['draft', 'live']);
+    # "ENUM('draft', 'live')" and undef
+
+
 =item @keys = $dialect->db_type_keys
 
 C<mysql>, then C<any_mysql>, then C<any>.
 
 =item $sql = $dialect->quote_literal($value)
 
-A string literal escaped as C<mysql_real_escape_string> escapes it, which is
-what the handle's C<quote> calls: C<\0>, C<\n>, C<\r>, C<\\>, C<\'>,
-C<\">, and C<\Z>, so the result matches C<quote> under the default SQL
-mode. The C function needs a connection, so this mirrors it for the
-C<utf8mb4> session the ORM sets, where no character's bytes hold a
-backslash.
+A string literal: the handle's C<quote> on a connected dialect, so it follows
+the session's SQL mode, including C<NO_BACKSLASH_ESCAPES>.
 
-It is wrong under the server mode C<NO_BACKSLASH_ESCAPES>, which treats a
-backslash as an ordinary character.
+    my $text = $dialect->quote_literal("it's C:\\temp");    # 'it\'s C:\\temp'
+
+A dialect with no live handle (one from C<for_name>, for C<build_sql>)
+escapes as the default SQL mode does: C<\0>, C<\n>, C<\r>, C<\\>, C<\'>,
+C<\">, and C<\Z>. SQL built that way is wrong on a server running
+C<NO_BACKSLASH_ESCAPES>, which treats a backslash as an ordinary character.
+
+=item $sql = $dialect->quote_binary($dbh, $bytes)
+
+A hex literal, which every SQL mode reads the same way.
+
+    my $literal = $dialect->quote_binary($dbh, "\xDE\xAD");    # X'dead'
 
 =item $sql = $dialect->index_using_sql($type)
 
-C<USING> and the type in upper case (C<BTREE>, C<HASH>), placed after the
-index name inside C<CREATE TEMPORARY TABLE>.
+C<USING> and the type in upper case (C<BTREE>, C<HASH>), or a reference's
+SQL as is, placed after the index name inside C<CREATE TEMPORARY TABLE>.
+
+    my $using = $dialect->index_using_sql('hash');    # USING HASH
+
 
 =back
 
@@ -156,7 +171,18 @@ sub create_enum_sql           { () }
 sub enum_column               { ('ENUM(' . join(', ' => map { $_[0]->quote_literal($_) } @{$_[3]}) . ')', undef) }
 my %ESCAPE = ("\0" => '\\0', "\n" => '\\n', "\r" => '\\r', "\\" => '\\\\', "'" => "\\'", '"' => '\\"', "\x1a" => '\\Z');
 
-sub quote_literal       { defined($_[1]) ? "'" . ($_[1] =~ s/([\0\n\r\\'"\x1a])/$ESCAPE{$1}/gr) . "'" : 'NULL' }
+# The handle's quote follows the session's sql_mode (NO_BACKSLASH_ESCAPES), so prefer it when there is one.
+sub quote_literal {
+    my $self = shift;
+    my ($value) = @_;
+    return 'NULL' unless defined $value;
+    my $dbh = ref($self) && $self->dbh;
+    return $dbh->quote($value) if $dbh && $dbh->{Active};
+    return "'" . ($value =~ s/([\0\n\r\\'"\x1a])/$ESCAPE{$1}/gr) . "'";
+}
+
+sub quote_binary { "X'" . unpack('H*', $_[2]) . "'" }
+
 sub async_prepare_attrs { {mariadb_async => 1} }
 sub async_ready         { $_[2]->mariadb_async_ready }
 sub async_result        { $_[2]->mariadb_async_result }
@@ -166,10 +192,13 @@ sub cancel_async        { $_[2]->mariadb_async_result }
 
 =over 4
 
-=item $class = $dialect->dialect_for_dbh($dbh)
+=item $class = DBIx::QuickORM::Dialect::MySQL->dialect_for_dbh($dbh)
 
 L<DBIx::QuickORM::Dialect::MariaDB> when C<SELECT version()> names MariaDB,
 otherwise this class.
+
+    my $class = DBIx::QuickORM::Dialect::MySQL->dialect_for_dbh($dbh);
+    # DBIx::QuickORM::Dialect::MariaDB on a MariaDB server
 
 =back
 
@@ -348,18 +377,19 @@ sub release_inherited {
 
 =over 4
 
-=item $sql = $dialect->tables_sql
+=item $sql = $dialect->tables_sql($dbh, $temp)
 
-=item $sql = $dialect->fields_sql
+=item $sql = $dialect->fields_sql($dbh, $temp)
 
-=item $sql = $dialect->pk_sql
+=item $sql = $dialect->pk_sql($dbh, $temp)
 
-=item $sql = $dialect->unique_sql
+=item $sql = $dialect->unique_sql($dbh, $temp)
 
-=item $sql = $dialect->fk_sql
+=item $sql = $dialect->fk_sql($dbh, $temp)
 
 The scan queries (see L<C<scan>|DBIx::QuickORM::Dialect/"PUBLIC METHODS">),
 over C<information_schema> for base tables and views in C<DATABASE()>.
+They take C<$dbh> and C<$temp> as every dialect's do, but use neither:
 C<information_schema> does not list temporary tables, so C<scan_temp> reads
 C<SHOW COLUMNS> and C<SHOW INDEX> instead.
 
@@ -459,7 +489,8 @@ sub drop_sql {
 =item \%table = $dialect->scan_temp($dbh, $name)
 
 As inherited, from C<SHOW COLUMNS> and C<SHOW INDEX>, read with the same rules
-as the scan queries. A temporary table has no foreign keys here: the MySQL
+as the scan queries. Those also find a permanent table, and croak for a
+missing name, so pass only a temporary table created on this handle. A temporary table has no foreign keys here: the MySQL
 family refuses them.
 
 =back
@@ -499,6 +530,11 @@ sub scan_temp {
 
 As inherited, but a type whose name ends in C<int> has no C<size>:
 C<int(11)> is a display width.
+
+=for highlighter language=perl
+
+    my $count = $dialect->field_facts('int(11) unsigned');    # no size
+    my $title = $dialect->field_facts('varchar(255)');        # size 255
 
 =back
 
