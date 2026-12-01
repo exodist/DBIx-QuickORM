@@ -1,6 +1,8 @@
 # Test origin: AI
 use Test2::V0;
 
+use lib 't/lib';
+
 use DBIx::QuickORM::LookupTable::Unchecked;
 use DBIx::QuickORM::RowState;
 use DBIx::QuickORM::Test::LookupConformance;
