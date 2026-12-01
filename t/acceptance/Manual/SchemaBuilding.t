@@ -430,7 +430,7 @@ do_for_pg {
 do_for_pg {
     my ($db) = @_;
     my $dbh = $db->connect;
-    if ($dbh->{pg_server_version} < 100000 || !$dbh->selectrow_array(q{SELECT 1 FROM pg_available_extensions WHERE name = 'citext'})) {
+    if ($dbh->{pg_server_version} < 100000 || !DBIx::QuickORM::Test::pg_extension_works($dbh, 'citext')) {
         pass("the example needs PostgreSQL 10 and the citext extension");
         return;
     }

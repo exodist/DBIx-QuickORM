@@ -11,7 +11,7 @@ use Test2::Tools::Subtest qw/subtest_buffered/;
 
 use Exporter qw/import/;
 our @EXPORT    = qw/do_for_all_dbs/;
-our @EXPORT_OK = qw/db_sets on_execute skip_dbs/;
+our @EXPORT_OK = qw/db_sets on_execute skip_dbs pg_extension_works/;
 
 =pod
 
@@ -101,6 +101,28 @@ sub skip_dbs {
     $ctx->skip('database sets', $reason);
     $ctx->release;
     return;
+}
+
+=pod
+
+=item $bool = pg_extension_works($dbh, $name)
+
+True when PostgreSQL can create the extension: tried in a transaction that is
+rolled back. Listed in C<pg_available_extensions> is not enough, since a
+server may ship an extension's control file without its library.
+
+=cut
+
+sub pg_extension_works {
+    my ($dbh, $name) = @_;
+    return 0 unless $dbh->selectrow_array('SELECT 1 FROM pg_available_extensions WHERE name = ?', undef, $name);
+
+    local $dbh->{RaiseError} = 1;
+    local $dbh->{PrintError} = 0;
+    $dbh->begin_work;
+    my $ok = eval { $dbh->do('CREATE EXTENSION IF NOT EXISTS ' . $dbh->quote_identifier($name)); 1 };
+    $dbh->rollback;
+    return $ok ? 1 : 0;
 }
 
 =pod
