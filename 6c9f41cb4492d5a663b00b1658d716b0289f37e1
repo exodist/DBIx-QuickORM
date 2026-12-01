@@ -274,8 +274,7 @@ C<omit>, listing a table replaces the canonical copy of every row object that
 holds a field the listing left out. For example, insert a row with its JSON,
 list the table, then update the row: the update croaks, saying the row data is
 no longer canonical. Fix it with C<refresh> before the write, with
-C<cas_update>, or by listing every field the row holds in the listing's
-C<fields>, since C<fields> replaces the default fields
+C<cas_update>, or by naming the field in the listing's C<fields>
 (L<DBIx::QuickORM::Manual::Caching/FIELDS LEFT OUT OF A SELECT>). A row's
 C<canon_status> says which call replaced it
 (L<DBIx::QuickORM::Manual::Caching/WHY A ROW IS NOT CANONICAL>).
