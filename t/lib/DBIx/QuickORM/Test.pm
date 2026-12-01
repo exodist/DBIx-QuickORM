@@ -106,7 +106,7 @@ my %ENGINE = (postgresql => 'PostgreSQL', mariadb => 'MariaDB', mysql => 'MySQLC
 sub db_sets {
     my @sets = map { {name => lc($_), driver => $_, family => $FAMILY{$_}, bin => undef} } qw/SQLite DuckDB PostgreSQL MariaDB MySQLCom Percona/;
 
-    for my $bin (glob("$ENV{HOME}/dbs/*/bin")) {
+    for my $bin ($ENV{HOME} ? glob("$ENV{HOME}/dbs/*/bin") : ()) {
         my ($name, $engine) = $bin =~ m{/(([a-z]+)-[\d.]+)/bin$} or next;
         my $driver = $ENGINE{$engine} or next;
         push @sets => {name => $name, driver => $driver, family => $FAMILY{$driver}, bin => $bin};
