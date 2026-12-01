@@ -2,7 +2,7 @@
 use Test2::V0;
 use lib 't/lib';
 
-use DBIx::QuickORM::Test;
+use DBIx::QuickORM::Test qw/do_for_all_dbs pg_extension_works/;
 
 our ($FAMILY, $IDENTITY);    # each database set runs in its own process, so the schema blocks below read these when they run
 
@@ -330,7 +330,7 @@ do_for_all_dbs {
     subtest citext_unique => sub {
         skip_all "PostgreSQL only" unless $FAMILY eq 'PostgreSQL';
         my $dbh = $db->connect;
-        skip_all "the server has no citext extension" unless $dbh->selectrow_array(q{SELECT 1 FROM pg_available_extensions WHERE name = 'citext'});
+        skip_all "the server cannot create the citext extension" unless pg_extension_works($dbh, 'citext');
 
         my $ci = SBT::Ci->new(dbh => $dbh, deploy => 1);
         ok($ci->insert(ci_users => {id => 1, email => 'Boss@Example.com'}), "A citext UNIQUE column takes a value");
