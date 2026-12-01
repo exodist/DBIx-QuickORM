@@ -3,6 +3,7 @@ use strict;
 use warnings;
 
 use Config qw/%Config/;
+use Test2::API qw/context/;
 use Test2::IPC qw/cull/;
 use Test2::Tools::Basic qw/fail skip_all/;
 use Test2::Tools::Mock qw/mock/;
@@ -10,7 +11,7 @@ use Test2::Tools::Subtest qw/subtest_buffered/;
 
 use Exporter qw/import/;
 our @EXPORT    = qw/do_for_all_dbs/;
-our @EXPORT_OK = qw/db_sets on_execute/;
+our @EXPORT_OK = qw/db_sets on_execute skip_dbs/;
 
 =pod
 
@@ -58,15 +59,15 @@ themselves. MySQL-family sets connect through L<DBD::MariaDB>.
 Runs the block for every set from C<db_sets>, at most
 C<QORM_TEST_CONCURRENCY> (default 4) at a time, and returns when all are
 done. C<$db> is a started L<DBIx::QuickDB> driver instance. A child that
-exits abnormally is a failure. Skips the whole test where C<fork> is only
-emulated.
+exits abnormally is a failure. Where C<fork> is only emulated, skips the
+sets with C<skip_dbs>.
 
 =cut
 
 sub do_for_all_dbs(&) {
     my ($code) = @_;
 
-    skip_all "database sets each need a real child process" if $Config{d_pseudofork};
+    return skip_dbs("database sets each need a real child process") if $Config{d_pseudofork};
 
     my $max = $ENV{QORM_TEST_CONCURRENCY} || 4;
     my %running;
@@ -78,6 +79,27 @@ sub do_for_all_dbs(&) {
     }
     _reap(\%running, 0);
 
+    return;
+}
+
+=pod
+
+=item skip_dbs($reason)
+
+Skips the database sets: the whole test when it has emitted no results yet,
+otherwise one skipped result, so the tests already run keep a valid plan.
+
+=cut
+
+sub skip_dbs {
+    my ($reason) = @_;
+    my $ctx = context();
+    unless ($ctx->hub->count) {
+        $ctx->release;
+        skip_all $reason;
+    }
+    $ctx->skip('database sets', $reason);
+    $ctx->release;
     return;
 }
 
