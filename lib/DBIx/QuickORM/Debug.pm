@@ -2,7 +2,7 @@ package DBIx::QuickORM::Debug;
 use strict;
 use warnings;
 
-our $VERSION = '0.000033';
+our $VERSION = '0.000034';
 
 use Hash::Util::FieldHash qw/fieldhash/;
 

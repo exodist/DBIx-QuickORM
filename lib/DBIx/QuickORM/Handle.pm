@@ -2,7 +2,7 @@ package DBIx::QuickORM::Handle;
 use strict;
 use warnings;
 
-our $VERSION = '0.000033';
+our $VERSION = '0.000034';
 
 use Atomic::Pipe();
 use Carp qw/croak/;
