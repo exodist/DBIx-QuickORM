@@ -24,6 +24,11 @@
     - New :view DSL tag and view block, for view classes: a table block's keywords, and new() croaks when a view class names a table or a table class a view. view_sql needs a view class.
     - pk (and pks in new) also declares a key for a table the database reports no primary key for.
     - New DBIx::QuickORM::Manual::SchemaBuilding, ending with a complete example and the SQL it generates.
+    - New lookup => 'Unchecked' caches no rows and treats all row data as canonical, leaving rows to the caller.
+    - New lookup => 'Scoped' caches no rows and treats every copy of a row as canonical, except across a transaction boundary.
+    - New lookup argument picks the lookup table class, composing the new DBIx::QuickORM::Role::LookupTable. The default moved from DBIx::QuickORM::LookupTable, now a base class, to LookupTable::Identity.
+    - Row state (deleted, vivified) moves from DBIx::QuickORM::LookupTable to the new DBIx::QuickORM::RowState, and rows ask their lookup table's differ which inflated values to keep.
+    - debug => 1 builds a DBIx::QuickORM::Debug that $orm->debug returns (undef without debug), and canon_status names a forked child's reconnect as the last clear.
     - New temp_table and temp_view create temporary tables and views on every database, from a builder, SQL, or a handle, and temp_tables and temp list and reach them.
     - Temporary tables and views follow transactions the same way everywhere: a rollback removes what it created and restores what it dropped, emulated on MySQL and MariaDB.
     - temp_table takes a handle or a SELECT with binds to create a table from the query's rows, and the builder's fill() inserts them, by name from a handle.

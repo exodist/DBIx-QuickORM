@@ -95,6 +95,8 @@ subtest lookup_table => sub {
     ok($orm->is_canon(users  => $bob),    "is_canon is true for the held hash");
     ok(!$orm->is_canon(users => {%$bob}), "and false for a copy");
     like(dies { $orm->is_canon(users => {name => 'x'}) }, qr/^The primary key field 'id' of the table 'users' is missing or undefined/, "and croaks without a primary key");
+    my $new = $orm->vivify(users => {name => 'x'}, row_class => undef);
+    ok(!$orm->is_canon(users => $new), "but answers false for vivified row data without one, as canon_status does");
 
     $orm->clear_cache(users => 1);
     ok(!$orm->is_canon(users => $bob), "clear_cache(\$table => \$pk) clears one row");
@@ -245,6 +247,73 @@ subtest fresh_lookup_after_fork => sub {
     }
     waitpid($pid, 0);
     is($?, 0, "A forked child's new Connection has a fresh lookup table, its own copy of the map, and the old settings");
+};
+
+subtest lookup => sub {
+    {
+
+        package My::Uncached::Lookup;
+        our @ISA = ('DBIx::QuickORM::LookupTable::Identity');
+        sub caches { 0 }
+
+        package My::Not::Lookup;
+        sub new { bless {}, shift }
+    }
+
+    my $orm = DBIx::QuickORM->new(dbh => dbh());
+    is($orm->lookup_class, 'DBIx::QuickORM::LookupTable::Identity', "Identity by default");
+    isa_ok($orm->connection->lookup, ['DBIx::QuickORM::LookupTable::Identity'], "and the Connection builds one");
+
+    is(DBIx::QuickORM->new(dbh => dbh(), lookup => 'Identity')->lookup_class,              'DBIx::QuickORM::LookupTable::Identity', "A bare name gets the prefix");
+    is(DBIx::QuickORM->new(dbh => dbh(), lookup => '+My::Uncached::Lookup')->lookup_class, 'My::Uncached::Lookup',                  "A leading + marks a full class name");
+
+    like(dies { DBIx::QuickORM->new(dbh => dbh(), lookup => 'No Such') },          qr/'lookup' must be a lookup table class name/,                                                  "A malformed name croaks");
+    like(dies { DBIx::QuickORM->new(dbh => dbh(), lookup => 'NoSuchKind') },       qr/The lookup table class 'DBIx::QuickORM::LookupTable::NoSuchKind' could not be loaded/,        "A class that cannot be loaded croaks");
+    like(dies { DBIx::QuickORM->new(dbh => dbh(), lookup => '+My::Not::Lookup') }, qr/The lookup table class 'My::Not::Lookup' does not compose DBIx::QuickORM::Role::LookupTable/, "A class without the role croaks");
+    like(dies { DBIx::QuickORM->new(dbh => dbh(), lookup => '+My::Uncached::Lookup', retain_cache => 1) }, qr/'retain_cache' needs a lookup table that caches, and My::Uncached::Lookup does not/, "retain_cache croaks with a lookup table that does not cache");
+
+    skip_all "fork is emulated with threads on Windows" if $Config{d_pseudofork};
+    my $file = tempdir(CLEANUP => 1) . '/db.sqlite';
+    DBI->connect("dbi:SQLite:dbname=$file", '', '', {RaiseError => 1})->do("CREATE TABLE users (id INTEGER PRIMARY KEY)");
+    my $forked = DBIx::QuickORM->new(connect => sub { DBI->connect("dbi:SQLite:dbname=$file", '', '', {RaiseError => 1}) }, lookup => '+My::Uncached::Lookup');
+    my $conn   = $forked->connection;
+    my $pid    = fork // die "Could not fork: $!";
+    unless ($pid) {
+        my $ok = $forked->connection != $conn && $forked->connection->lookup->isa('My::Uncached::Lookup');
+        POSIX::_exit($ok ? 0 : 1);
+    }
+    waitpid($pid, 0);
+    is($?, 0, "A forked child's new Connection builds the same lookup table class");
+};
+
+subtest debug => sub {
+    is(DBIx::QuickORM->new(dbh => dbh())->debug, undef, "No Debug object without debug");
+    ok(!$INC{'DBIx/QuickORM/Debug.pm'}, "and none is loaded");
+
+    my $orm   = DBIx::QuickORM->new(dbh => dbh(), debug => 1);
+    my $debug = $orm->debug;
+    isa_ok($debug, ['DBIx::QuickORM::Debug'], "debug => 1 builds one");
+    ref_is($orm->connection->debug,         $debug, "passed to the Connection");
+    ref_is($orm->connection->lookup->debug, $debug, "and its lookup table");
+
+    skip_all "fork is emulated with threads on Windows" if $Config{d_pseudofork};
+    my $file = tempdir(CLEANUP => 1) . '/db.sqlite';
+    DBI->connect("dbi:SQLite:dbname=$file", '', '', {RaiseError => 1})->do("CREATE TABLE users (id INTEGER PRIMARY KEY)");
+    $orm = DBIx::QuickORM->new(connect => sub { DBI->connect("dbi:SQLite:dbname=$file", '', '', {RaiseError => 1}) }, debug => 1);
+    my $row = $orm->insert(users => {id => 1});
+    my $pid = fork // die "Could not fork: $!";
+    unless ($pid) {
+        my $frame;
+        {
+            local $orm->debug->{caller} = $frame = ['main', __FILE__, __LINE__, 'test'];
+            $orm->connection;
+        }
+        my $ok = $orm->connection->debug == $orm->debug;
+        $ok &&= ($row->canon_status->{last_clear} // 0) == $frame;
+        POSIX::_exit($ok ? 0 : 1);
+    }
+    waitpid($pid, 0);
+    is($?, 0, "A forked child's new Connection keeps the Debug object, which records the reconnect as clearing everything");
 };
 
 subtest in_memory_fork => sub {

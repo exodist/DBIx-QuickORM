@@ -7,7 +7,7 @@ our $VERSION = '0.000033';
 use Carp qw/croak/;
 use Hash::Util::FieldHash qw/fieldhash/;
 
-use DBIx::QuickORM::LookupTable();
+use DBIx::QuickORM::RowState();
 
 use Role::Tiny;
 
@@ -344,10 +344,10 @@ sub update {
     croak "update() always returns the row itself, so it takes no row_class"         if exists $params{row_class};
 
     $self->_require_in_db('update');
-    my $table  = $self->_require_pk('update');
-    my $orm    = $self->orm;
-    my $lookup = $orm->debug && $orm->connection->lookup;
-    local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup && !$lookup->{caller};
+    my $table = $self->_require_pk('update');
+    my $orm   = $self->orm;
+    my $debug = $orm->debug;
+    local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};
     return $orm->update_row($table, $self, $orm->connection->deflate($table, $changes), %params, raw => 1);
 }
 
@@ -413,10 +413,10 @@ sub cas_update {
     croak "cas_update() takes only the 'cas' option" if grep { $_ ne 'cas' } keys %params;
 
     $self->_require_in_db('cas_update');
-    my $table  = $self->_require_pk('cas_update');
-    my $orm    = $self->orm;
-    my $lookup = $orm->debug && $orm->connection->lookup;
-    local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup && !$lookup->{caller};
+    my $table = $self->_require_pk('cas_update');
+    my $orm   = $self->orm;
+    my $debug = $orm->debug;
+    local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};
     return $orm->cas_update($table, $self, $changes, %params);
 }
 
@@ -457,9 +457,9 @@ sub delete {
     my $self = shift;
     my (%params) = @_;
     $self->_require_in_db('delete');
-    my $table  = $self->_require_pk('delete');
-    my $lookup = $self->orm->debug && $self->orm->connection->lookup;
-    local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup && !$lookup->{caller};
+    my $table = $self->_require_pk('delete');
+    my $debug = $self->orm->debug;
+    local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};
     return $self->orm->connection->delete_row($table, $self->row_data, %params, raw => 1);
 }
 
@@ -485,9 +485,9 @@ sub refresh {
     croak "refresh() takes no arguments" if @_;
 
     $self->_require_in_db('refresh');
-    my $table  = $self->_require_pk('refresh');
-    my $lookup = $self->orm->debug && $self->orm->connection->lookup;
-    local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup && !$lookup->{caller};
+    my $table = $self->_require_pk('refresh');
+    my $debug = $self->orm->debug;
+    local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};
     return $self->orm->refresh_row($table, $self, cache => 0, raw => 1) // croak "The row is no longer in the table '$table'";
 }
 
@@ -498,8 +498,8 @@ sub refresh {
 =item $bool = $row->is_canon
 
 True when the row data is the ORM's canonical copy of the row. False for a row
-not in the database, even one without its key (the ORM's C<is_canon> croaks
-for that). Croaks when a row in the database has no usable primary key.
+not in the database, even one without its key. Croaks when a row in the
+database has no usable primary key.
 
 =back
 
@@ -571,10 +571,10 @@ A delete inside a transaction or savepoint that rolls back is undone here too.
 
 =cut
 
-sub is_in_db { DBIx::QuickORM::LookupTable->row_state($_[0]->row_data) ? 0 : 1 }
+sub is_in_db { DBIx::QuickORM::RowState->state($_[0]->row_data) ? 0 : 1 }
 
 sub was_deleted {
-    my $state = DBIx::QuickORM::LookupTable->row_state($_[0]->row_data) // '';
+    my $state = DBIx::QuickORM::RowState->state($_[0]->row_data) // '';
     return $state eq 'deleted' ? 1 : 0;
 }
 
@@ -610,8 +610,8 @@ sub insert {
     croak "insert() takes no arguments" if @_;
     my $table = $self->_require_table('insert');
     croak "Cannot insert a row that is already in the database (table '$table')" if $self->is_in_db;
-    my $lookup = $self->orm->debug && $self->orm->connection->lookup;
-    local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup && !$lookup->{caller};
+    my $debug = $self->orm->debug;
+    local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};
     $self->set_row_data($self->orm->insert($table => $self->row_data, data => 1, raw => 1));
     return $self;
 }
@@ -645,7 +645,7 @@ sub modify {
 
     my $old = $self->row_data;
     my $new = {%$old, %{$self->orm->connection->deflate($table, $changes)}};
-    DBIx::QuickORM::LookupTable->copy_row_state($old, $new);
+    DBIx::QuickORM::RowState->copy($old, $new);
     $self->set_row_data($new);
     return $self;
 }
@@ -829,16 +829,16 @@ sub _fetch_missing {
 
     my $data = $self->row_data;
     return unless grep { !exists $data->{$_} } @names;
-    return if (DBIx::QuickORM::LookupTable->row_state($data) // '') eq 'vivified';
+    return if (DBIx::QuickORM::RowState->state($data) // '') eq 'vivified';
     $self->_require_in_db('fetch missing fields of');
 
     $self->_require_pk('fetch missing fields of');
 
     # The reader that called this is the public call, one frame up. When it was called through another reader of
     # this role (field() through inflated_field()), that frame is ours, so none is recorded.
-    my $lookup = $self->orm->debug && $self->orm->connection->lookup;
-    my @frame  = $lookup ? (caller(1))[0 .. 3] : ();
-    local $lookup->{caller} = ($frame[0] eq __PACKAGE__ ? undef : \@frame) if $lookup && !$lookup->{caller};
+    my $debug = $self->orm->debug;
+    my @frame = $debug ? (caller(1))[0 .. 3] : ();
+    local $debug->{caller} = ($frame[0] eq __PACKAGE__ ? undef : \@frame) if $debug && !$debug->{caller};
 
     # A row that is not canon reads around the row cache and keeps its own data.
     unless ($self->is_canon) {
@@ -865,7 +865,8 @@ A supported override point.
 
 When the row data has been replaced since the cache was built, a new cache is
 started, keeping the values of fields present in both whose raw values do not
-differ by C<< DBIx::QuickORM::LookupTable->differ >>.
+differ by the lookup table's C<differ>, so a lookup table that overrides it
+decides here too.
 
 =back
 
@@ -880,9 +881,11 @@ sub _inflation_cache {
     my %keep;
     if ($old) {
         my $was = $old->{data};
+        # The ORM's Connection as it stands, without the reconnect connection() does in a forked child: no query follows.
+        my $lookup = $self->orm->{connection}->lookup;
         for my $name (keys %{$old->{values}}) {
             next unless exists $data->{$name};
-            next if DBIx::QuickORM::LookupTable->differ($was->{$name}, $data->{$name});
+            next if $lookup->differ($was->{$name}, $data->{$name});
             $keep{$name} = $old->{values}->{$name};
         }
     }

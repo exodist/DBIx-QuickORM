@@ -237,8 +237,8 @@ do_for_all_dbs {
         ok($behind->was_deleted, "and marks it deleted");
 
         my $data = $orm->insert(people => {id => 4, name => 'data'}, data => 1);
-        is($orm->delete_row(people => $data),             1,         "delete_row on row data");
-        is(DBIx::QuickORM::LookupTable->row_state($data), 'deleted', "marks the row data deleted");
+        is($orm->delete_row(people => $data),      1,         "delete_row on row data");
+        is(DBIx::QuickORM::RowState->state($data), 'deleted', "marks the row data deleted");
     };
 
     subtest no_primary_key => sub {

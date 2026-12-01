@@ -143,6 +143,15 @@ do_for_pg {
         ok($user->is_canon, "and canonical again after refresh");
     }
 
+    # lookup_class
+    {
+        my %credentials = (dsn => $dsn, user => $user, pass => $pass);
+
+        my $orm = DBIx::QuickORM->new(credentials => \%credentials, lookup => 'Identity');
+
+        is($orm->lookup_class, 'DBIx::QuickORM::LookupTable::Identity', "lookup names the lookup table class");
+    }
+
     # debug, and canon_status
     {
         my %credentials = (dsn => $dsn, user => $user, pass => $pass);

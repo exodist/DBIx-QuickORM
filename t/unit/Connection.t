@@ -62,6 +62,21 @@ subtest lookup => sub {
     ref_is($conn->lookup, $lookup, "and kept");
     ok(!$lookup->retain, "retain follows retain_cache (off)");
 
+    {
+        local @INC = (
+            sub {
+                return unless $_[1] eq 'My/Late/Lookup.pm';
+                my $src = "package My::Late::Lookup; our \@ISA = ('DBIx::QuickORM::LookupTable::Identity'); 1;";
+                open(my $fh, '<', \$src) or die "Cannot read a string: $!";
+                return $fh;
+            },
+            @INC
+        );
+        my $late = DBIx::QuickORM::Connection->new(dbh => dbh(), db_map => $map, lookup_class => 'My::Late::Lookup');
+        isa_ok($late->lookup, ['My::Late::Lookup'], "A lookup_class not loaded yet is loaded");
+    }
+    like(dies { DBIx::QuickORM::Connection->new(dbh => dbh(), db_map => $map, lookup_class => 'DBIx::QuickORM::Map') }, qr/^The lookup table class 'DBIx::QuickORM::Map' does not compose DBIx::QuickORM::Role::LookupTable/, "A class without the role croaks");
+
     my $row = $lookup->ingest(users => {id => 1});
     ok($conn->is_canon(users  => $row),                               "Primary keys come from the map");
     ok(!$conn->is_canon(users => {id => 1}),                          "A copy is not canon");

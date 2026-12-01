@@ -110,7 +110,13 @@ Keep the set small. Add a module only when a real need appears.
 | `DBIx::QuickORM::ORM` | Base class for class-based ORMs (`My::ORM`). Its `new` collects DSL specs (section 13). |
 | `DBIx::QuickORM::DSL` | The `orm`, `table`, and `row` blocks and their keywords. |
 | `DBIx::QuickORM::Connection` | The data layer: dbh, dialect, pid, the map, `retain_cache`, `enforce_canon`, `isolation`, `time_zone`, `datetime_parsers`, transaction stack, lookup table, and the CRUD operations over hashrefs. Holds no reference to the ORM. |
-| `DBIx::QuickORM::LookupTable` | Lookup levels, canon checks, ingest rules, cache clearing (section 6). |
+| `DBIx::QuickORM::Role::LookupTable` | What a Connection calls on its lookup table, with defaults for `differ`, `canon_reason`, and `lookup_value` (section 6). |
+| `DBIx::QuickORM::LookupTable` | Base class: the weakly held connection and the settings taken from it (section 6). |
+| `DBIx::QuickORM::LookupTable::Identity` | The default lookup table: levels, canon checks, ingest rules, cache clearing (section 6). |
+| `DBIx::QuickORM::LookupTable::Scoped` | No cache, canon only within the transaction boundary (section 6). |
+| `DBIx::QuickORM::LookupTable::Unchecked` | No cache and no canon checks (section 6). |
+| `DBIx::QuickORM::Debug` | What `debug => 1` records: the caller slot, why hashes stopped being canon, the last clears (section 6.8). |
+| `DBIx::QuickORM::RowState` | Whether a row hash is stored (deleted, vivified), and the per-transaction undo of those marks (section 6.7). |
 | `DBIx::QuickORM::Txn` | A transaction or savepoint: commit, rollback. |
 | `DBIx::QuickORM::Map` | The database map: one object over plain data. |
 | `DBIx::QuickORM::SchemaBuilder::Table` | A table's description as plain data: fields, indexes, primary key, constraints, foreign keys, row class, `fill`. The base for every table builder, and what a `schema` block builds. |
@@ -180,7 +186,8 @@ DBIx::QuickORM->new(
     autotype        => [...],          # default [UUID, JSON, DateTime], undef or [] = off
     append_autotype => [...],
     fks             => {table => {other_table => [{our_field => other_field}]}},
-    retain_cache    => $bool,          # default 0
+    lookup          => $name,          # lookup table class, default 'Identity' (section 6)
+    retain_cache    => $bool,          # default 0, croaks with a lookup table that does not cache
     enforce_canon   => $bool,          # outside transactions, default 1
     isolation       => $level,         # root transactions, default 'read committed' (section 10.1)
     time_zone       => $tz,            # default 'UTC' (section 7.3), alias: tz
@@ -452,6 +459,52 @@ keep what the map had.
 
 ## 6. Row lookup table and canon
 
+The Connection talks to its lookup table through
+`DBIx::QuickORM::Role::LookupTable`, and builds it from the class the ORM's
+`lookup` argument names (type-style: a bare name gets the
+`DBIx::QuickORM::LookupTable::` prefix, `+` marks a full class, the class is
+loaded when needed and must compose the role). The default, `Identity`, is
+what this section describes. The role is the contract: the transaction events
+the Connection sends once the database has changed (`begin_root`,
+`push_level`, `commit_level`, `rollback_level`, `clear_txn_levels`: a begin
+before `txns` lists the new transaction, a commit or rollback after it left
+`txns`, and `clear_txn_levels` when an outcome is unknown), the reads and
+writes (`ingest`, `ingest_many`, `store`, `update_entry`, `lookup`, `gone`,
+`forget`, `clear`, `remove_table`), `is_canon`, `canon_status`, and `caches`, which is
+false for a lookup table that finds no rows by key: its `lookup` and
+`lookup_value` always give undef, so `cache` options miss, and `retain_cache`
+croaks. Whether a transaction is open is
+the Connection's to say (`txns`), never the lookup table's. The lookup table
+holds the connection weakly, since the Connection holds it, and cannot be
+used once the connection is gone. The base class `DBIx::QuickORM::LookupTable`
+takes the connection, weakens it, and takes `db_map`, `retain`, `debug`, and
+`row_states` from it. Role defaults are installed even over a parent's method,
+so an implementation composes the role in its root class only.
+
+`Scoped` caches nothing (`caches` is false) and guards only the transaction
+boundary. Row data read or written inside a transaction is tagged with its
+level's token in an instance fieldhash. A savepoint commit forwards the token
+to its parent's, a root commit marks it outside, and a rollback marks it dead
+(`rolled_back`), as does `clear_txn_levels` for every open level, which then
+get fresh tokens. Untagged row data is outside: canon outside a transaction,
+`txn` inside one. Outside rows are never tagged, so outside a transaction a
+read costs only returning the row. Its documented risks (`RULINGS.md`): no
+check at all outside a transaction (stale copies, rows inherited across a
+fork, raw hashes from another connection), and row data from before a
+transaction is canon again after it, even after a commit that changed the
+row.
+
+`Unchecked` caches nothing and checks nothing: every method of the role does
+nothing, `is_canon` is true, and `canon_status` is undef. Row state still
+applies, through the Connection and the row methods.
+
+Identity's merge policy is one hook, `merge_or_replace($table, $canon,
+$data)`, returning `merge` or `replace` (section 6.4), and its mechanics stay
+private. A merge only adds fields the held hash lacks, so a row's inflated
+values stay true to the hash they were built from whatever a subclass
+decides: a merge despite a difference keeps the stale value, the subclass's
+risk.
+
 ### 6.1 What canon means
 
 The lookup table maps each table and primary key to the ORM's canonical copy
@@ -599,7 +652,9 @@ and the call behind it when known.
 ### 6.7 Row state
 
 Whether a row is stored lives beside its row data, never in it: one
-fieldhash in `LookupTable`, keyed by the row data hash. Each key is present
+fieldhash in `DBIx::QuickORM::RowState`, keyed by the row data hash, shared by
+every connection and read through class methods (`state`, `mark_vivified`,
+`copy`). Each key is present
 only when it applies (`RULINGS.md`):
 
 - `deleted`: set by a row `delete`, a `delete_row`, and a refresh or find
@@ -610,20 +665,23 @@ only when it applies (`RULINGS.md`):
   state, so unmarking that hash unmarks the copy.
 - `vivified`: built by `$orm->vivify`, never read from the database, or its
   insert was rolled back.
-- `decanon` and `deleted_by`: why and by which call the hash stopped being
-  canon, or was marked deleted (section 6.8).
 
 Nothing else is kept there: the lookup key string is built each time it is
-needed (`RULINGS.md`).
+needed (`RULINGS.md`). Why and by which call a hash stopped being canon, or
+was marked deleted, are `debug` notes the Debug object keeps (section 6.8).
 
-Row state follows the transaction. Each transaction level records, beside its
-clear marks, the hashes it marked deleted (a list) and the hashes it inserted
-(a set keyed by address). `LookupTable::mark_inserted(@hashes)` records
-inserts. `insert`, and `insert_many` outside void context and without `count`,
+Row state follows the transaction. Each Connection holds a RowState instance
+(`row_states`) whose levels its transaction code pushes and pops directly,
+beside the lookup table's, so this works the same under any lookup table. Each
+level records the hashes it marked deleted (a list) and the hashes it inserted
+(a set keyed by address). `mark_inserted(@hashes)` records inserts. `insert`, and `insert_many` outside void context and without `count`,
 call it. Outside a transaction it records nothing. A write or refresh that
 gives an inserted row new row data (`update_row`, so `cas_update`, and
 `refresh_row` given a row) calls `carry_inserted($old, $new)`, which records
-the new hash in every open level that holds the old one. A rollback of a level
+the new hash in every open level that holds the old one. The Connection marks
+and carries the row data it is given. The lookup table marks the hashes only
+it holds (below, and an entry an ingest or an update replaces) through the same
+instance. A rollback of a level
 unmarks its deletes, then marks its inserted hashes vivified, so a row
 inserted and then deleted in it ends up vivified. A savepoint commit carries
 both records to its parent, and a root commit drops them. Inside a
@@ -640,15 +698,19 @@ is unaffected. `is_canon` is false for a row not in the database. `update`,
 and `LookupTable` do the work), and `$row->canon_status` calls it. It returns
 undef for canon data, otherwise `{cause => ...}` with `by` or `last_clear`
 when known (`RULINGS.md`). Recording the call is opt-in: the ORM's
-`debug => 1`, kept on the ORM (so a call checks it without reaching the
-Connection), on the Connection, and on the lookup table. Without it no slot
-is set and no note is written.
+`debug => 1` builds one `DBIx::QuickORM::Debug`, held by the ORM (so a call
+checks it without reaching the Connection), the Connection, and the lookup
+table, and passed to the new Connection on a reconnect. Without it
+`$orm->debug` is undef, the module is never loaded, no slot is set, and no
+note is written. The Debug object refers to nothing, so anything may hold it
+strongly. It holds the `caller` slot, the notes (its own fieldhash, keyed by
+row hash), and the last-clear records.
 
-- The lookup table has a `caller` slot that the public APIs which may write
-  or replace canon row data set, and modules of the distribution set it
-  directly, only with `debug`, as a frame of package, file, line, and the
-  call: `local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup &&
-  !$lookup->{caller}`, with `$lookup` false unless `debug`. A call made while
+- The Debug object's `caller` slot is a documented contract. The public APIs
+  which may write or replace canon row data set it, and modules of the
+  distribution set it directly, as a frame of package, file, line, and the
+  call: `local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug &&
+  !$debug->{caller}`, with `$debug = $orm->debug`. A call made while
   the slot is set builds no frame and sets nothing, so a row method that calls
   an ORM method sets it once.
   The outermost such call wins, as with `Test2::API::Context`, and it clears
@@ -670,19 +732,20 @@ is set and no note is written.
 - A note is written only with `debug`, and only when a hash stops being
   canon, never on an ordinary ingest (a fieldhash write costs about a quarter
   of a cached fetch's time per row). Without `debug`, `store` and a keyed
-  `clear` look up no entry just to note it. It goes on the old hash as
-  `decanon => [$cause, $frame]`: `replaced`
+  `clear` look up no entry just to note it. The Debug object notes the old
+  hash as `decanon => [$cause, $frame]`: `replaced`
   where `_store` replaces an entry (an ingest of changed data or of fewer
   fields, a write, a primary key change, an outside entry a transaction drops),
   `cache_cleared` for a key cleared on its own (the hash canon for it at any
   level, since the clear hides the levels below). `update_row` hands the
-  lookup table's `_update_entry` the old key, the old data, and the new data:
+  lookup table's `update_entry` the old key, the old data, and the new data:
   it carries an inserted mark and stores the new data over the entry, working
   out each key once. Only a changed key first clears the old key (noting
   `replaced`), and only `debug` looks up the entry being replaced.
 - Clearing a whole table or everything records the call once (per table, or
   for everything, which resets the per-table records), reported as
-  `last_clear`. A rollback records nothing.
+  `last_clear`. A reconnect records a clear of everything, since the new
+  lookup table holds nothing. A rollback records nothing.
 - `canon_status` checks in order: `deleted` (with the marking call),
   `not_in_db`, canon (undef), `txn` (the hash is the outside entry while a
   transaction is open), the note, then, without `debug`, `replaced` when

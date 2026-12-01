@@ -249,6 +249,19 @@ do_for_pg {
         $orm->clear_cache(users => $pk);
         ok(!$ann->is_canon, "clear_cache takes the key as a " . (ref($pk) eq 'HASH' ? 'hashref' : ref($pk) eq 'ARRAY' ? 'arrayref' : 'row'));
     }
+
+    # PICKING A LOOKUP TABLE
+    {
+        my %credentials = (dsn => $dsn, user => $user, pass => $pass);
+
+        my $plain = DBIx::QuickORM->new(credentials => \%credentials, lookup => 'Scoped');
+        my $one   = $plain->find(users => $id);
+        my $two   = $plain->find(users => $id);          # new row data: nothing is cached
+        my $both  = $one->is_canon && $two->is_canon;    # true outside a transaction
+
+        ok($one->row_data != $two->row_data, "Scoped gives new row data for each read");
+        ok($both,                            "and every copy is canonical outside a transaction");
+    }
 };
 
 done_testing;

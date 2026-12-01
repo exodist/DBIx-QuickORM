@@ -317,6 +317,62 @@ around the build. A schema-diff migration tool is a later TODO.
 
 ---
 
+## 2026-11-29 — Lookup table role, Scoped and Unchecked
+
+**Ruling: the lookup table is a role (`DBIx::QuickORM::Role::LookupTable`)
+with three implementations: `Identity` (the default, the old class), `Scoped`,
+and `Unchecked`, picked with the ORM's `lookup` argument. Row state moves to
+`DBIx::QuickORM::RowState` and what `debug => 1` records to
+`DBIx::QuickORM::Debug`. `AI_DOCS/2026-11-29-lookup-role.md` has the design.
+The calls that could be raised again:**
+
+- **Scoped tags nothing outside a transaction.** So rows read outside one
+  are not checked there: stale copies, rows a forked child inherited, and raw hashes from another
+  connection all read as canonical. Tagging outside rows would cost a
+  fieldhash write per row and take back the speed Scoped exists for. The
+  owner, on the fork case: "it would be fine for the fork to consider
+  inherited row hashes canon despite the reconnect, but probably not worth
+  fixing", and on raw hashes from another connection: "Not worth protecting
+  against when using raw hashes, and not a problem for row objects."
+- **Scoped rows from before a transaction are canonical again after it, even
+  after a commit that changed them.** A table- or key-level generation would
+  need the same per-row tag. The owner: "a, clearly document the risk." Users
+  who need staleness caught keep Identity, which already drops what a
+  transaction touched.
+- **Unchecked: `is_canon` is always true.** Row state (deleted, vivified, the
+  row methods that need a stored row) still applies, since the Connection
+  drives RowState for every implementation.
+- **Without a cache, cache options miss quietly** (`cache => 1` misses,
+  `db => 0` gives undef, `clear_cache` does nothing), and `caches` says so.
+  Croaking would break code written for Identity. **`retain_cache => 1` with
+  a lookup table that does not cache croaks**: one setting, plainly
+  contradicted. `enforce_canon` is accepted everywhere.
+- **One merge-policy hook,** Identity's `merge_or_replace`, chosen over finer
+  hooks for speed. A merge only adds fields, so a hook that merges despite a
+  difference keeps the stale value (the subclass's risk). Identity may later
+  inline its policy when the hook is not overridden, if benchmarks show the
+  call matters. The owner: "we can make that decision if it looks like a hot
+  path for performance later".
+- **Defaults live in the role** (`differ`, `canon_reason`, `lookup_value`), so
+  an implementation need not inherit the base class. Role::Tiny installs a
+  default even over a parent's method, so the role is composed in an
+  implementation's root class only.
+- **The lookup table holds its connection weakly.** Whether a transaction is
+  open is the Connection's to say (its `txns`, which `enforce_canon` reads),
+  never the lookup table's: `in_txn` left the role. An implementation tracks
+  only its own per-level data, pushed and popped by the transaction events the
+  Connection sends, so no second depth counter can drift.
+- **The caller slot lives on a Debug object**, built only for `debug => 1`
+  and never loaded otherwise, held by the ORM, Connection, row state, and lookup table.
+  Not on the Connection, nor the ORM, which the Connection never refers to.
+- **The role keeps requiring `clear`** (2026-11-30), though the Connection
+  and `clear_cache` call only `forget`. Identity needs it, and elsewhere it
+  costs an empty sub. The owner: "keep".
+- **The conformance test stays in `t/lib`** until an outside implementation
+  appears, written so shipping it is a move plus POD.
+
+---
+
 ## 2026-11-29 — Temp tables and views
 
 **Ruling: the ORM creates temporary tables and views and scans ordinary views.
