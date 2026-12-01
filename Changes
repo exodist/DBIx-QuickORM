@@ -1,4 +1,5 @@
 {{$NEXT}}
+    - The Transactions manual says what a rolled-back update leaves in a row on databases without UPDATE RETURNING.
     - On MySQL and MariaDB, values written into SQL are quoted through the connection, so NO_BACKSLASH_ESCAPES sessions work, and binary view binds become hex literals.
     - Connecting to MariaDB before 10.5, or through an SQLite library before 3.35, croaks and names the version found.
     - Connection's create_temp() croaks before creating anything when given no setup code.
