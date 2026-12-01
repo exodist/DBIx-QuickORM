@@ -1,0 +1,457 @@
+package DBIx::QuickORM::Process::BuildSchema;
+use strict;
+use warnings;
+
+our $VERSION = '0.000033';
+
+use Carp qw/croak/;
+use Scalar::Util qw/blessed/;
+
+use Object::HashBase qw{
+    <dialect
+    <tables
+    <types
+    <orm
+    +enums
+    +resolved
+    +handle_views
+};
+
+=pod
+
+=encoding UTF-8
+
+=head1 NAME
+
+DBIx::QuickORM::Process::BuildSchema - Turn table definitions into the SQL that creates them.
+
+=head1 DESCRIPTION
+
+Takes the tables an ORM class defines for schema building and a dialect, and
+gives the statements that create them on that database, in an order that
+works: every table after the tables its foreign keys name, and the views
+after every table, each after the views it reads. Keys between
+tables that reference each other are added after all the tables, with
+C<ALTER TABLE>, which SQLite and DuckDB cannot do, so they croak there.
+
+Use it through C<build_sql> and C<deploy> on an ORM class (see
+L<DBIx::QuickORM::ORM>).
+
+=head1 SYNOPSIS
+
+    my $build = DBIx::QuickORM::Process::BuildSchema->new(
+        dialect => DBIx::QuickORM::Dialect->for_name('postgresql'),
+        tables  => [map { DBIx::QuickORM::DSL->table_schema($_) } @table_classes],
+    );
+    my @sql = $build->statements;
+
+=head1 ATTRIBUTES
+
+=over 4
+
+=item $dialect = $build->dialect
+
+The L<DBIx::QuickORM::Dialect> object to write SQL for. Required.
+
+=item \@tables = $build->tables
+
+What L<DBIx::QuickORM::DSL>'s C<table_schema> gives for each table class:
+C<< {name => $table, spec => \%spec} >> from a C<schema> block,
+C<< {name => $view, view => {sql => $sql, depends => \@names}} >> from one
+giving C<view_sql>, or C<< {name => $table, sql => $sql, depends => \@tables} >>
+from C<schema_sql>.
+Required.
+
+=item \%spec = $build->orm
+
+What the C<schema> block inside the ORM's C<orm> block describes, as
+L<DBIx::QuickORM::SchemaBuilder::ORM>'s C<spec>, or undef: its settings,
+extensions, enums, and SQL go around the tables.
+
+=item $class = $build->types
+
+The class whose C<require_type> loads field types, the ORM class. Default
+L<DBIx::QuickORM>.
+
+=back
+
+=cut
+
+sub init {
+    my $self = shift;
+    croak "'dialect' is required"                  unless $self->{+DIALECT};
+    croak "'tables' must be an arrayref of tables" unless ref($self->{+TABLES}) eq 'ARRAY';
+    $self->{+TYPES} //= do { require DBIx::QuickORM; 'DBIx::QuickORM' };
+    $self->{+ENUMS} = {map { @$_ } @{$self->{+ORM} ? $self->{+ORM}->{enums} : []}};
+}
+
+=head1 PUBLIC METHODS
+
+=over 4
+
+=item @sql = $build->statements
+
+The statements, in order. Croaks for two definitions of one table, a field
+type or collation missing for the database, raw SQL missing for it, a cycle
+among raw SQL tables, or keys between tables that reference each other on a
+database that cannot add them later.
+
+=back
+
+=cut
+
+sub statements {
+    my $self    = shift;
+    my $dialect = $self->{+DIALECT};
+
+    my (%table, %deps, %fks, %view);
+    for my $t (@{$self->{+TABLES}}) {
+        my $name = $t->{name};
+        croak "The table '$name' is defined twice" if $table{$name} || $view{$name};
+        if ($t->{view}) {
+            $view{$name} = $t->{view};
+            next;
+        }
+        $table{$name} = $t;
+        if ($t->{spec}) {
+            $fks{$name}  = [$self->_foreign_keys($t->{spec})];
+            $deps{$name} = [map { $_->{table} } @{$fks{$name}}];
+        }
+        else {
+            $deps{$name} = $t->{depends};
+        }
+    }
+
+    # Create whatever has its dependencies in place. When nothing does, the rest
+    # are in cycles: one builder table among them takes its keys to them later.
+    my (@order, %later);
+    my %left = map { $_ => 1 } keys %table;
+    while (%left) {
+        my @ready = grep {
+            my $n = $_;
+            !grep { $left{$_} && $_ ne $n } @{$deps{$n}}
+        } sort keys %left;
+        if (@ready) {
+            push @order => @ready;
+            delete @left{@ready};
+            next;
+        }
+        my ($name) = grep { $table{$_}->{spec} } sort keys %left
+            or croak "The tables " . join(', ' => map { "'$_'" } sort keys %left) . " depend on each other, and raw SQL tables cannot add their keys later";
+        $later{$name}->{$_} = 1 for grep { $left{$_} && $_ ne $name } @{$deps{$name}};
+        $deps{$name} = [grep { !$later{$name}->{$_} } @{$deps{$name}}];
+    }
+
+    my (@sql, @alter);
+    for my $name (@order) {
+        my $t = $table{$name};
+        unless ($t->{spec}) {
+            my $sql = $dialect->pick_value($t->{sql}) // croak "The table '$name' gives its SQL for no database the " . $dialect->name . " dialect reads";
+            push @sql => $sql =~ s/;\s*\z//r;
+            next;
+        }
+        my @now   = grep { !$later{$name}->{$_->{table}} } @{$fks{$name}};
+        my @after = grep { $later{$name}->{$_->{table}} } @{$fks{$name}};
+        push @sql   => $dialect->create_table_sql($name, $self->_resolve($t->{spec}, $name), foreign_keys => \@now);
+        push @alter => map { $dialect->add_foreign_key_sql($name, $_) } @after;
+    }
+
+    my ($before, $after) = $self->_orm_statements;
+    return (@$before, @sql, @alter, $self->_view_statements(\%view), @$after);
+}
+
+sub _orm_statements {
+    my $self    = shift;
+    my $dialect = $self->{+DIALECT};
+    my $orm     = $self->{+ORM} or return ([], []);
+
+    my @before = (
+        (map { $dialect->setting_sql(@$_) } @{$orm->{settings}}),
+        (map { $dialect->extension_sql($_) } @{$orm->{extensions}}),
+        (map { $dialect->create_enum_sql(@$_) } @{$orm->{enums}}),
+    );
+    my @after;
+    for my $item (@{$orm->{sql}}) {
+        my $sql = $item->{sql};
+        $sql = $dialect->pick_value($sql) if ref($sql) eq 'HASH';
+        next unless defined $sql;    # SQL for other databases only
+        $sql = $$sql if ref $sql;
+        push @{$item->{after} ? \@after : \@before} => $sql =~ s/;\s*\z//r;
+    }
+    return (\@before, \@after);
+}
+
+sub _view_statements {
+    my $self    = shift;
+    my ($views) = @_;
+    my $dialect = $self->{+DIALECT};
+
+    my @sql;
+    for my $name ($self->_view_order($views)) {
+        my $sql = $views->{$name}->{sql};
+        if (ref($sql) eq 'CODE') {
+            $self->map_tables unless $self->{+HANDLE_VIEWS};
+            push @sql => $dialect->create_view_sql($name, $self->{+HANDLE_VIEWS}->{$name});
+            next;
+        }
+        $sql = $dialect->pick_value($sql) if ref($sql) eq 'HASH';
+        croak "The view '$name' gives its query for no database the " . $dialect->name . " dialect reads" unless defined $sql;
+        $sql = $$sql if ref($sql);
+        push @sql => $dialect->create_view_sql($name, $sql =~ s/;\s*\z//r);
+    }
+
+    return @sql;
+}
+
+sub _view_order {
+    my $self = shift;
+    my ($views) = @_;
+    my (@order, %left);
+    %left = map { $_ => 1 } keys %$views;
+    while (%left) {
+        my @ready = grep {
+            my $n = $_;
+            !grep { $left{$_} && $_ ne $n } @{$views->{$n}->{depends}}
+        } sort keys %left;
+        croak "The views " . join(', ' => map { "'$_'" } sort keys %left) . " depend on each other" unless @ready;
+        push @order => @ready;
+        delete @left{@ready};
+    }
+    return @order;
+}
+
+=pod
+
+=over 4
+
+=item \%tables = $build->map_tables
+
+The map the definitions describe, as the tables of a L<DBIx::QuickORM::Map>,
+before the ORM's setup: a record for each table a C<schema> block describes
+and each view built from a handle. Tables and views given as SQL are left
+out. Croaks for a column given as literal SQL, which names no field.
+
+A field record holds the dialect's C<field_facts> for its column type, with
+C<db_fills> for a default, identity, generated column, or rowid alias, and
+C<db_refuses_value> for a generated column. A table holds its C<pk>, its
+C<unique> keys (each sorted, the primary key not repeated), and its C<fk>
+links. A view built from a handle holds the fields it selects, with no fill
+facts, and C<view> set to 1.
+
+=back
+
+=cut
+
+sub map_tables {
+    my $self    = shift;
+    my $dialect = $self->{+DIALECT};
+
+    my (%tables, %views);
+    for my $t (@{$self->{+TABLES}}) {
+        if ($t->{view}) {
+            $views{$t->{name}} = $t->{view} if ref($t->{view}->{sql}) eq 'CODE';
+            next;
+        }
+        next unless $t->{spec};
+        $tables{$t->{name}} = $self->_table_record($t->{name}, $self->_resolve($t->{spec}, $t->{name}));
+    }
+
+    $self->{+HANDLE_VIEWS} = {};
+    for my $name ($self->_view_order(\%views)) {
+        my ($select, $record) = $self->_handle_view($name, $views{$name}->{sql}, \%tables);
+        $self->{+HANDLE_VIEWS}->{$name} = $select;
+        $tables{$name} = $record;
+    }
+
+    return \%tables;
+}
+
+sub _table_record {
+    my $self = shift;
+    my ($name, $spec) = @_;
+    my $dialect = $self->{+DIALECT};
+    my $rowid   = $dialect->rowid_alias($spec) // '';
+
+    my %fields;
+    for my $f (@{$spec->{fields}}) {
+        croak "The table '$name' has a column given as literal SQL, which names no field, so it cannot be mapped offline" unless defined $f->{name};
+        my $fills   = exists($f->{default}) || $f->{identity} || defined($f->{generated}) || $f->{name} eq $rowid;
+        my $refuses = defined($f->{generated});
+        $fields{$f->{name}} = {%{$dialect->field_facts($f->{db_type}, undef, $fills, $refuses)}, table => $name, name => $f->{name}};
+    }
+
+    my $pk     = $spec->{pk} ? [@{$spec->{pk}}]        : undef;
+    my $pk_key = $pk         ? join("\0" => sort @$pk) : '';
+    my (%seen, @unique);
+    for my $u ((map { [$_->{name}] } grep { $_->{unique} } @{$spec->{fields}}), (map { $_->{fields} } @{$spec->{uniques} // []})) {
+        my @sorted = sort @$u;
+        my $key    = join "\0" => @sorted;
+        next if $key eq $pk_key || $seen{$key}++;
+        push @unique => \@sorted;
+    }
+
+    my %fk;
+    for my $fk ($self->_foreign_keys($spec)) {
+        push @{$fk{$fk->{table}}} => {map { ($fk->{fields}->[$_] => $fk->{their}->[$_]) } 0 .. $#{$fk->{fields}}};
+    }
+
+    return {fields => \%fields, pk => $pk, unique => \@unique, fk => \%fk};
+}
+
+sub _handle_view {
+    my $self = shift;
+    my ($name, $code, $tables) = @_;
+
+    require DBIx::QuickORM;
+    require DBIx::QuickORM::Map;
+    my $map = DBIx::QuickORM::Map->new(tables => $tables)->clone;
+    my $orm = DBIx::QuickORM->new(row_class => undef, _offline => {dialect => $self->{+DIALECT}, db_map => $map});
+
+    my $h = $code->($orm);
+    croak "The view '$name' gives a code reference, which must return a handle of the ORM it is given" unless blessed($h) && $h->isa('DBIx::QuickORM::Handle');
+    my $source = $h->source;
+    croak "The view '$name' is built from a handle on " . (ref($source) || 'nothing') . ", but a view from a handle reads one table or view" unless $source->isa('DBIx::QuickORM::Source::Table');
+
+    my ($src, $sql, $binds) = $orm->_temp_select(view_sql => $h, 0);
+    my $select = $orm->connection->inline_binds($src, $sql, $binds);
+
+    my %request = $h->_select_request;
+    my $fields  = $request{fields};
+    croak "The view '$name' is built from a handle with computed fields, which cannot be mapped offline" if ref($fields) eq 'HASH';
+    my $from = $orm->db_map->table($source->table)->{fields};
+    my %record;
+    for my $f (@$fields) {
+        my %rec = %{$from->{$f}};
+        delete @rec{qw/db_fills db_refuses_value orm_type passthrough format generate/};
+        $record{$f} = {%rec, table => $name, name => $f};
+    }
+
+    return ($select, {fields => \%record, pk => undef, unique => [], fk => {}, view => 1});
+}
+
+=head1 PRIVATE METHODS
+
+=over 4
+
+=item @fks = $build->_foreign_keys(\%spec)
+
+The table's foreign keys: one for each field's C<references> (with its
+C<on_delete> and C<on_update>), then those from C<add_foreign_key>.
+
+=item @names = $build->_view_order(\%views)
+
+The views' names, each after the views it depends on. Croaks for views that
+depend on each other.
+
+=item \%record = $build->_table_record($name, \%resolved_spec)
+
+=item ($select_sql, \%record) = $build->_handle_view($name, \&code, \%tables)
+
+A table's map record, and a view built from a handle: the code gets an
+offline ORM over the tables so far, its handle's C<SELECT> has its binds
+written in, and the record holds the fields it selects.
+
+=item (\@before, \@after) = $build->_orm_statements
+
+The ORM's settings, extensions, enum types, and SQL without C<after>, which
+go before the tables, and its SQL with C<after>, which goes last. SQL with
+no entry for the database is left out.
+
+=item @sql = $build->_view_statements(\%views)
+
+The C<CREATE VIEW> statements, each view after the views it depends on.
+Croaks for views that depend on each other, or a query missing for the
+database.
+
+=item \%spec = $build->_resolve(\%spec, $table)
+
+A copy of the spec with each field's type loaded and its C<db_type> and
+C<collate> chosen for the dialect. An enum field gets the dialect's enum
+column, and its check, where the dialect gives one, joins the table's.
+
+=back
+
+=cut
+
+sub _foreign_keys {
+    my $self = shift;
+    my ($spec) = @_;
+    my @fks;
+    for my $field (grep { $_->{references} } @{$spec->{fields}}) {
+        my ($table, $their) = %{$field->{references}};
+        push @fks => {fields => [$field->{name}], table => $table, their => [$their], map { exists($field->{$_}) ? ($_ => $field->{$_}) : () } qw/on_delete on_update/};
+    }
+    return (@fks, @{$spec->{foreign_keys} // []});
+}
+
+sub _resolve {
+    my $self = shift;
+    my ($spec, $table) = @_;
+    return $self->{+RESOLVED}->{$table} //= $self->_resolve_spec($spec, $table);
+}
+
+sub _resolve_spec {
+    my $self = shift;
+    my ($spec, $table) = @_;
+    my $dialect = $self->{+DIALECT};
+    my $types   = $self->{+TYPES};
+
+    my (@fields, @checks);
+    for my $f (@{$spec->{fields}}) {
+        my $field = {%$f};
+        if (defined(my $enum = delete $field->{enum})) {
+            my $values = $self->{+ENUMS}->{$enum} or croak "The field '$field->{name}' of the table '$table' names the enum '$enum', which the ORM's schema block does not give";
+            my ($db_type, $check) = $dialect->enum_column($field->{name}, $enum, $values);
+            $field->{db_type} = $db_type;
+            push @checks => {sql => \$check} if defined $check;
+        }
+        if (defined $field->{name}) {
+            $field->{orm_type} = $types->require_type($field->{orm_type}, "add_field('$field->{name}')") if defined $field->{orm_type};
+            $field->{db_type}  = $dialect->column_type($field);
+            if (exists $field->{collate}) {
+                my $collate = $dialect->pick_value($field->{collate});
+                croak "The field '$field->{name}' of the table '$table' has no collation for " . $dialect->name unless defined $collate;
+                $field->{collate} = $collate;
+            }
+        }
+        push @fields => $field;
+    }
+
+    return {%$spec, fields => \@fields, checks => [@{$spec->{checks} // []}, @checks]};
+}
+
+1;
+
+__END__
+
+=head1 SOURCE
+
+The source code repository for DBIx-QuickORM can be found at
+L<https://github.com/exodist/DBIx-QuickORM>.
+
+=head1 MAINTAINERS
+
+=over 4
+
+=item Chad Granum E<lt>exodist7@gmail.comE<gt>
+
+=back
+
+=head1 AUTHORS
+
+=over 4
+
+=item Chad Granum E<lt>exodist7@gmail.comE<gt>
+
+=back
+
+=head1 COPYRIGHT
+
+Copyright Chad Granum E<lt>exodist7@gmail.comE<gt>.
+
+This program is free software; you can redistribute it and/or
+modify it under the same terms as Perl itself.
+
+See L<https://dev.perl.org/licenses/>
+
+=cut

@@ -1,0 +1,459 @@
+package DBIx::QuickORM::SchemaBuilder::Table;
+use strict;
+use warnings;
+
+our $VERSION = '0.000033';
+
+use Carp qw/croak/;
+use Scalar::Util qw/blessed/;
+
+use Object::HashBase qw{
+    <orm
+    <name
+    +fields
+    +indexes
+    +pk
+    +row_class
+    +built
+    +fill
+    +checks
+    +uniques
+    +foreign_keys
+};
+
+=pod
+
+=encoding UTF-8
+
+=head1 NAME
+
+DBIx::QuickORM::SchemaBuilder::Table - Describe a table: its fields, indexes, and key.
+
+=head1 DESCRIPTION
+
+The description of a table, as plain data the dialect turns into SQL. This
+base holds what every table has. A subclass creates the table:
+L<DBIx::QuickORM::SchemaBuilder::Table::Temp> as a temporary table, which is
+what C<< $orm->temp_table >> returns or passes to its block.
+
+C<add_field>, C<add_index>, C<primary_key>, C<row_class>, and C<fill> return
+the builder, so calls chain, and croak once the table is built.
+
+=head1 SYNOPSIS
+
+    my $t = $orm->temp_table(sub {
+        my $t = shift;
+        $t->add_field(id   => orm_type => 'UUID', primary_key => 1);
+        $t->add_field(name => db_type => 'varchar(255)', unique => 1);
+        $t->add_field(rank => db_type => 'integer');
+        $t->add_index('rank');
+    });
+
+=head1 ATTRIBUTES
+
+=over 4
+
+=item $name = $builder->name
+
+The table's name. Required.
+
+=item $orm = $builder->orm
+
+The ORM, which a subclass that creates the table needs.
+
+=back
+
+=cut
+
+my %FIELD_OPTS = map { $_ => 1 } qw/db_type orm_type references unique primary_key identity default generated null check collate on_delete on_update enum/;
+my %FK_OPTS    = map { $_ => 1 } qw/name on_delete on_update/;
+my %INDEX_OPTS = map { $_ => 1 } qw/name unique using/;
+my %DB_TYPE    = map { $_ => 1 } qw/postgresql mysql mariadb sqlite duckdb any_mysql any/;                                                                    # DBIx::QuickORM::Dialect's dialect_keys
+
+sub init {
+    my $self = shift;
+    croak "A table builder needs a 'name'" unless defined($self->{+NAME}) && length($self->{+NAME});
+    $self->{+FIELDS}       = [];
+    $self->{+INDEXES}      = [];
+    $self->{+CHECKS}       = [];
+    $self->{+UNIQUES}      = [];
+    $self->{+FOREIGN_KEYS} = [];
+}
+
+=head1 PUBLIC METHODS
+
+=over 4
+
+=item $builder->add_field($name, %opts)
+
+=item $builder->add_field(\$column_sql)
+
+=item $builder->add_field(sql($column_sql, @binds))
+
+Adds a column. The literal forms are used as written, with an C<sql()>
+marker's binds (L<DBIx::QuickORM::Value>) written in as literals. A literal
+column has no name in the builder, so C<primary_key> and C<add_index> cannot
+name it.
+
+=over 4
+
+=item db_type => $type
+
+=item db_type => {postgresql => $type, any_mysql => $type, sqlite => $type, any => $type, ...}
+
+The column type as the database spells it. The hash gives one per database,
+keyed C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>,
+C<any_mysql> (MySQL and MariaDB), or C<any> (every database), the exact
+dialect first, then C<any_mysql>, then C<any>. C<mysql> is MySQL's alone.
+Without one for the database in use, the C<orm_type> gives the column type
+(L<DBIx::QuickORM::Role::Type/db_type_for>), or the build croaks.
+
+=item orm_type => $type
+
+The field's type class, as in C<new>'s C<types> (C<JSON>, or C<+My::Type>).
+
+=item primary_key => 1
+
+The field is part of the primary key, in the order fields are added. Or call
+the C<primary_key> method instead, but not both.
+
+=item identity => 1
+
+The database numbers the column. See L<DBIx::QuickORM::Manual::TempTables>
+for each database's rules.
+
+=item unique => 1
+
+The column is unique, enforced by the database.
+
+=item default => $value | \$sql | sql(...)
+
+The column's default. A plain value is quoted as a value. A reference to SQL
+or an C<sql()> marker is an SQL expression, such as C<\'CURRENT_TIMESTAMP'>.
+
+=item generated => \$sql | sql(...)
+
+The SQL expression that computes the column, such as C<\'price * qty'>.
+DuckDB computes it on read, the others store it.
+
+=item references => {$table => $field}
+
+A foreign key to that table's field. For a temporary table it is a link in
+the map only: the database is not told, so it enforces nothing. For an
+ordinary table it is a real C<FOREIGN KEY>. C<follow_fk> and joins use it
+either way.
+
+=item on_delete => $action
+
+=item on_update => $action
+
+With C<references>, what the database does to this row when the row it
+points at is deleted or its key updated: C<cascade>, C<set null>,
+C<set default>, C<restrict>, or C<no action>. Ordinary tables only. DuckDB
+has none.
+
+=item null => 0
+
+The column is C<NOT NULL>.
+
+=item enum => $name
+
+The column holds one of the values of the enum of that name, from the
+C<schema> block of the ORM's C<orm> block (see
+L<DBIx::QuickORM::SchemaBuilder::ORM>), in place of C<db_type> and
+C<orm_type>. Not for temporary tables.
+
+=item check => \$sql | sql(...)
+
+A C<CHECK> on the column, the SQL expression it must satisfy.
+
+=item collate => $name | {postgresql => $name, mysql => $name, ...}
+
+The column's collation, resolved like C<db_type>, with the same keys.
+Collation names differ on every database
+(L<DBIx::QuickORM::Manual::SchemaBuilding> lists them).
+
+=back
+
+=back
+
+=cut
+
+sub add_field {
+    my $self = shift;
+    $self->_check_open('add_field');
+
+    my $first = shift;
+    if (ref($first)) {
+        croak "add_field() takes a field name and options, \\\$sql, or an sql() marker" unless ref($first) eq 'SCALAR' || $self->_is_sql($first);
+        croak "add_field() with literal SQL takes nothing else" if @_;
+        push @{$self->{+FIELDS}} => {sql => $first};
+        return $self;
+    }
+
+    croak "add_field() needs a field name" unless defined($first) && length($first);
+    croak "add_field('$first') takes options in pairs" if @_ % 2;
+    my %opts = @_;
+    my @bad  = sort grep { !$FIELD_OPTS{$_} } keys %opts;
+    croak "add_field('$first') got unknown option(s): " . join(', ' => @bad) if @bad;
+    croak "The field '$first' is already added"                              if grep { ($_->{name} // '') eq $first } @{$self->{+FIELDS}};
+
+    for my $opt (qw/db_type collate/) {
+        my $value = $opts{$opt};
+        next                                                                                   unless ref($value);
+        croak "add_field('$first'): '$opt' must be a string or a hashref of database => value" unless ref($value) eq 'HASH';
+        my @keys = sort grep { !$DB_TYPE{$_} } keys %$value;
+        croak "add_field('$first'): '$opt' names unknown database(s): " . join(', ' => @keys) . "; known: " . join(', ' => sort keys %DB_TYPE) if @keys;
+    }
+    croak "add_field('$first'): 'enum' names the column's type, so it takes no 'db_type' or 'orm_type'" if exists($opts{enum})                                    && (exists($opts{db_type}) || exists($opts{orm_type}));
+    croak "add_field('$first'): 'enum' takes the name of an enum from the ORM's schema block"           if exists($opts{enum})                                    && !(defined($opts{enum}) && !ref($opts{enum}) && length($opts{enum}));
+    croak "add_field('$first'): 'on_delete' and 'on_update' go with 'references'"                       if (exists($opts{on_delete}) || exists($opts{on_update})) && !exists($opts{references});
+    croak "add_field('$first'): 'check' must be \\\$sql or an sql() marker"                             if exists($opts{check})                                   && !(ref($opts{check}) eq 'SCALAR' || $self->_is_sql($opts{check}));
+    if (exists $opts{references}) {
+        my $refs = $opts{references};
+        croak "add_field('$first'): 'references' must be {table => field}" unless ref($refs) eq 'HASH' && keys(%$refs) == 1;
+    }
+    croak "add_field('$first'): 'generated' must be \\\$sql or an sql() marker" if exists($opts{generated}) && !(ref($opts{generated}) eq 'SCALAR' || $self->_is_sql($opts{generated}));
+
+    push @{$self->{+FIELDS}} => {%opts, name => $first};
+    return $self;
+}
+
+=pod
+
+=over 4
+
+=item $builder->add_index(@fields)
+
+=item $builder->add_index(\@fields, name => $name, unique => $bool, using => $type)
+
+Adds an index. Its default name is the table's name with C<_idx_N>. C<using>
+picks the index type (C<btree>, C<hash>, C<gin>, and so on) on PostgreSQL and
+MySQL, and croaks at build on SQLite and DuckDB, which have none.
+
+=item $builder->add_check(\$sql, name => $name)
+
+A C<CHECK> on the table, the name optional.
+
+=item $builder->add_unique(@fields)
+
+=item $builder->add_unique(\@fields, name => $name)
+
+A C<UNIQUE> constraint over the fields.
+
+=item $builder->add_foreign_key(\@fields => $table => \@their_fields, name => $name, on_delete => $action, on_update => $action)
+
+A foreign key over several fields, as C<references> is over one, the options
+optional.
+
+=item $builder->primary_key(@fields)
+
+Sets the primary key, in place of C<< primary_key => 1 >> on fields.
+
+=item $builder->row_class($class_or_undef)
+
+The table's row class, as in C<row_classes>. Undef gives hashrefs.
+
+=item $builder->fill($handle)
+
+=item $builder->fill(\[$select_sql, @binds])
+
+Fills the table from the query's rows once it is created
+(C<INSERT INTO ... SELECT>). From a handle, the columns match by name: each
+field the handle selects must be a field of the table (a table handle's
+C<fields> always includes its primary key). A join, or a handle over SQL
+without C<fields>, croaks: give a C<SELECT> instead, whose columns match by
+position, in the order fields were added. A handle with a background mode
+croaks at build.
+
+=back
+
+=cut
+
+sub add_index {
+    my $self = shift;
+    $self->_check_open('add_index');
+    my ($fields, %opts) = ref($_[0]) eq 'ARRAY' ? @_ : ([@_]);
+    croak "add_index() needs at least one field" unless @$fields;
+    my @bad = sort grep { !$INDEX_OPTS{$_} } keys %opts;
+    croak "add_index() got unknown option(s): " . join(', ' => @bad) . "; it takes 'name', 'unique', and 'using'" if @bad;
+    croak "add_index(): 'using' must be an index type name, such as 'btree'"                                      if exists($opts{using}) && !(defined($opts{using}) && $opts{using} =~ m/^\w+\z/);
+    push @{$self->{+INDEXES}} => {%opts, fields => [@$fields]};
+    return $self;
+}
+
+sub primary_key {
+    my $self = shift;
+    $self->_check_open('primary_key');
+    croak "primary_key() needs at least one field" unless @_;
+    $self->{+PK} = [@_];
+    return $self;
+}
+
+sub row_class {
+    my $self = shift;
+    $self->_check_open('row_class');
+    croak "row_class() takes one class name or undef" unless @_ == 1;
+    $self->{+ROW_CLASS} = $_[0];
+    return $self;
+}
+
+sub add_check {
+    my $self = shift;
+    $self->_check_open('add_check');
+    my ($sql, %opts) = @_;
+    croak "add_check() takes \\\$sql or an sql() marker" unless ref($sql) eq 'SCALAR' || $self->_is_sql($sql);
+    my @bad = sort grep { $_ ne 'name' } keys %opts;
+    croak "add_check() got unknown option(s): " . join(', ' => @bad) . "; it takes 'name'" if @bad;
+    push @{$self->{+CHECKS}} => {%opts, sql => $sql};
+    return $self;
+}
+
+sub add_unique {
+    my $self = shift;
+    $self->_check_open('add_unique');
+    my ($fields, %opts) = ref($_[0]) eq 'ARRAY' ? @_ : ([@_]);
+    croak "add_unique() needs at least one field" unless @$fields;
+    my @bad = sort grep { $_ ne 'name' } keys %opts;
+    croak "add_unique() got unknown option(s): " . join(', ' => @bad) . "; it takes 'name'" if @bad;
+    push @{$self->{+UNIQUES}} => {%opts, fields => [@$fields]};
+    return $self;
+}
+
+sub add_foreign_key {
+    my $self = shift;
+    $self->_check_open('add_foreign_key');
+    my ($fields, $table, $their, %opts) = @_;
+    croak "add_foreign_key() takes \\\@fields, \$table, \\\@their_fields, and options" unless ref($fields) eq 'ARRAY' && @$fields && defined($table) && !ref($table) && ref($their) eq 'ARRAY';
+    croak "add_foreign_key() needs as many of the other table's fields as its own"     unless @$their == @$fields;
+    my @bad = sort grep { !$FK_OPTS{$_} } keys %opts;
+    croak "add_foreign_key() got unknown option(s): " . join(', ' => @bad) . "; it takes 'name', 'on_delete', and 'on_update'" if @bad;
+    push @{$self->{+FOREIGN_KEYS}} => {%opts, fields => [@$fields], table => $table, their => [@$their]};
+    return $self;
+}
+
+sub fill {
+    my $self = shift;
+    $self->_check_open('fill');
+    croak "fill() takes one handle or \\[\$select_sql, \@binds]" unless @_ == 1 && ref($_[0]);
+    croak "fill() was called already" if $self->{+FILL};
+    $self->{+FILL} = $_[0];
+    return $self;
+}
+
+=pod
+
+=over 4
+
+=item \%spec = $builder->spec
+
+The description as plain data: C<fields>, C<indexes>, C<pk> (undef for
+none), C<checks>, C<uniques>, C<foreign_keys> (from C<add_foreign_key>), and
+C<row_class> only when C<row_class()> was called (its value may be undef). Each field's C<db_type> is as given.
+
+=back
+
+=cut
+
+sub spec {
+    my $self   = shift;
+    my @fields = @{$self->{+FIELDS}};
+    my @marked = map { $_->{name} } grep { $_->{primary_key} } @fields;
+    croak "The primary key is given both by primary_key() and by 'primary_key' on fields" if @marked && $self->{+PK};
+    my $pk    = $self->{+PK} // (@marked ? \@marked : undef);
+    my %named = map { defined($_->{name}) ? ($_->{name} => 1) : () } @fields;
+    for my $f (@{$pk // []}, map { @{$_->{fields}} } @{$self->{+INDEXES}}, @{$self->{+UNIQUES}}, @{$self->{+FOREIGN_KEYS}}) {
+        croak "The table names the field '$f', which was not added" unless $named{$f};
+    }
+    return {
+        fields       => [map { +{%$_} } @fields],
+        indexes      => [map { +{%$_, fields => [@{$_->{fields}}]} } @{$self->{+INDEXES}}],
+        pk           => $pk ? [@$pk] : undef,
+        checks       => [map { +{%$_} } @{$self->{+CHECKS}}],
+        uniques      => [map { +{%$_, fields => [@{$_->{fields}}]} } @{$self->{+UNIQUES}}],
+        foreign_keys => [map { +{%$_, fields => [@{$_->{fields}}], their => [@{$_->{their}}]} } @{$self->{+FOREIGN_KEYS}}],
+        (exists($self->{+ROW_CLASS}) ? (row_class => $self->{+ROW_CLASS}) : ()),
+    };
+}
+
+=head1 PRIVATE METHODS
+
+=over 4
+
+=item $builder->_check_open($method)
+
+Croaks once the builder is built.
+
+=item $bool = $builder->_is_sql($value)
+
+True for an C<sql()> marker.
+
+=item $what = $builder->_fill
+
+What C<fill> was given, or undef.
+
+=item $builder->_finish(\&create)
+
+For a subclass's C<build>: croaks when the builder was built already, or has
+no fields, then runs C<create> and marks the builder built. Returns what
+C<create> returns.
+
+=back
+
+=cut
+
+sub _check_open {
+    my $self = shift;
+    my ($method) = @_;
+    croak "$method() cannot change a table that was built already" if $self->{+BUILT};
+}
+
+sub _fill { $_[0]->{+FILL} }
+
+sub _finish {
+    my $self = shift;
+    my ($create) = @_;
+    croak "This table builder was built already" if $self->{+BUILT};
+    croak "A table needs at least one field" unless @{$self->{+FIELDS}};
+    my $out = $create->();
+    $self->{+BUILT} = 1;
+    return $out;
+}
+
+sub _is_sql { blessed($_[1]) && $_[1]->isa('DBIx::QuickORM::Value') && $_[1]->kind eq 'sql' ? 1 : 0 }
+
+1;
+
+__END__
+
+=head1 SOURCE
+
+The source code repository for DBIx-QuickORM can be found at
+L<https://github.com/exodist/DBIx-QuickORM>.
+
+=head1 MAINTAINERS
+
+=over 4
+
+=item Chad Granum E<lt>exodist7@gmail.comE<gt>
+
+=back
+
+=head1 AUTHORS
+
+=over 4
+
+=item Chad Granum E<lt>exodist7@gmail.comE<gt>
+
+=back
+
+=head1 COPYRIGHT
+
+Copyright Chad Granum E<lt>exodist7@gmail.comE<gt>.
+
+This program is free software; you can redistribute it and/or
+modify it under the same terms as Perl itself.
+
+See L<https://dev.perl.org/licenses/>
+
+=cut

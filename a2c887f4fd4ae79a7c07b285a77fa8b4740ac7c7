@@ -1,0 +1,373 @@
+package DBIx::QuickORM::Manual::SchemaBuilding;
+use strict;
+use warnings;
+
+our $VERSION = '0.000033';
+
+=pod
+
+=encoding UTF-8
+
+=head1 NAME
+
+DBIx::QuickORM::Manual::SchemaBuilding - Write the database's tables in code, and create them or get their SQL, by example.
+
+=head1 DESCRIPTION
+
+Schema building creates a new database's tables from definitions in your
+table classes, or gives the SQL that would. It is for setting up databases,
+and for anyone who would rather not write schema SQL by hand.
+
+The database stays the source of truth:
+
+=over 4
+
+=item *
+
+After the tables exist, the ORM reads them from the database like any
+other, by its usual scan.
+
+=item *
+
+An ORM over a database that already exists never uses the definitions. Only
+an offline ORM (see L</OFFLINE>) maps them instead of a database.
+
+=item *
+
+A C<schema> block does not run when its class loads. It runs only when
+schema building needs it, once, so startup is no slower for it.
+
+=back
+
+=head1 DEFINING TABLES
+
+A table class imports C<:schema> next to C<:table>, and describes its table
+in a C<schema> block:
+
+=for highlighter language=perl
+
+    package My::ORM::Orgs;
+    use DBIx::QuickORM::DSL qw/:table :schema/;
+
+    table { name 'orgs' };
+
+    schema {
+        add_field(id   => db_type => 'integer', primary_key => 1, identity => 1);
+        add_field(name => db_type => 'text', null => 0);
+        add_unique('name');
+    };
+
+    package My::ORM::Users;
+    use DBIx::QuickORM::DSL qw/:table :schema/;
+
+    table { name 'users' };
+
+    schema {
+        add_field(id     => db_type => 'integer', primary_key => 1, identity => 1);
+        add_field(org_id => db_type => 'integer', null => 0, references => {orgs => 'id'}, on_delete => 'cascade');
+        add_field(email  => db_type => 'text', check => \"email LIKE '%@%'");
+        add_field(level  => db_type => 'integer', default => 1);
+        add_index('email');
+    };
+
+    package My::ORM;
+    use DBIx::QuickORM::DSL qw/:orm/;
+
+    orm { tables [qw/My::ORM::Orgs My::ORM::Users My::ORM::Audit My::ORM::ActiveUsers/] };
+
+The keywords are the methods of L<DBIx::QuickORM::SchemaBuilder::Table>,
+which lists every option. The block also gets the builder as its argument,
+for method calls:
+
+    schema {
+        my $t = shift;
+        $t->add_field(id => db_type => 'integer', primary_key => 1);
+    };
+
+=head2 Constraints
+
+=over 4
+
+=item C<< null => 0 >> on a field: C<NOT NULL>.
+
+=item C<< check => \$sql >> on a field, or C<add_check(\$sql, name => $name)>: a C<CHECK>.
+
+=item C<< unique => 1 >> on a field, or C<add_unique(@fields)>: a C<UNIQUE> constraint.
+
+=item C<< references => {$table => $field} >> on a field: a C<FOREIGN KEY>.
+
+=item C<add_foreign_key(\@fields => $table => \@their_fields)>: a key over several fields.
+
+=back
+
+A foreign key takes C<on_delete> and C<on_update>, each C<cascade>,
+C<set null>, C<set default>, C<restrict>, or C<no action>:
+
+    schema {
+        add_field(user_id => db_type => 'integer');
+        add_field(org_id  => db_type => 'integer');
+        add_foreign_key([qw/user_id org_id/] => memberships => [qw/user_id org_id/], on_delete => 'cascade');
+    };
+
+DuckDB has no foreign key actions, so it croaks for them.
+
+=head2 Per-database values
+
+Anything that differs per database is keyed by dialect: C<postgresql>,
+C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<any_mysql> (MySQL and
+MariaDB), or C<any> (every database). The exact dialect wins, then
+C<any_mysql>, then C<any>, so C<any> serves as a fallback and C<mysql> means
+MySQL alone. Field options (C<db_type>, C<collate>) take a hash of them, and
+C<schema_sql> and C<view_sql> take C<< dialect => $sql >> pairs.
+
+=head2 Column types per database
+
+C<db_type> may give one type per database. A field with an C<orm_type> may
+leave the column type to the type:
+
+    add_field(body  => db_type  => {postgresql => 'text', any_mysql => 'longtext', any => 'text'});
+    add_field(token => orm_type => 'UUID');
+
+=head2 Collation
+
+C<collate> sets a column's collation, as one name or one per database, like
+C<db_type>. Collation names differ on every database, so a portable
+definition gives one for each:
+
+    add_field(name => db_type => 'text', collate => {postgresql => 'C', any_mysql => 'utf8mb4_bin', sqlite => 'NOCASE', duckdb => 'nocase'});
+
+=over 4
+
+=item PostgreSQL
+
+The names the server knows: C<C>, C<POSIX>, and the system or ICU locales
+(C<en_US.utf8>, C<en-US-x-icu>). C<SELECT collname FROM pg_collation> lists
+them. The ORM quotes the name.
+
+=item MySQL and MariaDB
+
+A collation of the column's character set, such as C<utf8mb4_bin> or
+C<utf8mb4_unicode_ci>. C<SHOW COLLATION> lists them. Give the character set
+in the type when the server's default differs:
+C<< db_type => 'varchar(50) CHARACTER SET utf8mb4' >>.
+
+=item SQLite
+
+C<BINARY> (the default), C<NOCASE>, or C<RTRIM>.
+
+=item DuckDB
+
+C<nocase>, C<noaccent>, C<nfc>, and the ICU locales its C<icu> extension
+adds.
+
+=back
+
+=head2 Tables as SQL
+
+A table may be its SQL instead, with C<schema_sql>, per dialect. Building on
+a dialect it gives nothing for croaks, and an undef entry builds without the
+table there. C<depends> names the tables it references, so they are created
+first:
+
+    package My::ORM::Audit;
+    use DBIx::QuickORM::DSL qw/:table :schema/;
+
+    table { name 'audit'; elective };
+
+    schema_sql postgresql => 'CREATE TABLE audit (id bigserial PRIMARY KEY, user_id integer REFERENCES users (id), at timestamptz DEFAULT now())',
+        depends => ['users'];
+    schema_sql any_mysql => 'CREATE TABLE audit (id bigint AUTO_INCREMENT PRIMARY KEY, user_id integer, at timestamp DEFAULT CURRENT_TIMESTAMP)';
+    schema_sql any => undef;    # no audit table elsewhere
+
+Each call's C<depends> covers its own dialects, so several calls let them
+differ. A dialect given in two calls croaks.
+
+An undef entry needs C<elective> in the C<table> block: the table may be
+missing from a database, so C<new> leaves it out instead of croaking. Any
+table class may say C<elective>, such as one for a table another
+application creates. Without it, a table class whose table the database
+lacks makes C<new> croak, which catches a misspelled name.
+
+=head2 Views
+
+A table class makes its table a view with C<view_sql> in its C<schema>
+block: the query per dialect, with the rules of C<schema_sql>, and the tables
+and views it reads in C<depends>. Views are created after every table, each
+after the views it reads. What a scan cannot tell about a view, such as its
+key, belongs in its C<table> block. Give it a key there to use C<find> and
+row methods on it:
+
+    package My::ORM::ActiveUsers;
+    use DBIx::QuickORM::DSL qw/:table :schema/;
+
+    table { name 'active_users'; pk 'id' };
+
+    schema {
+        view_sql any => 'SELECT id, email FROM users WHERE level > 0', depends => ['users'];
+    };
+
+=head1 THE ORM'S SCHEMA BLOCK
+
+A C<schema> block inside the C<orm> block gives what goes around the tables:
+session settings, extensions, enum types, and SQL of your own:
+
+    package My::ORM::App;
+    use DBIx::QuickORM::DSL qw/:orm/;
+
+    orm {
+        tables [qw/My::ORM::Orgs My::ORM::Users/];
+
+        schema {
+            setting search_path => 'public';
+            extension 'pgcrypto';
+            enum mood => [qw/happy sad/];
+            schema_sql postgresql => 'CREATE FUNCTION add_one(integer) RETURNS integer AS $$ SELECT $1 + 1 $$ LANGUAGE SQL';
+            schema_sql any => 'CREATE INDEX users_org ON users (org_id)', after => 1;
+        };
+    };
+
+=over 4
+
+=item setting
+
+A session setting on the connection that builds the schema: C<SET> on
+PostgreSQL, MySQL, MariaDB, and DuckDB, C<PRAGMA> on SQLite. With
+C<< deploy => 1 >> that connection is the ORM's, so the setting stays in
+effect.
+
+=item extension
+
+C<CREATE EXTENSION IF NOT EXISTS> on PostgreSQL, C<INSTALL> and C<LOAD> on
+DuckDB. The others have no extensions, so they croak. For an ORM that runs
+on several databases, give it as C<< schema_sql postgresql => ... >>.
+
+=item enum
+
+An enum type, used by a field's C<< enum => $name >>.
+
+=item schema_sql
+
+SQL run before the tables, or after the tables and views with
+C<< after => 1 >>, per dialect. Here a dialect without an entry skips it,
+since such SQL is usually for some databases only.
+
+=back
+
+The order is settings, extensions, enum types, SQL, tables, views, then the
+SQL given C<after>.
+
+=head2 Enum columns
+
+A field names an enum in place of a type:
+
+    add_field(mood => enum => 'mood', default => 'happy');
+
+It becomes the named type on PostgreSQL and DuckDB, C<ENUM('happy', 'sad')>
+on MySQL and MariaDB, and C<text> with a C<CHECK> on SQLite.
+
+=head2 Views from handles
+
+A view's query may come from a handle: C<view_sql> takes code that gets an
+offline ORM of your ORM class over the tables (and the views built before
+it) and returns a handle. Its binds are written into the query. A column the
+handle selects that is one table's field keeps that field's facts. Give the
+column type of any other, such as a computed column, in C<fields>:
+
+    package My::ORM::Seniors;
+    use DBIx::QuickORM::DSL qw/:table :schema/;
+
+    table { name 'seniors'; pk 'id' };
+
+    schema {
+        view_sql any => sub {
+            my $orm = shift;
+            $orm->handle('users')->where({level => {'>' => 5}})->fields({id => 'id', email => 'email', rank => \'level * 10'});
+        }, depends => ['users'], fields => {rank => 'integer'};
+    };
+
+=head1 CREATING THE SCHEMA
+
+C<< deploy => 1 >> on C<new> creates the schema, then scans the database as
+usual:
+
+    my $orm = My::ORM->new(credentials => {dsn => $dsn, user => $user, pass => $pass}, deploy => 1);
+
+C<build_schema> creates it without making an ORM:
+
+    My::ORM->build_schema(credentials => {dsn => $dsn, user => $user, pass => $pass});
+
+Both assume none of the schema exists. A failing statement croaks, leaving
+what was created before it: there is no transaction, since a new database is
+easy to drop and build again.
+
+=head1 GETTING THE SQL
+
+C<build_sql> gives the SQL with no database. It needs the dialect, and takes
+the server version to write for (the newest without one):
+
+    my $sql = My::ORM->build_sql(dialect => 'postgresql');                         # one string
+    my @sql = My::ORM->build_sql(dialect => 'mysql', version => '8.0');            # one statement each
+    my $two = My::ORM->build_sql(dialect => 'sqlite', tables => ['orgs', 'users']);
+
+=head1 OFFLINE
+
+C<offline> gives an ORM over the map the definitions describe, with no
+database. Handles build their SQL as usual, and anything that would send a
+query croaks. Use it to generate SQL, in tests, and to check definitions:
+
+    my $orm = My::ORM->offline(dialect => 'postgresql', version => '17');
+    my $map = My::ORM->db_map_from_schema(dialect => 'sqlite');
+
+The map holds the tables C<schema> blocks describe and the views built from
+handles, with their keys, unique keys, foreign keys, and which columns the
+database fills. Column types are spelled as given, so they may differ from
+what a scan of the built database reports. Tables and views given as SQL,
+and tables whose class has no C<schema>, are not in it: a handle on one
+croaks, saying to define it with a C<schema> block. A column given as
+literal SQL cannot be mapped, so it croaks. A query on an offline ORM dies
+with a stack trace.
+
+=head1 ORDER
+
+Every table comes after the tables its foreign keys name, and a C<schema_sql>
+table after its C<depends>. Views come last, each after the views it
+reads. Tables that reference each other are created first, and the keys between them added after with C<ALTER TABLE>. SQLite and
+DuckDB cannot add keys to a table, so they croak for such tables.
+
+=cut
+
+1;
+
+__END__
+
+=head1 SOURCE
+
+The source code repository for DBIx-QuickORM can be found at
+L<https://github.com/exodist/DBIx-QuickORM>.
+
+=head1 MAINTAINERS
+
+=over 4
+
+=item Chad Granum E<lt>exodist7@gmail.comE<gt>
+
+=back
+
+=head1 AUTHORS
+
+=over 4
+
+=item Chad Granum E<lt>exodist7@gmail.comE<gt>
+
+=back
+
+=head1 COPYRIGHT
+
+Copyright Chad Granum E<lt>exodist7@gmail.comE<gt>.
+
+This program is free software; you can redistribute it and/or
+modify it under the same terms as Perl itself.
+
+See L<https://dev.perl.org/licenses/>
+
+=cut
