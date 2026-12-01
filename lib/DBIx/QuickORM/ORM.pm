@@ -635,6 +635,9 @@ sub _schema_process {
 sub _run_statements {
     my $class = shift;
     my ($dbh, @sql) = @_;
+    # The error is rethrown below, naming the statement: DBI printing it too only doubles it.
+    local $dbh->{PrintError} = 0;
+    local $dbh->{RaiseError} = 1;
     # Even a failed build may have created some tables.
     my $failed;
     my $ok = eval {
