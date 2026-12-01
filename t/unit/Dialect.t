@@ -72,6 +72,13 @@ subtest namespace_and_release => sub {
     is(\%h, {InactiveDestroy => 1}, "Releasing sets InactiveDestroy");
 };
 
+subtest scan_cache_key => sub {
+    my $dbh = {Driver => {Name => 'Pg'}, Name => 'dbname=app;host=db1', Username => 'alice'};
+    is($D->scan_cache_key($dbh, 'public'), join("\0" => 'Pg', 'dbname=app;host=db1', 'alice', 'public'), "The key joins the driver, the DSN, the user name, and the namespace");
+    isnt($D->scan_cache_key($dbh, 'app'), $D->scan_cache_key($dbh, 'public'), "so another namespace gives another key");
+    is($D->scan_cache_key({Driver => {Name => 'Pg'}}, undef), join("\0" => 'Pg', '', '', ''), "A missing part is empty");
+};
+
 subtest binds => sub {
     is($D->binary_bind_attrs,                  {TYPE => DBI::SQL_BLOB()}, "Binary binds are SQL_BLOB");
     is($D->bind_attrs({affinity => 'binary'}), {TYPE => DBI::SQL_BLOB()}, "for a binary field");

@@ -89,6 +89,7 @@ subtest canonical_key_value => sub {
     is($key->('2024-02-04 03:35:06.12+05:30',                                                                                     \%TZ), '2024-02-03T22:05:06.120000000Z', "from text in another offset too");
     is($key->('2024-02-03 22:05:06.120000000+0000',                                                                               \%TZ), '2024-02-03T22:05:06.120000000Z', "and from what deflate gives");
     is($key->(DateTime->new(year => 2024, month => 2, day => 4, hour => 3, minute => 35, second => 6, nanosecond => 120_000_000), \%TZ), '2024-02-03T22:05:06.120000000Z', "A floating DateTime is in the ORM's zone");
+    is($key->('2024-02-04 03:35:06.12',                                                                                          \%TZ), '2024-02-03T22:05:06.120000000Z', "and so is text without an offset");
 
     is($key->($utc,                                               \%TS), '2024-02-03T22:05:06.120000000', "A timestamp is its own wall clock, whatever its zone, as deflate writes it");
     is($key->('2024-02-03 22:05:06.12',                           \%TS), '2024-02-03T22:05:06.120000000', "as text");

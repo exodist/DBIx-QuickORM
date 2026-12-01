@@ -4,6 +4,7 @@ use lib 't/lib';
 
 use Config;
 use POSIX();
+use Scalar::Util qw/blessed/;
 use DateTime;
 use DBIx::QuickORM;
 use DBIx::QuickORM::Test;
@@ -78,6 +79,25 @@ do_for_all_dbs {
     my $dialect    = $conn->dialect;
     my $savepoints = $dialect->supports_savepoints;
     my $identity   = !($family eq 'PostgreSQL' && $dialect->server_version < 100000);
+
+    # Outside strict sql_mode the MySQL family stores a value outside an ENUM as '' (with a warning) instead of refusing it.
+    my $strict = !$mysql || $dbh->selectrow_array('SELECT @@session.sql_mode') =~ m/STRICT_(?:TRANS|ALL)_TABLES/;
+
+    # Inserts a value outside the enum: refused in strict mode, otherwise stored as ''. $kept is what the column holds
+    # afterward, besides any ''.
+    my $outside_enum = sub {
+        my ($t, $row, $field, $kept) = @_;
+        my $refused = qr/check constraint|Data truncated for column/i;                                                    # CHECK, or the MySQL family's ENUM
+        my $values  = sub { [map { blessed($_) ? $_->field($field) : $_->{$field} } $t->handle->order_by('id')->all] };
+        if ($strict) {
+            like(dies { $t->handle->insert($row) }, $refused, "$family: a value outside the enum is refused");
+            is($values->(), $kept, "and never got in");
+        }
+        else {
+            ok(lives { $t->handle->insert($row) }, "$family: not in strict sql_mode, a value outside the enum goes in");
+            is($values->(), [@$kept, ''], "as an empty string");
+        }
+    };
 
     # Whether the database itself has the table, read on the ORM's own session. Outside a transaction only: a
     # failing statement inside one marks it failed.
@@ -202,6 +222,45 @@ do_for_all_dbs {
         $t->drop;
     };
 
+    subtest duckdb_identity_sequence => sub {
+        skip_all "DuckDB only" unless $family eq 'DuckDB';
+        my $dialect = DBIx::QuickORM::Dialect->for_dbh($dbh);
+        my $spec    = {columns => [{name => 'id', db_type => 'integer', identity => 1}, {name => 'n', db_type => 'integer'}], pk => ['id']};
+        my $count   = sub { ($dbh->selectrow_array(q{SELECT count(*) FROM duckdb_sequences() WHERE sequence_name = 'seq_t_id_seq'}))[0] };
+
+        $dbh->do($_) for $dialect->create_table_sql('seq_t', $spec, temp => 1);
+        is($count->(), 1, "An identity column on a temporary table makes its sequence");
+        $dbh->do('INSERT INTO seq_t (n) VALUES (5)');
+        is(($dbh->selectrow_array('SELECT id FROM seq_t'))[0], 1, "which numbers the rows");
+
+        $dbh->do($_) for $dialect->drop_sql('seq_t', 'table', $spec, temp => 1);
+        is($count->(), 0, "Dropping the table with its spec drops the sequence too");
+        ok(lives { $dbh->do($_) for $dialect->create_table_sql('seq_t', $spec, temp => 1) }, "so the name can be built again");
+        $dbh->do($_) for $dialect->drop_sql('seq_t', 'table', $spec, temp => 1);
+    };
+
+    subtest native_ddl_in_transactions => sub {
+        # Natively, with raw SQL: a rollback undoes a temporary table's rows everywhere, but undoes creating or dropping
+        # one only outside the MySQL family. BEGIN and ROLLBACK are sent as SQL, as the ORM sends them: DBD::DuckDB 0.16
+        # refuses a begin_work after a rollback.
+        my $undoes = $mysql ? 'does not undo' : 'undoes';
+        $dbh->do('BEGIN');
+        $dbh->do("CREATE TEMPORARY TABLE native_rolled (n INTEGER)");
+        $dbh->do('ROLLBACK');
+        $dbh->do("CREATE TEMPORARY TABLE native_kept (n INTEGER)");
+        $dbh->do("INSERT INTO native_kept (n) VALUES (1)");
+        $dbh->do('BEGIN');
+        $dbh->do("INSERT INTO native_kept (n) VALUES (2)");
+        $dbh->do('ROLLBACK');
+        is($dbh->selectrow_array("SELECT COUNT(*) FROM native_kept"), 1, "$family natively: a temporary table's rows roll back");
+        $dbh->do('BEGIN');
+        $dbh->do($mysql ? "DROP TEMPORARY TABLE native_kept" : "DROP TABLE native_kept");
+        $dbh->do('ROLLBACK');
+        is($in_db->('native_kept'),   $mysql ? 0 : 1, "$family natively: a rollback $undoes dropping a temporary table");
+        is($in_db->('native_rolled'), $mysql ? 1 : 0, "$family natively: a rollback $undoes creating one");
+        $dbh->do($mysql ? "DROP TEMPORARY TABLE native_rolled" : "DROP TABLE native_kept");
+    };
+
     subtest transactions => sub {
         my $t;
         is(
@@ -252,6 +311,80 @@ do_for_all_dbs {
         $outer->rollback;
         ok(!$keep->is_live,                              "until the outer rollback ends the table that was created inside it");
         ok(!$in_db->('inner_t') && !$in_db->('outer_t'), "Neither is left in the database");
+    };
+
+    subtest drop_timing => sub {
+        # The MySQL family cannot roll a DROP back, so the ORM holds it until the outermost commit.
+        my @drops;
+        my $guard = DBIx::QuickORM::Test::on_execute { push @drops => $_[0] if $_[0] =~ m/^\s*DROP/i };
+
+        my $t   = $simple->('timed');
+        my $txn = $orm->txn;
+        $t->drop;
+        my @at_drop = @drops;
+        $txn->commit;
+        is(\@at_drop,      $mysql ? [] : [match qr/^DROP TABLE /], "$family: " . ($mysql ? 'no DROP is sent until the commit' : 'the DROP is sent at once'));
+        is(scalar(@drops), 1,                                      "$family: exactly one DROP in all");
+        ok(!$t->is_live && !$in_db->('timed'), "and the table is gone after the commit");
+
+        @drops = ();
+        $t     = $simple->('undone');
+        $txn   = $orm->txn;
+        $t->drop;
+        $txn->rollback;
+        is(scalar(@drops), $mysql ? 0 : 1, "$family: a drop rolled back " . ($mysql ? 'never sent its DROP' : 'was sent, then rolled back'));
+        ok($t->is_live && $in_db->('undone'), "and the table is still there");
+
+        if ($savepoints) {
+            @drops = ();
+            my $outer = $orm->txn;
+            my $sp    = $orm->txn;
+            $t->drop;
+            $sp->commit;
+            my @at_sp = @drops;
+            $outer->commit;
+            is(\@at_sp,        $mysql ? [] : [match qr/^DROP TABLE /], "$family: in a savepoint " . ($mysql ? 'the DROP waits past the savepoint commit' : 'the DROP is sent at once'));
+            is(scalar(@drops), 1,                                      "$family: exactly one DROP once the outermost transaction commits");
+            ok(!$t->is_live && !$in_db->('undone'), "and the table is gone");
+        }
+        else {
+            $t->drop;
+        }
+    };
+
+    subtest temp_to_temp_keys => sub {
+        skip_all "Covered on PostgreSQL" unless $family eq 'PostgreSQL';
+
+        my $teams = $orm->temp_table(
+            sub {
+                $_[0]->add_column('id',   {db_type => 'integer', primary_key => 1});
+                $_[0]->add_column('name', {db_type => 'varchar(20)'});
+            },
+            name => 'teams_fk',
+        );
+        my $roster = $orm->temp_table(
+            sub {
+                $_[0]->add_column('user_id', {db_type => 'integer', primary_key => 1, references => ['users', 'id']});
+                $_[0]->add_column('team_id', {db_type => 'integer', references => ['teams_fk', 'id']});
+            },
+            name => 'roster_fk',
+        );
+
+        is($orm->db_map->table('roster_fk')->{fk}, {users => [{user_id => 'id'}], teams_fk => [{team_id => 'id'}]}, "A temporary table's keys to a table and to another temporary table are in the map");
+
+        $teams->handle->insert({id => 1, name => 'blue'});
+        $roster->handle->insert({user_id => 1, team_id => 1});
+
+        my $entry = {user_id => 1, team_id => 1};
+        is($orm->follow_fk(roster_fk => $entry, 'teams_fk')->only->{name}, 'blue', "The key to the other temporary table can be followed");
+        is($orm->follow_fk(roster_fk => $entry, 'users')->only->{name},    'bob',  "and so can the key to the scanned table");
+
+        my $back = $orm->follow_fk(teams_fk => {id => 1}, 'roster_fk');
+        is($back->state,                                             'multi', "Followed back, from the referenced temporary table, it is multi");
+        is([map { $_->{user_id} } $back->all],                       [1],     "and finds the rows pointing at it");
+        is(scalar($orm->handle('roster_fk')->join('teams_fk')->all), 1,       "A join between the temporary tables uses the key");
+
+        $_->drop for $roster, $teams;
     };
 
     subtest name_reuse => sub {
@@ -420,18 +553,71 @@ do_for_all_dbs {
     };
 
     subtest temp_enums => sub {
-        my $refused = qr/check constraint|Data truncated for column/i;                                                                                              # CHECK, or the MySQL family's ENUM
-        my $t       = $orm->temp_table(sub { $_[0]->add_column('id', {db_type => 'integer', primary_key => 1})->add_column('mood', {enum => [qw/happy sad/]}) });
+        my $t = $orm->temp_table(sub { $_[0]->add_column('id', {db_type => 'integer', primary_key => 1})->add_column('mood', {enum => [qw/happy sad/]}) });
         ok($t->handle->insert({id => 1, mood => 'sad'}), "A one-off enum column takes one of its values on $family");
-        like(dies { $t->handle->insert({id => 2, mood => 'meh'}) }, $refused, "and refuses any other");
-        is([map { $_->{mood} } $t->handle->all], ['sad'], "which never got in");
+        $outside_enum->($t, {id => 2, mood => 'meh'}, 'mood', ['sad']);
         $t->drop;
 
         my $d = My::Test::TempDSL::with_enum($orm);
         ok($d->handle->insert({id => 1, lvl => 'high', note => 'hi'}), "The DSL's enum works too");
-        like(dies { $d->handle->insert({id => 2, lvl => 'mid', note => 'x'}) }, $refused, "and refuses other values");
+        $outside_enum->($d, {id => 2, lvl => 'mid', note => 'x'}, 'lvl', ['high']);
         is($orm->find($d->name => 1, cache => 0), {id => 1, lvl => 'high', note => 'hi'}, "A literal column holds what it is given");
         $d->drop;
+    };
+
+    subtest temp_named_enum => sub {
+        # A named enum: an ORM class defines it, and a temporary table's column names it.
+        {
+
+            package My::Test::TempNamedEnum;
+            use DBIx::QuickORM::DSL qw/:orm enum/;
+            enum mood => [qw/happy sad/];
+            orm { tables [] };
+        }
+
+        my $named = My::Test::TempNamedEnum->new(dbh => $dbh);
+
+        my @create;
+        my $guard = DBIx::QuickORM::Test::on_execute { push @create => $_[0] if $_[0] =~ m/^CREATE/ };
+        my $t     = $named->temp_table(sub { $_[0]->add_column('id', {db_type => 'integer', primary_key => 1})->add_column('mood', {enum => 'mood'}) });
+        undef $guard;
+
+        is(scalar(@create), 1, "$family: a named enum in a temporary table creates no type, only the table");
+        ok($t->handle->insert({id => 1, mood => 'happy'}), "The column takes one of the enum's values");
+        $outside_enum->($t, {id => 2, mood => 'meh'}, 'mood', ['happy']);
+        $t->drop;
+    };
+
+    subtest temp_ddl_keeps_the_transaction => sub {
+        # Natively, CREATE INDEX and a DROP TABLE without TEMPORARY commit the open transaction on MySQL and MariaDB.
+        my $indexed = sub {
+            $orm->temp_table(sub { $_[0]->add_column('id', {db_type => 'integer', primary_key => 1})->add_column('n', {db_type => 'integer'})->add_index('n') }, name => $_[0]);
+        };
+        my $has_user = sub { scalar $dbh->selectrow_array('SELECT COUNT(*) FROM users WHERE id = ?', undef, $_[0]) };
+
+        my $txn = $orm->txn;
+        $orm->insert(users => {id => 50, name => 'before'});
+        my $t = $indexed->('ddl_rolled');
+        $orm->insert(users => {id => 51, name => 'after'});
+        $txn->rollback;
+        ok(!$t->is_live && !$in_db->('ddl_rolled'), "$family: an indexed table created in a rolled-back transaction is gone");
+        is([$has_user->(50), $has_user->(51)], [0, 0], "and the rows written before and after it rolled back with it");
+
+        my $kept = $indexed->('ddl_kept');
+        $txn = $orm->txn;
+        $orm->insert(users => {id => 52, name => 'before'});
+        $kept->drop;
+        $txn->rollback;
+        ok($kept->is_live && $in_db->('ddl_kept'), "$family: a drop in a rolled-back transaction is undone");
+        is($has_user->(52), 0, "and the row written before it rolled back with it");
+
+        $txn = $orm->txn;
+        $orm->insert(users => {id => 53, name => 'kept'});
+        $kept->drop;
+        $txn->commit;
+        ok(!$kept->is_live && !$in_db->('ddl_kept'), "$family: a drop in a committed transaction takes effect");
+        is($has_user->(53), 1, "with the transaction's rows");
+        $dbh->do(q{DELETE FROM users WHERE id = 53});
     };
 
     subtest temp_foreign_keys => sub {

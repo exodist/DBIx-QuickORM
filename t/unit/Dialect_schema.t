@@ -48,6 +48,7 @@ subtest dialect_values => sub {
         "dialect_pairs() splits pairs from options"
     );
     like(dies { DBIx::QuickORM::Dialect->dialect_pairs('t', ['x']) },                    qr/t takes dialect => \$sql pairs/, "pairs only");
+    like(dies { DBIx::QuickORM::Dialect->dialect_pairs('t', [oracle => 'x']) },          qr/t got 'oracle', which is not a dialect \(postgresql, mysql, mariadb, sqlite, duckdb, any_mysql, any\) at /, "a known dialect key only");
     like(dies { DBIx::QuickORM::Dialect->dialect_pairs('t', [any => 'a', any => 'b']) }, qr/t gives 'any' twice/,            "each key once");
     like(
         dies {

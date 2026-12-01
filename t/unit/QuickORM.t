@@ -229,6 +229,48 @@ subtest find => sub {
     is($orm->refresh_row(users => 1, data => 1), {id => 1, name => 'bob'}, "refresh_row takes a key in any form too");
 };
 
+{
+
+    package My::Test::RCUser;
+    use parent 'DBIx::QuickORM::Row';
+
+    package My::Test::RCBare;
+    use Object::HashBase qw{<orm <table row_data};
+}
+
+subtest table_row_class_everywhere => sub {
+    my $dbh = dbh();
+    $dbh->do("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)");
+    $dbh->do("CREATE TABLE posts (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users (id), title TEXT)");
+    my $orm = DBIx::QuickORM->new(dbh => $dbh, row_classes => {users => 'My::Test::RCUser'});
+
+    my $ann  = $orm->insert(users => {id => 1, name    => 'ann'});
+    my $post = $orm->insert(posts => {id => 1, user_id => 1, title => 'hi'});
+
+    isa_ok($ann, ['My::Test::RCUser'], "insert builds the table's row class");
+    is(ref($post), 'DBIx::QuickORM::Row', "a table without one gets the default");
+    isa_ok($orm->find(users => 1, cache => 0),                       ['My::Test::RCUser'], "find");
+    isa_ok($orm->handle('users')->where({name => 'ann'})->only,      ['My::Test::RCUser'], "a handle");
+    isa_ok($post->follow_fk('users')->only,                          ['My::Test::RCUser'], "follow_fk");
+    isa_ok($orm->handle('posts')->join('users')->only->row('users'), ['My::Test::RCUser'], "a join's component row");
+};
+
+subtest bare_row_class => sub {
+    my $dbh = dbh();
+    $dbh->do("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)");
+    $dbh->do("INSERT INTO users (id, name) VALUES (1, 'ann')");
+    my $orm = DBIx::QuickORM->new(dbh => $dbh);
+
+    my $bare = $orm->handle('users')->row_class('My::Test::RCBare')->first;
+    isa_ok($bare, ['My::Test::RCBare'], "A class with only orm, table, row_data, and set_row_data builds rows");
+    ref_is($bare->orm, $orm, "given the ORM");
+    is($bare->table,    'users',                  "the table");
+    is($bare->row_data, {id => 1, name => 'ann'}, "and the row data");
+
+    ref_is($orm->update_row(users => $bare, {name => 'annie'}), $bare, "update_row returns the given row");
+    is($bare->row_data->{name}, 'annie', "after handing it the new data through set_row_data");
+};
+
 subtest fresh_lookup_after_fork => sub {
     skip_all "fork is emulated with threads on Windows" if $Config{d_pseudofork};
     my $file = tempdir(CLEANUP => 1) . '/db.sqlite';
@@ -470,6 +512,15 @@ subtest loading => sub {
     ok(DBIx::QuickORM::Test::RowNS::Users->can('new'),                       "loaded");
     like(dies { $orm->load_row_class('Not a class') },                              qr/^The row class 'Not a class' is not a valid package name/,                      "A bad name croaks");
     like(dies { $orm->load_row_class('DBIx::QuickORM::Test::RowNSBroken::Users') }, qr/^The row class 'DBIx::QuickORM::Test::RowNSBroken::Users' could not be loaded/, "A class that fails to load croaks");
+
+    is(DBIx::QuickORM->load_class('The JSON type', 'DBIx::QuickORM::Type::JSON'), 1, "load_class returns true for a class it loads");
+    like(dies { DBIx::QuickORM->load_class('My plugin', 'No::Such::Plugin') },    qr/^My plugin could not be loaded: /, "and croaks for a missing module, naming what it loads");
+    is(DBIx::QuickORM->load_class('My plugin', 'No::Such::Plugin', 1),             0,                                    "unless missing_ok, which returns false");
+    like(
+        dies { DBIx::QuickORM->load_class('A row class', 'DBIx::QuickORM::Test::RowNSNested::Users', 1) },
+        qr{^A row class could not be loaded: Can't locate DBIx/QuickORM/Test/NoSuchDependency\.pm},
+        "An error inside the module, here a module it uses that is missing, croaks even with missing_ok",
+    );
 };
 
 done_testing;
