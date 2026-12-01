@@ -1,0 +1,188 @@
+package DBIx::QuickORM::Temp;
+use strict;
+use warnings;
+
+our $VERSION = '0.000033';
+
+use Carp qw/croak/;
+use Scalar::Util qw/weaken/;
+
+use Object::HashBase qw{
+    <orm
+    <name
+    <kind
+    +connection
+    +from_handle
+    +serial
+};
+
+=pod
+
+=encoding UTF-8
+
+=head1 NAME
+
+DBIx::QuickORM::Temp - A temporary table or view the ORM created.
+
+=head1 DESCRIPTION
+
+What C<temp_table>, C<temp_view>, and C<temp> return: a small reference to
+one temporary table or view. The connection owns the table or view itself, so
+letting this object go drops nothing. C<< $orm->temp($name) >> gives a new
+one, and C<< $orm->temp_tables >> lists the names.
+
+A temporary table or view belongs to the connection that created it. It ends
+when dropped, when the transaction that created it rolls back, or when that
+connection ends (a fork or reconnect replaces it). After that, C<handle> and
+C<drop> croak saying why, and C<is_live> is false. An object never refers to
+a later table that reuses the name.
+
+=head1 SYNOPSIS
+
+    my $t = $orm->temp_table(sub { $_[0]->add_field(id => db_type => 'integer', primary_key => 1) });
+
+    $t->handle->insert({id => 1});
+    my @rows = $orm->handle($t->name)->all;
+
+    $t->drop;
+
+=head1 ATTRIBUTES
+
+=over 4
+
+=item $orm = $temp->orm
+
+=item $name = $temp->name
+
+=item $kind = $temp->kind
+
+The ORM, the name in the map, and C<table> or C<view>.
+
+=back
+
+=cut
+
+sub init {
+    my $self = shift;
+    croak "'orm' is required"                unless $self->{+ORM};
+    croak "'name' is required"               unless defined($self->{+NAME}) && length($self->{+NAME});
+    croak "'kind' must be 'table' or 'view'" unless ($self->{+KIND} // '') =~ m/^(?:table|view)\z/;
+    $self->{+CONNECTION} //= $self->{+ORM}->connection;
+    $self->{+SERIAL}     //= $self->{+CONNECTION}->temp_serial($self->{+NAME});
+    weaken($self->{+CONNECTION});
+}
+
+=head1 PUBLIC METHODS
+
+=over 4
+
+=item $h = $temp->handle
+
+A L<DBIx::QuickORM::Handle> over it, as C<< $orm->handle($name) >>.
+
+=item $temp->drop
+
+Drops it. Dropped inside a transaction, a rollback of that transaction brings
+it back, unless the same transaction created it (see
+L<DBIx::QuickORM::Manual::TempTables>).
+
+=item $bool = $temp->is_live
+
+True while it exists for the ORM's current connection. False once it is gone,
+even when another temporary table or view now has its name.
+
+=back
+
+=cut
+
+sub handle {
+    my $self = shift;
+    $self->_check;
+    return $self->{+ORM}->handle($self->{+NAME});
+}
+
+sub drop {
+    my $self = shift;
+    $self->_check->drop_temp($self->{+NAME});
+    return;
+}
+
+sub is_live {
+    my $self = shift;
+    my $conn = $self->{+CONNECTION} or return 0;
+    return 0 unless $self->{+ORM}->connection == $conn;
+    return $self->_mine($conn) ? 1 : 0;
+}
+
+=head1 PRIVATE METHODS
+
+=over 4
+
+=item $conn = $temp->_check
+
+The Connection that created it. Croaks when the ORM has another connection
+now, or the table or view ended (even when another of the same name exists).
+
+=item $bool = $temp->_mine($conn)
+
+True while the Connection's temporary table or view of this name is the one
+this object was made for, by its C<temp_serial>.
+
+=back
+
+=cut
+
+sub _check {
+    my $self = shift;
+    my $name = $self->{+NAME};
+    my $kind = $self->{+KIND};
+    my $conn = $self->{+CONNECTION};
+    croak "The temporary $kind '$name' belonged to a connection the ORM has since replaced (after a fork or reconnect), which took it along" unless $conn && $self->{+ORM}->connection == $conn;
+    return $conn if $self->_mine($conn);
+    my $reason = defined($conn->temp_serial($name)) ? "it was replaced by another temporary table or view of the same name"                                : $conn->temp_gone($name) // 'dropped';
+    my $again  = $self->{+FROM_HANDLE}              ? ". For a new one, call temp_$kind(rebuild => 1) on its handle, or temp_$kind() there with arguments" : '';
+    croak "The temporary $kind '$name' no longer exists: $reason$again";
+}
+
+sub _mine {
+    my $self   = shift;
+    my ($conn) = @_;
+    my $serial = $conn->temp_serial($self->{+NAME});
+    return defined($serial) && defined($self->{+SERIAL}) && $serial == $self->{+SERIAL};
+}
+
+1;
+
+__END__
+
+=head1 SOURCE
+
+The source code repository for DBIx-QuickORM can be found at
+L<https://github.com/exodist/DBIx-QuickORM>.
+
+=head1 MAINTAINERS
+
+=over 4
+
+=item Chad Granum E<lt>exodist7@gmail.comE<gt>
+
+=back
+
+=head1 AUTHORS
+
+=over 4
+
+=item Chad Granum E<lt>exodist7@gmail.comE<gt>
+
+=back
+
+=head1 COPYRIGHT
+
+Copyright Chad Granum E<lt>exodist7@gmail.comE<gt>.
+
+This program is free software; you can redistribute it and/or
+modify it under the same terms as Perl itself.
+
+See L<https://dev.perl.org/licenses/>
+
+=cut
