@@ -1,0 +1,38 @@
+{
+   "anchors" : [
+      {
+         "blob" : "9839dfe3b005ce53f8939e0d4fc46f68774887ba",
+         "lines" : [
+            [
+               796,
+               796
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Role/Row.pm"
+      },
+      {
+         "blob" : "73e4128bbf533da8760d4d8b862cc933e415afd5",
+         "lines" : [
+            [
+               796,
+               796
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Role/Row.pm"
+      },
+      {
+         "blob" : "0a132e6d91bdb92b13403bb6e2073b74971d7523",
+         "lines" : [
+            [
+               885,
+               885
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Role/Row.pm"
+      }
+   ],
+   "detail" : "Owner ruling. Rows now ask the lookup table's differ, so a subclass's differ decides here too.",
+   "kind" : "note",
+   "sentence" : "The inflation cache reads the ORM's connection slot directly, so a forked child does not reconnect just to keep cached values.",
+   "time" : 1796023441
+}

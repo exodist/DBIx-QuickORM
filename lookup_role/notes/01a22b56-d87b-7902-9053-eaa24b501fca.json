@@ -1,0 +1,28 @@
+{
+   "anchors" : [
+      {
+         "blob" : "3fa05589a5e0de53c922b416684757b978b8658e",
+         "lines" : [
+            [
+               54,
+               83
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/LookupTable/Scoped.pm"
+      },
+      {
+         "blob" : "fda9f160bb54b96cbe99370363ba41b390d05c72",
+         "lines" : [
+            [
+               54,
+               83
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/LookupTable/Scoped.pm"
+      }
+   ],
+   "detail" : "Tagging outside rows would cost a fieldhash write per row. Users who need staleness caught keep Identity. See RULINGS 2026-11-29.",
+   "kind" : "note",
+   "sentence" : "Scoped's documented risks are owner rulings: nothing checked outside a transaction, pre-transaction rows canon again after it.",
+   "time" : 1796023441
+}

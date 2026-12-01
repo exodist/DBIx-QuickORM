@@ -1,0 +1,132 @@
+[
+  {
+    "commentary": "The lookup table used to do three jobs at once: the row cache, the canonical check, and remembering whether a row is stored. This branch splits those apart, puts a role in front of the lookup table, and ships three implementations you pick with a new lookup argument. Every one of them now has tested examples.",
+    "target": {}
+  },
+  {
+    "commentary": "Start with the contract. This role is everything a connection asks of its lookup table. Notice the transaction events: a begin is reported before the connection lists the new transaction, and the connection alone says whether one is open.",
+    "target": {
+      "path": "lib/DBIx/QuickORM/Role/LookupTable.pm",
+      "block": "DESCRIPTION",
+      "mode": "asis"
+    }
+  },
+  {
+    "commentary": "These defaults live in the role, not the base class, so an outside implementation gets them without inheriting anything. This one turns a canonical status into the sentences of the croak, and an implementation with its own causes extends it.",
+    "target": {
+      "path": "lib/DBIx/QuickORM/Role/LookupTable.pm",
+      "block": "canon_reason",
+      "mode": "asis"
+    }
+  },
+  {
+    "commentary": "This is the example for someone writing their own. It is a complete lookup table, every required method, that keeps no cache and treats every row as canonical unless it was deleted. The base class supplies the rest.",
+    "target": {
+      "path": "lib/DBIx/QuickORM/Role/LookupTable.pm",
+      "block": "SYNOPSIS",
+      "mode": "asis"
+    }
+  },
+  {
+    "commentary": "The base class is deliberately thin. It holds the connection weakly, because the connection holds the lookup table, and copies the settings it needs. The one shared helper reports rows that are deleted or not in the database.",
+    "target": {
+      "path": "lib/DBIx/QuickORM/LookupTable.pm",
+      "block": "init",
+      "mode": "asis"
+    }
+  },
+  {
+    "commentary": "This is where the connection builds it. Since the rebase, these checks sit in the settings code master shares with offline connections, so those get them too. The check loads the class and makes sure it composes the role.",
+    "target": {
+      "path": "lib/DBIx/QuickORM/Connection.pm",
+      "block": "_init_settings",
+      "mode": "asis"
+    }
+  },
+  {
+    "commentary": "Identity is the old lookup table, now the default. Its examples build a lookup table of their own, with its own row state, and drive the transaction levels by hand. That way they never put the ORM's lookup table out of step with its connection.",
+    "target": {
+      "path": "lib/DBIx/QuickORM/LookupTable/Identity.pm",
+      "block": "SYNOPSIS",
+      "mode": "asis"
+    }
+  },
+  {
+    "commentary": "Its merge policy is this one overridable hook, and the example shows a subclass trusting narrower reads. A merge only ever adds fields, so a row's inflated values always match the hash they came from, whatever a subclass decides.",
+    "target": {
+      "path": "lib/DBIx/QuickORM/LookupTable/Identity.pm",
+      "block": "merge_or_replace",
+      "mode": "asis"
+    }
+  },
+  {
+    "commentary": "This is the fast find by a plain key. It reads the cache directly to save calls, which the benchmarks showed mattered. Notice it still defers to a subclass that overrides lookup, and that choice is made once when the table is built.",
+    "target": {
+      "path": "lib/DBIx/QuickORM/LookupTable/Identity.pm",
+      "block": "lookup_value",
+      "mode": "asis"
+    }
+  },
+  {
+    "commentary": "Scoped keeps no cache at all. Rows read inside a transaction get a tag for their level, and the tag is handed up on a savepoint commit, made outside on a root commit, and killed on a rollback. Rows read outside a transaction are never tagged, so they cost nothing.",
+    "target": {
+      "path": "lib/DBIx/QuickORM/LookupTable/Scoped.pm",
+      "block": "canon_status",
+      "mode": "asis"
+    }
+  },
+  {
+    "commentary": "Here are the risks the owner ruled on, written into the docs. Outside a transaction nothing is checked, and a row from before a transaction is canonical again after it, even if the transaction changed it.",
+    "target": {
+      "path": "lib/DBIx/QuickORM/LookupTable/Scoped.pm",
+      "block": "DESCRIPTION",
+      "mode": "asis",
+      "highlight": [
+        [
+          54,
+          83
+        ]
+      ]
+    }
+  },
+  {
+    "commentary": "Unchecked does nothing, on purpose. Every row is canonical and nothing is cached, which makes it the cheapest. Whether a row is stored still applies, because that no longer lives in the lookup table.",
+    "target": {
+      "path": "lib/DBIx/QuickORM/LookupTable/Unchecked.pm",
+      "block": "DESCRIPTION",
+      "mode": "asis"
+    }
+  },
+  {
+    "commentary": "Up at the ORM, the canonical check used to describe only the default. Now it says what the default does, then that the lookup table decides, and links each of the three that ship.",
+    "target": {
+      "path": "lib/DBIx/QuickORM.pm",
+      "block": "is_canon",
+      "mode": "asis"
+    }
+  },
+  {
+    "commentary": "That is row state, now its own module. The marks are shared by every connection, but each connection keeps this journal and drives it from its own transaction code, so a rollback undoes deletes the same way under any lookup table.",
+    "target": {
+      "path": "lib/DBIx/QuickORM/RowState.pm",
+      "block": "rollback_level",
+      "mode": "asis"
+    }
+  },
+  {
+    "commentary": "Finally the debug object. It is built only when you ask for debug, and holds who made a row stop being canonical. Notice this always overwrites, so a delete that a rollback undid cannot lend its caller to a later one.",
+    "target": {
+      "path": "lib/DBIx/QuickORM/Debug.pm",
+      "block": "note_deleted",
+      "mode": "asis"
+    }
+  },
+  {
+    "commentary": "Every implementation runs this shared check. It holds what the role promises, whatever each one decides is canonical, including deleted rows, even one still cached, and an unknown transaction outcome. Every decision raised along the way is now settled and listed in the journal.",
+    "target": {
+      "path": "t/lib/DBIx/QuickORM/Test/LookupConformance.pm",
+      "block": "DBIx::QuickORM::Test::LookupConformance->lookup_conformance",
+      "mode": "asis"
+    }
+  }
+]

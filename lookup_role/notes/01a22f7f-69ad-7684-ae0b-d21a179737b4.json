@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "a5a7ac5632d23facc135ef8ce047e1a9e8449aa4",
+         "lines" : [
+            [
+               368,
+               370
+            ]
+         ],
+         "path" : "RULINGS.md"
+      }
+   ],
+   "detail" : "Found while documenting: neither the Connection nor clear_cache calls clear. Owner ruled keep, recorded in RULINGS.",
+   "kind" : "note",
+   "sentence" : "The role keeps requiring clear, though only Identity's forget calls it.",
+   "time" : 1796093209
+}

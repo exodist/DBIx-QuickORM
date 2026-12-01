@@ -1,0 +1,5 @@
+{
+  "base": "aeaa3894a1d02e3bebfc8813d2a0895d99911a81",
+  "head": "2c21361e42818b98d082edffab9f375871ab6a90",
+  "title": "Lookup table role: Identity, Scoped, Unchecked, with RowState and Debug split out, and their examples"
+}

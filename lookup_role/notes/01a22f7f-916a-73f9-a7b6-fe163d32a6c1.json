@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "44cd627b3f2508e8946e37899b988965a29b6abd",
+         "lines" : [
+            [
+               1841,
+               1851
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "Master moved the connection settings into _init_settings, shared with Connection::Offline. The branch's lookup_class default, _check_lookup_class, and the retain_cache croak went there, and the old debug default (0) was dropped, since debug is now a Debug object or undef.",
+   "kind" : "note",
+   "sentence" : "Rebased on master: the lookup class default and checks moved into master's _init_settings, so offline ORMs get them too.",
+   "time" : 1796093219
+}

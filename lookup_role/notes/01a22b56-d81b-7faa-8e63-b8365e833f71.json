@@ -1,0 +1,38 @@
+{
+   "anchors" : [
+      {
+         "blob" : "7449ba5cf3c401a7f74eee14e85799f6a81d4efa",
+         "lines" : [
+            [
+               858,
+               858
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob" : "cc0e7fbcd294ebeb5a068e6b6f3593b461fc1ee9",
+         "lines" : [
+            [
+               859,
+               859
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob" : "44cd627b3f2508e8946e37899b988965a29b6abd",
+         "lines" : [
+            [
+               1011,
+               1011
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "Benchmarks showed the extra call. The role POD now requires lookup and lookup_value to give undef when caches is false, and the conformance test checks it.",
+   "kind" : "note",
+   "sentence" : "The cache probe no longer asks caches first: a lookup table that does not cache must return undef.",
+   "time" : 1796023441
+}

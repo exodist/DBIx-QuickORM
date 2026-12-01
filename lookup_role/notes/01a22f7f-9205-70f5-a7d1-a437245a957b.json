@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "7fe1ac5f97deb71c8f1de6ce5957e7c45eb64014",
+         "lines" : [
+            [
+               867,
+               883
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      }
+   ],
+   "detail" : "Owner ruling: they described only Identity. Scoped has no is_canon entry, so its link goes to canon_status, and Unchecked's to its DESCRIPTION.",
+   "kind" : "note",
+   "sentence" : "is_canon and canon_status describe the default and link each shipped lookup table.",
+   "time" : 1796093219
+}

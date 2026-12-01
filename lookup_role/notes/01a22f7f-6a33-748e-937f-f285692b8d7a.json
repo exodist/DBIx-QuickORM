@@ -1,0 +1,6 @@
+{
+   "detail" : "Outliers rerun with 5 more alternating passes: bulk_insert without rows 5.70 vs 5.86us, single inserts about 4% within noise. Six near-ties with DBIx::Class flipped by at most 6%, all within noise. Nothing that was clearly faster than DBIx::Class lost that.",
+   "kind" : "note",
+   "sentence" : "Benchmarks after the rebase: branch vs master on all six databases, 3 alternating passes, at parity (geomean 1.004), startup within 2%.",
+   "time" : 1796093209
+}

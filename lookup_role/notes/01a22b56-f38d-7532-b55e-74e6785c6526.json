@@ -1,0 +1,6 @@
+{
+   "detail" : "Also: the Connection's lookup_class POD says 'loaded when needed' (it is loaded at construction) and omits the croak when it cannot be loaded.",
+   "kind" : "note",
+   "sentence" : "Left unfixed by the owner's call or as minor: wording and wrapping nits, Unchecked.t overlap with the conformance helper, no ORM-level savepoint test for Scoped.",
+   "time" : 1796023448
+}

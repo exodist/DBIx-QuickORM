@@ -1,0 +1,38 @@
+{
+   "anchors" : [
+      {
+         "blob" : "0dbeb332f7aa283889f1bb2ea4cc0f233add6c0e",
+         "lines" : [
+            [
+               213,
+               218
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/LookupTable/Identity.pm"
+      },
+      {
+         "blob" : "c77d3754cba46d2ebe77ed3c5bd6d973f46e0fde",
+         "lines" : [
+            [
+               215,
+               220
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/LookupTable/Identity.pm"
+      },
+      {
+         "blob" : "ebba12173fc9b441fad4a616d4f173d527d23eff",
+         "lines" : [
+            [
+               233,
+               238
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/LookupTable/Identity.pm"
+      }
+   ],
+   "detail" : "Owner ruling: honor the override unless it costs significantly or loses to DBIx::Class. A per-call can() cost 3.5% on a cached find, cached at construction it measured +1.3 to +1.8% (DBIx::Class noise about 1.3%), still about 35x faster than DBIx::Class find. A subclass that redefines lookup after construction would not be seen.",
+   "kind" : "note",
+   "sentence" : "lookup_value honors a subclass's lookup override, decided once at construction, to keep the fast find fast.",
+   "time" : 1796023441
+}

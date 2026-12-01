@@ -1,0 +1,38 @@
+{
+   "anchors" : [
+      {
+         "blob" : "0dbeb332f7aa283889f1bb2ea4cc0f233add6c0e",
+         "lines" : [
+            [
+               788,
+               788
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/LookupTable/Identity.pm"
+      },
+      {
+         "blob" : "c77d3754cba46d2ebe77ed3c5bd6d973f46e0fde",
+         "lines" : [
+            [
+               792,
+               792
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/LookupTable/Identity.pm"
+      },
+      {
+         "blob" : "ebba12173fc9b441fad4a616d4f173d527d23eff",
+         "lines" : [
+            [
+               973,
+               973
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/LookupTable/Identity.pm"
+      }
+   ],
+   "detail" : "The ruling said read from the connection. Identity and Scoped use their own stacks, which only the Connection's events move, and the Connection alone answers whether a transaction is open. Reading the connection would add a call on hot paths and could disagree with the stack holding the data. The owner chose this, RULINGS records it.",
+   "kind" : "note",
+   "sentence" : "Lookup tables decide from their own level stacks, never the Connection's depth (owner ruling on 14.2).",
+   "time" : 1796023441
+}

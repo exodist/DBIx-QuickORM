@@ -1,0 +1,43 @@
+{
+   "anchors": [
+      {
+         "blob": "0dbeb332f7aa283889f1bb2ea4cc0f233add6c0e",
+         "lines": [
+            [
+               322,
+               327
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/LookupTable/Identity.pm"
+      },
+      {
+         "blob": "c77d3754cba46d2ebe77ed3c5bd6d973f46e0fde",
+         "lines": [
+            [
+               325,
+               331
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/LookupTable/Identity.pm"
+      },
+      {
+         "blob": "ebba12173fc9b441fad4a616d4f173d527d23eff",
+         "lines": [
+            [
+               343,
+               349
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/LookupTable/Identity.pm"
+      }
+   ],
+   "detail": "Pre-existing on master. The widened conformance test found it: is_canon only compares the entry with the hash, canon_status checks row state first. No real delete path reaches it, since delete_row, refresh_row and a marking bulk delete all run gone(), which drops the entry. The conformance test follows that real flow. Decide whether is_canon should check row state too (a fieldhash read per call) or this stays documented as unreachable.",
+   "kind": "note",
+   "resolved": {
+      "color": "yellow",
+      "reason": "Owner ruled A: fixed. Identity's is_canon now checks row state first, as canon_status does (commit 4259c4a1), and the conformance helper checks a hash marked deleted while still the entry (cc1765df).",
+      "time": 1796024151
+   },
+   "sentence": "Identity's is_canon is true for a hash marked deleted that is still its entry, while canon_status says deleted.",
+   "time": 1796023441
+}

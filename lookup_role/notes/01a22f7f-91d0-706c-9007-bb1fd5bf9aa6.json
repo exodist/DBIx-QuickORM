@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "266d191fffcee9fc0993ce781588715e9200cbff",
+         "lines" : [
+            [
+               52,
+               58
+            ]
+         ],
+         "path" : "t/acceptance/Examples.t"
+      }
+   ],
+   "detail" : "The seven modules join COVERED, so Examples.t fails if a POD block has no copy. A Haiku cold read, Gemini, Codex, and three review cycles checked them. Identity's examples build a lookup table of their own with its own row state, so driving levels by hand never touches the ORM's.",
+   "kind" : "note",
+   "sentence" : "Every lookup module now has tested examples, as the owner's example ruling requires.",
+   "time" : 1796093219
+}

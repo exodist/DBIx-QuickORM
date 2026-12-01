@@ -1,0 +1,28 @@
+{
+   "anchors" : [
+      {
+         "blob" : "c5b7ea6af804630a309f97e3c16125e79e2a5f39",
+         "lines" : [
+            [
+               137,
+               142
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Debug.pm"
+      },
+      {
+         "blob" : "3bcbbc1a9f2e8fe444444d9423d75db99ace5468",
+         "lines" : [
+            [
+               164,
+               169
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Debug.pm"
+      }
+   ],
+   "detail" : "The complexity auditor caught the stale frame after the notes moved off row state, which used to drop them on rollback.",
+   "kind" : "note",
+   "sentence" : "note_deleted always overwrites, so a delete a rollback undid cannot lend its frame to a later one.",
+   "time" : 1796023441
+}

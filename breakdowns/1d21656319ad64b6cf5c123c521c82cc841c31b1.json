@@ -1,0 +1,132 @@
+[
+   {
+      "first_line" : "subtest read => sub {",
+      "lines" : [
+         [
+            25,
+            65
+         ]
+      ],
+      "name" : "read"
+   },
+   {
+      "first_line" : "subtest adopt_changed_row => sub {",
+      "lines" : [
+         [
+            67,
+            78
+         ]
+      ],
+      "name" : "adopt_changed_row"
+   },
+   {
+      "first_line" : "subtest fetch_keeps_present_fields => sub {",
+      "lines" : [
+         [
+            80,
+            86
+         ]
+      ],
+      "name" : "fetch_keeps_present_fields"
+   },
+   {
+      "first_line" : "subtest non_canon_fetch_skips_cache => sub {",
+      "lines" : [
+         [
+            88,
+            105
+         ]
+      ],
+      "name" : "non_canon_fetch_skips_cache"
+   },
+   {
+      "first_line" : "subtest update => sub {",
+      "lines" : [
+         [
+            107,
+            139
+         ]
+      ],
+      "name" : "update"
+   },
+   {
+      "first_line" : "subtest cas_update => sub {",
+      "lines" : [
+         [
+            141,
+            183
+         ]
+      ],
+      "name" : "cas_update"
+   },
+   {
+      "first_line" : "subtest refresh => sub {",
+      "lines" : [
+         [
+            185,
+            191
+         ]
+      ],
+      "name" : "refresh"
+   },
+   {
+      "first_line" : "subtest narrower_read_in_txn => sub {",
+      "lines" : [
+         [
+            193,
+            205
+         ]
+      ],
+      "name" : "narrower_read_in_txn"
+   },
+   {
+      "first_line" : "subtest changed_read_in_txn => sub {",
+      "lines" : [
+         [
+            207,
+            220
+         ]
+      ],
+      "name" : "changed_read_in_txn"
+   },
+   {
+      "first_line" : "subtest delete => sub {",
+      "lines" : [
+         [
+            222,
+            242
+         ]
+      ],
+      "name" : "delete"
+   },
+   {
+      "first_line" : "subtest no_primary_key => sub {",
+      "lines" : [
+         [
+            244,
+            255
+         ]
+      ],
+      "name" : "no_primary_key"
+   },
+   {
+      "first_line" : "subtest no_table => sub {",
+      "lines" : [
+         [
+            257,
+            271
+         ]
+      ],
+      "name" : "no_table"
+   },
+   {
+      "first_line" : "subtest hashrefs => sub {",
+      "lines" : [
+         [
+            273,
+            278
+         ]
+      ],
+      "name" : "hashrefs"
+   }
+]

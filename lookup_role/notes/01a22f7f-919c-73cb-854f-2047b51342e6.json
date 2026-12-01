@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "b300d2ef1bf2f153034840f2ae80091369ee1fd5",
+         "lines" : [
+            [
+               24,
+               32
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Role/LookupTable.pm"
+      }
+   ],
+   "detail" : "Codex found that _begin calls begin_root or push_level before pushing the Txn, while the role POD and ARCHITECTURE.md said every event follows the stack change. Commit and rollback do pop txns first. Owner ruled: reword the docs to match the code.",
+   "kind" : "deviation",
+   "sentence" : "Begin events fire before the Connection's txns lists the new transaction. The docs now say so, instead of the code changing.",
+   "time" : 1796093219
+}

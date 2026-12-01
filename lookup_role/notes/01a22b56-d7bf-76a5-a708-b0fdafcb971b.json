@@ -1,0 +1,43 @@
+{
+   "anchors" : [
+      {
+         "blob" : "7449ba5cf3c401a7f74eee14e85799f6a81d4efa",
+         "lines" : [
+            [
+               1929,
+               1940
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob" : "cc0e7fbcd294ebeb5a068e6b6f3593b461fc1ee9",
+         "lines" : [
+            [
+               1930,
+               1941
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob" : "44cd627b3f2508e8946e37899b988965a29b6abd",
+         "lines" : [
+            [
+               2283,
+               2294
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "The check moved to the Connection (complexity flag: the ORM and Connection both checked). One message serves the ORM's lookup argument and the Connection's lookup_class, so it names neither. The resolved class name still shows. If the house form matters, the Connection can take the argument name from its caller.",
+   "kind" : "deviation",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Owner ruled A: keep the neutral wording. One check in the Connection serves both the lookup and lookup_class arguments, and the message names the resolved class.",
+      "time" : 1796024151
+   },
+   "sentence" : "Lookup class errors read 'The lookup table class X could not be loaded', not the house form 'arg names the class X, which ...'.",
+   "time" : 1796023441
+}

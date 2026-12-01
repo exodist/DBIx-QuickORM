@@ -1,0 +1,11 @@
+{
+   "anchor" : {
+      "blob" : "f469a897c520213c568696269069b89b9b414528",
+      "block" : "PICKING A LOOKUP TABLE",
+      "path" : "lib/DBIx/QuickORM/Manual/Caching.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "reword \"The ORM's lookup argument picks another\" to \"You can use the lookup argument on the ORM to pick another\"",
+   "kind" : "comment",
+   "time" : 1796093479
+}

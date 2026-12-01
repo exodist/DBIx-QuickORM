@@ -1,0 +1,6 @@
+{
+   "detail" : "Every scenario stayed within the run's noise (DBIx::Class and raw DBI moved as much). The cached find was 0.15us slower until two calls were removed from its path.",
+   "kind" : "note",
+   "sentence" : "Benchmarks: master vs branch on SQLite, PostgreSQL and MariaDB 13.1, five alternating passes under the test lock, are at parity.",
+   "time" : 1796023448
+}

@@ -1,0 +1,38 @@
+{
+   "anchors" : [
+      {
+         "blob" : "0dbeb332f7aa283889f1bb2ea4cc0f233add6c0e",
+         "lines" : [
+            [
+               550,
+               559
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/LookupTable/Identity.pm"
+      },
+      {
+         "blob" : "c77d3754cba46d2ebe77ed3c5bd6d973f46e0fde",
+         "lines" : [
+            [
+               554,
+               563
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/LookupTable/Identity.pm"
+      },
+      {
+         "blob" : "ebba12173fc9b441fad4a616d4f173d527d23eff",
+         "lines" : [
+            [
+               651,
+               660
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/LookupTable/Identity.pm"
+      }
+   ],
+   "detail" : "Owner chose one hook over finer ones for speed. Inflation caches stay true to the hash they were built from by construction. Inlining Identity's policy when the hook is not overridden is deferred until a benchmark shows the call matters.",
+   "kind" : "note",
+   "sentence" : "merge_or_replace is one hook, and a merge only adds fields, so a subclass merging despite a difference keeps the stale value.",
+   "time" : 1796023441
+}
