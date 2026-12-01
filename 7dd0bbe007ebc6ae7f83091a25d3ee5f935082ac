@@ -1,0 +1,1695 @@
+# RULINGS.md
+
+Decisions this project's owner has already made. A recorded ruling stands
+until the owner changes it.
+
+Read this file when a decision is in front of you, not for general context.
+When new evidence — a bug report, a pull request, a user request, a changed
+constraint — suggests a ruling needs revisiting, flag it for the owner rather
+than acting against it. See `~/projects/Agents/AGENTS.md` under "Rulings".
+
+Newest first. Each entry gives the date, what was ruled, and enough evidence
+for the next reader to judge whether the situation has changed.
+
+Only decisions that could be raised again belong here — contentious calls,
+questions likely to recur, and rulings that may need revisiting when
+circumstances change. Routine decisions nobody will ever question stay out.
+See `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
+
+---
+
+## 2026-11-28 — cas_update on a hashref may lose the inserted mark
+
+**Ruling: `$orm->cas_update` on a plain or `bare` hashref carries the row's
+inserted-in-this-transaction mark from the given hashref or the row's cached
+copy. When neither carries it (say a hashref fetched again with `bare` after
+`clear_cache`), the returned row data cannot, and if a rollback undoes the
+insert it may still report being in the database. This narrow case is
+documented, and callers find the row again before relying on it.**
+
+Rejected: tracking inserted keys per transaction level so the mark survives
+without a cached copy. It needed key-change tracking and invalidation on
+deletes, bulk writes, and foreign-key cascades, still had seven edge cases
+after nine review rounds, and could wrongly report a surviving row as gone
+(a key changed by a trigger, or keys equal under a collation). Also rejected:
+continuing to chase those cases. The owner chose the simpler code with one
+clearly stated limit.
+
+Revisit if: the missing inserted mark bites real code that writes hashrefs inside
+transactions after clearing the cache.
+
+## 2026-11-28 — A database is scanned once per process unless rescan is given
+
+**Ruling: the first scan of a database in a process is kept, and every later
+`new` without a `db_map` starts from a copy of it. `rescan => 1` scans again.
+The cache is keyed by which database the connection reaches and what the
+session sees of it (server, database, user, namespace, search path or active
+roles, or the database file), holds the raw scan before any argument is
+applied, and never covers an in-memory SQLite or DuckDB database.**
+
+The owner asked for "a dbmap cache that is automatically kept and used,
+unless `rescan => 1` is given to the qorm constructor, so that scan only
+happens the first time in a process, or when requested (because someone knows
+the db changed)". Building an ORM inside a running process rescanned the
+database each time, about 6 ms on PostgreSQL, where DBIx::Class only clones a
+schema it already compiled.
+
+Of the options (on by default with `rescan`, on by default with a cheap
+staleness check where a database offers one, or opt-in), the owner chose on
+by default: "if someone is writing a migration or changing tables while the
+process is running they can restart their process or add the rescan flag. A
+long running server is likely to be bounced or told to reload during an
+update or migration that changes tables, and in a migration script you can
+write the rescan in as needed. The most common case will be long running
+processes that need to reconnect due to expired connections or similar, and
+if that happens at the start of a web request the extra scan time is cost we
+do not want to pay when we are not expecting a change."
+
+Revisit if: stale maps after a schema change in a running process become a
+common report.
+
+---
+
+## 2026-11-28 — Who made row data stop being canonical, canon_status
+
+**Ruling: with `debug => 1` given to `new` (off by default), the public APIs
+that may write or replace canonical row data record their caller in a slot on
+the lookup table, set as
+`local $lookup->{caller} = [(caller(0))[0 .. 3]] if $lookup &&
+!$lookup->{caller}`, so the outermost such call is the one kept, as a frame
+of package, file, line, and the call. When a hash stops being canonical, the lookup table notes the cause
+and that caller on the old hash. `$orm->canon_status($table, $row_or_data)` is
+a primitive reporting it, and `$row->canon_status` delegates to it. The
+non-canonical croak names the cause, and "Last replaced by SUB call in FILE at
+line LINE" when the caller is known. Without `debug` nothing is recorded:
+`canon_status` still gives the cause it can work out (a hash another one has
+replaced is `replaced`, with no `by`), and the croak says to construct the ORM
+with `debug => 1` to record the call.**
+
+The owner's design: "any public API that may result in row data being written
+sets it to their caller, then it clears when they go away, nested calls do not
+change it cause the outermost 'might change it' call is the one we care about"
+(likened to `Test2::API::Context`). "It is not worth it to walk the call stack
+from the point where the hash is replaced, and if something fails to write the
+tag then the error message can just omit the 'Last refreshed by SUBNAME call in
+FILE at line LINE' part of the error message." On the helper: "Can we do A and
+B, with A delegating to B treating the functionality as another primitive?"
+(A the row method, B the ORM method).
+
+Notes are written only when a hash stops being canonical, never on an ordinary
+ingest: a fieldhash write measured 0.84 µs, about 27% of a cached fetch of
+many rows. Clearing a whole table or the whole cache records its caller once
+instead of walking the entries, reported as the last clear rather than as the
+cause. A rollback records nothing, and a field fetched through `field()`
+records no caller, since its frame is the row role's own wrapper: the
+complexity auditor flagged a per-entry rollback pass and a file-based frame
+search as more machinery than the diagnostic is worth, and both were dropped.
+
+Recording moved behind `debug` after measuring its cost on writes. The owner,
+on the fixes for it: "I want 1, 2, 3, and 4, off by default opt-in with
+'debug => 1' and docs explaining the slowdown it causes and a realistic
+determination of how much that slowdown will matter in the real world." Every
+single-row update paid for the slot, a second slot set by the ORM method the
+row method calls, and a note, about 3 µs of the 9 µs an update had slowed on
+SQLite. The three no-cost fixes stay on for everyone: an update works out its
+read-back list and its row cache keys once, and a row's write sets the slot
+once. Without `debug`, a copy that was never canonical and a hash another one
+replaced cannot be told apart, so both report `replaced`.
+
+The frame is a slice of `caller(0)`, not the whole list or `[caller]`: on the
+owner's question whether to "fetch the larger caller, but only record the
+items it returns that we care about", slicing measured 0.187 µs against 0.215
+for the 11-element `[caller(0)]` (trimming afterwards with `splice` was
+slower, 0.248), and keeps the method name `[caller]` would drop.
+
+Revisit if: a common decanonization path keeps reporting `not_cached` or no
+caller with `debug` on, so the message does not help in practice, or the cost
+of `debug` grows enough that turning it on to chase a stale row changes the
+behavior being chased.
+
+## 2026-11-28 — auto_omit replaces leaving JSON out by default
+
+**Ruling: nothing is left out of default selects unless asked. `auto_omit =>
+{types => [...], db_types => [...]}` (in `new`, or `auto_omit types => [...],
+db_types => [...]` in an `orm` block) leaves out fields whose `orm_type` is or
+inherits from a named ORM type, or whose base `type` is a named database
+type. Primary, unique, and foreign key fields stay, a table without a primary
+key keeps every field, and a table named in `omit` or `default_fields` keeps
+what those say (a bare `omit;` in a table class selects every field). Types
+declare nothing about being left out.**
+
+This replaced a branch that left JSON out by default through a type method.
+The owner: "I think that we are solving the problem wrong with our omit json
+by default branch work. Lets undo it ... We should instead add an auto_omit
+new() and dsl option that allows us to specify by ORM Type, or database type
+that we automatically omit fields of that type, none by default, allowsing
+someone to opt in to things like omitting json." And: "auto_omit by orm and
+db type is probably less surprising and better than making types declare they
+omit or not." The abandoned branch is kept as `refs/backup/json-omit-final`.
+
+Rulings made on that branch that still hold, since they decide what a fetch
+holds and apply to `omit` and `default_fields` too:
+
+- **A write returns the fields it set.** Where the database has `RETURNING`,
+  `insert`, `insert_many`, and `update_row` read back the default fields plus
+  every written field, as the database stored them. Keeping the sent Perl
+  value instead was rejected: the database can normalize it (MySQL reformats
+  JSON). It covers every written field, so there is one rule.
+- **An update also reads back the fields the row held, and so does a
+  `refresh` without `fields`.** Copying the held values from the old row data
+  instead was rejected: a trigger or generated column could change them.
+- **A `cas` on a field the row has not read still croaks**, saying to read it
+  first or select it with `fields`. Fetching it just before comparing was
+  rejected, since it would compare against a value the row never saw. So was
+  quietly dropping it from the comparison.
+- **A given `db_map` keeps the default fields it carries**, including ones an
+  earlier `auto_omit` set, even when the new ORM's arguments differ. `omit` or
+  `default_fields` changes them. The owner: "fixing it would be
+  overengineering for an uncommon use case. We can do A later if people end
+  up needing it." Option A was marking automatic default fields in the map
+  and working them out again.
+
+Revisit if: users want a type to be left out wherever it is used, or the
+per-row fetch on read surprises them in loops.
+
+## 2026-11-28 — A read lacking fields the canon hash holds replaces it
+
+**Ruling: when a read returns a row whose canon hash holds a field the read
+lacks, the read's data replaces the canon hash, even when every field both
+hold agrees. Row objects holding the old hash keep their fields, but are no
+longer canon, so a write through one croaks until it is refreshed (or written
+with `cas_update`). A read holding every field the canon hash holds still
+adds its new fields in place when nothing changed. The croak says the row
+data is no longer canonical, most likely because the row was fetched again
+elsewhere, and how to go on.**
+
+Before, an unchanged read merged into the canon hash and left the fields it
+did not select in place, unverified: a value changed by another process in a
+field the read skipped stayed marked canon. Alternatives rejected: dropping
+the unverified fields from the canon hash in place ("not A"), reading back
+the fields cached copies hold on every select ("Not C"), and keeping the
+merge. The owner: "if we fetch a new copy of a row data, and it is missing
+fields the canonical copy already has, we do not merge, we replace the
+caninical copy. That way rows that already expect to have those fields still
+have the old hash that does have the fields, they are just not canonical and
+need to cas or refresh to fetch all the fields they need." Shown that a
+listing after an insert can then refuse a write through the inserted row, the
+owner kept it: "I suspect it will be very rare, documenting and giving it a
+good error message (no longer canonical, use refresh, the row data was
+fetched in code somewhere else leaving it stale here) should be sufficient."
+
+Follow-up, the same day: the review of master showed the croak in common
+sequences once `auto_omit` is on (insert a row with its JSON, list the table,
+then update the row, or read the JSON, list, then update). The owner kept the
+rule and had the Quickstart and Caching pages say so plainly, with the fixes
+(refresh, `cas_update`, or a listing whose `fields` names every field the row
+holds), instead of calling it rare. Rejected: writes reading back only the default fields (it removes
+only the first sequence and gives up reading back what was just written), and
+dropping omitted fields from the canonical copy in place (ruled out before).
+
+Revisit if: the croak keeps biting code that does not omit fields.
+
+## 2026-11-28 — data_only keeps the row cache, bare skips it
+
+**Ruling: `data_only` does not imply `no_cache`. Its table rows are still
+ingested, and each hashref is the lookup table's own copy. The handle
+modifier `bare` is `data_only` plus `no_cache`, for hashrefs the cache never
+sees.**
+
+A benchmark showed `data_only` reads slower than `no_cache` row objects (2.6
+against 1.5 µs a row on 1000 rows), since ingest is most of the cost. The
+owner kept `data_only` as it is ("Data_only does NOT imply no_cache, keep it
+that way, but document it more clearly") and asked for a modifier doing both,
+choosing the name `bare` over `plain`, `detached`, and `raw_rows`.
+
+Revisit if: callers keep reaching for `data_only` as the fast path and the
+documentation does not steer them to `bare`.
+
+## 2026-11-27 — via: follow a key the map does not know
+
+**Ruling: everywhere `link` is taken, `via => {our_field => their_field}`
+gives a link that needs no foreign key in the map. That covers `follow_fk` on
+the ORM, rows, and aggregate rows, `insert_fk` and `insert_many_fk`, and
+joins. Both tables must be in the map and every named field must exist on its
+side, so typos still croak. `via` with `link` croaks. Single or multi comes
+from the target fields, as for a mapped key. For `insert_fk` the new rows'
+right-hand fields are filled from the parent's left-hand fields, and the
+children-only check does not apply.**
+
+    my $editor = $post->follow_fk('users', via => {editor_id => 'id'})->only;
+    $orm->handle('posts')->join('users', via => {editor_id => 'id'});
+
+The owner asked for it ("I think we should add that capability without
+forcing someone to add the fks to the db map itself"), chose scope "a", then
+the name: "agree, 'via'". `fks` on `new` stays the way to declare a key for
+every caller.
+
+Rejected names: `with_link` and `assume_link` (close to `link`, or long), `on`
+(SQL's `ON` takes any condition, so it stays free for that), `using` (SQL's
+`USING` means same-named columns), `by` (taken by `find_or_insert`), `fk` (the
+DSL's field option).
+
+---
+
+## 2026-11-27 — having names computed columns on every database
+
+**Ruling: `having` may name a computed column on every database. On MySQL and
+MariaDB the name goes to the database as written, since they accept a select
+alias in `HAVING`. Elsewhere (PostgreSQL, SQLite, DuckDB) the ORM replaces the
+name with the column's SQL, binds included. A string or `sql()` `having` is
+sent unchanged.**
+
+Measured 2026-11-27 (1M rows, 2,000 groups, every local server version):
+MySQL, Percona, and MariaDB compute a repeated aggregate twice. The expression
+repeated in `HAVING` costs 10-30% over the alias, while the alias costs the
+same as no `HAVING`. PostgreSQL merges identical aggregates, so repeating
+costs nothing there. MySQL bug 103869 records the double computation (open).
+The owner: "I would prefer B if there are optimizations we would miss without
+it", then "b".
+
+Corrected after review: SQLite and DuckDB also accept the alias, and only
+PostgreSQL rejects it. They keep the substitution anyway: SQLite lets a table
+column of the same name win over the alias, and DuckDB takes the default
+(`having_uses_alias` false).
+
+Rejected: substituting on every database (one code path, but it loses the
+MySQL/MariaDB alias optimization), and leaving `having` as written (the
+PostgreSQL trap stays).
+
+---
+
+## 2026-11-27 — insert_fk and insert_many_fk: insert rows linked to a row
+
+**Ruling: two methods insert rows linked to an existing row by a foreign key,
+filling the link fields from that row. `insert_fk` inserts exactly one row and
+returns it (through `insert`). `insert_many_fk` inserts any number (through
+`insert_many`) and follows the insert_many ruling: an arrayref outside void
+context, `count => 1` for a count, nothing in void context.**
+
+    my $post  = $alice->insert_fk('posts', {title => 'One'});
+    my $posts = $alice->insert_many_fk('posts', @rows);
+    my $n     = $alice->insert_many_fk('posts', link => {id => 'author_id'}, count => 1, @rows);
+
+    $orm->insert_fk(users => $alice, 'posts', {title => 'One'});
+    $orm->insert_many_fk(users => $alice, 'posts', @rows);
+
+- **Arguments: the other table, then options, then rows.** After the table, a
+  plain string is an option key and takes the next argument as its value (a
+  hashref too, as `link`'s). Every other unblessed hashref is a row. Options
+  may sit anywhere among the rows. Unknown keys, a key with no value, and
+  anything else in row position croak. This is a deliberate exception to the
+  argument-order ruling (options after the payload): the rows are a list and
+  come last. The owner: "Ok to make exception to argument order ruling."
+- **`link` resolves ambiguity exactly as `follow_fk`'s does**
+  (`{my_field => their_field}`). Without it there must be one key. Every other
+  option passes through to the primitive, checked up front so errors name the
+  method called: `raw`, `data`, and `as_given` for `insert_fk`, and `raw`,
+  `data`, and `count` for `insert_many_fk`.
+- **Names pair with `insert`/`insert_many`** (`insert_many_fk`, not
+  `bulk_insert_fk`). The owner chose both forms: "most of the time the main
+  use cases are 'We want to insert one related row and return it to work
+  with' and 'we have many to insert, we do not need them all now'".
+- **Examples write `'posts', link => ...`, never `posts => link => ...`.** The
+  owner: "the => on both sides of a string is weird and not common in perl."
+- **Children only.** The inserted rows point at the row given: only keys of
+  the other table to this one count. A `link` that points from the given row
+  (the parent direction, which would need an update of that row) croaks,
+  saying why. So a self-referencing table needs no `link`
+  (`$alice->insert_fk('users', {...})` sets `referred_by`). Insert a parent
+  yourself, then update the row. The owner: "a".
+- **A row that sets a link field croaks,** even with the parent's own value:
+  the link fields belong to the parent, and no comparison rules (deflation,
+  value markers) are needed. It can relax to "croak if different" later
+  without breaking callers. The owner: "b".
+- **Parent side, as `follow_fk`:** a linked field missing from the parent's
+  data is fetched with one `refresh_row`, croaking if the row is gone. A NULL
+  linked value croaks. A parent not in the database (vivified or deleted, as
+  its row state says) croaks before anything is sent. No query checks that
+  the parent exists beyond the database's own constraint.
+- The manual pages, the DBIC page included, show the new methods.
+
+Rejected: inserting through a `follow_fk` handle (new handle state, and an
+exception to handles croaking on a `where`), and one method whose return
+shape depends on the row count.
+
+---
+
+## 2026-11-25 — Review-flag round: strict transactions, AutoCommit, background queries, SQLite foreign keys
+
+**Ruling: a failed statement inside a transaction marks it failed, and nothing
+is sent but a rollback until it is rolled back; committing it rolls back and
+croaks. Every connection runs with AutoCommit on. aside and forked queries
+cannot be started or read with a transaction open. The ORM turns SQLite's
+foreign keys on. Smaller rulings below.**
+
+From the second-opinion review of the MVP (review "mvp2"). The owner: "a lot
+of these red flags found in review are things where solutions may not need
+my input ... walkin discussiion mode for any flags (red or yellow) that truly
+need my input, ones that are clear bugs with obvious non-complex solutions go
+ahead and fix."
+
+- **Failed transactions (strict, every backend).** A statement that fails
+  while a transaction is open marks the innermost transaction or savepoint
+  failed. While it is marked, every statement but a rollback croaks; a
+  commit of it rolls it back and croaks. Rolling back a savepoint clears its
+  mark, so a nested `txn` is the way to catch an error and carry on. Found
+  as PostgreSQL reporting a commit of an aborted transaction as success, and
+  a MySQL deadlock inside a savepoint ending the whole transaction while the
+  ORM kept it open. The owner: "can we also have our internal machinery that
+  sends statements see failures and mark any active transaction so that it
+  never mistakenly gets assumed to be comitted?" then "a". Code that catches
+  an error inside a transaction without a savepoint and carries on now
+  croaks at commit on every backend, where MySQL and SQLite used to commit.
+- **AutoCommit.** Every connection must have AutoCommit on, which under DBI
+  also means no transaction open; credentials force it on and croak when
+  attrs turn it off. The owner: "we can enforce autocommit, and croak if a
+  dbh passed in has a transaction already in place. If someone tries to
+  override AutoCommit in attrs passed in we croak telling them not to."
+- **aside and forked in transactions.** Starting one, or reading its
+  results, with a transaction open croaks. One started before a transaction
+  can be read after it ends; its rows may be stale if the transaction
+  touched the same rows. The owner: "there is a valid use case of sending an
+  aside or forked to fetch data from one table while a breif txn operates on
+  another ... We will not attempt to protect people from using aside/forked
+  on the same table a txn operates on while we wait to fetch their results.
+  But starting or fetching aside/forked with a transaction open is always
+  forbidden".
+- **Unknown outcome.** When a commit or rollback statement itself fails, row
+  state follows the rollback rules as a guess; the docs say to re-read the
+  rows touched. The owner chose this over marking rows unknown.
+- **SQLite foreign keys.** The ORM sends `PRAGMA foreign_keys = ON` on every
+  SQLite connection, including a dbh passed in. This is a connection-scoped
+  pragma, not a transaction setting, so it does not conflict with stating
+  the isolation level per transaction. The owner chose it over documenting
+  SQLite's default.
+- **and/or with no where** croak, pointing to `where`. The owner: "c, and()
+  probably should get the same treatment."
+- **ORM class merging.** `new()`'s `types` merge per field and `fks` per
+  target table into the class's; `omit`, `default_fields`, and `row_classes`
+  replace per table.
+- **row_namespace** classes must do DBIx::QuickORM::Role::Row, or `new`
+  croaks naming the table and class.
+- **DSL registration.** A package is its table's row class only once its
+  `row` block runs (either order with `table`); `:row` with no `row` block
+  gets the default row class. The owner: "do not register until block is
+  run".
+- **Missing fields on a row that is not canonical** are fetched without
+  touching the row cache and merged into the row's own data; the row stays
+  not canonical. This includes an `as_given` copy, which no longer becomes
+  canonical by reading a missing field.
+- **find_or_insert** croaks on an undef `by` value. **find** never writes;
+  a row object passed in may show what the read found. **MySQL's repeated
+  daylight-saving hour** is documented as ambiguous for TIMESTAMP, with how
+  to run in UTC.
+
+*Amended 2026-11-26: `enforce_canon` and `datetime_parsers` can be changed on a
+live ORM (`set_enforce_canon`, `set_datetime_parsers`, validated as `new`
+validates them); `db_map`, `retain_cache`, `isolation`, and `time_zone` stay
+fixed at construction. The owner: "Enforce_canon, and datetime parsers make
+sense being settable, the others do not. I could see people temporarily
+turning off canon enforcement and adding datetime parsers or reordering
+them."*
+
+Revisit if: the strict failure rule blocks a real pattern that a nested txn
+cannot express, or the SQLite pragma breaks a database that relies on
+foreign keys being off.
+
+## 2026-11-25 — Errors: no Carp globals; pass the caller frame down
+
+**Ruling: no Carp globals or package magic (`@CARP_NOT`, `%Carp::Internal`,
+`$Carp::CarpLevel`) in this distribution. Use `croak` where it reports the
+caller, `confess` where a trace serves better, and for a known deep chain
+capture `[caller]` at the public entry and pass it down to where the error
+is thrown (`_croak_at`).**
+
+The owner (2026-11-23): "I want to avoid messing with CARP internals,
+globals or magic package variables in our packages that do this, they
+alwasy end up complicating things and exposing more and more edge cases."
+On 2026-11-25 the owner asked to remove the last `@CARP_NOT` (in
+DBIx::QuickORM) while keeping reasonable error messages. Frames are passed
+for `follow_fk`, the joins' foreign key links, and `find_or_insert`; rarer
+misuse errors reached through a handle report a QuickORM file and line, and
+their messages name the mistake.
+
+*Amended 2026-11-25: a public entry that reaches many errors in other modules
+may instead wrap its work in `eval` and rethrow with the caller's file and
+line appended (`_rethrow_at`); the error keeps its own location. `new` does
+this. The owner: "What about wrapping the code inside new() that is likely to
+hit exceptions like this in eval, and then re-throwing with the file+line
+where new was called appended to the message?" then "do it, and add this as
+an option for other locations that have similar issues, but no need to
+audit/fix other locations at this time."*
+
+Revisit if: users report errors pointing inside the distribution for a
+mistake they commonly make.
+
+## 2026-11-25 — Round 4: handles cache their query until clear; \"SQL" in fields
+
+**Ruling: a handle is stateless until its query is sent; then the results
+stay on it until `$h->clear`. Every `iter` is a new iterator over that one
+query with its own position. `next` and `reset` on a handle work again.
+`fields()` takes `\"SQL"` as shorthand for `sql("SQL")`.**
+
+- **One query per handle.** The first read (`first`, `last`, `all`, `only`,
+  `ready`, `next`, `reset`, or `iter`) sends the query once. The iterators
+  share a plain query hashref (rows, build, pending, error); each keeps its
+  own index and `state`. No query-state class.
+- **`iter`** returns a new iterator over the shared query every call; it
+  never sends a second query.
+- **`next` and `reset`** on the handle delegate to the handle's own iterator,
+  like `first` and `last`.
+- **`$h->clear`** drops the cached query and the handle's own position in
+  place, so the next read sends the query again. It returns nothing and
+  leaves the lookup table alone (`clear_cache` clears that). Iterators
+  already returned keep the old rows.
+- **Modifiers** still return clones without the cached query.
+- **Background modes** run one query per handle, however many iterators read
+  it. Collecting through any iterator collects for all. The last iterator
+  freed before collection cancels it. The busy croak stays as it was: a
+  second `iter` does not hit it because no second query is sent.
+- **`\"SQL"` in `fields`** is a computed column's raw expression, same as
+  `sql("SQL")`, and only there. Insert and update values do not take it: a
+  scalar ref there is ambiguous with JSON's `\1` and `\0`. `having` and
+  `order_by` already take SQL::Abstract's `\"..."` literals; `group_by` takes
+  field names only.
+
+The owner, on iteration: "can iter() on first call on a handle that has not
+yet made an iterator cache the rows and/or hashrefs, and pass that to each
+iter created so that it does not need to resubmit the query or re-fetch
+results, but eahc iteratro has its own index and similar, just share
+relevent things: rows, pending, error, ...?, maybe as a $query_state hashref
+that is shared by iterators? --- This would slightly change a ruling, it
+would mean that a Handle does have some state that changes without a new
+clone being returned, but that state is only "query sent or not + results",
+and we can add a ->clear method to clear that state and force a re-query.
+Essentially "Handles are stateless until query is sent, then results are
+cached in the handle until cleared" this would then also make it so that the
+handle can have 'next' and 'reset' work again (delegating to the internal
+iterator)." Then: "do parts 1 and 2, the shared position issue is not why I
+changed things ... The handle having a state for ->next is no different or
+more risky than any iterator having such a state. Someone passing the handle
+around and using ->next in multiple places is already doing something
+silly." Then: "Agree on iterator and handle forms too".
+
+The owner, on #59: "Would it make sense to support \"sql string" as a
+shortcut for sql("sql string") in fields? Anywhere else we use sql() where
+\"sql" might make sense to support? not anywhere that might be ambiguous."
+Then, on limiting it to `fields`: "1 agree".
+
+This SUPERSEDES the 2026-11-24 "Handles keep no iteration state; iter is
+always new" entry, and through it the 2026-11-23 "A handle's iter is its own
+iterator; new_iter is independent" entry. `new_iter` stays removed.
+
+Also this round: "gap" is a banned word in the shared audit <!-- banned-words-ok -->
+(`~/projects/Agents/agent_scripts/audit-banned-words`; write caveat,
+limitation, or missing case). The daylight-saving use in
+`lib/DBIx/QuickORM/Type/DateTime.pm` is exempt through the script's
+`banned-words-ok` marker on that line. The owner: "add to agents repo, allow
+datetime exception".
+
+Revisit if: callers trip over a handle's shared position, a cached query
+holds rows longer than callers expect, or a scalar ref gains a meaning in
+`fields` that clashes with raw SQL.
+
+---
+
+## 2026-11-24 — Yellow-flag walk: insert_many returns an arrayref, row_class_name, handle find_or_insert
+
+**Ruling: the owner's yellow-flag walk changed three things and accepted the
+rest of the flags:**
+
+- **`insert_many` returns an arrayref outside void context.** In void context
+  it inserts, sends no `RETURNING`, and returns nothing. Otherwise it returns
+  an arrayref of rows (of row data with `data => 1`), and croaks where the
+  rows cannot come back (MySQL keys not given, a keyless table without
+  `RETURNING`), pointing at `count => 1`. `count => 1` returns the number
+  inserted on every backend and never adds `RETURNING`; with `data` it
+  croaks. The `returning` option is removed, with no alias. An empty list
+  returns `[]` (0 with `count`) and sends nothing. `$h->all` stays a list.
+  The owner: "insert_many should probably always return an arrayref in
+  non-void context, an arrayref of rows, or an arrayref of hashes. Passing
+  aroudn the arrayref is more efficient then passing around a list." Then:
+  "$h->all stays list because it is often used in a loop. insert_many should
+  only return count when asked for a count, it should not depend on what the
+  backend supports, we want portability and predictability. If called in
+  void context no return, called in non-void default is to return an
+  arrayref, croak if no returnign available. Add option 'count => 1' if you
+  want the number of inserted rows, but not the actual row objects, which
+  works even without returning." Then: "agree".
+- **`row_namespace` warns on an invalid name; `row_class_name` names the
+  class.** A table whose derived class name part is not an identifier warns,
+  naming the table and the part, and keeps the default row class. The
+  constructor option `row_class_name => sub { my ($table) = @_; ... }`
+  returns the part after the namespace in place of the default rule; undef
+  skips the table quietly, and an invalid part warns the same way. The DSL's
+  `override()` takes it. The owner: "we should warn for invalid names, also
+  we should have a table2name callback option ... input is the table name,
+  output is the table name in package form (no ::, just the table part of
+  the package name)", then "3c: row_class_name is fine".
+- **Table handles have `find_or_insert`.** `$h->find_or_insert(\%data, by =>
+  [...], %opts)` uses the handle's table and row class (`data_only` and
+  `row_class` apply) and croaks on join and query handles, like the other
+  table primitives. The owner: "handle should get a wrapper to make
+  find_or_Create on a handle with a table easy", then "3d: correct".
+
+An arrayref is cheaper to pass around than a list, and a count only on
+request keeps the return portable instead of depending on what the backend
+supports. A silent skip hid a misnamed table; a callback covers naming rules
+the default cannot guess.
+
+Revisit if: callers need the rows back on MySQL with auto-increment keys, or
+handles need more of the ORM-only helpers.
+
+---
+
+## 2026-11-24 — Round 3: row state follows the transaction, a stated isolation level, a three-method lazy DateTime
+
+**Ruling: the owner's round-3 walk adopted these:**
+
+- **Key cache dropped.** Row state holds only `deleted` and `vivified`; the
+  lookup key string is built each time it is needed. This withdraws the
+  cached key of the 2026-11-24 row-state entry. The owner: "a".
+- **Inserts are tracked per transaction level, like deletes.** An insert
+  inside a transaction records its row hash in that level; a rollback of the
+  level unmarks its deletes, then marks its inserted hashes vivified (not in
+  the database, insertable again); a savepoint commit carries the record up,
+  a root commit drops it. The owner: "a". A row inserted and then updated or
+  refreshed in the same level gets new row data the level never recorded;
+  option C covers that missing case: `update_row` (and so `cas_update`) and
+  `refresh_row` given a row carry the insert record to the new hash
+  (`LookupTable::carry_inserted`). The owner: "C".
+- **`find_or_insert` keeps `raw`,** with the caveat that `raw` `by` values
+  must already be in database form exactly, or the find misses and the
+  insert fails on a duplicate key. The owner: "agree, keep it, caveat".
+- **Every root transaction states its isolation level.** The level is the
+  `txn` call's `isolation`, else the ORM's new `isolation` argument, else
+  `read committed`, sent through the dialect's `begin_sql` each time a root
+  transaction opens; no session-level `SET` at connect. `'server'` sends a
+  plain `BEGIN` and leaves the server's default. SQLite and DuckDB cannot set
+  a level: by default they send nothing extra, and an explicit level still
+  croaks when the transaction opens (dialect fact `supports_isolation`).
+  Savepoints inherit. This supersedes "without it the level is the
+  database's" in the 2026-11-23 isolation ruling. `find_or_insert`'s
+  snapshot limit (a concurrent insert's row stays invisible, so the error is
+  rethrown) now applies only to a stronger level someone opts into.
+- **Bulk delete can mark what it deleted.** `$h->delete(mark_deleted => 1)`,
+  off by default, learns the deleted rows' primary keys and marks held rows
+  for them deleted through `gone`, recorded per level so a rollback undoes
+  it. The table is still forgotten as for any bulk write (the 2026-11-21
+  bulk-write ruling stands; auditor flag 18). PostgreSQL, SQLite, DuckDB,
+  and MariaDB append `RETURNING <pk>` (dialect fact
+  `supports_returning_delete`); MySQL runs `SELECT <pk> ... FOR UPDATE` with
+  the same `where`, then the same `DELETE`, in its own transaction when none
+  is open. At `READ COMMITTED` a row another session commits between the two
+  statements can be deleted unmarked; documented. A keyless table croaks.
+- **Ruling (d) of 2026-11-24 reworded:** generated values are deflated by
+  the normal rule; `raw` never skips them. The owner: "a".
+- **API odds:** `find_or_insert` checks every field name up front, hit or
+  miss; `insert_many` with no rows returns 0 (an empty list with
+  `returning`) and sends nothing (now `[]`, or 0 with `count`: see the
+  2026-11-24 yellow-flag walk); documented as they are: a keyless
+  vivified row's `is_canon` (the row's answers false, the ORM's croaks), and
+  that the primitives with `enforce_canon => 0` bypass the row-lifecycle
+  guards (not recommended). The owner: "agree on recommendations for all 4".
+- **The lazy DateTime is a blessed closure with three methods:** `datetime`
+  (a copy to change), `datetime_ref` (the DateTime itself; discouraged, for
+  reads), and `string` (ISO 8601, for display only, never sent to the
+  database). It stringifies to `string`, is always true, and `<=>` and `cmp`
+  compare through `DateTime->compare`, so `==`, `eq`, `sort`, and the rest
+  derive. No `AUTOLOAD`, installed methods, mutator rule, void-context
+  croaks, lazy-argument unwrapping, `isa`/`can` overrides, or
+  `qorm_datetime`. The type unwraps a lazy value with `datetime_ref` and
+  never trusts its string. This supersedes the 2026-11-23 performance
+  round's installed methods and `AUTOLOAD`, and the 2026-11-22 entry's
+  mutators returning copies.
+- **Private calls within the distribution are fine.** Any DBIx::QuickORM
+  module may call another's private methods where it makes sense; a method
+  goes public only when users would want it. `require_type($type,
+  $context)` and `load_row_class($class)` are now public on the ORM, with no
+  aliases.
+
+The owner on isolation: "the ORM does not need to let transactions do the
+default the dialect does. If anything we should pick the default an ORM does
+for any transaction across backends for consistency, and someone can opt-in
+to an alternate if they need it." Then: "can we specify the isolation level
+every time we start a transaction in case someone messes with the setting?
+Or a setting gets injected into sql somewhere?" Then: "agree, make sure it
+gets documented well in transaction docs, the manual and the module docs."
+
+On bulk delete: "agree, adopt, document how it is slower/harder on mysql due
+to lack of 'returning'".
+
+On the lazy DateTime: "I think our Lazy wrapper has actually become too
+complicated. The fact we are adding all this, and have AUTOLOAD at all is a
+problem. ... Stringify to a sane string. Blessed coderef that returns the
+DateTime object. Methods: ->datetime_ref: returns the actual datetime inside
+the sub, documented as discouraged, but fast for read-only operations,
+->datetime: returns a clone that users are then free to mutate in place,
+->string: get the string that we stringify to. No other methods. Our
+internal tools can use ->datetime_ref to avoid cloning in operations that do
+not mutate things ..." On the string: "the string is only used for printing
+and perl code ... inflate/deflate just need to be smart enough to not trust
+the ->string or "$lazy" value". On calls such as `->year`: "->year becomes
+->datetime_ref->year ... accept it, it is the better way". On comparisons:
+"how hard would it be to override eq and == to make them do real
+comparisons", then "add it, agree, and adopt the simpler approach".
+
+On private calls: "DBIx:QuickORM modules can call private methods on
+eachother where it makes sense, they are all the same unit. Thats said some
+of these look like they would be useful as public interfaces, like
+require_type and load_row_class."
+
+The key cache's benchmark was a net loss on reads (ingest paid to store it;
+only `is_canon` gained). A rolled-back insert left a row saying `is_in_db`,
+asymmetric with deletes. Each server's own default level made the same code
+behave differently across backends, and a session setting could change it
+unseen. The lazy wrapper had grown an `AUTOLOAD`, installed stubs, a
+mutator naming rule, argument unwrapping, and `isa`/`can` overrides to pass
+for a DateTime.
+
+Revisit if: `datetime_ref` misuse (changing the shared DateTime) shows up in
+practice, a backend's stated level costs a round trip that matters, or
+`mark_deleted` on very large deletes needs streaming keys.
+
+## 2026-11-24 — Docs-feedback round: row lifecycle, find_or_insert, row_namespace
+
+**Ruling: the owner's walk through the documentation feedback adopted these:**
+
+- **Row lifecycle:** `$orm->vivify($table => \%fields)` builds a row not in
+  the database; rows gain `is_in_db`, `was_deleted`, `insert`, and `modify`.
+  `update`, `cas_update`, `delete`, and `refresh` croak on a row not in the
+  database; `insert` and `modify` croak on one that is. `is_canon` is false
+  for such rows.
+- **Row state lives in a fieldhash keyed by the row data hash, never in
+  it** (option 3): deleted, vivified, and the cached typed or compound key.
+  (Amended 2026-11-24: the cached key is withdrawn; see "Round 3" above.)
+- **`data_only`:** a handle modifier, shorthand for `row_class(undef)`.
+- **`row_namespace`:** a constructor argument giving each table a row class
+  named from the table under a namespace; explicit `row_classes` win.
+- **`find_or_insert`:** `$orm->find_or_insert($table => \%fields, by =>
+  \@fields)`, `by` defaulting to the primary key; it finds, else inserts in a
+  savepoint, and on a failed insert finds again.
+- Declined: a `delete_cascade` helper. The docs point at `ON DELETE CASCADE`
+  in the schema instead.
+- Review flags agreed: (a) a clear in the root transaction applies to the
+  outside level on commit; (b) `load_class` is a public class method; (c) a
+  `types` hashref without `class` keeps the field's type; (d) `raw` covers
+  only the values given, generated values are always deflated (reworded
+  2026-11-24: deflated by the normal rule; `raw` never skips them); (e) the
+  Aggregates manual notes that `date_trunc` is PostgreSQL's.
+
+The owner on the row lifecycle (#46): "we also need an ->is_in_db or
+->was_deleted or both, something to tell is a row is actually stored, if it
+was stored but is not anymore, etc. Like if a refresh comes back null, etc.
+->is_canon should be false when either of those is false. -- We probably
+also need a my $row = $orm->vivify(table => {}) which creates a row not
+stored int he db, and ->insert can be called on it, same for rows that are
+already created but not in the db (possibly due to deletion). ->update on
+such rows should fail (have to insert first) but we can have a ->modify()
+that only works on rows not stored in the db, and it lets you modify the
+fields before you later insert it (directly modifies the hash, which is safe
+since it is not a cached, shared, or canonical hash, it can copy it to make
+the modifcation in case it was a deleted row and there could be others with
+the same hash in their row_data)."
+
+While choosing where that state lives: "...it may be easier to just make the
+cache store {primary_key => {$META => ..., fields => {}}} and have row_data
+in rows point at that so there is access to the meta fields which can
+include 'deleted' and 'vivified' flags (only present when they matter). This
+would also be a good place to cache the primary key normalization...." and,
+offered a side table keyed by the row data hash's identity, "agree on 3."
+
+This supersedes the 2026-11-23 "Declined: caching the primary-key hash key
+inside the row data", which was about storing the key IN the row data; the
+key is now cached beside it. The key cache's benchmark showed a net loss on
+reads (ingest slower, `is_canon` faster); keeping it was pending the owner's
+decision, and on 2026-11-24 the owner dropped it.
+
+On `data_only` (#52): "should probably add ->data_only as a shortcut for
+->row_class(undef), reads better". On `row_namespace` (#55): "a and b, B is
+actually a really useful addition, I like it". On `find_or_insert` (#56) the
+owner agreed to the `by` form and declined `delete_cascade`.
+
+The owner kept the other 14 yellow review flags for later review; they carry
+no ruling.
+
+Revisit if: the key cache stays a net loss, or rows need state the fieldhash
+cannot hold.
+
+## 2026-11-24 — Handles keep no iteration state; iter is always new
+
+*Superseded 2026-11-25 by "Round 4: handles cache their query until clear;
+\"SQL" in fields".*
+
+**Ruling: a handle's `first`, `last`, `all`, `only`, and `ready` delegate to
+a private cached iterator, which a modifier's new handle does not carry
+over. `iter` returns a new iterator every call, with no access to the
+cached one. `new_iter` is removed. `next` and `reset` on a handle croak,
+telling the caller to get an iterator with `iter`.**
+
+The owner: "I still want a cached internal iterator that iterator methods
+delegate to when called on the handle, and it should not clone over when a
+new handle is returned from mutation. ->iter should always return a new
+iteratro though, no direct access to the internal iterator. Only stateless
+iterator methods are allowed though ->only, ->first, ->last, ->all, no ->next
+or others that change the state of the iterator. This gets most use cases
+cleanly, avoids mutating state in the handle, ->new_iter is not needed,
+->iter is always clean. ->next can throw explaining that you need to get a
+real iterator with ->iter and call next on that." Then, on adding `ready` to
+the delegated methods: "agree on 'ready'".
+
+This replaces the 2026-11-23 ruling below, where `iter` returned the
+handle's own iterator and `next` walked it.
+
+Revisit if: callers need a position shared through a handle.
+
+## 2026-11-23 — Performance round: hot paths do their work once
+
+**Ruling: the owner's performance walk adopted these, keeping behaviour and
+croak messages:**
+
+- **Lookup keys:** built once per ingested row, with a fast path for a single
+  untyped primary key.
+- **Prepared statements:** the fixed-shape single-row primitives use
+  `prepare_cached`, with their SQL text built once per table and field set.
+- **Row building:** the row class is resolved once per result set; a row
+  class's `fast_bless` (false in the role, true for `DBIx::QuickORM::Row`
+  when safe) lets the ORM bless rows directly.
+- **`field()`:** one field-record lookup per read.
+- **`find`:** a primitive like `refresh_row`, taking a key in any form.
+- **`insert_many`:** per-column work done once per call.
+- **Lazy DateTime:** known methods installed when it loads, `AUTOLOAD` as
+  the fallback, installing on first miss. (Superseded 2026-11-24: the lazy
+  value has three methods and no `AUTOLOAD`; see "Round 3".)
+- **UUID passthrough:** text UUID fields skip inflation
+  (`inflate_is_identity`).
+- **Where builders:** a chain, default `[RawSQL, Simple, SQLAbstract]`,
+  the first whose `can_build_where` is true renders the `WHERE`; set for
+  the ORM (`where_builders`) and per handle. A plain-string `where` is raw
+  SQL, and `sql($where, @binds)` is supported.
+- **Sources:** one `Source::Table` per table; `field_records` is a shared,
+  read-only reference.
+- **`no_cache`:** an opt-in handle modifier whose reads skip the lookup
+  table.
+- **Savepoints:** push an empty level over the parent instead of copying it;
+  reads walk down to the root transaction level, never the outside level;
+  no promotion.
+
+Declined: caching the primary-key hash key inside the row data. Kept: `read
+uncommitted` as an isolation level, and the eager `BEGIN` on PostgreSQL.
+
+The owner, item by item: on prepared statements, "agree, a, also build the
+SQL text once per table and field-set."; on row building, "the row role can
+define 'fast_bless()' which returns a boolean, false by default, but true in
+our row class ... skip ->new altogether and just do bless"; on `find`, "the
+primitive find() should work more like insert and others, these primitives
+that delegate from orm to connection should avoid calling out to handle"; on
+`insert_many`, "if the complexity gets crazy or we bump into too many edge
+cases we need to fix or work around flag it"; on Lazy, "pre-populate the
+known obvious methods when Lazy is loaded, AUTOLOAD as fallback, install on
+first miss."; on where builders, "Default will be [RawSQL, Simple,
+SQLAbstract]" ... "can_build_where() ... only build out _where ... agree on
+a global, but I also want the ability to override on individul handles"; on
+`field_records`, "a fast private one that just gives us the reference since
+we are safe with it"; on `no_cache`, option B, "no_cache is fine"; on
+savepoints, "making savepoints push a new top onto the lookup table, but not
+clone an item until it is used", adopted without promotion.
+
+Profiling showed per-row and per-call work repeated on every read and write:
+key building, statement preparation, row class resolution, method dispatch
+through `AUTOLOAD`, and savepoints copying every held row.
+
+Revisit if: a pooler or driver mishandles cached statements, a row class
+needs `new` while `fast_bless` says true, or the where builder chain gives
+different SQL from SQL::Abstract for a shape it accepts.
+
+## 2026-11-23 — Handles can ask for a background mode and fall back
+
+**Ruling: handles get `can_async`, `can_aside`, `can_forked` (whether the
+mode can run) and `maybe_async`, `maybe_aside`, `maybe_forked` (apply the
+mode when it can run, otherwise run normally). A `maybe_` call always
+returns a new handle with no iterator, mode applied or not, and croaks in
+void context like any modifier.**
+
+The owner: "lets also add ->maybe_async, ->maybe_aside, and ->maybe_fork
+that do it if supported, otherwise simply do not do it, I am assuming
+everything else one migth do works regardless of the outcome, getting an
+interator, iter->ready, etc should be fine regardless of if it went async or
+not?" Then "agree, maybe_forked, can_forked", and on the fallback: "it should
+probably also always return a clone, even if the async/forked/aside is not
+supported, new iterator and all that, insures there is always a clean state
+after the method call even in the not supported not using case."
+
+Revisit if: callers need to know which mode a `maybe_` call chose beyond
+`$h->mode`.
+
+## 2026-11-23 — insert_many always takes a savepoint inside a transaction
+
+**Ruling: inside an open transaction, `insert_many` always takes a
+savepoint, not only when it needs more than one statement. DuckDB, without
+savepoints, still relies on the outer transaction.**
+
+The owner chose "a". A single-statement `insert_many` that failed inside a
+transaction left PostgreSQL's transaction aborted, so a caller who caught
+the error (a duplicate, say) could not continue. The savepoint costs two
+statements and makes every batch size behave the same.
+
+Revisit if: the extra savepoint statements show up as a cost for many small
+calls inside one transaction.
+
+## 2026-11-23 — Root transactions take an isolation level
+
+**Ruling: `$orm->txn(sub {...}, isolation => $level)` and
+`$orm->txn(isolation => $level)` open a root transaction at `read
+uncommitted`, `read committed`, `repeatable read`, or `serializable` (any
+case). A level on a nested transaction, an unknown level, and any level on
+SQLite or DuckDB croak. The dialect gives the opening statements; retries
+begin at the same level. This replaces "the isolation level is the
+database's".**
+
+The owner chose "a, and fix documentation for it too" when asked whether
+transactions should take an isolation level. Retry exists for serialization
+failures, which only stricter levels raise; without the option, callers and
+the manual's own tests had to change the session's default with `SET
+SESSION`, which leaks into every later transaction.
+
+Amended 2026-11-24 ("Round 3"): without `isolation` the level is no longer
+the database's. Every root transaction states the ORM's level, `read
+committed` unless the new `isolation` argument names another; `'server'`
+leaves the database's default.
+
+Revisit if: callers need other transaction characteristics (read only,
+deferrable) or a level on a savepoint-capable database without settable
+levels.
+
+## 2026-11-23 — Generated primary key values
+
+**Ruling: a typed primary key field an insert leaves out can get its value
+from its type (`generate_key_value($field, $conn)`; UUID gives a version 7
+UUID). A `generate` field hint decides: `none` (never), `prefer_db` (only
+when the database does not fill the column; the default), or `prefer_orm`
+(always, even over a database default). It is given like `format`: per type
+in `type_options`, per field in `types` or the DSL type hashref; no
+ORM-wide argument. It covers any missing typed part of a primary key, single
+or compound, and given values always win. The scan records whether the
+database fills a column (`db_fills`) and whether it refuses explicit values
+(`db_refuses_value`); `prefer_orm` on a refusing column (such as PostgreSQL
+`GENERATED ALWAYS AS IDENTITY`) croaks when the map is built.**
+
+The owner: "a feature I want on typed keys, the ability to generate a value
+when it is used as a key but the DB does not auto-fill. So if we insert a
+row into users, it has user_uuid, but the DB does not generate a user_uuid,
+the ORM would be smart enought o go 'it is typed, it is a key, and the type
+can generate a value' in our case UUIDs will generate v7 uuids." Then: "3:
+primary only, Should be configurable for these 3 options: 'opt out', 'prefer
+db when it populates', 'prefer orm'. opt out means never let orm fill it in,
+prefer db means let the db generate it when it can, fallback to orm, prefer
+ORM means do not care if the DB can generate, we prefer the ORM to do it
+when possible, this is extra useful for DBs that can generate DBs, but
+generate a version other than 7 and we prefer 7." Then, on the follow-up
+questions: names "Agree" (`generate => 'none' | 'prefer_db' |
+'prefer_orm'`, default `prefer_db`); "b" (a field hint like `format`, no
+separate ORM-wide argument); "b" (any missing typed part of a primary key);
+"orm forces value yes, however cases like generated as identity should croak
+when orm does its scan and builds map."
+
+A hand-written map without the scan facts reads as "the database does not
+fill", so `prefer_db` generates there and the build croak cannot fire.
+
+Amended 2026-11-23: under `prefer_db` the ORM defers to the database only
+when the dialect can return the inserted key (`supports_returning_insert`);
+otherwise it generates. On MySQL a UUID column with a database default
+cannot be read back after the insert (no `RETURNING`, and the last insert id
+covers only auto-increment), so the ORM fills it. The owner chose "c.",
+meaning "let the database generate it when it can, and the ORM can read the
+result". Auto-increment integer keys are unaffected: no type generates
+integers, and the last insert id reads them. The check lives in
+`Connection::_generate_keys` alone.
+
+Revisit if: a non-key field needs generated values, or a type other than
+UUID needs a generator.
+
+## 2026-11-23 — Field format hints, merged into the field record
+
+**Ruling: a field may carry a `format` code reference, applied in the
+Connection's one deflate path: after a type deflates a value to plain text on
+a non-binary field, the ORM sends `format->($text)`. It is given per field
+with the hashref form of `types` (`{class => 'UUID', format => sub {...}}`,
+no other keys; the DSL `type` keyword takes the same hashref) or per type
+with the ORM argument `type_options => {TypeName => {format => sub
+{...}}}` (also through `override`). The field's own wins; both are merged
+once at map build into the field record. Canonical keys are unaffected. Key
+values otherwise go to the database as given (deflated); this is documented,
+not changed.**
+
+The owner, on how key values are spelled: decision "A" (document it), then
+"type_options for global is fine. But the field specific ones I want to join
+the other meta-data the way type information is merged in ... How about
+`format => \&lc`, `format => \&uc`, `format => sub { ... }` ..." then
+"agree". A legacy column storing upper-case UUIDs never matched the
+lower-case form the UUID type sends. `\&lc` itself does not work (a
+built-in), so the documentation shows `sub { lc $_[0] }`.
+
+The map holds code references for this; `Map::clone` keeps them as they are.
+
+Revisit if: a second hint is needed, or a format must see more than the text.
+
+## 2026-11-23 — DateTime text: dialect parser, then ISO 8601, then the ORM's parsers
+
+**Ruling: date and time text is parsed by one chain, for inflation and for
+keys alike: the dialect's parser, then `DateTime::Format::ISO8601`, then the
+ORM's `datetime_parsers` in order, then a croak naming the text and the ways
+out (`datetime_parsers`, or `types => {table => {field => undef}}`).
+`datetime_parsers` is a `new` argument (also through the DSL's `override`):
+each entry a class or object with `parse_datetime`, or a code reference,
+checked at construction and carried on the Connection beside `time_zone`. A
+parser fails by returning undef or dying; the first DateTime wins and any
+other result croaks. PostgreSQL sessions set `DateStyle` to `ISO, YMD`. No
+`DateTime::Format::Flexible`.**
+
+*Amended 2026-11-23 (owner: "2: yes load where reasonable"): a class name in
+`datetime_parsers` is loaded at construction, as type names are, and one
+that cannot be loaded, or has no `parse_datetime`, croaks there.*
+
+The owner: "set ISO on handle for PsotgreSQL, DateTime::Format::ISO8601 as a
+fallback is good. no DateTime::Format::Flexible, Only expansion is maybe we
+also allow people to provide a fallback list of datetime parsers to use,
+DateTime::Format::*, or subroutines that parse and return DateTime objects
+... we will not attempt to handle everything up front." then "agree". Text a
+backend stored in another form (SQLite holding ISO `T...Z` text written by
+other code) could not be read at all, and a key in that form could not be
+built.
+
+Revisit if: a common stored form needs a parser most users would have to add
+themselves.
+
+## 2026-11-23 — Typed primary key fields are keyed canonically
+
+**Ruling: a type used on a primary key field must have
+`canonical_key_value($value, $field, $conn)`, which turns any form of a key
+value (database text, an inflated value, a deflated one) into one string. The
+lookup table's key builder calls it for typed key fields and uses untyped
+values as they are. Building the map croaks for a key field whose type lacks
+it; `types => {table => {field => undef}}` makes it a plain key. UUID gives
+lowercase hyphenated text (as given when already so, `lc` when only the case
+differs, converted from 16 bytes). DateTime gives
+`YYYY-MM-DDTHH:MM:SS.nnnnnnnnnZ`, the UTC instant, for a timestamp with time
+zone; the same without `Z`, the wall clock as stored (floating), for one
+without; `YYYY-MM-DD` for a date. JSON has none, so JSON keys are not
+supported.**
+
+*Amended 2026-11-23 (owner approved, "a"): dates and timestamps without a
+zone are floating, as stored, not wall clocks in the ORM's zone. Inflation
+gives a floating DateTime; deflation and keys use a DateTime's own wall clock
+and never convert it. Only a timestamp with time zone converts. A local time
+the ORM's zone skips (Sao Paulo's 2018-11-04 midnight, New York's 2024-03-10
+02:30) had made inflation croak.*
+
+*Amended 2026-11-23 (owner: "1: confirm"): on MySQL and MariaDB the zoneless
+type is `DATETIME`; `TIMESTAMP` is an instant, keyed and converted as a
+timestamp with time zone. The server stores it in UTC and reads and writes it
+in the session zone, so a UTC DateTime written as its own wall clock under
+another ORM `time_zone` had been stored as another instant.*
+
+The owner: "This is not even an inflation/deflation issue, it is about
+comparing a key value that can be expressed in multiple formats, and how that
+effects the lookup table. ... When a field has no type associated with it no
+extra logic needed, we just use and match as simple scalar. I think for typed
+fields though we need a new method on types, 'canonical_key_value()' ... We
+need canonical_key_value() to be as lean as possible ... we probably should
+simply not support JSON as keys for now. IF a type does not have a
+canonical_key_value method then using it on a key field should be an
+exception." The croak comes at map build time ("1 - build time").
+
+A DateTime key deflated to `+0000` text while PostgreSQL returns `+00`, so an
+inflated timestamp key missed the cache. Making deflation produce each
+database's exact text was considered and dropped: it needed per-dialect
+formatting, and DBD::DuckDB's own timestamp printing cannot always be matched.
+Deflation now only needs a form the database accepts.
+
+Revisit if: canonical_key_value shows up in profiles of reads from typed-key
+tables, or a type needs a key form that loses information.
+
+## 2026-11-23 — A handle's iter is its own iterator; new_iter is independent
+
+*Superseded 2026-11-24 by "Handles keep no iteration state; iter is always
+new", itself superseded 2026-11-25 by "Round 4: handles cache their query
+until clear; \"SQL" in fields".*
+
+**Ruling: `$h->iter` returns the handle's own iterator, the same object every
+call, and `next`, `first`, `last`, `reset`, `all`, and `only` delegate to it.
+`$h->new_iter` returns a new iterator each call, not part of the handle and
+with no effect on its own. A modifier's new handle starts without an
+iterator.**
+
+The owner: "->iter should return the internal iterator, and always return
+the same iterator, internal iterator functions delegate to it as now.
+->new_iter to return a new independent iterator not part of the handle, has
+no effect on handles internal iterator, new one each call." Before, `iter`
+built a fresh iterator and the handle's own was private, so `$h->iter` and
+`$h->next` did not share a position.
+
+Revisit if: callers lose track of a shared iterator's position.
+
+## 2026-11-23 — update stays simple; cas_update is the explicit compare-and-swap write
+
+**Ruling: `$row->update` is unchanged: it follows `enforce_canon`, so a row
+that is not canon croaks, and the message names `cas_update`. The new
+`$row->cas_update(\%changes, cas => \@fields)` writes only while the database
+still holds the row's values for the changed fields (or the `cas` fields),
+whether or not the row is canon: a match returns the row with the new data, a
+conflict returns undef and leaves the row unchanged. It never refreshes. A
+compared field the row does not hold croaks.**
+
+The owner: "Keep update() as is, but add a new method that meets expectations
+(sync, cas) ... error for update() can point at it. I want update kept
+simple, and a new method for this use case to be explicit. Not automatic."
+then "Cas_update, skip refresh". Writing a row read before a transaction
+otherwise meant refreshing it inside the transaction first, which loses the
+values the caller decided on.
+
+Revisit if: callers want a refresh-and-retry variant.
+
+## 2026-11-23 — Documentation examples are copied into tests
+
+**Ruling: the POD of user-facing modules leads with code examples, and every
+code block in it (and in the Manual) is copied into an ordinary acceptance
+test that runs it and asserts what it does: `t/acceptance/examples/<Module>.t`
+for a module, and a Manual page's own acceptance mirror. Each such test opens
+with a comment saying it must change whenever the examples it copies change.
+One guard test, `t/acceptance/Examples.t`, fails when a block in a covered
+module has no copy, comparing text with whitespace removed; a short literal
+list skips blocks that are not code. No extraction from the POD, no markers in
+it, no generated tests. Examples use PostgreSQL unless they document another
+database. An example is warranted when the feature is complicated or widely
+used (CRUD, nearly everything a handle does), or when even its simplest use
+takes several lines; not for rarely used one-liners or internal modules,
+which get at most an untested SYNOPSIS. Transactions get one block-form and
+one object-form example, not repeated under `commit()` and `rollback()`.**
+
+The owner found the documentation leaned on exposition where developers look
+for code first, and chose mirror tests over extracting the examples from the
+POD. Duplication between the Manual and module docs is allowed.
+
+The Manual pages' copies live under `t/acceptance/Manual/`, not
+`t/acceptance/examples/`, because the strict layout audit requires a Manual
+page's tests at that path. That is an implementation choice, not part of the
+owner's ruling.
+
+Revisit if: keeping the copies in step costs more than the guard catches, or
+an example cannot run on PostgreSQL.
+
+## 2026-11-23 — Dialects are objects holding the server version
+
+**Ruling: `Dialect->for_dbh` returns one dialect object per Connection,
+holding `server_version`, read once at connect: PostgreSQL's
+`pg_server_version`; `major * 1_000_000 + minor * 1_000 + patch` from
+`version()` on MySQL, MariaDB, and DuckDB, and from `sqlite_version()` on
+SQLite. Method names stay the same and callers keep calling
+`$conn->dialect->method`. No per-version subclasses and no second
+constructor. Methods that need no server fact stay callable on the class (the
+MySQL family's END-block release, `for_dbh` itself), and messages naming the
+dialect use `ref($dialect) || $dialect`.**
+
+Version checks were done inline on the handle (`$dbh->{pg_server_version}` in
+the PostgreSQL unique-key scan), which only PostgreSQL's driver exposes. Holding
+the version on the dialect gives every backend one place to branch on it.
+
+Revisit if: a dialect needs more server facts than the version, or the
+version must be refreshed without reconnecting.
+
+## 2026-11-23 — Primary-key arguments take four forms; the lookup table takes raw row data
+
+*Amended 2026-11-23: the owner ruled the lookup table "dumb": "The lookup
+table can be 'dumb' and assume it is only handed raw/deflated values. Most
+people will operate on rows and handles, conversions can be done by libraries
+that interface with the lookup table." The key forms are a feature of the
+user-facing calls only. The normaliser stays the public
+`DBIx::QuickORM::Map::normalize_pk` ("Keep it public, may be useful"), and a
+row object stays accepted as a key.*
+
+*Amended 2026-11-23 (owner approved): the lookup table judges no key forms,
+but typed key fields go through their type's `canonical_key_value` (see
+"Typed primary key fields are keyed canonically"), so an inflated key value
+matches the cache. It still croaks on a table without a primary key and on a
+missing or undef key field.*
+
+**Ruling: every user-facing primary-key argument (`Handle::find`,
+`$orm->find`, `$orm->clear_cache($table => $pk)`) accepts a hashref of the key fields (extra
+fields allowed, so row data works), a row object (its row data), an arrayref
+of the values in the primary key's declared order, or a single value for a
+single-field key. One private Connection path normalises the form with
+`normalize_pk`, deflates each value through its field's type, and hands the
+lookup table a raw key-field hash. `normalize_pk` judges the shape, not the
+values: it croaks on a table without a primary key, a single value for a
+compound key, an arrayref of the wrong length, a missing or undef key value,
+and an unblessed reference that is not a hash or array; any other object
+(a `DateTime`, a value marker) is a value. The lookup table's `lookup`,
+`clear`, and `forget` take only the raw key-field hash and judge nothing.**
+
+*2026-11-28: `find` and `refresh_row` with no options and one defined plain
+value, on a table whose key is a single field with no type, skip that path and
+use the value as the lookup key directly. It is the key the path would produce,
+so the result is the same (a speedup, not a change of rule).*
+
+Callers had a scalar or a hashref depending on the method, and a compound key
+could only be given as a hash. One rule everywhere is easier to learn, and one
+normaliser keeps the croaks identical. The arrayref follows the declared key
+order, not the column order, because the column order is not kept in the map.
+Deflating the key lets `find($datetime)` and `clear_cache($table =>
+$datetime)` work, while the lookup table stays simple.
+
+Revisit if: callers trip over the arrayref order, or row-data primitives
+should take key forms too.
+
+## 2026-11-23 — insert as_given
+
+**Ruling: `insert($table => \%fields, as_given => 1)` returns a copy of the
+given fields in database form, `sql()` fields left out (absent, not undef),
+with the primary key merged in (`RETURNING` only the key columns, else the
+last-insert-id path). It is never stored in the lookup table, so it is not
+canon; reading a missing field fetches it, and a row with no usable primary
+key can never be updated, deleted, refreshed, or fetched, even with
+`enforce_canon => 0`. It must be asked for; `insert_many` has none for now.**
+
+A caller that already has the values can skip reading the whole row back,
+without the ORM pretending sent values are what the database holds: the copy
+is not canon, so the usual canon rules guard writes through it.
+
+Revisit if: bulk inserts need the same, or callers want the copy cached.
+
+## 2026-11-23 — One return rule for the row primitives
+
+**Ruling: `insert`, `insert_many` (with `returning`), `update_row`, and
+`refresh_row` return nothing in void context; given a row object
+(`update_row`, `refresh_row`), that same object after `set_row_data` with the
+new data; with `data => 1`, the row data instead of a row; otherwise a new row
+of the resolved row class (the row data when it is undef). Undef when nothing
+matched, leaving a given row alone. `delete_row` returns a count.**
+
+`refresh_row` returned a new row object even when handed one, so the caller
+held two objects for one row and had to swap them. Returning the given object
+keeps the caller's reference current; `data => 1` covers code that wants the
+hashref without dropping row classes for the whole ORM.
+
+`insert_many` now returns an arrayref, and has no `returning` option (see
+the 2026-11-24 yellow-flag walk).
+
+Revisit if: a caller needs a fresh object for a row it passed in.
+
+## 2026-11-23 — Computed rows are aggregate rows when the ORM uses row objects
+
+**Ruling: `DBIx::QuickORM::AggregateRow` is the default class for computed
+rows when the resolved row class is defined; hashrefs when it is undef. It
+holds the ORM, the source, the column records, and the row data; reads
+fields in the raw and inflated forms through each column's record; and
+follows foreign keys with `follow_fk($other_table, link => {column =>
+'target_field'})` (without `link`, the one column keyed to that table, else
+croak). The handle is single when the target is a primary or unique key,
+else multi, and a NULL value matches nothing. With no primary key, `update`,
+`delete`, `refresh`, and `is_canon` croak and the row is never ingested or
+cached. There is no `from => $alias`.**
+
+The column records only pay off if the rows use them: an aggregate's type
+should inflate and its keys should be followable, as on table rows. Hashrefs
+stay available exactly as before for ORMs that use no row objects.
+
+Revisit if: computed rows need writes (they would need a primary key carried
+over from the source, which is post-MVP).
+
+## 2026-11-23 — Computed columns carry field facts; the like-preserving set starts at min and max
+
+**Ruling: `fields({...})` on grouped or computed handles takes a column spec:
+`'field'` (shorthand for `like => 'field'`), `sql(...)` (no type, no foreign
+key), `[func, field]` (rendered `FUNC(field)`, `func` matching `/^\w+$/`,
+implicit `like` only when `func` is like-preserving), or a hash with exactly
+one of `sql`/`agg` plus `type`, `db_type`, `fk`, and `like`. `like` copies
+the field's type, declared type, affinity, and single-field foreign keys;
+explicit keys override. `fk` is single-field only. The like-preserving set is
+`min` and `max` to start with, extended by the ORM argument
+`like_aggregates`; it is a starting set the owner may grow, not a ruling that
+only these functions qualify.**
+
+Computed rows lost every fact about the fields they came from, so a
+`MAX(created)` could not inflate and a grouped `customer_id` could not be
+followed. A function whose result is one of the field's own values keeps
+those facts honestly; any other function needs them stated.
+
+Revisit if: users routinely need multi-field foreign keys on computed rows,
+or a common aggregate keeps facts but is missing from the built-in set.
+
+## 2026-11-23 — The DSL exports through Importer, by tag
+
+**Ruling: `DBIx::QuickORM::DSL` exports through `Importer`, with the tags
+`:orm`, `:table`, and `:row`, each holding its block and that block's
+keywords (`use DBIx::QuickORM::DSL qw/:table :row/`). Importer's renaming
+works (`use DBIx::QuickORM::DSL ':table', type => {-as => 'col_type'}`). The
+plain-name form (`qw/table row/`) is dropped. The safety rules stay and work
+by coderef identity wherever a keyword was installed, renamed names included:
+auto-unimport when a block completes, `no DBIx::QuickORM::DSL [@tags]`, the
+croak when a keyword was replaced by a same-named sub, the import-time croak
+when a sub already sits where a keyword would land, and `orm` never with
+`table` or `row`.**
+
+Renaming lets a combined table and row package keep a row method named like a
+keyword (`type`, `name`) instead of moving the row class to its own package.
+Importer is the owner's exporter and already handles tags and renaming. There
+were no users of the plain-name form.
+
+Revisit if: a keyword set grows large enough that partial imports of a tag
+are wanted.
+
+## 2026-11-22 — Rows read raw or inflated; cached values are shared only when immutable
+
+**Ruling: rows get `raw_field(s)` (never inflated) and `inflated_field(s)`
+(inflated for typed fields, raw for untyped); `field(s)` delegate to the
+inflated form, with no fallback when the inflated value is undef. Types
+declare `inflated_is_immutable_for_cache` (role default false; UUID and
+DateTime true, JSON false) and provide `clone_inflated($value)` (role
+default `Storable::dclone`). The row cache hands out the cached value when the
+fact is true and a clone otherwise. A lazy DateTime's mutators return a new
+lazy value holding a modified clone and croak in void context (superseded
+2026-11-24: it has no mutators; its `datetime` hands out a copy to change,
+see "Round 3"). New row data
+keeps cached values for fields whose raw value is unchanged. The default form
+and the cache policy change by overriding `field`/`fields` and the two private
+methods `_inflation_cache` and `_inflated_value`; no options.**
+
+*2026-11-28: `field` reads a field the row holds straight from its row data
+(through `_inflated_value` when typed) for a class that keeps the role's
+`inflated_field` and `_inflated_value`, checked once per class as
+`fast_bless` is. The value is the same. Owner accepted that a method replaced
+at run time after a class's first read is not seen. `fields` still
+delegates.*
+
+A shared cached value was mutable: changing a JSON structure or calling
+`->add` on a DateTime read from a row changed what every later read returned,
+without touching the database. Copy-on-change DateTimes keep the cheap shared
+cache for the common types, cloning keeps JSON safe, and selective carry-over
+stops an unrelated update from discarding every inflated value.
+
+Revisit if: deep-copying JSON on every read proves too costly, or a common
+custom type cannot meet the immutable-or-clone contract.
+
+## 2026-11-28 — A type may copy by inflating again, and JSON does
+
+**Ruling: a type declares `inflate_on_each_read` (role default false) when
+inflating the raw value again is cheaper than copying an inflated one. With
+`inflated_is_immutable_for_cache` false and it true, a row inflates the raw
+value for every read and caches nothing for that field. JSON declares it
+true. `inflated_is_immutable_for_cache` still wins, and `clone_inflated`
+serves types with both false.**
+
+The owner: "lets fix JSON for sure, re-decode instead of dclone the cache.
+See if any other types can benefit from this, make it generic so a type can
+choose the faster of the 2 options (dclone vs re-decode/inflate) with json
+picking re-decode since it is faster." Measured per read, decoding JSON beat
+`Storable::dclone` of the decoded data at all three measured sizes: 0.15 against 0.72 µs at
+23 bytes, 4.1 against 6.7 µs at 891 bytes, 30 against 45 µs at 6 KB
+(`Clone::clone` was slower than both past tiny values). DateTime and UUID
+keep sharing their immutable cached values, which costs next to nothing:
+inflating again would cost 1.4 µs for a DateTime (17.7 µs once used, since
+its lazy DateTime would be built again) and 0.24 µs for a binary UUID.
+
+Revisit if: a JSON decoder change makes decoding slower than copying, or a
+type cannot inflate the same value twice.
+
+## 2026-11-22 — A root transaction layers over the cache instead of clearing it
+
+**Ruling: a root transaction start no longer clears the lookup table. It
+pushes a new level above the outside level; canon is decided by the top level
+only, so nothing from before the transaction is canon inside it. Any key the
+transaction touches (store, write, delete, an ingest that replaces the hash;
+bulk writes per table) is removed from the outside level. A read that ingests
+a key the transaction does not hold yet reuses the outside hash when the data
+matches on the fields both hold, verifying it, so a pre-transaction object
+holding that hash is canon again. Root commit merges the transaction level
+into the outside level; root rollback pops it. An unknown transaction outcome
+empties only the transaction levels.**
+
+Clearing the whole cache at every root transaction made unrelated held rows
+non-canon after any transaction, and made a multi-statement `insert_many`
+(which opens its own transaction for atomicity) wipe the cache as a side
+effect. Layering keeps the firm boundary inside the transaction while keeping
+untouched rows cached and canon afterwards.
+
+Revisit if: removing touched keys from the outside level proves too coarse
+or too costly.
+
+*Amended 2026-11-22: `clear_cache` inside a transaction is a touch too: it
+clears the top level and the outside level, so a root commit no longer brings
+the cleared entries back (except a row the transaction had re-read that a
+savepoint rollback restored to the transaction level) and a root rollback
+never restores them (those rows are fetched again).*
+
+## 2026-11-22 — Joins and aggregates are in the MVP, as sources
+
+*Amended 2026-11-23: computed rows are now `DBIx::QuickORM::AggregateRow`
+objects built from a column spec (see the 2026-11-23 rulings "Computed rows
+are aggregate rows when the ORM uses row objects" and "Computed columns carry
+field facts"); they are hashrefs only when the row class is undef.*
+
+**Ruling: joins and aggregation are part of the MVP. Joins are a third source
+(`Source::Join`), reached through `$h->join` / `$h->inner_join` (inner) and
+`$h->left_join`, with table aliases (`as`, so self-joins work) and no column
+aliases; each result is a flat `JoinRow` whose component rows are ingested
+through the lookup table, which is the de-duplication (no collapse).
+Aggregation is plain handle modifiers, `group_by` and `having`, with
+`fields({name => expr})` giving computed hashref rows; there is no
+`aggregate()` method or aggregate source.**
+
+The owner judged the design settled enough to build: sources already own the
+`FROM` SQL and key facts, so each feature is one more source class, and the
+lookup table deduplicates component rows repeated across join rows for free.
+
+*Settled the same day in a design walk: joins are `join`/`inner_join`
+(inner, SQL's default) and `left_join`, with table aliases (`as`, so
+self-joins work) but no column aliases; results are flat join rows, the
+lookup table being the de-duplication (collapse is post-MVP, as the
+complexity auditor recommended); aggregation turned out simpler as plain
+`group_by`/`having` modifiers plus `fields({name => expr})` computed rows than
+as an aggregate source, and the owner agreed. The complexity auditor
+recommended no aliases (self-joins unsupported); the owner chose table
+aliases.*
+
+Revisit if: building joins shows the source seam cannot carry them without
+reshaping handles or the Connection.
+
+## 2026-11-21 — DateTime parsing and formatting use the Format modules
+
+**Ruling: the DateTime type does no parsing of its own. PostgreSQL and DuckDB
+use `DateTime::Format::Pg` to parse and format; MySQL and MariaDB use
+`DateTime::Format::MySQL` (0.08+, which keeps fractional seconds); SQLite
+parses with `DateTime::Format::Pg` and formats with DateTime's own methods so
+stored offsets keep the colon (`+05:30`) that SQLite's date functions
+require. Both Format modules are runtime requirements.**
+
+The owner's goal is not to duplicate work the mature Format modules already do
+and test. The first port wrote its own ISO parser for every backend but
+PostgreSQL, partly on the mistaken belief that `DateTime::Format::MySQL` drops
+fractions (0.08 does not). `DateTime::Format::SQLite` does not fit: it tags
+values UTC, formats without fractions, and rejects offsets. The complexity
+auditor had recommended one hand-written ISO path everywhere, which the owner
+declined as duplication.
+
+Revisit if: a Format module mishandles a backend's real output, or a backend
+gains a module that fits.
+
+## 2026-11-21 — Required arguments are positional, optional ones are named
+
+**Ruling: across the public API, required arguments are positional and
+optional arguments (or ones with a default) are named options after them.
+Where a precedent for argument order exists, follow it: table first, then the
+row data acted on, then the main payload. So `insert($table, \%fields, %opts)`,
+`update_row($table, $row_data, \%changes, %opts)`, `delete_row($table,
+$row_data, %opts)`, `refresh_row($table, $row_data, %opts)`, and
+`follow_fk($table, $row_data, $other_table, link => \%link)`.**
+
+mvp2 mixed positional (`insert`) and named (`update_row`) forms. One rule keeps
+the common calls short and the optional ones self-describing, and Handles
+delegate by dropping the leading table.
+
+Revisit if: a call gains so many required arguments that positions stop being
+readable.
+
+## 2026-11-21 — Class-based definition through a small block DSL
+
+*Amended 2026-11-23: imports are by tag through `Importer` (`qw/:table
+:row/`), not by name; see "The DSL exports through Importer, by tag".*
+
+*Amended 2026-11-24: "Row classes are declared, never discovered" holds for
+the DSL; `row_namespace` (`new` or `override`) now derives a row class per
+table by name. See "Docs-feedback round: row lifecycle, find_or_insert,
+row_namespace".*
+
+**Ruling: `DBIx::QuickORM::DSL` offers `orm`, `table`, and `row` blocks,
+imported by name (`use DBIx::QuickORM::DSL qw/table row/`). A package may be a
+table class, a row class, or both; the import list decides. Each block
+unimports its own keywords when it completes; `no DBIx::QuickORM::DSL [@list]`
+unimports manually, removing only stash entries that still hold the DSL's own
+coderef. Before running a block the DSL croaks if a keyword was replaced by a
+same-named sub in the package. A table block must state `name`; package names
+never decide behavior. Each keyword means one thing: per-table settings (`omit`,
+`default_fields`, `type`, `fk`, and a table's `row_class`) live only in
+`table` blocks; the `orm` block holds ORM-wide settings, including the
+ORM-wide default `row_class` (the same split as `new`'s `row_class` and
+`row_classes`), plus `override(...)`, which takes any
+`new` argument except the connection forms. Table classes are found by a
+one-level scan of the ORM class's own namespace (modules that registered a
+table spec), or by `tables` (namespace or list). Row classes are declared,
+never discovered. Precedence, low to high: `orm` block, table classes, `new`
+arguments. Virtual foreign keys can be declared (`fk`, or `fks` on `new`).**
+
+Tables needing no customization need no class. Prior art merged declared and
+scanned schemas (a recurring bug source in old3), shadowed builtins, and left
+DSL imports behind as row methods; here the DB is the only schema and the DSL
+only collects `new` arguments. The collision croak exists because Perl defines
+named subs at compile time, so a row method named like a keyword would
+silently replace it before the block runs. No intermediate `::Table::`
+namespace: the spec registry, not the package name, identifies table classes.
+
+Revisit if: loading every module directly under the ORM namespace causes
+problems in practice, or the DSL needs keywords whose meaning depends on the
+block they appear in.
+
+## 2026-11-21 — Classified DB errors and root-transaction retry
+
+**Ruling: database errors on the ORM's dbh are thrown (via DBI `HandleError`)
+as a small exception object carrying `kind`, `state`, `native`, `errstr`, and
+`statement`, stringifying to DBI's message. Each dialect maps SQLSTATE or
+native codes to kinds. `->retriable` returns 1 (deadlock, serialization
+failure, lock timeout), 0 (constraint violations), or undef (unknown).
+`$orm->txn(sub {...}, retry => N)` replays a root transaction block while the
+error is retriable; retry on a nested transaction croaks. No stack-trace or
+error-location machinery, no `connection_lost` retry, no standalone
+`auto_retry` in the MVP.**
+
+Retrying a whole root transaction is the standard fix for deadlocks and
+serialization failures, and only the root can be replayed safely. Constraint
+kinds let callers handle "already exists" without driver-specific strings.
+`connection_lost` retry needs in-doubt detection (a COMMIT in flight must
+never be retried) and was left for later; it slots into `->retriable`.
+
+Revisit if: lost connections need automatic retry (add `connection_lost` and
+`in_doubt`), or callers need retry outside transaction blocks.
+
+---
+
+## 2026-11-21 — Connection stays separate from the ORM; forked children reconnect
+
+*Amended the same day by the owner: the Connection is a self-contained data
+layer. It is constructed after the scan and map setup, holds the map and owns
+`retain_cache`, `enforce_canon`, and `time_zone` (not kept on the ORM), its
+primitives take and return hashrefs only, and it holds no reference to the
+ORM. Row building moves to the ORM layer (its delegators, Handles, rows);
+types receive the Connection instead of the ORM. This replaced a proposed
+weak back-reference from the Connection to the ORM, which the complexity
+auditor had suggested to stop settings being copied into the Connection.*
+
+**Ruling: `DBIx::QuickORM::Connection` holds the dbh, dialect, pid, transaction
+stack, and lookup table, and implements the primitives; the ORM holds config,
+map, row classes, the connector, and the current Connection, delegating to it.
+When a method runs in a forked child, the inherited dbh is set
+`InactiveDestroy` and, if the ORM has a connector, a new Connection replaces
+it automatically (fresh lookup, no transaction); the `dbh` form croaks.**
+
+An agent recommended folding Connection into the ORM. The owner kept the
+separation from prior art: fork and reconnect must reset dbh, session, pid,
+transactions, and the lookup together, and replacing one object does that in a
+single assignment instead of field-by-field resets in every reconnect path.
+
+Revisit if: Connection ends up holding nothing the ORM could not reset as
+simply.
+
+---
+
+## 2026-11-21 — Bulk writes: table-wide invalidation, bulk insert in the MVP
+
+**Ruling: a Handle bulk update or delete clears that table's entries from the
+top lookup level (no per-row RETURNING tracking). Bulk insert is an MVP ORM
+primitive, `insert_many`: batched multi-row `INSERT` under the dialect's bind
+limit, atomic in one transaction or savepoint, every row with the same keys.
+It caches nothing unless `returning => 1`, which ingests the RETURNING rows.
+On MySQL, `returning` croaks unless every row carries its full primary key.
+No forked staging.** (`returning` is gone: outside void context the rows are
+ingested and returned, and `count => 1` caches nothing; see the 2026-11-24
+yellow-flag walk.)
+
+Clearing the table is correct on every backend in one path; over-invalidation
+costs only a refresh. (2026-11-24: `delete(mark_deleted => 1)` also marks
+the deleted rows; the table is still cleared. See "Round 3".) Bulk insert is a significant use case for the owner. The
+first MVP's 562-line bulk insert was mostly forked staging and pipe framing,
+dropped as unproven.
+
+Revisit if: refreshes after bulk writes show up as a cost (add RETURNING-based
+precise invalidation), MySQL users need `returning` with auto-increment keys
+(per-row fallback), or deflation dominates bulk insert time (forked staging as
+an IPX process).
+
+---
+
+## 2026-11-21 — Types are chosen at map build; the ORM deflates, rows inflate
+
+**Ruling: supersedes the 2026-10-12 rule that types are attached explicitly
+and never chosen from the declared type. The scan records the facts a type
+needs (affinity, declared `db_type`, base `type`, `size`) and runs type
+determination once, storing the result as a class-name `orm_type` in the map.
+`autotype => [...]` (default UUID, JSON, DateTime, in that order; `undef` or
+`[]` turns it off) and `append_autotype => [...]` choose the classes, first
+match wins; `types => {table => {field => $class_or_undef}}` overrides last. Everywhere a type class is named (`types`, `autotype`, `append_autotype`,
+the DSL), a bare name gets the `DBIx::QuickORM::Type::` prefix and a leading
+`+` marks a fully qualified class; the map stores the resolved full name. A
+map passed in from another ORM keeps its types unless `autotype` or
+`append_autotype` is given, which re-autotypes the clone.**
+
+**The ORM's write primitives deflate unless called with `raw => 1`: a
+reference on a typed field is deflated, a reference on an untyped field
+throws, and a scalar is deflated when the type's `is_inflated` returns true;
+anything else is sent as given. Rows inflate only and pass `raw => 1`.**
+
+Deciding once at map build keeps rows from repeating the determination, and
+lets constructor overrides work on the stored result. Deflating in the ORM
+makes direct primitive calls work with inflated data; `raw` gives row classes
+(including third-party ones) an optimal path when they already hold raw
+values. A plain scalar cannot always be classified (JSON `123`, a DateTime
+string): it is sent as given, and round-trip tests are the caller's
+safeguard; this limitation is documented. `is_deflated` was left out until a
+type needs it. Literal SQL never reaches the primitives (the Handle owns the
+SQL builder), so the only legitimate untyped reference is a PostgreSQL array
+bind, which needs `raw => 1`.
+
+Revisit if: scalar ambiguity causes real bugs a type check could catch (add
+`is_deflated`), or array columns become common (add an array type).
+
+## 2026-11-21 — The row lookup holds rows weakly outside transactions
+
+**Ruling: outside a transaction the lookup table holds row data weakly by
+default; `retain_cache => 1` keeps it strong until cleared. Inside a
+transaction entries are always strong, and the root commit weakens the
+entries it merges into the outside level (unless `retain_cache`).
+`$orm->clear_cache` (all, one table, or one row) is public; inside a
+transaction it clears the top level only. A freed weak slot reads as a miss
+and is deleted when met; no fieldhash guard.**
+
+*Amended 2026-11-22: what a root transaction does to the cache (its levels,
+touched keys, commit and rollback) is now governed by the 2026-11-22 ruling "A
+root transaction layers over the cache instead of clearing it".*
+
+*Amended 2026-11-22: "inside a transaction it clears the top level only" no
+longer holds: `clear_cache` inside a transaction now clears the top level and
+the outside level (see the 2026-11-22 layering ruling).*
+
+Weak by default so rows nobody is using are freed and long-running processes
+do not grow without bound. Retain is a boolean, not a mode string, for a plain
+truth check. Strong inside transactions because transactions are short and a
+longer-lived cache helps there. A `Hash::Util::FieldHash` guard was considered
+to remove dead keys immediately: the lookup is keyed by primary-key strings
+with refs as values, so a fieldhash cannot replace it directly and would need
+a guard object with a destructor (about 20-30 lines) to remove a cosmetic
+leftover key.
+
+Revisit if: dead keys measurably accumulate in a real workload (add the
+fieldhash guard), or a workload needs a cache mode the boolean cannot express.
+
+## 2026-11-21 — The MVP restarts from the simplified `mvp2` design
+
+**Ruling: a new `ARCHITECTURE.md` is written from the owner's `mvp2` notes.
+The previous `ARCHITECTURE.md` (and the `worktrees/mvp` implementation) is
+prior art only; its sections are brought in individually as needed, not
+carried over wholesale.**
+
+The first MVP grew to about 14k lines of `lib/` (row stamps, savepoint bit
+vectors, staged/stored row state, three row-identity modes, error
+classification, bulk writers). The owner judged it too complicated. `mvp2`
+replaces that machinery with an ORM that operates on plain row hashrefs, a
+per-transaction-level lookup table that defines which hashref is "canon", and
+thin row objects that only wrap a hashref and handle inflation.
+
+Revisit if: the simplified design cannot meet an essential requirement that
+the earlier design handled.
+
+## 2026-10-12 — The MVP ships JSON, UUID, and DateTime types
+
+**Ruling: the MVP ships three built-in types: JSON, UUID, and DateTime. Types
+are still attached explicitly per column; none is chosen from `db_type`.**
+
+*The explicit-attachment half is superseded by the 2026-11-21 types ruling;
+the three built-in types stand.*
+
+The agent recommended JSON only, since it alone exercises the hard parts of
+the type interface (ambiguous plain strings, non-idempotent deflation) and the
+other two are additive later. The owner chose all three. Accepted cost: a
+dependency or more per type, UUID storage that differs by declared type (text
+versus 16 bytes), and DateTime formats per backend, including MySQL `TIME` as
+a duration and time zone offsets.
+
+Revisit if: per-backend DateTime work stalls the MVP.
+
+## 2026-09-22 — DBD::MariaDB is the only MySQL-family driver
+
+**Ruling: MySQL and MariaDB servers are reached through `DBD::MariaDB` only.
+`DBD::mysql` is unsupported. Drivers are validated in one place: once any
+connection form yields a handle, its driver name is looked up in the table of
+supported drivers, and anything absent croaks naming the supported drivers.
+No DSN parsing and no driver-specific rejection branch.**
+
+`DBD::mysql` has broken or undesirable behavior that cannot be fixed
+compatibly, which is why `DBD::MariaDB` was forked from it. This is new
+development with no legacy callers, so there is no compatibility reason to
+support both. The driver is unrelated to the server flavor: MySQL versus
+MariaDB behavior is chosen from the server, never from the driver.
+
+Connecting before rejecting a `dsn` is accepted; a second, pre-connect check
+would duplicate the logic.
+
+Reaffirmed 2026-10-12 for the MVP, over a draft plan that proposed supporting
+`DBD::mysql` on request. Support can be added later if a need appears; it may
+never be needed.
+
+Revisit if: enough users ask for `DBD::mysql` support.
+
+## 2026-09-22 — Every backend from the first cut
+
+**Ruling: SQLite, PostgreSQL, MySQL, MariaDB, and DuckDB are built together
+from the start, beginning with connection and map scanning. Do not narrow the
+first cut to fewer backends. MySQL and MariaDB are separate families that may
+share code where they behave identically. Percona and MySQL Community are not
+split; their differences are version, not flavor.**
+
+An agent recommended SQLite plus PostgreSQL first. The owner chose every
+backend so the design cannot bake in assumptions that fail on some backend,
+which would force major refactors later. The earlier implementation supports
+each of them and serves as prior art.
+
+MySQL and MariaDB are already diverging and are expected to diverge further,
+so treating them as one family would force a split later.
+
+Revisit if: the owner changes the supported backend set.
+
+## 2026-09-22 — The database map is one object
+
+**Ruling: the database map is a single object holding plain nested data, with
+all map query methods on it. No separate table, column, or link objects.**
+
+The earlier implementations used one object per table, column, and link.
+Foreign keys belong to two tables, so they needed back-references, schema
+pointers, or duplicated storage, and a key naming an unscanned table needed
+pending-link machinery. Captured table and link objects also went stale.
+One object stores each foreign key once, lets a key name a table not in the
+map, and dumps to a module as plain data. Methods are added only as a real
+caller needs them.
+
+Clarified 2026-10-12: handles and rows use thin source objects (one class for
+tables, one for subqueries, behind a source role). A table source holds only
+its name and the map and answers from the map; it stores no schema facts, so
+it does not break this ruling.
+
+*Amended 2026-11-23: each field record carries its own `table` and `name`,
+set when the scan builds it; a computed column's record takes the column's
+name. The owner: "Adding the table and name to the field record when it is
+created seems like a small easy thing, and helpful for debugging and would
+make the parse croak more useful."*
+
+Revisit if: working with the map code shows the single object is not working
+out. The owner expects to reassess after seeing it. A thin per-table view
+over the same data can be added later without changing storage.
