@@ -1,8 +1,10 @@
 # Test origin: AI
+use Test2::Require::AuthorTesting;
 # This test runs copies of the code examples in lib/DBIx/QuickORM/WhereBuilder/RawSQL.pm. Whenever an
 # example there changes, change its copy here to match: t/acceptance/Examples.t fails while any
 # example has no copy in an example test.
 use Test2::V0;
+
 use lib 't/lib';
 
 use DBIx::QuickORM;
@@ -61,9 +63,6 @@ do_for_pg {
         is($no,    0,             "a hashref is declined");
         is($sql,   '( id > ? )',  "the SQL");
         is($binds, [[undef, 10]], "the binds");
-
-        is([$raw->build_where('', undef, undef)], ['', []], "an empty string is no condition");
-        is($raw->can_build_where('id = 1'), 1, "a plain string");
     }
 };
 

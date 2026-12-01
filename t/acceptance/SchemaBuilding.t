@@ -6,7 +6,7 @@ use DBIx::QuickORM::Test;
 
 our ($FAMILY, $IDENTITY);    # each database set runs in its own process, so the schema blocks below read these when they run
 
-BEGIN { $INC{"SBT/$_.pm"} = 1 for qw/ORM Orgs Users Tags Notes Active Senior Busy PgOnly Cycle CycleA CycleB/ }
+BEGIN { $INC{"SBT/$_.pm"} = 1 for qw/ORM Orgs Users Tags Notes Active Senior Busy PgOnly Cycle CycleA CycleB Ci CiUsers/ }
 
 package SBT::Orgs {
     use DBIx::QuickORM::DSL qw/:table :schema/;
@@ -140,6 +140,23 @@ package SBT::Cycle {
     orm { tables [qw/SBT::CycleA SBT::CycleB/] };
 }
 
+package SBT::CiUsers {
+    use DBIx::QuickORM::DSL qw/:table :schema/;
+    table { name 'ci_users' };
+    schema {
+        column 'id'    => {db_type => 'integer', primary_key => 1};
+        column 'email' => sub { db_type 'citext'; unique };           # the extension's type
+    };
+}
+
+package SBT::Ci {
+    use DBIx::QuickORM::DSL qw/:orm/;
+    orm {
+        tables [qw/SBT::CiUsers/];
+        schema { extension 'citext' };
+    };
+}
+
 package main;
 
 do_for_all_dbs {
@@ -233,6 +250,49 @@ do_for_all_dbs {
         }
     };
 
+    subtest quoting_mysql_session_modes => sub {
+        skip_all "MySQL and MariaDB only" unless $FAMILY =~ m/^(?:MySQL|MariaDB)$/;
+        require DBIx::QuickORM;
+        require DBIx::QuickORM::Dialect;
+
+        # A connected dialect quotes through the handle, which follows the session's sql_mode.
+        my $text = "it's C:\\temp";
+        my $orm  = DBIx::QuickORM->new(
+            connect => sub {
+                my $dbh = $db->connect;
+                $dbh->do(q{SET SESSION sql_mode = CONCAT(@@sql_mode, ',NO_BACKSLASH_ESCAPES')});
+                return $dbh;
+            },
+        );
+        my $dialect = $orm->connection->dialect;
+        my $dbh     = $orm->connection->dbh;
+
+        is($dialect->quote_literal($text),                                         q{'it''s C:\\temp'}, "Under NO_BACKSLASH_ESCAPES a quote is doubled and a backslash left alone");
+        is(($dbh->selectrow_array('SELECT ' . $dialect->quote_literal($text)))[0], $text,               "and the server reads the literal back as written");
+
+        my $t = $orm->temp_table(sub {
+            my $b = shift;
+            $b->add_column('id',   {db_type => 'integer',     primary_key => 1});
+            $b->add_column('note', {db_type => 'varchar(50)', default     => $text});
+            $b->add_column('mood', {enum    => ["it's", 'C:\\'], default => "it's"});
+        });
+        $dbh->do("INSERT INTO " . $t->name . " (id) VALUES (1)");
+        is([$dbh->selectrow_array("SELECT note, mood FROM " . $t->name)], [$text, "it's"], "A temporary table's default and enum values arrive as written");
+        ok(lives { $dbh->do("INSERT INTO " . $t->name . " (id, mood) VALUES (2, 'C:\\')") }, "including the enum value with a backslash");
+        $t->drop;
+    };
+
+    subtest binary_literals_mysql => sub {
+        skip_all "MySQL and MariaDB only" unless $FAMILY =~ m/^(?:MySQL|MariaDB)$/;
+        require DBIx::QuickORM;
+        require DBIx::QuickORM::Dialect;
+        my $dbh     = $db->connect;
+        my $dialect = DBIx::QuickORM::Dialect->for_dbh($dbh);
+        my $literal = $dialect->quote_binary($dbh, "\x00\xDE\xAD\xFF");
+        is($literal,                                      q{X'00deadff'},     "Bytes become a hex literal");
+        is(($dbh->selectrow_array("SELECT $literal"))[0], "\x00\xDE\xAD\xFF", "which the server reads back as the bytes");
+    };
+
     subtest cycles => sub {
         if ($FAMILY eq 'SQLite' || $FAMILY eq 'DuckDB') {
             like(dies { SBT::Cycle->build_schema(dbh => $db->connect) }, qr/cannot add a foreign key to an existing table/, "Tables that reference each other croak on $FAMILY");
@@ -260,6 +320,24 @@ do_for_all_dbs {
 
     subtest again => sub {
         like(dies { SBT::ORM->new(dbh => $db->connect, deploy => 1) }, qr/^Building the schema failed on this statement:\n.*\n.*from SBT::ORM->new\(\)/s, "Building over an existing schema fails, naming the statement and the caller");
+
+        # The schema assumes nothing exists: the first statement finds its object there, and the database says so.
+        my $err = dies { SBT::ORM->build_schema(dbh => $db->connect(undef, RaiseError => 1, PrintError => 0, AutoCommit => 1)) };
+        like($err, qr/^Building the schema failed on this statement:/, "$FAMILY: a second build_schema fails");
+        like($err, qr/already exists/i,                                "$FAMILY: the database reports the object already exists");
+    };
+
+    subtest citext_unique => sub {
+        skip_all "PostgreSQL only" unless $FAMILY eq 'PostgreSQL';
+        my $dbh = $db->connect;
+        skip_all "the server has no citext extension" unless $dbh->selectrow_array(q{SELECT 1 FROM pg_available_extensions WHERE name = 'citext'});
+
+        my $ci = SBT::Ci->new(dbh => $dbh, deploy => 1);
+        ok($ci->insert(ci_users => {id => 1, email => 'Boss@Example.com'}), "A citext UNIQUE column takes a value");
+        my $err = dies { $ci->insert(ci_users => {id => 2, email => 'boss@example.com'}) };
+        is($err->kind,                                                           'unique_violation',   "and refuses a duplicate that differs only in case");
+        is([map { $_->field('email') } $ci->handle('ci_users')->all],            ['Boss@Example.com'], "which never got in");
+        is($ci->handle('ci_users')->where({email => 'BOSS@EXAMPLE.COM'})->count, 1,                    "and the column compares without case");
     };
 };
 

@@ -144,6 +144,16 @@ do_for_all_dbs {
         $txn->rollback;
     };
 
+    subtest maybe_inside_a_transaction => sub {
+        skip_all "PostgreSQL only" unless $set->{family} eq 'PostgreSQL';
+
+        my $txn = $orm->txn;
+        my $m   = $h->maybe_forked;
+        is($m->mode, 'forked', "maybe_forked picks forked inside a transaction: its check does not cover transactions");
+        like(dies { $m->all }, qr/^forked\(\) cannot start a query while a transaction is open/, "so reading it croaks");
+        $txn->rollback;
+    };
+
     subtest forked_unsupported => sub {
         skip_all "$set->{name} can run forked queries" if $dialect->supports_second_connection($conn->dbh);
         like(dies { $h->forked }, qr/^No second connection can reach this \w+ database, so forked\(\) cannot run/, "forked croaks");

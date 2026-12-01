@@ -22,6 +22,15 @@ use DBIx::QuickORM::Command::GenerateSQL;
     use DBIx::QuickORM::DSL qw/:orm enum/;
     enum flavor => [qw/sweet sour/];
     orm { tables [qw/GenSQL::Things GenSQL::Other/] };
+
+    package GenSQL::Docs;
+    use DBIx::QuickORM::DSL qw/:table :schema/;
+    table { name 'docs' };
+    schema { column 'body' => sub { type 'JSON' } };
+
+    package GenSQLDocs;
+    use DBIx::QuickORM::DSL qw/:orm/;
+    orm { tables ['GenSQL::Docs'] };
 }
 
 my $class = 'DBIx::QuickORM::Command::GenerateSQL';
@@ -54,6 +63,11 @@ subtest generate => sub {
 
     ($exit, $out) = run_cmd('-d', 'mysql', '-V', '8.0', '-t', 'other', 'GenSQL');
     is($out, "CREATE TABLE `other` (`n` int);\n", "Short options, a version, and a table limit");
+
+    ($exit, $out) = run_cmd('--dialect', 'postgresql', '--version', '9.3', 'GenSQLDocs');
+    is($out, qq{CREATE TABLE "docs" ("body" json);\n}, "--version reaches build_sql: PostgreSQL 9.3 has json, not jsonb");
+    ($exit, $out) = run_cmd('--dialect', 'postgresql', '--version', '9.4', 'GenSQLDocs');
+    is($out, qq{CREATE TABLE "docs" ("body" jsonb);\n}, "and 9.4 jsonb");
 };
 
 subtest usage => sub {

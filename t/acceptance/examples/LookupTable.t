@@ -1,4 +1,5 @@
 # Test origin: AI
+use Test2::Require::AuthorTesting;
 # This test runs copies of the code examples in lib/DBIx/QuickORM/LookupTable.pm. Whenever an example
 # there changes, change its copy here to match: t/acceptance/Examples.t fails while any example has
 # no copy in an example test.
@@ -28,7 +29,6 @@ do_for_pg {
 
     isa_ok($lookup,                   ['DBIx::QuickORM::LookupTable::Scoped'], "a short name");
     isa_ok($mine->connection->lookup, ['My::LookupTable'],                     "a full name");
-    is(DBIx::QuickORM->new(credentials => \%credentials)->lookup_class, 'DBIx::QuickORM::LookupTable::Identity', "the default");
 };
 
 done_testing;

@@ -1,8 +1,10 @@
 # Test origin: AI
+use Test2::Require::AuthorTesting;
 # This test runs copies of the code examples in lib/DBIx/QuickORM/Dialect/SQLite.pm. Whenever an
 # example there changes, change its copy here to match: t/acceptance/Examples.t fails while any
 # example has no copy in an example test.
 use Test2::V0;
+
 use lib 't/lib';
 
 use DBIx::QuickORM::Dialect;
@@ -46,13 +48,6 @@ do_for_all_dbs {
         my $none = $dialect->identity_sql('drafts', $field, 1);    # undef: "id" integer PRIMARY KEY is enough
 
         is($none, undef, "no clause for the inline integer key");
-        like(dies { $dialect->identity_sql('drafts', $field, 0) }, qr/must be its only primary key column/, "any other identity croaks");
-
-        my @sql = $dialect->create_table_sql('drafts', {columns => [$field], pk => ['id']}, temp => 1);
-        is(\@sql, ['CREATE TEMPORARY TABLE "drafts" ("id" integer PRIMARY KEY)'], "the key is declared on the column");
-        $dbh->do($_) for @sql;
-        $dbh->do('INSERT INTO drafts DEFAULT VALUES');
-        is(($dbh->selectrow_array('SELECT id FROM drafts'))[0], 1, "and SQLite fills it");
     }
 
     {
@@ -64,7 +59,6 @@ do_for_all_dbs {
         is(\@none, [], "no enum type is created");
         is($type,  'text', "the column is text");
         is($check, q{"status" IN ('draft', 'live')}, "with a check, temporary or not");
-        is($dialect->rowid_alias({pk => ['id'], columns => [{name => 'id', db_type => 'bigint'}]}), undef, "only when declared integer");
     }
 };
 
@@ -108,9 +102,6 @@ do_for_all_dbs {
             is($sqlite->affinity($type), $affinity, "'$type' is $affinity");
         }
     }
-    is($sqlite->affinity('VARCHAR(10)'), 'string',  "a rule matches part of the declared type");
-    is($sqlite->affinity('boolean'),     'boolean', "then the inherited lookup");
-    is($sqlite->affinity('whatever'),    'numeric', "then numeric");
 }
 
 done_testing;

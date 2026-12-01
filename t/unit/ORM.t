@@ -341,6 +341,36 @@ subtest enums => sub {
     is([SBN::Late->build_sql(dialect => 'postgresql')], [q{CREATE TYPE "phase" AS ENUM ('new', 'old')}, q{CREATE TABLE "late" ("p" "phase")}], "Waiting enums are placed with their ORM class at build");
 };
 
+subtest mariadb_10_6 => sub {
+    load(<<'    EOT');
+        package SBM::Feelings;
+        use DBIx::QuickORM::DSL qw/:table :schema/;
+        table { name 'feelings' };
+        schema {
+            column 'id'    => sub { db_type 'integer'; primary_key };
+            column 'mood'  => sub { enum 'mood'; not_null };
+            column 'level' => sub { enum [qw/low high/] };
+            column 'token' => sub { type 'UUID' };
+            column 'note'  => {db_type => 'varchar(20)', default => "it's"};
+        };
+        package SBM::ORM;
+        use DBIx::QuickORM::DSL qw/:orm enum/;
+        enum mood => [qw/happy sad/];
+        orm { tables ['SBM::Feelings'] };
+    EOT
+
+    for my $pretty (0, 1) {
+        my $mysql = SBM::ORM->build_sql(dialect => 'mysql',   pretty  => $pretty);
+        my $old   = SBM::ORM->build_sql(dialect => 'mariadb', version => '10.6', pretty => $pretty);
+        my $new   = SBM::ORM->build_sql(dialect => 'mariadb', pretty  => $pretty);
+
+        like($mysql, qr/`token`\s+binary\(16\)/, "MySQL has no uuid type" . ($pretty ? ", pretty" : ""));
+        is($old, $mysql, "MariaDB 10.6, which has none either, writes exactly what MySQL gets" . ($pretty ? ", pretty" : ""));
+        like($new, qr/`token`\s+uuid\b/, "The newest MariaDB has uuid" . ($pretty ? ", pretty" : ""));
+        is($new =~ s/\buuid\b/binary(16)/r =~ s/[ ]+/ /gr, $mysql =~ s/[ ]+/ /gr, "and otherwise writes what MySQL gets" . ($pretty ? ", pretty" : ""));
+    }
+};
+
 subtest elective => sub {
     load(<<'    EOT');
         package SBE::Gone;
@@ -362,6 +392,17 @@ subtest elective => sub {
         package SBE::SkipORM;
         use DBIx::QuickORM::DSL qw/:orm/;
         orm { tables ['SBE::Skip'] };
+        package SBE::Base;
+        use DBIx::QuickORM::DSL qw/:table :schema/;
+        table { name 'base' };
+        schema { column 'id' => {db_type => 'integer'} };
+        package SBE::SkipView;
+        use DBIx::QuickORM::DSL qw/:view :schema/;
+        view { name 'skip_view' };
+        schema { view_sql postgresql => 'SELECT id FROM base', any => undef, depends => ['base'] };
+        package SBE::SkipViewORM;
+        use DBIx::QuickORM::DSL qw/:orm/;
+        orm { tables [qw/SBE::Base SBE::SkipView/] };
     EOT
 
     my $orm = SBE::ORM->new(dbh => dbh());
@@ -372,6 +413,7 @@ subtest elective => sub {
     ok(SBE::Strict->new(dbh => dbh(), elective => ['other']), "and elective in new() allows it");
 
     like(dies { SBE::SkipORM->build_sql(dialect => 'sqlite') }, qr/SBE::Skip gives sqlite => undef, which builds without its table there, so its table block must say 'elective'/, "An undef entry needs elective");
+    like(dies { SBE::SkipViewORM->build_sql(dialect => 'sqlite') }, qr/SBE::SkipView gives any => undef, which builds without its table there, so its table block must say 'elective'/, "and so does a view's undef query");
 };
 
 subtest croaks => sub {

@@ -39,6 +39,50 @@ do_for_all_dbs {
         like(dies { DBIx::QuickORM->new(dbh => $dbh, pks => {nope         => ['id']}) },   qr/'pks' names the table 'nope', which is not in the database map/,                            "and on an unknown name");
     };
 
+    subtest declared_fk => sub {
+        # The view's key and foreign key come from the view DSL.
+        {
+
+            package My::Test::TitledPosts;
+            use DBIx::QuickORM::DSL ':view';
+            view {
+                name 'titled_posts';
+                pk 'id';
+                fk users => {user_id => 'id'};
+            };
+
+            package My::Test::TitledORM;
+            use DBIx::QuickORM::DSL ':orm';
+            orm { tables ['My::Test::TitledPosts'] };
+        }
+
+        # Post 5 belongs to user 3: a join on the wrong column would find another user, or none.
+        $dbh->do("INSERT INTO posts (id, user_id, title) VALUES (5, 3, 'yo')");
+        $dbh->do("CREATE VIEW titled_posts AS SELECT id, user_id, title FROM posts");
+        my $orm = My::Test::TitledORM->new(dbh => $dbh, rescan => 1);
+        is($orm->db_map->pk('titled_posts'),          ['id'],                         "The view DSL's pk gives the view its key");
+        is($orm->db_map->table('titled_posts')->{fk}, {users => [{user_id => 'id'}]}, "and fk a foreign key");
+
+        my $post = $orm->find(titled_posts => 5);
+        is($post->follow_fk('users')->only->field('name'), 'cy', "follow_fk from a view row goes through the declared key");
+
+        my $fields = sub {
+            my ($row, @f) = @_;
+            return {map { $_ => $row->field($_) } @f};
+        };
+        is(
+            [map { [$fields->($_->row('titled_posts'), qw/id user_id title/), $fields->($_->row('users'), qw/id name/)] } $orm->handle('titled_posts')->join('users')->order_by('titled_posts.id')->all],
+            [
+                [{id => 1, user_id => 1, title => 'hi'}, {id => 1, name => 'bob'}],
+                [{id => 5, user_id => 3, title => 'yo'}, {id => 3, name => 'cy'}],
+            ],
+            "A join from the view pairs each post with its own user"
+        );
+
+        $dbh->do("DROP VIEW titled_posts");
+        $dbh->do("DELETE FROM posts WHERE id = 5");
+    };
+
     subtest table_pk => sub {
         $dbh->do("CREATE TABLE tags (tag VARCHAR(20) NOT NULL UNIQUE, note VARCHAR(20))");
         my $orm = DBIx::QuickORM->new(dbh => $dbh, row_class => undef, rescan => 1, pks => {tags => ['tag']});

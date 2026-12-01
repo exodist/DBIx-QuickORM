@@ -179,6 +179,21 @@ subtest per_dialect => sub {
     is($build->($d{sqlite},     $v), ['CREATE VIEW "v" AS SELECT 1'], "and built where given");
 };
 
+subtest view_binary_bind => sub {
+    require DBIx::QuickORM::Value;
+    my %literal = (postgresql => q{'\x01ff'::bytea}, sqlite => q{X'01ff'}, duckdb => q{'\x01\xFF'::BLOB}, mysql => q{X'01ff'}, mariadb => q{X'01ff'});
+    for my $name (sort keys %literal) {
+        my @sql = DBIx::QuickORM::Process::BuildSchema->new(
+            dialect => DBIx::QuickORM::Dialect->for_name($name),
+            tables  => [
+                $table->('t', {name => 'data', db_type => 'blob'}),
+                view('bv', sub { $_[0]->handle('t')->where({data => DBIx::QuickORM::Value::binary("\x01\xff")})->fields(['id']) }, ['t']),
+            ],
+        )->statements;
+        like($sql[-1], qr/^CREATE VIEW \S+ AS SELECT .*= \Q$literal{$name}\E/, "$name: a view built from a handle writes a binary bind as the dialect's literal");
+    }
+};
+
 subtest handle_views => sub {
     my @tables = (
         $table->('u', {name => 'n',     db_type => 'integer'}, {name => 'o', db_type => 'integer', references => {table => 'o', column => 'id'}}),

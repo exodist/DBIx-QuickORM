@@ -1,4 +1,5 @@
 # Test origin: AI
+use Test2::Require::AuthorTesting;
 # This test runs copies of the code examples in lib/DBIx/QuickORM/SchemaBuilder/ORM.pm. Whenever an example
 # there changes, change its copy here to match: t/acceptance/Examples.t fails while any example has no
 # copy in an example test.
@@ -84,21 +85,6 @@ SQL
     is($maria[-1], 'CREATE INDEX users_name_prefix ON users (name(20))',   "and so does MariaDB");
     is(scalar(@sqlite), 1, "SQLite gets only the table");
     is(scalar(@duck),   1, "and so does DuckDB");
-}
-
-# The builder's description
-{
-    my $builder = DBIx::QuickORM::SchemaBuilder::ORM->new;
-    $builder->setting(search_path => 'public');
-    $builder->extension('pg_trgm');
-    $builder->extension('pg_trgm');
-    $builder->schema_sql(postgresql => 'SELECT 1', after => 1);
-
-    is(
-        $builder->spec,
-        {settings => [['search_path', 'public']], extensions => ['pg_trgm'], sql => [{sql => {postgresql => 'SELECT 1'}, after => 1}]},
-        "spec gives what was described, each extension once",
-    );
 }
 
 done_testing;

@@ -1,9 +1,14 @@
 # Test origin: AI
+use Test2::Require::AuthorTesting;
 use Test2::V0;
+
 use lib 't/lib';
 use DBIx::QuickORM::Test qw/do_for_all_dbs db_sets/;
 
 subtest db_sets => sub {
+    # The checks of the full list must not see a narrowing the run was given.
+    local $ENV{QORM_TEST_SETS};
+
     my @sets = db_sets();
     is([map { $_->{name} } @sets[0 .. 5]], [qw/sqlite duckdb postgresql mariadb mysqlcom percona/], "The \$PATH sets come first");
     ok(!(grep { !$_->{family} || !$_->{driver} } @sets), "Every set has a family and a QuickDB driver");

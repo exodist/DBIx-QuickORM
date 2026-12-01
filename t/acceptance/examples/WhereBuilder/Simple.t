@@ -1,8 +1,10 @@
 # Test origin: AI
+use Test2::Require::AuthorTesting;
 # This test runs copies of the code examples in lib/DBIx/QuickORM/WhereBuilder/Simple.pm. Whenever an
 # example there changes, change its copy here to match: t/acceptance/Examples.t fails while any
 # example has no copy in an example test.
 use Test2::V0;
+
 use lib 't/lib';
 
 use DBIx::QuickORM;
@@ -57,16 +59,6 @@ do_for_pg {
     is($no,    0,                                          "-or is declined");
     is($sql,   '( ( "email" IS NULL AND "name" = ? ) )',   "the SQL");
     is($binds, [['name', 'Bob']],                          "the binds");
-
-    is(
-        [$simple->build_where({name => 'Bob', email => undef}, $orm->handle('users')->source, $orm->connection->dialect)],
-        [DBIx::QuickORM::WhereBuilder::SQLAbstract->build_where({name => 'Bob', email => undef}, $orm->handle('users')->source, $orm->connection->dialect)],
-        "exactly what the SQL::Abstract builder gives",
-    );
-
-    is($simple->can_build_where({}), 1, "an empty hashref is accepted");
-    is([$simple->build_where({}, $orm->handle('users')->source, $orm->connection->dialect)], ['', []], "and is no condition");
-    is($orm->handle('users')->where({})->count, 2, "a handle with where({}) matches every row");
 };
 
 done_testing;

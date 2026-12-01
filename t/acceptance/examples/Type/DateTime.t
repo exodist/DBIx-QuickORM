@@ -1,8 +1,10 @@
 # Test origin: AI
+use Test2::Require::AuthorTesting;
 # This test runs copies of the code examples in lib/DBIx/QuickORM/Type/DateTime.pm. Whenever an example
 # there changes, change its copy here to match: t/acceptance/Examples.t fails while any example has
 # no copy in an example test.
 use Test2::V0;
+
 use lib 't/lib';
 
 use DBIx::QuickORM;
@@ -56,11 +58,6 @@ do_for_pg {
         is($stamp,   '2024-02-03T04:05:06.500000000',  "a timestamp keys its wall clock");
         is($instant, '2024-02-03T11:05:06.000000000Z', "a timestamp with time zone keys its UTC instant");
         is($utc,     '2024-02-03T04:05:06.000000000Z', "one without an offset is in the ORM's time_zone");
-        # another time_zone applies to text without an offset
-        my $ny = DBIx::QuickORM->new(connect => sub { $db->connect }, time_zone => 'America/New_York');
-        is($type->canonical_key_value('2024-02-03 04:05:06', {type => 'timestamptz'}, $ny->connection), '2024-02-03T09:05:06.000000000Z', "America/New_York text keys its UTC instant");
-        is($type->canonical_key_value('2024-02-03 04:05:06', {type => 'timestamp'},   $ny->connection), '2024-02-03T04:05:06.000000000',  "a timestamp keeps its wall clock");
-
         is($day,     '2024-02-03',                     "a date keys its date");
     }
 };

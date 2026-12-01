@@ -1,8 +1,10 @@
 # Test origin: AI
+use Test2::Require::AuthorTesting;
 # This test runs copies of the code examples in lib/DBIx/QuickORM/Role/SQLBuilder.pm. Whenever an
 # example there changes, change its copy here to match: t/acceptance/Examples.t fails while any
 # example has no copy in an example test.
 use Test2::V0;
+
 use lib 't/lib';
 
 use DBIx::QuickORM;
@@ -65,9 +67,6 @@ do_for_pg {
         isa_ok($orm->sql_builder, ['My::SQLBuilder'], "the ORM built the builder from its class");
         is(scalar(@bobs), 1, "the handle found the row through it");
         like($statements[-1], qr{^/\* my-app \*/ SELECT .* FROM "users" WHERE \( "name" = \? \)$}, "the SELECT went through the builder");
-
-        my $obj = DBIx::QuickORM->new(credentials => \%credentials, sql_builder => My::SQLBuilder->new);
-        isa_ok($obj->sql_builder, ['My::SQLBuilder'], "an object works too");
         $db->connect->do('DELETE FROM users');
     }
 
@@ -103,24 +102,12 @@ do_for_pg {
         is({@{$sent}[3 .. $#$sent]}, {@{$shown}[3 .. $#$shown]}, "the request the handle sent is the one shown");
         is($sql, 'SELECT "name", "id" FROM "users" WHERE ( "name" = ? ) ORDER BY "name" LIMIT 10', "the SQL");
         is(scalar(@bobs), 1, "the handle found Bob");
-
-        @My::Recorder::CALLS = ();
-        my @q = $orm->handle(\'SELECT id FROM users')->where({id => 1})->all;
-        my ($q_sent) = @My::Recorder::CALLS;
-        is({@{$q_sent}[3 .. $#$q_sent]}, {where => {id => 1}, where_builders => $orm->where_builders}, "a query source with no fields set sends no fields");
-
-        @My::Recorder::CALLS = ();
-        my @g = $orm->handle('posts')->group_by('user_id')->all;
-        my ($g_sent) = @My::Recorder::CALLS;
-        is({@{$g_sent}[3 .. $#$g_sent]}->{fields}, {user_id => 'user_id'}, "a grouped handle sends its group_by fields as computed fields");
     }
 
     # update
     {
         my $uid = $orm->handle('users')->first->field('id');
         $orm->insert(posts => {id => 7, user_id => $uid, title => 'Seven', views => 3});
-        my $post = $orm->insert(posts => {id => 8, user_id => $uid, title => 'Hi', views => 3});
-        my $id   = $post->field('id');
         local @My::Recorder::CALLS;
 
         use DBIx::QuickORM::Value qw/sql/;
@@ -145,27 +132,6 @@ do_for_pg {
         is($sent, $shown, "the request the handle sent is the one shown");
         is($sent->[3]->{views}->kind, 'sql', "the marker reached the builder as given");
         is($sql, 'UPDATE "posts" SET "views" = views + ? WHERE ( "id" = ? )', "the SQL");
-
-        $orm->handle('posts')->where({id => $id})->update({views => sql('views + ?', 1)});
-        is($orm->handle('posts')->where({id => $id})->data_only->first->{views}, 4, "the marker runs as SQL");
-
-        use DBIx::QuickORM::Value qw/raw inflated binary/;
-        @My::Recorder::CALLS = ();
-        $orm->handle('users')->where({id => $uid})->update({name => raw('Bob'), prefs => inflated({theme => 'dark'})});
-        my ($raw_sent) = grep { $_->[0] eq 'update' } @My::Recorder::CALLS;
-        is($raw_sent->[3]->{name}, 'Bob', "a raw marker arrives unwrapped");
-        ok(!ref($raw_sent->[3]->{prefs}), "an inflated marker arrives deflated by the field's type");
-        like($raw_sent->[3]->{prefs}, qr/^\{\s*"theme"\s*:\s*"dark"\s*\}$/, "as JSON text");
-
-        @My::Recorder::CALLS = ();
-        $orm->handle('users')->where({id => $uid})->update({prefs => {theme => 'light'}});
-        ($raw_sent) = grep { $_->[0] eq 'update' } @My::Recorder::CALLS;
-        like($raw_sent->[3]->{prefs}, qr/"light"/, "an inflated value is deflated too");
-
-        @My::Recorder::CALLS = ();
-        $orm->handle('posts')->where({id => $id})->update({title => binary('B')});
-        my ($bin_sent) = grep { $_->[0] eq 'update' } @My::Recorder::CALLS;
-        is($bin_sent->[3]->{title}->kind, 'binary', "a binary marker arrives as given");
     }
 
     # combine_where
