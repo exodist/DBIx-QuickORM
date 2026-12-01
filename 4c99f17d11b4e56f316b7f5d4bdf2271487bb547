@@ -291,7 +291,7 @@ CRUD operations' C<< data => 1 >> gives. A row object given to C<update_row> or
 C<refresh_row> is still returned as itself. Pass C<< data => 1 >> for its row
 data.
 
-Table rows still go through the lookup table. For a table with a primary key
+The rows still go through the lookup table. For a table with a primary key
 each hashref is the cache's own copy, so never change it. Use C<bare> for
 hashrefs the cache never sees.
 
