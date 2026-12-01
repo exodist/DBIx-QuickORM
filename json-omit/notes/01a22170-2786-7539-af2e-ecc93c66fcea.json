@@ -1,6 +1,0 @@
-{
-   "detail" : "The complexity auditor flagged a scan for fields other tables point at: a referenced column must already be a primary or unique key (InnoDB aside), so it was dropped. Recorded in the RULINGS entry.",
-   "kind" : "note",
-   "sentence" : "A referenced-but-not-unique column is not treated as a key.",
-   "time" : 1795857328
-}

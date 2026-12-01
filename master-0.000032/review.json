@@ -1,5 +1,5 @@
 {
-   "base" : "39e22ab6",
-   "head" : "c3b14dbd",
-   "title" : "Changes since 0.000031: faster reads, lazy DateTime, bare, auto_omit, canon replace"
+  "base": "39e22ab6ef3e64edd55725d03335209f177ee610",
+  "head": "c3b14dbd5eac482bcf308f960a820c239a8f32d7",
+  "title": "Changes since 0.000031: faster reads, lazy DateTime, bare, auto_omit, canon replace"
 }

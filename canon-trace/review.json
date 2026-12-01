@@ -1,5 +1,5 @@
 {
-   "base" : "master",
-   "head" : "canon-trace",
-   "title" : "Record who made row data stop being canonical, canon_status"
+  "base": "c3b14dbd5eac482bcf308f960a820c239a8f32d7",
+  "head": "8db063e1b53d3a576c10002fbfc76e819f46b657",
+  "title": "Record who made row data stop being canonical, canon_status"
 }

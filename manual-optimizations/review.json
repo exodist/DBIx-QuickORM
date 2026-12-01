@@ -1,5 +1,5 @@
 {
-   "base" : "master",
-   "head" : "manual-optimizations",
-   "title" : "Manual::Optimizations: what is fast, what is slow, and the alternatives"
+  "base": "b7fcbba426fc1a93ec94e5c18d3d344eaf5bf2df",
+  "head": "bea962f98ff6e56dd9a123b64852c254b9352324",
+  "title": "Manual::Optimizations: what is fast, what is slow, and the alternatives"
 }

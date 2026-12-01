@@ -1,5 +1,5 @@
 {
-   "base" : "1ccafc0d029c908ea5f2c659755e0df5ea1d51b7",
-   "head" : "mvp2",
-   "title" : "DBIx::QuickORM MVP rewrite"
+  "base": "1ccafc0d029c908ea5f2c659755e0df5ea1d51b7",
+  "head": "959cf24842ddcfbcb99352c4fbfd8c5af50be4cc",
+  "title": "DBIx::QuickORM MVP rewrite"
 }

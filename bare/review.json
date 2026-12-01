@@ -1,5 +1,5 @@
 {
-   "base" : "master",
-   "head" : "bare",
-   "title" : "Add the bare handle modifier, say data_only still caches"
+  "base": "d6e6d78f17900028c24188714d3fc30e17106510",
+  "head": "f688c09a56046e0ecf4a3147df993a2cf69fa758",
+  "title": "Add the bare handle modifier, say data_only still caches"
 }

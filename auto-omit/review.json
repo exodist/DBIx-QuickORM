@@ -1,5 +1,5 @@
 {
-   "base" : "master",
-   "head" : "auto-omit",
-   "title" : "Opt-in auto_omit by ORM or database type, replace canon on partial re-reads"
+  "base": "f688c09a56046e0ecf4a3147df993a2cf69fa758",
+  "head": "8da440cf7ea1dd3521120424fffb4b9501396348",
+  "title": "Opt-in auto_omit by ORM or database type, replace canon on partial re-reads"
 }
