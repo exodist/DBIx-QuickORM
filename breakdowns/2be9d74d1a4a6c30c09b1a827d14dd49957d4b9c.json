@@ -1,0 +1,182 @@
+[
+   {
+      "first_line" : "sub caches { 0 }            # so lookup finds nothing, and cache options always miss",
+      "lines" : [
+         [
+            18,
+            18
+         ]
+      ],
+      "name" : "My::LookupTable->caches"
+   },
+   {
+      "first_line" : "sub lookup { undef }",
+      "lines" : [
+         [
+            19,
+            19
+         ]
+      ],
+      "name" : "My::LookupTable->lookup"
+   },
+   {
+      "first_line" : "sub ingest       { my ($self, $table, $data) = @_; $data }",
+      "lines" : [
+         [
+            22,
+            22
+         ]
+      ],
+      "name" : "My::LookupTable->ingest"
+   },
+   {
+      "first_line" : "sub ingest_many  { my ($self, $table, $rows) = @_; $rows }",
+      "lines" : [
+         [
+            23,
+            23
+         ]
+      ],
+      "name" : "My::LookupTable->ingest_many"
+   },
+   {
+      "first_line" : "sub store        { my ($self, $table, $data) = @_; $data }",
+      "lines" : [
+         [
+            24,
+            24
+         ]
+      ],
+      "name" : "My::LookupTable->store"
+   },
+   {
+      "first_line" : "sub update_entry { my ($self, $table, $old_pk, $old, $data) = @_; $data }",
+      "lines" : [
+         [
+            25,
+            25
+         ]
+      ],
+      "name" : "My::LookupTable->update_entry"
+   },
+   {
+      "first_line" : "sub canon_status {",
+      "lines" : [
+         [
+            27,
+            31
+         ]
+      ],
+      "name" : "My::LookupTable->canon_status"
+   },
+   {
+      "first_line" : "sub is_canon { my ($self, $table, $data) = @_; $self->canon_status($table, $data) ? 0 : 1 }",
+      "lines" : [
+         [
+            33,
+            33
+         ]
+      ],
+      "name" : "My::LookupTable->is_canon"
+   },
+   {
+      "first_line" : "sub gone             { }",
+      "lines" : [
+         [
+            36,
+            36
+         ]
+      ],
+      "name" : "My::LookupTable->gone"
+   },
+   {
+      "first_line" : "sub forget           { }",
+      "lines" : [
+         [
+            37,
+            37
+         ]
+      ],
+      "name" : "My::LookupTable->forget"
+   },
+   {
+      "first_line" : "sub clear            { }",
+      "lines" : [
+         [
+            38,
+            38
+         ]
+      ],
+      "name" : "My::LookupTable->clear"
+   },
+   {
+      "first_line" : "sub remove_table     { }",
+      "lines" : [
+         [
+            39,
+            39
+         ]
+      ],
+      "name" : "My::LookupTable->remove_table"
+   },
+   {
+      "first_line" : "sub begin_root       { }",
+      "lines" : [
+         [
+            40,
+            40
+         ]
+      ],
+      "name" : "My::LookupTable->begin_root"
+   },
+   {
+      "first_line" : "sub push_level       { }",
+      "lines" : [
+         [
+            41,
+            41
+         ]
+      ],
+      "name" : "My::LookupTable->push_level"
+   },
+   {
+      "first_line" : "sub commit_level     { }",
+      "lines" : [
+         [
+            42,
+            42
+         ]
+      ],
+      "name" : "My::LookupTable->commit_level"
+   },
+   {
+      "first_line" : "sub rollback_level   { }",
+      "lines" : [
+         [
+            43,
+            43
+         ]
+      ],
+      "name" : "My::LookupTable->rollback_level"
+   },
+   {
+      "first_line" : "sub clear_txn_levels { }",
+      "lines" : [
+         [
+            44,
+            44
+         ]
+      ],
+      "name" : "My::LookupTable->clear_txn_levels"
+   },
+   {
+      "first_line" : "sub canon_reason {",
+      "lines" : [
+         [
+            52,
+            56
+         ]
+      ],
+      "name" : "My::LookupTable::Replica->canon_reason"
+   }
+]
