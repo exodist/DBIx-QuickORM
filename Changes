@@ -1,4 +1,6 @@
 {{$NEXT}}
+
+0.000033  2026-11-30 22:04:16-08:00 America/Los_Angeles
     - Schema building no longer prints a failed statement's database error before croaking with it.
     - The Transactions manual says what a rolled-back update leaves in a row on databases without UPDATE RETURNING.
     - On MySQL and MariaDB, values written into SQL are quoted through the connection, so NO_BACKSLASH_ESCAPES sessions work, and binary view binds become hex literals.
