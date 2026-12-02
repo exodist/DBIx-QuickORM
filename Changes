@@ -1,4 +1,6 @@
 {{$NEXT}}
+    - temp_table and temp_view take their definition (a block, \%columns, a handle, or SQL) first or last, so options may come first: temp_table(name => 'scores', sub { ... }). String errors from them keep their own location and add the caller's line.
+    - temp_table takes a hashref of column names to their options, no DSL needed: temp_table({id => {db_type => 'integer', primary_key => 1}}).
     - txn takes its block first or last: $orm->txn(retry => 3, sub { ... }) reads in the order a person writes it.
     - New Debug with_caller(\@frame, sub { ... }) runs code with the debug caller frame set, the safe form of localizing it.
     - New dialect argument to new() and build_schema(), and build_sql(), offline(), enum_sql(), and db_map_from_schema() take a dialect class or object, so a dialect of your own replaces the driver's everywhere.

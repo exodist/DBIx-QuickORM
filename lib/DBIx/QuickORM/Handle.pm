@@ -1658,8 +1658,21 @@ For more details see L<DBIx::QuickORM::Manual::TempTables>.
 
 =cut
 
-sub temp_table { my $self = shift; $self->_temp(table => @_) }
-sub temp_view  { my $self = shift; $self->_temp(view  => @_) }
+sub temp_table {
+    my $self  = shift;
+    my $frame = [caller];
+    my $temp;
+    eval { $temp = $self->_temp(table => @_); 1 } or DBIx::QuickORM::_rethrow_at($frame, 'temp_table()', $@);
+    return $temp;
+}
+
+sub temp_view {
+    my $self  = shift;
+    my $frame = [caller];
+    my $temp;
+    eval { $temp = $self->_temp(view => @_); 1 } or DBIx::QuickORM::_rethrow_at($frame, 'temp_view()', $@);
+    return $temp;
+}
 
 =pod
 
@@ -1978,6 +1991,7 @@ my %TEMP_ARGS = map { $_ => 1 } qw/name pk rebuild/;
 
 sub _temp {
     my $self = shift;
+    croak "temp_$_[0]() on a handle takes only name => value options" unless @_ % 2;
     my ($kind, %opts) = @_;
     my $method = "temp_$kind";
     my @bad    = sort grep { !$TEMP_ARGS{$_} } keys %opts;

@@ -499,15 +499,24 @@ L<DBIx::QuickORM::Handle> for every handle method.
 
     $scores->handle->insert({user_id => $id, score => 10});
 
+Or using a hashref:
+
+    my $points = $orm->temp_table({
+        user_id => {db_type => 'integer', primary_key => 1},
+        score   => {db_type => 'integer', not_null    => 1},
+    });
+
+    $points->handle->insert({user_id => $id, score => 10});
+
 =head3 POPULATED TEMP TABLE
 
-    my $popular = $orm->temp_table($orm->handle('posts')->where({views => {'>' => 100}}), pk => ['id']);
+    my $popular = $orm->temp_table(pk => ['id'], $orm->handle('posts')->where({views => {'>' => 100}}));
 
     my @titles = map { $_->field('title') } $popular->handle->all;
 
 =head3 TEMP VIEW
 
-    my $drafts = $orm->temp_view($orm->handle('posts')->where({status => 'draft'}), pk => ['id']);
+    my $drafts = $orm->temp_view(pk => ['id'], $orm->handle('posts')->where({status => 'draft'}));
 
     my $count = $drafts->handle->count;
 
@@ -1991,11 +2000,11 @@ sub txn {
 
 =over 4
 
-=item $temp = $orm->temp_table(sub { ... }, %OPTS)
+=item $temp = $orm->temp_table(%OPTS, sub { ... })
 
-=item $temp = $orm->temp_table($handle, %OPTS)
+=item $temp = $orm->temp_table(%OPTS, \%columns)
 
-=item $temp = $orm->temp_table($what, %OPTS)
+=item $temp = $orm->temp_table(%OPTS, $what)
 
 Creates a temporary table and returns its
 L<DBIx::QuickORM::Source::Table::Temp>. Given only options, it returns a
@@ -2006,17 +2015,31 @@ B<Arguments:>
 
 =over 4
 
-=item $what - Optional: A block describing the table, a handle or C<\[$select, @binds]> to fill it from, or C<\$create_sql>.
+=item 1.
 
-=item * name => $name - Optional: The table name. One is made up when not given. Required with C<\$create_sql>.
-
-=item pk => \@fields - Optional: The fields that identify a row, for the ORM only.
+$what - Optional, first or last: A block describing the table, C<\%columns>, a handle or C<\[$select, @binds]> to fill it from, or C<\$create_sql>. C<\%columns> maps each column name to the arguments C<add_column()> in L<DBIx::QuickORM::SchemaBuilder::Table> takes, so no DSL is needed.
 
 =back
 
-    my $mine = $orm->temp_table(\['SELECT id, title FROM posts WHERE user_id = ?', $id], name => 'mine', pk => ['id']);
+=over 4
 
-    my $scratch = $orm->temp_table(\'CREATE TEMPORARY TABLE scratch (k TEXT PRIMARY KEY, v TEXT)', name => 'scratch');
+=item * name => $name - Optional: The table name. One is made up when not given. Required with C<\$create_sql>.
+
+=item * pk => \@fields - Optional: The primary key. With C<\%columns> the table is created with it. With a handle or a SELECT only the ORM uses it. Croaks if given with a block or C<\$create_sql>.
+
+=back
+
+    my $pairs = $orm->temp_table(
+        pk => ['user_id', 'post_id'],
+        {
+            user_id => {db_type => 'integer', not_null => 1},
+            post_id => {db_type => 'integer', not_null => 1},
+        },
+    );
+
+    my $mine = $orm->temp_table(name => 'mine', pk => ['id'], \['SELECT id, title FROM posts WHERE user_id = ?', $id]);
+
+    my $scratch = $orm->temp_table(name => 'scratch', \'CREATE TEMPORARY TABLE scratch (k TEXT PRIMARY KEY, v TEXT)');
 
 B<NOTES:>
 
@@ -2026,11 +2049,19 @@ B<NOTES:>
 
 When the table is filled from a query, the database picks the column types and copies no key.
 
+=item 2.
+
+With C<\%columns>, the columns are created in name order. Use a block for another order.
+
+=item 3.
+
+With C<\%columns>, give the key with C<pk> or with C<primary_key> on its columns, not both.
+
 =back
 
-=item $temp = $orm->temp_view($handle, %OPTS)
+=item $temp = $orm->temp_view(%OPTS, $handle)
 
-=item $temp = $orm->temp_view(\[$select, @binds], %OPTS)
+=item $temp = $orm->temp_view(%OPTS, \[$select, @binds])
 
 Creates a temporary view and returns its L<DBIx::QuickORM::Source::Table::Temp>.
 
@@ -2038,7 +2069,7 @@ B<Arguments:>
 
 =over 4
 
-=item $handle or \$select or \[$select, @binds] - Required: The view's query.
+=item 1.
 
 $handle or \$select or \[$select, @binds] - Required, first or last: The view's query.
 
@@ -2052,7 +2083,7 @@ $handle or \$select or \[$select, @binds] - Required, first or last: The view's 
 
 =back
 
-    my $popular = $orm->temp_view(\['SELECT id, title FROM posts WHERE views > ?', 100], name => 'popular', pk => ['id']);
+    my $popular = $orm->temp_view(name => 'popular', pk => ['id'], \['SELECT id, title FROM posts WHERE views > ?', 100]);
 
 B<NOTES:>
 
@@ -2099,8 +2130,38 @@ For more details see L<DBIx::QuickORM::Manual::TempTables>.
 
 my $TEMP_COUNT = 0;
 
-sub temp_table { my $self = shift; $self->_temp_table(0, @_) }
-sub temp_view  { my $self = shift; $self->_temp_view(0, @_) }
+# String errors keep their own location and gain the caller's: see _rethrow_at.
+sub temp_table {
+    my $self  = shift;
+    my $frame = [caller];
+    my $temp;
+    eval { $temp = $self->_temp_table(0, $self->_temp_args(temp_table => @_)); 1 } or _rethrow_at($frame, 'temp_table()', $@);
+    return $temp;
+}
+
+sub temp_view {
+    my $self  = shift;
+    my $frame = [caller];
+    my $temp;
+    eval { $temp = $self->_temp_view(0, $self->_temp_args(temp_view => @_)); 1 } or _rethrow_at($frame, 'temp_view()', $@);
+    return $temp;
+}
+
+# The definition (a block, \%columns, a handle, or a SQL reference) comes first or last, and the rest are options.
+sub _temp_args {
+    my $self = shift;
+    my ($method, @args) = @_;
+    my $def = sub { my $r = ref($_[0]); $r && $r ne 'ARRAY' };    # an option's value may be an arrayref ('pk'), a definition never is
+    my $bad = "$method() takes its definition first or last, and name => value options";
+    unless (@args % 2) {
+        croak $bad if @args && $def->($args[0]);    # last, a ref may be an option's value: _temp_opts checks those
+        return @args;
+    }
+    return @args               if !defined($args[0]) || $def->($args[0]);     # undef: no definition
+    return (pop(@args), @args) if !defined($args[-1]) || $def->($args[-1]);
+    croak "$method() takes a SELECT as \\[\$sql, \@binds], not a plain arrayref" if ref($args[0]) eq 'ARRAY';    # last, it may be 'pk'
+    croak $bad;
+}
 
 sub temp_tables { $_[0]->connection->temp_names }
 
@@ -2660,8 +2721,23 @@ sub _temp_table {
     my %opts = $self->_temp_opts(temp_table => @_);
     my $name = $opts{name} // $self->_temp_name;
 
+    # No DSL needed: column names to their add_column options, in name order.
+    if (ref($what) eq 'HASH') {
+        croak "temp_table(\\%columns) needs at least one column" unless %$what;
+        my $builder = DBIx::QuickORM::SchemaBuilder::Table::Temp->new(orm => $self, name => $name);
+        for my $column (sort keys %$what) {
+            my $spec = $what->{$column};
+            next if ref($spec) eq 'HASH' || ref($spec) eq 'SCALAR' || $builder->_is_sql($spec);
+            croak "temp_table(\\%columns): the column '$column' needs a hashref of its options, \\\$sql, or an sql() marker";
+        }
+        croak "temp_table(\\%columns) takes the key from 'pk' or from 'primary_key' on columns, not both" if $opts{pk} && grep { ref($_) eq 'HASH' && $_->{primary_key} } values %$what;
+        $builder->add_column($_, $what->{$_}) for sort keys %$what;
+        $builder->primary_key($opts{pk}) if $opts{pk};
+        return $builder->build;
+    }
+
     if (!defined($what) || ref($what) eq 'CODE') {
-        croak "temp_table() takes 'pk' only with a handle or a SELECT; a builder declares its own key" if exists $opts{pk};
+        croak "temp_table() takes 'pk' only with \\%columns, a handle, or a SELECT. A block declares its own key" if exists $opts{pk};
         my $builder = DBIx::QuickORM::SchemaBuilder::Table::Temp->new(orm => $self, name => $name);
         return $builder unless $what;
         require DBIx::QuickORM::DSL;
@@ -2690,7 +2766,7 @@ sub _temp_view {
     my $self        = shift;
     my $from_handle = shift;
     my $what        = shift;
-    croak "temp_view() takes a name as name => \$name, after the SQL or handle" unless ref($what);
+    croak "temp_view() needs a handle or \\[\$select, \@binds], first or last" unless ref($what);
     my %opts = $self->_temp_opts(temp_view => @_);
     my $name = $opts{name} // $self->_temp_name;
 

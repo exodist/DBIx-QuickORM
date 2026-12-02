@@ -44,18 +44,32 @@ do_for_pg {
             $t->add_field('rank', {db_type => 'integer'});    # the same as add_column()
         });
 
+        my $visits = $orm->temp_table(
+            pk => ['user_id', 'day'],
+            {
+                user_id => {
+                    db_type    => 'integer',
+                    not_null   => 1,
+                    references => ['users', 'id'],
+                },
+                day     => {db_type => 'date',    not_null => 1},
+                count   => {db_type => 'integer', default  => 0},
+            },
+        );
+
         is([sort keys %{$orm->db_map->table_ref($ranks->name)->{fields}}], ['rank', 'user_id'], "add_column and add_field both add a column");
-        $ranks->drop;
+        is($orm->db_map->pk($visits->name), ['user_id', 'day'], "a hashref of columns, with its key");
+        $_->drop for $ranks, $visits;
     }
 
     # From a query
     {
         $orm->insert(posts => {user_id => $id, title => 'Popular', views => 500});
         my $busy = $orm->temp_table(
-            $orm->handle('posts')->where({views => {'>' => 100}}),
             pk => ['id'],
+            $orm->handle('posts')->where({views => {'>' => 100}}),
         );
-        my $mine = $orm->temp_table(\['SELECT id, title FROM posts WHERE user_id = ?', $id], name => 'mine');
+        my $mine = $orm->temp_table(name => 'mine', \['SELECT id, title FROM posts WHERE user_id = ?', $id]);
 
         my $staged = $orm->temp_table(sub {
             column 'id'    => {db_type => 'integer', primary_key => 1};
@@ -99,19 +113,19 @@ do_for_pg {
     # Foreign keys
     {
         my $teams = $orm->temp_table(
+            name => 'teams',
             sub {
                 column 'id'   => {db_type => 'integer', primary_key => 1};
                 column 'name' => {db_type => 'text'};
             },
-            name => 'teams'
         );
 
         my $roster = $orm->temp_table(
+            name => 'roster',
             sub {
                 column 'user_id' => sub { db_type 'integer'; primary_key; references 'users', 'id' };
                 column 'team_id' => sub { db_type 'integer'; references 'teams', 'id' };
             },
-            name => 'roster'
         );
 
         $teams->handle->insert({id => 1, name => 'Blue'});
@@ -134,9 +148,9 @@ do_for_pg {
         my @titles = map { $_->field('title') } $quiet->handle->all;
 
         my $named = $orm->temp_view(
-            \['SELECT id, title FROM posts WHERE user_id = ?', $id],
             name => 'by_author',
             pk   => ['id'],
+            \['SELECT id, title FROM posts WHERE user_id = ?', $id],
         );
         my $post = $orm->find(by_author => $post_id);
 

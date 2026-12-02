@@ -37,7 +37,16 @@ package Example::TempTable {
 
         $scores->handle->insert({user_id => $id, score => 10});
 
-        return $scores;
+        # Or using a hashref:
+
+        my $points = $orm->temp_table({
+            user_id => {db_type => 'integer', primary_key => 1},
+            score   => {db_type => 'integer', not_null    => 1},
+        });
+
+        $points->handle->insert({user_id => $id, score => 10});
+
+        return ($scores, $points);
     }
 }
 
@@ -316,16 +325,18 @@ do_for_pg {
 
     # TEMP TABLE
     {
-        my $scores = Example::TempTable::run($orm, $id);
+        my ($scores, $points) = Example::TempTable::run($orm, $id);
         is($scores->handle->count, 1, "the temp table holds the row");
-        $scores->drop;
+        is($points->handle->count, 1, "and so does the one built with hashrefs");
+        ok($orm->connection->db_map->table_ref($points->name)->{fields}->{score}, "which has its columns");
+        $_->drop for $scores, $points;
     }
 
     # POPULATED TEMP TABLE
     {
         $orm->handle('posts')->where({title => 'Hello'})->update({views => 500});
 
-        my $popular = $orm->temp_table($orm->handle('posts')->where({views => {'>' => 100}}), pk => ['id']);
+        my $popular = $orm->temp_table(pk => ['id'], $orm->handle('posts')->where({views => {'>' => 100}}));
 
         my @titles = map { $_->field('title') } $popular->handle->all;
 
@@ -337,7 +348,7 @@ do_for_pg {
     {
         $orm->insert(posts => {user_id => $id, title => 'Unpublished'});
 
-        my $drafts = $orm->temp_view($orm->handle('posts')->where({status => 'draft'}), pk => ['id']);
+        my $drafts = $orm->temp_view(pk => ['id'], $orm->handle('posts')->where({status => 'draft'}));
 
         my $count = $drafts->handle->count;
 
@@ -625,17 +636,27 @@ do_for_pg {
 
     # temp_table
     {
-        my $mine = $orm->temp_table(\['SELECT id, title FROM posts WHERE user_id = ?', $id], name => 'mine', pk => ['id']);
+        my $pairs = $orm->temp_table(
+            pk => ['user_id', 'post_id'],
+            {
+                user_id => {db_type => 'integer', not_null => 1},
+                post_id => {db_type => 'integer', not_null => 1},
+            },
+        );
 
-        my $scratch = $orm->temp_table(\'CREATE TEMPORARY TABLE scratch (k TEXT PRIMARY KEY, v TEXT)', name => 'scratch');
+        my $mine = $orm->temp_table(name => 'mine', pk => ['id'], \['SELECT id, title FROM posts WHERE user_id = ?', $id]);
 
+        my $scratch = $orm->temp_table(name => 'scratch', \'CREATE TEMPORARY TABLE scratch (k TEXT PRIMARY KEY, v TEXT)');
+
+        is($orm->connection->db_map->pk($pairs->name), ['user_id', 'post_id'], "pk gives the table its key");
+        $pairs->drop;
         ok($mine->handle->count, "filled");
         is($scratch->handle->count, 0, "empty");
     }
 
     # temp_view
     {
-        my $popular = $orm->temp_view(\['SELECT id, title FROM posts WHERE views > ?', 100], name => 'popular', pk => ['id']);
+        my $popular = $orm->temp_view(name => 'popular', pk => ['id'], \['SELECT id, title FROM posts WHERE views > ?', 100]);
 
         is($popular->handle->count, 1, "the view");
     }

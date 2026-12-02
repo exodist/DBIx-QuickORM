@@ -51,6 +51,21 @@ object, so you can call methods on it:
         $t->add_field('rank', {db_type => 'integer'});    # the same as add_column()
     });
 
+Without the DSL or a block, pass a hashref of columns:
+
+    my $visits = $orm->temp_table(
+        pk => ['user_id', 'day'],
+        {
+            user_id => {
+                db_type    => 'integer',
+                not_null   => 1,
+                references => ['users', 'id'],
+            },
+            day     => {db_type => 'date',    not_null => 1},
+            count   => {db_type => 'integer', default  => 0},
+        },
+    );
+
 B<NOTES:>
 
 =over 4
@@ -65,6 +80,10 @@ The keywords stay in the package. In a module, put C<no DBIx::QuickORM::DSL;> af
 
 =item 3.
 
+If you pass a hashref of columns, the columns are created in name order. Use a block for another order.
+
+=item 4.
+
 C<add_index> takes columns, and optionally C<name>, C<unique>, and C<using> (PostgreSQL and MySQL only). It cannot make partial or expression indexes.
 
 =back
@@ -72,10 +91,10 @@ C<add_index> takes columns, and optionally C<name>, C<unique>, and C<using> (Pos
 =head2 From a query
 
     my $busy = $orm->temp_table(
-        $orm->handle('posts')->where({views => {'>' => 100}}),
         pk => ['id'],
+        $orm->handle('posts')->where({views => {'>' => 100}}),
     );
-    my $mine = $orm->temp_table(\['SELECT id, title FROM posts WHERE user_id = ?', $id], name => 'mine');
+    my $mine = $orm->temp_table(name => 'mine', \['SELECT id, title FROM posts WHERE user_id = ?', $id]);
 
 B<NOTES:>
 
@@ -202,15 +221,21 @@ C<generated \'score * 2'> computes a column. DuckDB computes it on read, and the
 
 =head2 Foreign keys
 
-    my $teams = $orm->temp_table(sub {
-        column 'id'   => {db_type => 'integer', primary_key => 1};
-        column 'name' => {db_type => 'text'};
-    }, name => 'teams');
+    my $teams = $orm->temp_table(
+        name => 'teams',
+        sub {
+            column 'id'   => {db_type => 'integer', primary_key => 1};
+            column 'name' => {db_type => 'text'};
+        },
+    );
 
-    my $roster = $orm->temp_table(sub {
-        column 'user_id' => sub { db_type 'integer'; primary_key; references 'users', 'id' };
-        column 'team_id' => sub { db_type 'integer'; references 'teams', 'id' };
-    }, name => 'roster');
+    my $roster = $orm->temp_table(
+        name => 'roster',
+        sub {
+            column 'user_id' => sub { db_type 'integer'; primary_key; references 'users', 'id' };
+            column 'team_id' => sub { db_type 'integer'; references 'teams', 'id' };
+        },
+    );
 
     $teams->handle->insert({id => 1, name => 'Blue'});
     $roster->handle->insert({user_id => $id, team_id => 1});
@@ -246,9 +271,9 @@ C<$post_id> is the id of one of the user's posts.
     my @titles = map { $_->field('title') } $quiet->handle->all;
 
     my $named = $orm->temp_view(
-        \['SELECT id, title FROM posts WHERE user_id = ?', $id],
         name => 'by_author',
         pk   => ['id'],
+        \['SELECT id, title FROM posts WHERE user_id = ?', $id],
     );
     my $post = $orm->find(by_author => $post_id);
 

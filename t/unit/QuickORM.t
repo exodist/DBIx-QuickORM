@@ -523,6 +523,46 @@ subtest argument_checks => sub {
     }
 };
 
+subtest temp_table_hashref => sub {
+    my $dbh = dbh();
+    $dbh->do("CREATE TABLE t1 (id INTEGER PRIMARY KEY)");
+    my $orm = DBIx::QuickORM->new(dbh => $dbh);
+
+    my $t = $orm->temp_table({b => {db_type => 'integer', primary_key => 1}, a => {db_type => 'text', not_null => 1}});
+    $t->handle->insert({a => 'x', b => 1});
+    is($t->handle->only->field('a'), 'x', "A hashref of columns builds a temporary table");
+    is([map { $_->[1] } @{$orm->connection->dbh->selectall_arrayref("PRAGMA table_info(" . $t->name . ")")}], ['a', 'b'], "with its columns in name order");
+    is($orm->connection->db_map->pk($t->name), ['b'], "and the key a column declares");
+
+    my $pair = $orm->temp_table({x => {db_type => 'integer'}, y => {db_type => 'integer'}}, pk => ['y', 'x']);
+    is($orm->connection->db_map->pk($pair->name), ['y', 'x'], "'pk' gives a compound key, in its own order");
+    my $sql = $orm->temp_table({k => \'INTEGER PRIMARY KEY', v => {db_type => 'text'}});
+    is($orm->connection->db_map->pk($sql->name), ['k'], "A column may be SQL");
+
+    my $line = __LINE__ + 1;
+    like(dies { $orm->temp_table({a => {db_type => 'integer', bogus => 1}}) }, qr/^column 'a' got unknown option\(s\): bogus at \S+ line \d+\.\n    \(from temp_table\(\) at \Q${\__FILE__}\E line $line\)\n\z/, "A column's errors keep their place and add the caller's line");
+    like(dies { $orm->temp_table({a => {}}) }, qr/^The column 'a' has no type for SQLite.*\n    \(from temp_table\(\) at /, "and so do errors while it is built");
+    like(dies { $orm->temp_table('x', pk => ['a']) }, qr/^temp_table\(\) takes its definition first or last/, "An option's arrayref is no definition");
+    my $last = $orm->temp_table(pk => ['x', 'y'], {x => {db_type => 'integer'}, y => {db_type => 'integer'}});
+    is($orm->connection->db_map->pk($last->name), ['x', 'y'], "The definition may come last");
+    like(dies { $orm->temp_table(['SELECT id FROM t1']) },                   qr/^temp_table\(\) takes a SELECT as \\\[\$sql, \@binds\], not a plain arrayref/, "A plain arrayref says to wrap it");
+    like(dies { $orm->temp_table({x => {db_type => 'integer'}}, 'name') }, qr/^temp_table\(\) takes its definition first or last/,                          "A definition in an even list croaks");
+    like(dies { $orm->temp_table(pk => {}) }, qr/^temp_table\(\): 'pk' must be an arrayref of field names/, "A bad option value gets its own error");
+    isa_ok($orm->temp_table(undef, name => 'built'), ['DBIx::QuickORM::SchemaBuilder::Table::Temp'], "An undef definition gives the builder");
+    my $view = $orm->temp_view(pk => ['id'], $orm->handle('t1'));
+    is($view->kind, 'view', "for a view too");
+    like(dies { $orm->temp_table({a => {db_type => 'integer'}}, pk => ['nope']) }, qr/names the column 'nope', which was not added.*\n    \(from temp_table\(\) at /s, "'pk' must name a column");
+    like(dies { $orm->handle('t1')->temp_table({a => 1}) }, qr/^temp_table\(\) on a handle takes only name => value options/, "A handle's temp_table takes no columns");
+
+    like(dies { $orm->temp_table({}) },             qr/^temp_table\(\\%columns\) needs at least one column at /,              "No columns croak");
+    like(dies { $orm->temp_table({a => 'text'}) },  qr/^temp_table\(\\%columns\): the column 'a' needs a hashref of its options, \\\$sql, or an sql\(\) marker/, "A column without an options hashref croaks");
+    like(
+        dies { $orm->temp_table({a => {db_type => 'integer', primary_key => 1}}, pk => ['a']) },
+        qr/^temp_table\(\\%columns\) takes the key from 'pk' or from 'primary_key' on columns, not both/,
+        "A key given twice croaks"
+    );
+};
+
 subtest driver_rejection => sub {
     my $dbh = DBI->connect('dbi:NullP:', '', '', {RaiseError => 1});
     like(

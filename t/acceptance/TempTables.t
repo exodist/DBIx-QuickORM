@@ -146,6 +146,20 @@ do_for_all_dbs {
         isa_ok($rc->handle->insert({id => 1}), ['DBIx::QuickORM::Row'], "row_class() gives the table its row class");
         $rc->drop;
 
+        my $cols = $orm->temp_table(
+            {
+                user_id => {db_type => 'integer', not_null => 1, references => ['users', 'id']},
+                label   => {db_type => 'varchar(10)', default => 'x'},
+            },
+            pk => ['user_id'],
+        );
+        my @cols = map { $_->{name} } values %{$orm->db_map->table_ref($cols->name)->{fields}};
+        is([sort @cols],                     ['label', 'user_id'], "A hashref of columns builds the table");
+        is($orm->db_map->pk($cols->name),    ['user_id'],          "with the key 'pk' gives");
+        $cols->handle->insert({user_id => 1});
+        is($cols->handle->no_cache->where({user_id => 1})->only->{label}, 'x', "and it takes rows, its defaults filled");
+        $cols->drop;
+
         $_->drop for $t, $c, $raw;
         is([$orm->temp_tables], [], "Dropped, they are gone");
     };
@@ -467,14 +481,14 @@ do_for_all_dbs {
     };
 
     subtest options => sub {
-        like(dies { $orm->temp_table('positional') },                            qr/takes a name as name => \$name/,         "The name is a named option");
+        like(dies { $orm->temp_table('positional') },                            qr/takes its definition first or last/,       "A lone string is no definition");
         like(dies { $orm->temp_table(name => undef) },                           qr/'name' must be a non-empty string/,      "and must be a string");
         like(dies { $orm->temp_table(\"CREATE TEMPORARY TABLE x (a INTEGER)") }, qr/needs the 'name' the statement creates/, "CREATE SQL needs its name");
         like(
             dies {
                 $orm->temp_table(sub { $_[0]->add_column('a', {db_type => 'integer'}) }, pk => ['a'])
             },
-            qr/takes 'pk' only with a handle or a SELECT/,
+            qr/takes 'pk' only with \\%columns, a handle, or a SELECT/,
             "A builder declares its own key"
         );
         like(dies { $orm->temp_table(nope => 1, name => 'x') }, qr/got unknown option\(s\): nope/, "Unknown options croak");
