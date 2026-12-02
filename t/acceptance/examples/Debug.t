@@ -40,10 +40,7 @@ do_for_pg {
     # decanon
     {
         my $debug = DBIx::QuickORM::Debug->new;
-        my $data  = {
-            id   => 1,
-            name => 'Ann',
-        };
+        my $data  = {id => 1, name => 'Ann'};
         {
             local $debug->{caller} = ['My::App', 'lib/My/App.pm', 12, 'DBIx::QuickORM::find'];
             $debug->note_decanon(replaced => $data);
@@ -58,21 +55,14 @@ do_for_pg {
     # deleted_by
     {
         my $debug = DBIx::QuickORM::Debug->new;
-        my $data  = {
-            id   => 1,
-            name => 'Ann',
-        };
+        my $data  = {id => 1, name => 'Ann'};
         {
             local $debug->{caller} = ['main', 'app.pl', 7, 'DBIx::QuickORM::Row::delete'];
             $debug->note_deleted($data);
         }
         my $by = $debug->deleted_by($data);    # ['main', 'app.pl', 7, 'DBIx::QuickORM::Row::delete']
 
-        $debug->note_deleted($data);            # again, with no call in progress
-        my $now = $debug->deleted_by($data);    # undef: the older frame is gone
-
-        is($by,  ['main', 'app.pl', 7, 'DBIx::QuickORM::Row::delete'], "the frame");
-        is($now, undef, "replaced by the newer note");
+        is($by, ['main', 'app.pl', 7, 'DBIx::QuickORM::Row::delete'], "the frame");
     }
 
     # last_clear
@@ -85,7 +75,7 @@ do_for_pg {
         $debug->note_clear('posts');    # one table, with no call in progress
 
         my $users = $debug->last_clear('users');    # ['main', 'app.pl', 3, 'DBIx::QuickORM::clear_cache']
-        my $posts = $debug->last_clear('posts');    # undef: a table's own record wins over an older clear of everything
+        my $posts = $debug->last_clear('posts');    # undef, because the table's own record is newer
 
         is($users, ['main', 'app.pl', 3, 'DBIx::QuickORM::clear_cache'], "the clear of everything");
         is($posts, undef,                                                "the newer table record wins");

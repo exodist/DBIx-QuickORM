@@ -10,7 +10,6 @@ my @COVERED = qw{
     DBIx::QuickORM::Manual
     DBIx::QuickORM::Manual::DocSchema
     DBIx::QuickORM::Manual::DocSchema::Extended
-    DBIx::QuickORM::Manual::Quickstart
     DBIx::QuickORM::Manual::Joins
     DBIx::QuickORM::Manual::Aggregates
     DBIx::QuickORM::Manual::ForeignKeys

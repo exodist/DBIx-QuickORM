@@ -59,12 +59,16 @@ NOTES lists number their items: C<=item 1.> alone on its line, then the
 note as its own paragraph. Notes can then be named by number, and they do
 not render bold.
 
-Any other method: at most 3 C<=item> lines (the two most common forms, then
-a generic one), only as many as needed. List the ordered arguments and the
-required named ones, or C<%OPTS> past 5 arguments. Then 1-2 plain
-sentences on what it does, the arguments, and examples. Give one example per
-argument that changes what the method does in a way that is not obvious, each
-with a 1-2 sentence note.
+Any other method gets at most 3 C<=item> lines (the two most common forms,
+then a generic one), and only as many as it needs. List the ordered
+arguments and the required named ones, or C<%OPTS> past 5 arguments. After
+the C<=item> lines come 1-2 plain sentences on what it does, then the
+Arguments list, then examples. Give an
+Arguments list only where the C<=item> line and the example leave something
+unclear: optional or named arguments, defaults, accepted shapes, or more than
+two arguments. One obvious argument needs none. Give one
+example per argument that changes what the method does in a way that is not
+obvious, each with a 1-2 sentence note.
 
 The Arguments list numbers the ordered arguments (C<=item 1.> alone on its
 line, then the argument as its own paragraph) and bullets the named ones
@@ -113,6 +117,19 @@ B<NOTES:>
 Add NOTES only when something may trip the reader up.
 
 =back
+
+=back
+
+A role puts the methods a consuming class must write under its own
+subheading, after the methods the role provides:
+
+=head2 REQUIRED METHODS
+
+=over 4
+
+=item $ret = $obj->required_method($arg)
+
+What the role calls it for, and what it must return.
 
 =back
 

@@ -75,7 +75,7 @@ B<NOTES:>
 
 =item 1.
 
-1 for the outermost transaction, 2 for a savepoint inside it, and so on.
+A savepoint inside the outermost transaction has depth 2, and each level deeper adds 1.
 
 =back
 
@@ -142,7 +142,7 @@ B<NOTES:>
 
 =item 1.
 
-Rolling back a savepoint clears its failed mark, so the outer transaction can go on.
+If a statement fails inside a savepoint, only the savepoint is marked failed. Rolling the savepoint back lets the outer transaction go on.
 
 =item 2.
 
@@ -155,7 +155,7 @@ Both C<commit()> and C<rollback()> croak when the transaction is finished, when 
 =cut
 
 # Each sets the Debug object's caller slot, which records who cleared the row cache of a transaction whose outcome
-# is unknown (see DBIx::QuickORM::Debug, "The caller slot").
+# is unknown (see the caller attribute of DBIx::QuickORM::Debug).
 sub commit {
     my $self  = shift;
     my $debug = $self->{+CONNECTION}->debug;
@@ -176,7 +176,7 @@ sub rollback {
 
 =item $where = $txn->opened_at
 
-Where it was opened, as C<"FILE line N">.
+Returns where the transaction was opened, as C<"FILE line N">.
 
     warn "Still open: " . $txn->opened_at;
 

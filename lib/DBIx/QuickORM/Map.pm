@@ -21,85 +21,53 @@ DBIx::QuickORM::Map - The database map: tables, fields, and keys as plain data.
 
 =head1 DESCRIPTION
 
-One object over plain nested data (strings, hashes, and arrays only, plus a
-field's C<format> code reference), keyed by table name. The ORM builds it in
-its constructor. After that, treat the map and everything its methods return
-as read-only.
+Internal to this distribution: the tables, fields, and keys the ORM knows, as plain data the ORM builds in its constructor.
 
-    {
-        users => {
-            fields => {
-                id => {
-                    affinity => 'numeric',
-                    db_type  => 'integer',
-                    type     => 'integer',
-                },
-                name => {
-                    affinity => 'string',
-                    db_type  => 'varchar(255)',
-                    type     => 'varchar',
-                    size     => 255,
-                },
-                prefs => {
-                    affinity => 'string',
-                    db_type  => 'jsonb',
-                    type     => 'jsonb',
-                    orm_type => 'DBIx::QuickORM::Type::JSON',
-                },
-            },
-            pk             => ['id'],                          # undef when the table has none
-            # each sorted, and the primary key is not repeated
-            unique         => [['email']],
-            fk             => {orgs => [{org_id => 'id'}]},    # several links may name one table
-            default_fields => ['id', 'name'],                  # absent: every field
-            # absent: the ORM's default, undef: hashrefs
-            row_class      => 'My::User',
-        },
-    }
-
-C<db_type> is the field's type as the database reports it, C<type> its
-lowercased base name, C<size> its declared length or precision when it has
-one, and C<affinity> one of C<string>, C<numeric>, C<binary>, or C<boolean>.
-C<orm_type> is the type class chosen for the field, if any, and C<format> and
-C<generate> its hints (see L<DBIx::QuickORM::Role::Type/Field hints>).
-C<passthrough> is 1 when that type's C<inflate> returns the raw value
-unchanged for the field (C<inflate_is_identity>). The ORM sets it, and rows
-then skip inflating the field. C<db_fills> is 1 when the database fills the
-column when an insert leaves it out, and C<db_refuses_value> is 1 when it
-rejects an explicit value for it. Both come from the scan and are absent
-otherwise. A hand-written map without them reads as "no", so C<prefer_db>
-generates and the C<prefer_orm> build croak cannot fire. C<pk_types> holds
-the C<orm_type> of each primary key field, in key order, for the lookup
-table. The ORM sets it only when a key field has a type.
-
-A scanned field record also holds its own C<table> and C<name> (left out
-above), so messages can name the field.
-
-A view's record has C<view> set to 1, and a PostgreSQL materialized view's
-also C<materialized>. A temporary table's or view's record has C<temp> set to
-1. Temporary records live only in a Connection's own map (see
-L<DBIx::QuickORM::Connection>).
-
-Names are exact and case-sensitive, and a table or field named C<0> works. A
-foreign key may name a table that is not in the map.
-
-=head1 SYNOPSIS
-
-    my $map = $orm->db_map;
-
-    if (my $field = $map->field(users => 'name')) { ... }
-    my $pk = $map->pk('users');
-
-    my $copy = $map->clone;
-    my $own  = $map->shallow_copy;
-
-=head1 ATTRIBUTES
+=head1 ATTRIBUTES AND METHODS
 
 =over 4
 
 =item \%tables = $map->tables
 
-The data, as shown above. Required.
+Simple getter for attribute C<tables>.
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+Required. Table names to table records, read-only once the ORM is built.
+
+=item 2.
+
+Plain data only: strings, hashes, arrays, and a field's C<format> code reference.
+
+=item 3.
+
+A table record holds C<fields> (name to field record), C<pk> (an arrayref, or undef), C<unique> (arrayrefs, each sorted, the primary key not repeated), and C<fk> (table name to a list of C<< {from_field => field} >> links).
+
+=item 4.
+
+A table record may also hold C<default_fields>, C<row_class> (undef when rows are hashrefs), and C<pk_types> (the C<orm_type> of each key field, set only when one has a type).
+
+=item 5.
+
+A view's record has C<view> set to 1, and a PostgreSQL materialized view's record also has C<materialized>. A temporary table's or view's record has C<temp> set to 1, and lives only in the connection's own map.
+
+=item 6.
+
+A field record holds C<db_type> (as the database reports it), C<type> (its lowercased base name), C<size> (when declared), and C<affinity> (C<string>, C<numeric>, C<binary>, or C<boolean>). A scanned field record also holds its C<table> and C<name>.
+
+=item 7.
+
+A field record may also hold C<orm_type> and its hints C<format> and C<generate> (see L<DBIx::QuickORM::Role::Type>), C<passthrough> (C<inflate()> on its type changes nothing), C<db_fills> (the database fills it when an insert leaves it out), and C<db_refuses_value> (the database rejects a value for it).
+
+=item 8.
+
+Names are exact and case-sensitive. A foreign key may name a table not in the map.
+
+=back
 
 =back
 
@@ -110,19 +78,35 @@ sub init {
     croak "'tables' must be a hashref" unless ref($self->{+TABLES}) eq 'HASH';
 }
 
-=head1 PUBLIC METHODS
+=pod
 
 =over 4
 
 =item $map = DBIx::QuickORM::Map->new(tables => \%tables)
 
-Holds C<\%tables> as given, without copying it. Croaks unless it is a hashref.
+A map over C<\%tables>, not copied.
+
+B<Arguments:>
+
+=over 4
+
+=item tables => \%tables - Required: The data, as C<tables> describes.
+
+=back
 
 =item $copy = $map->clone
 
-A new map over a deep copy of the data. Code references (a field's
-C<format>) are kept as they are. Any other reference but a plain hash or
-array croaks.
+Returns a new map over a deep copy of the data.
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+Code references are kept as they are. Croaks if the data holds any other reference that is not a hash or an array.
+
+=back
 
 =back
 
@@ -139,9 +123,17 @@ sub clone {
 
 =item $copy = $map->shallow_copy
 
-A new map over a copy of the table hash only. The table records are shared
-with this map, so adding or removing a table in one does not touch the other,
-but nothing may change a shared record.
+Returns a new map over a copy of the table hash only.
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+The table records are shared. Adding or removing a table touches one map only, but nothing may change a shared record.
+
+=back
 
 =back
 
@@ -160,8 +152,35 @@ sub shallow_copy {
 
 =item $map->remove_table($name)
 
-Add or remove one table. Only a Connection's own copy changes this way, for
-its temporary tables and views. C<add_table> croaks when the name is taken.
+Adds or removes one table, for the temporary tables and views of a connection.
+
+B<Arguments:>
+
+=over 4
+
+=item 1.
+
+$name - Required: The table name.
+
+=item 2.
+
+=item \%record - Required: Its table record.
+
+=back
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+Only a connection's own copy of the map changes this way.
+
+=item 2.
+
+C<add_table()> croaks if the name is taken.
+
+=back
 
 =back
 
@@ -192,6 +211,20 @@ sub remove_table {
 
 The record, or undef when there is none.
 
+B<Arguments:>
+
+=over 4
+
+=item 1.
+
+$table - Required: The table name.
+
+=item 2.
+
+$name - Required: The table or field name.
+
+=back
+
 =back
 
 =cut
@@ -215,8 +248,17 @@ sub field {
 
 =item \@fields = $map->pk($table)
 
-The primary key fields in key order, or undef when the table has none. Croaks
-when there is no such table.
+Returns the primary key fields in key order, or undef if the table has none.
+
+B<Arguments:>
+
+=over 4
+
+=item 1.
+
+$table - Required: The table name. Croaks if there is no such table.
+
+=back
 
 =back
 
@@ -235,34 +277,39 @@ sub pk {
 
 =item \@values = $map->normalize_pk($table, $pk)
 
-The primary key values of C<$table>, in key order, from any key form. It
-judges the form, not the values: they come back as given, and deflating them
-is the caller's job (the ORM's key arguments do it).
+Returns the table's primary key values, in key order, from any key form.
+
+B<Arguments:>
 
 =over 4
 
-=item *
+=item 1.
 
-A hashref holding the key fields. Other fields are ignored, so row data works.
+$table - Required: The table name.
 
-=item *
+=item 2.
 
-A row object (any object with C<row_data>), taken as its row data.
-
-=item *
-
-An arrayref of the values, in the primary key's declared order.
-
-=item *
-
-A single value, for a single-field key. Any blessed object that is not a row
-is a value, such as a C<DateTime> or a value marker.
+$pk - Required: A hashref holding the key fields (others ignored), a row, an arrayref of the values in key order, or one value for a single-field key.
 
 =back
 
-Croaks when the table has no primary key, on a single value for a compound
-key, on an arrayref of the wrong length, on a missing or undef key value, and
-on an unblessed reference that is not a hash or an array.
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+The values come back as given. Deflating them is the caller's job.
+
+=item 2.
+
+If given a blessed object that is not a row, such as a C<DateTime> or a value marker, it treats the object as a value.
+
+=item 3.
+
+Croaks if the table has no primary key, or if given one value for a compound key, an arrayref of the wrong length, a missing or undef value, or any other unblessed reference.
+
+=back
 
 =back
 
@@ -298,18 +345,6 @@ sub normalize_pk {
 
     return \@values;
 }
-
-=head1 PRIVATE METHODS
-
-=over 4
-
-=item $copy = $map->_copy($data)
-
-A deep copy of map data, with the croak C<clone> documents.
-
-=back
-
-=cut
 
 sub _copy {
     my $self = shift;
