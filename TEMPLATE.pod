@@ -19,9 +19,10 @@ documentation uses.
 
     my $orm = DBIx::QuickORM->new(...);
 
-End with C<For more details see L<...>.> when a manual covers the module.
-Right above an example that needs the extended schema, write: This example
-uses the L<Extended|DBIx::QuickORM::Manual::DocSchema::Extended>
+Lead with code: examples first, words only where the code does not show
+enough. End with C<For more details see L<...>.> when a manual covers the
+module. Right above an example that needs the extended schema, write:
+This example uses the L<Extended|DBIx::QuickORM::Manual::DocSchema::Extended>
 documentation schema.
 
 A module internal to the distribution has a one-line DESCRIPTION saying so,
