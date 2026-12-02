@@ -47,9 +47,9 @@ subtest dialect_values => sub {
         [{postgresql => 'a', any => undef}, {after => 1}],
         "dialect_pairs() splits pairs from options"
     );
-    like(dies { DBIx::QuickORM::Dialect->dialect_pairs('t', ['x']) },                    qr/t takes dialect => \$sql pairs/, "pairs only");
-    like(dies { DBIx::QuickORM::Dialect->dialect_pairs('t', [oracle => 'x']) },          qr/t got 'oracle', which is not a dialect \(postgresql, mysql, mariadb, sqlite, duckdb, any_mysql, any\) at /, "a known dialect key only");
-    like(dies { DBIx::QuickORM::Dialect->dialect_pairs('t', [any => 'a', any => 'b']) }, qr/t gives 'any' twice/,            "each key once");
+    like(dies { DBIx::QuickORM::Dialect->dialect_pairs('t', ['x']) }, qr/t takes dialect => \$sql pairs/, "pairs only");
+    like(dies { DBIx::QuickORM::Dialect->dialect_pairs('t', [oracle => 'x']) },             qr/t got 'oracle', which is not a dialect \(postgresql, mysql, mariadb, sqlite, duckdb, any_mysql, any\) at /, "a known dialect key only");
+    like(dies { DBIx::QuickORM::Dialect->dialect_pairs('t', [any    => 'a', any => 'b']) }, qr/t gives 'any' twice/,                                                                                       "each key once");
     like(
         dies {
             DBIx::QuickORM::Dialect->dialect_pairs('t', [any => sub { }])
@@ -58,6 +58,17 @@ subtest dialect_values => sub {
         "code only when allowed"
     );
     ok(DBIx::QuickORM::Dialect->dialect_pairs('t', [any => sub { }], code => 1), "and allowed when asked");
+};
+
+subtest default_precision => sub {
+    my $mysql = DBIx::QuickORM::Dialect->for_name('mysql');
+    my $col   = sub { $mysql->_column_sql('t', {name => 'at', @_}, {}) };
+    is($col->(db_type => 'datetime(6)', default => \'CURRENT_TIMESTAMP'),                                                                                '`at` datetime(6) DEFAULT CURRENT_TIMESTAMP(6)', "MySQL gives a CURRENT_TIMESTAMP default its column's precision");
+    is($col->(db_type => 'timestamp(3)', default => \'now()'),                                                                                           '`at` timestamp(3) DEFAULT NOW(3)',              "and NOW()");
+    is($col->(db_type => 'datetime', default => \'CURRENT_TIMESTAMP'),                                                                                   '`at` datetime DEFAULT CURRENT_TIMESTAMP',       "a column with no precision keeps it as given");
+    is($col->(db_type => 'datetime(6)', default => \'CURRENT_TIMESTAMP(6)'),                                                                             '`at` datetime(6) DEFAULT CURRENT_TIMESTAMP(6)', "and so does a default with its own");
+    is(DBIx::QuickORM::Dialect->for_name('mariadb')->_column_sql('t', {name => 'at', db_type => 'datetime(6)', default => \'CURRENT_TIMESTAMP'}, {}),    '`at` datetime(6) DEFAULT CURRENT_TIMESTAMP(6)', "MariaDB too");
+    is(DBIx::QuickORM::Dialect->for_name('postgresql')->_column_sql('t', {name => 'at', db_type => 'timestamptz', default => \'CURRENT_TIMESTAMP'}, {}), '"at" timestamptz DEFAULT CURRENT_TIMESTAMP',    "Other databases keep it as given");
 };
 
 subtest create_table => sub {

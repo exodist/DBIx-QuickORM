@@ -126,7 +126,7 @@ sub for_dbh {
 
     require "DBIx/QuickORM/Dialect/$name.pm";
     my $dialect = "DBIx::QuickORM::Dialect::$name"->dialect_for_dbh($dbh);
-    my $self = $dialect->new(server_version => $dialect->_server_version($dbh), dbh => $dbh);
+    my $self    = $dialect->new(server_version => $dialect->_server_version($dbh), dbh => $dbh);
     weaken($self->{+DBH});
     return $self;
 }
@@ -1892,8 +1892,8 @@ sub _column_parts {
         my $identity = $self->identity_sql($table, $field, $inline->{$field->{name}} ? 1 : 0);
         push @value => $identity if defined $identity;
     }
-    push @value => $self->generated_sql($self->_literal_sql($field->{generated}))                                                           if defined $field->{generated};
-    push @value => 'DEFAULT ' . (ref($field->{default}) ? $self->_literal_sql($field->{default}) : $self->quote_literal($field->{default})) if exists $field->{default};
+    push @value => $self->generated_sql($self->_literal_sql($field->{generated})) if defined $field->{generated};
+    push @value => 'DEFAULT ' . $self->_default_sql($field)                       if exists $field->{default};
 
     my @rest;
     push @rest => 'UNIQUE'                                               if $field->{unique};
@@ -2000,6 +2000,13 @@ sub _dialect_indexes {
 }
 
 sub _sequence_sql { () }
+
+# A column's DEFAULT value: SQL as given, anything else a quoted literal.
+sub _default_sql {
+    my $self = shift;
+    my ($field) = @_;
+    return ref($field->{default}) ? $self->_literal_sql($field->{default}) : $self->quote_literal($field->{default});
+}
 
 sub _literal_sql {
     my $self = shift;

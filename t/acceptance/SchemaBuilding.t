@@ -45,6 +45,7 @@ package SBT::Users {
         add_index 'nick';
         column 'score' => {db_type => 'integer', indexed => 1};
         column 'note'  => \'varchar(40)';
+        column 'seen'  => sub { type 'DateTime'; not_null; default \'CURRENT_TIMESTAMP' };    # MySQL needs the default's precision to match
         add_index ['org', 'level'] => {
             name    => 'users_org_level',
             dialect => {postgresql => {using => \'btree (org, level DESC)'}, any_mysql => {using => \'BTREE (org, level DESC)'}, duckdb => undef},

@@ -166,9 +166,19 @@ sub supports_temp_views       { 0 }
 sub temp_ddl_transactional    { 0 }
 sub db_type_keys              { ('mysql', 'any_mysql', 'any') }
 sub identity_sql              { 'AUTO_INCREMENT' }
-sub index_using_sql           { ref($_[1]) ? "USING ${$_[1]}" : "USING \U$_[1]" }
-sub create_enum_sql           { () }
-sub enum_column               { ('ENUM(' . join(', ' => map { $_[0]->quote_literal($_) } @{$_[3]}) . ')', undef) }
+
+# MySQL rejects a CURRENT_TIMESTAMP default whose precision differs from its column's, as in datetime(6).
+sub _default_sql {
+    my $self    = shift;
+    my ($field) = @_;
+    my $sql     = $self->SUPER::_default_sql(@_);
+    return $sql unless ref $field->{default};
+    my ($fsp) = ($field->{db_type} // '') =~ m/^\s*(?:datetime|timestamp)\s*\(\s*(\d)\s*\)/i or return $sql;
+    return $sql =~ s/^\s*(CURRENT_TIMESTAMP|NOW)\s*(?:\(\s*\))?\s*\z/\U$1\E($fsp)/ir;
+}
+sub index_using_sql { ref($_[1]) ? "USING ${$_[1]}" : "USING \U$_[1]" }
+sub create_enum_sql { () }
+sub enum_column     { ('ENUM(' . join(', ' => map { $_[0]->quote_literal($_) } @{$_[3]}) . ')', undef) }
 my %ESCAPE = ("\0" => '\\0', "\n" => '\\n', "\r" => '\\r', "\\" => '\\\\', "'" => "\\'", '"' => '\\"', "\x1a" => '\\Z');
 
 # The handle's quote follows the session's sql_mode (NO_BACKSLASH_ESCAPES), so prefer it when there is one.
