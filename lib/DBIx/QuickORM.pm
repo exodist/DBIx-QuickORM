@@ -23,6 +23,7 @@ use DBIx::QuickORM::WhereBuilder::RawSQL();
 use DBIx::QuickORM::WhereBuilder::Simple();
 use DBIx::QuickORM::WhereBuilder::SQLAbstract();
 use DBIx::QuickORM::Value qw/raw sql/;
+use DBIx::QuickORM::Util qw/croak_at rethrow_at is_sql load_class/;
 
 # Our own new() wraps init(). Predeclared so Object::HashBase does not add one.
 sub new;
@@ -788,7 +789,7 @@ sub new {
     my $self  = bless(@_ == 1 && ref($_[0]) eq 'HASH' ? {%{$_[0]}} : {@_}, $class);
     my $frame = delete($self->{caller}) // [caller];
 
-    eval { $self->init; 1 } or _rethrow_at($frame, "$class->new()", $@);
+    eval { $self->init; 1 } or rethrow_at($frame, "$class->new()", $@);
 
     return $self;
 }
@@ -940,7 +941,7 @@ sub datetime_parsers  { $_[0]->connection->datetime_parsers }
 sub set_datetime_parsers {
     my $self  = shift;
     my $frame = [caller];
-    eval { $self->connection->set_datetime_parsers(@_); 1 } or _rethrow_at($frame, 'set_datetime_parsers()', $@);
+    eval { $self->connection->set_datetime_parsers(@_); 1 } or rethrow_at($frame, 'set_datetime_parsers()', $@);
 }
 
 =pod
@@ -2130,12 +2131,12 @@ For more details see L<DBIx::QuickORM::Manual::TempTables>.
 
 my $TEMP_COUNT = 0;
 
-# String errors keep their own location and gain the caller's: see _rethrow_at.
+# String errors keep their own location and gain the caller's: see rethrow_at.
 sub temp_table {
     my $self  = shift;
     my $frame = [caller];
     my $temp;
-    eval { $temp = $self->_temp_table(0, $self->_temp_args(temp_table => @_)); 1 } or _rethrow_at($frame, 'temp_table()', $@);
+    eval { $temp = $self->_temp_table(0, $self->_temp_args(temp_table => @_)); 1 } or rethrow_at($frame, 'temp_table()', $@);
     return $temp;
 }
 
@@ -2143,7 +2144,7 @@ sub temp_view {
     my $self  = shift;
     my $frame = [caller];
     my $temp;
-    eval { $temp = $self->_temp_view(0, $self->_temp_args(temp_view => @_)); 1 } or _rethrow_at($frame, 'temp_view()', $@);
+    eval { $temp = $self->_temp_view(0, $self->_temp_args(temp_view => @_)); 1 } or rethrow_at($frame, 'temp_view()', $@);
     return $temp;
 }
 
@@ -2171,52 +2172,6 @@ sub temp {
     my $conn   = $self->connection;
     my $kind   = $conn->temp_kind($name) or croak "'$name' is not a temporary table or view of the current connection" . $conn->_gone_note($name);
     return DBIx::QuickORM::Source::Table::Temp->new(orm => $self, table => $name, db_map => $conn->db_map, kind => $kind, connection => $conn);
-}
-
-=pod
-
-=over 4
-
-=item $bool = DBIx::QuickORM->load_class($what, $class)
-
-=item $bool = DBIx::QuickORM->load_class($what, $class, $missing_ok)
-
-Loads a class and returns true. Croaks with "$what could not be loaded" when it
-cannot.
-
-B<Arguments:>
-
-=over 4
-
-=item 1.
-
-$what - Required: What the class is, for the error.
-
-=item 2.
-
-$class - Required: Class name.
-
-=item 3.
-
-$missing_ok - Optional: Return false when the module is not installed.
-
-=back
-
-    my $ok   = DBIx::QuickORM->load_class('The JSON type', 'DBIx::QuickORM::Type::JSON');
-    my $have = DBIx::QuickORM->load_class('My plugin', 'My::Optional::Plugin', 1);    # 0, because it is not installed
-
-=back
-
-=cut
-
-sub load_class {
-    my $self = shift;
-    my ($what, $class, $missing_ok) = @_;
-
-    (my $file = "$class.pm") =~ s{::}{/}g;
-    return 1 if eval { require $file; 1 };
-    return 0 if $missing_ok && $@ =~ m/^Can't locate \Q$file\E in \@INC/;
-    croak "$what could not be loaded: $@";
 }
 
 =pod
@@ -2256,7 +2211,7 @@ sub require_type {
     my $class = $self->_type_class($type);
     return $class if $class->can('deflate');
 
-    $self->load_class(defined($context) ? "'$context' names the type '$type', which" : "The type '$type'", $class);
+    load_class(defined($context) ? "'$context' names the type '$type', which" : "The type '$type'", $class);
     return $class;
 }
 
@@ -2289,7 +2244,7 @@ sub load_row_class {
     my ($class) = @_;
 
     croak "The row class '$class' is not a valid package name" unless $class =~ m/^\w+(?:::\w+)*\z/;
-    $self->load_class("The row class '$class'", $class)        unless $class->can('new');
+    load_class("The row class '$class'", $class)        unless $class->can('new');
 }
 
 =pod
@@ -2411,19 +2366,19 @@ my %FIND_OR_INSERT_ARGS = map { $_ => 1 } qw/by data raw row_class/;
 sub _find_or_insert {
     my $self = shift;
     my ($frame, $table, $fields, @args) = @_;
-    _croak_at($frame, "Odd number of options to find_or_insert()") if @args % 2;
+    croak_at($frame, "Odd number of options to find_or_insert()") if @args % 2;
     my %opts = @args;
 
     my @unknown = sort grep { !$FIND_OR_INSERT_ARGS{$_} } keys %opts;
-    _croak_at($frame, "Unknown argument(s) to find_or_insert(): " . join(', ' => @unknown)) if @unknown;
-    _croak_at($frame, "find_or_insert() needs the fields as a hashref") unless ref($fields) eq 'HASH';
+    croak_at($frame, "Unknown argument(s) to find_or_insert(): " . join(', ' => @unknown)) if @unknown;
+    croak_at($frame, "find_or_insert() needs the fields as a hashref") unless ref($fields) eq 'HASH';
     delete $opts{row_class} if $opts{data};    # data wins
     my @build = $self->_row_class_opt(\%opts);
 
-    my $by = $opts{by} // $self->db_map->pk($table) // _croak_at($frame, "find_or_insert() needs 'by': the table '$table' has no primary key");
-    _croak_at($frame, "'by' must be a non-empty arrayref of field names") unless ref($by) eq 'ARRAY' && @$by;
+    my $by = $opts{by} // $self->db_map->pk($table) // croak_at($frame, "find_or_insert() needs 'by': the table '$table' has no primary key");
+    croak_at($frame, "'by' must be a non-empty arrayref of field names") unless ref($by) eq 'ARRAY' && @$by;
     my @missing = grep { !exists $fields->{$_} } @$by;
-    _croak_at($frame, "find_or_insert() finds by (" . join(', ' => @missing) . "), which the fields do not give") if @missing;
+    croak_at($frame, "find_or_insert() finds by (" . join(', ' => @missing) . "), which the fields do not give") if @missing;
 
     my $conn  = $self->connection;
     my $debug = $self->{+DEBUG};
@@ -2431,13 +2386,13 @@ sub _find_or_insert {
     $conn->_check_fields($table, sort keys %$fields);
     my $where = $conn->deflate($table, {map { $_ => $fields->{$_} } @$by}, raw => $opts{raw});
     my @undef = grep { !defined $where->{$_} } @$by;
-    _croak_at($frame, "find_or_insert() cannot find by an undef value: (" . join(', ' => @undef) . ")") if @undef;
+    croak_at($frame, "find_or_insert() cannot find by an undef value: (" . join(', ' => @undef) . ")") if @undef;
 
     my $h    = $self->handle($table)->data_only->where($where)->limit(2);
     my $find = sub {
         $h->clear;    # a retry after a failed insert must query again
         my @found = $h->all;
-        _croak_at($frame, "find_or_insert() found more than one row in '$table' by (" . join(', ' => @$by) . ")") if @found > 1;
+        croak_at($frame, "find_or_insert() found more than one row in '$table' by (" . join(', ' => @$by) . ")") if @found > 1;
         return $found[0];
     };
 
@@ -2564,22 +2519,6 @@ sub _check_args {
     }
 }
 
-sub _croak_at {
-    my ($frame, $msg) = @_;
-    die "$msg at $frame->[1] line $frame->[2].\n";
-}
-
-sub _rethrow_at {
-    my ($frame, $what, $err) = @_;
-
-    die $err if ref $err;
-
-    my $at = " at $frame->[1] line $frame->[2].\n";
-    die $err if substr($err, -length($at)) eq $at;
-
-    chomp($err);
-    die "$err\n    (from $what at $frame->[1] line $frame->[2])\n";
-}
 
 my %FOLLOW_ARGS = (link => 1, via => 1);
 
@@ -2588,20 +2527,20 @@ sub _follow_fk {
     my ($frame, $table, $data, $other, %params) = @_;
 
     my @unknown = sort grep { !$FOLLOW_ARGS{$_} } keys %params;
-    _croak_at($frame, "Unknown argument(s) to follow_fk(): " . join(', ' => @unknown)) if @unknown;
+    croak_at($frame, "Unknown argument(s) to follow_fk(): " . join(', ' => @unknown)) if @unknown;
 
     my $conn = $self->connection;
     my $map  = $conn->db_map;
-    _croak_at($frame, "The table '$table' is not in the database map") unless defined($table) && $map->table_ref($table);
-    _croak_at($frame, "follow_fk() needs the table to follow to")      unless defined($other) && length($other);
+    croak_at($frame, "The table '$table' is not in the database map") unless defined($table) && $map->table_ref($table);
+    croak_at($frame, "follow_fk() needs the table to follow to")      unless defined($other) && length($other);
 
     my $link = $self->_link_for($frame, $map, $table, $other, \%params);
     $data = $data->row_data if blessed($data) && $data->can('row_data');
-    _croak_at($frame, "follow_fk() needs row data (a hashref) or a row object") unless ref($data) eq 'HASH';
+    croak_at($frame, "follow_fk() needs row data (a hashref) or a row object") unless ref($data) eq 'HASH';
     if (my @missing = grep { !exists $data->{$_} } sort keys %$link) {
         my $debug = $self->{+DEBUG};
         local $debug->{caller} = $frame if $debug && !$debug->{caller};    # the read can replace the row's canonical copy
-        $data = $conn->refresh_row($table, $data, fields => $self->_with_held($table, $data, @missing)) or _croak_at($frame, "Cannot follow the foreign key: the row is no longer in the table '$table'");
+        $data = $conn->refresh_row($table, $data, fields => $self->_with_held($table, $data, @missing)) or croak_at($frame, "Cannot follow the foreign key: the row is no longer in the table '$table'");
     }
 
     return $self->_fk_handle($other, {map { ($link->{$_} => $data->{$_}) } keys %$link});
@@ -2621,34 +2560,34 @@ sub _insert_fk {
     while (@args) {
         my $arg = shift @args;
         if (ref($arg) eq 'HASH') { push @rows => $arg; next }
-        _croak_at($frame, "$name() takes option => value pairs and hashrefs of fields, not " . ($arg // 'undef')) if ref($arg) || !defined($arg);
-        _croak_at($frame, "Unknown argument to $name(): $arg")         unless $INSERT_FK_ARGS{$method}->{$arg};
-        _croak_at($frame, "The option '$arg' to $name() has no value") unless @args;
+        croak_at($frame, "$name() takes option => value pairs and hashrefs of fields, not " . ($arg // 'undef')) if ref($arg) || !defined($arg);
+        croak_at($frame, "Unknown argument to $name(): $arg")         unless $INSERT_FK_ARGS{$method}->{$arg};
+        croak_at($frame, "The option '$arg' to $name() has no value") unless @args;
         $opts{$arg} = shift @args;
     }
-    _croak_at($frame, "insert_fk() inserts one row; use insert_many_fk() for more") if $method eq 'insert' && @rows != 1;
+    croak_at($frame, "insert_fk() inserts one row. Use insert_many_fk() for more") if $method eq 'insert' && @rows != 1;
 
     my $conn  = $self->connection;
     my $map   = $conn->db_map;
     my $debug = $self->{+DEBUG};
     local $debug->{caller} = $frame if $debug && !$debug->{caller};    # the reads and the inserts below can replace row data
-    _croak_at($frame, "The table '$table' is not in the database map") unless defined($table) && $map->table_ref($table);
-    _croak_at($frame, "$name() needs the table to insert into")        unless defined($other) && length($other);
+    croak_at($frame, "The table '$table' is not in the database map") unless defined($table) && $map->table_ref($table);
+    croak_at($frame, "$name() needs the table to insert into")        unless defined($other) && length($other);
     my $link = $self->_link_for($frame, $map, $table, $other, {map { ($_ => delete $opts{$_}) } grep { exists $opts{$_} } qw/link via/}, $name);
 
     $data = $data->row_data if blessed($data) && $data->can('row_data');
-    _croak_at($frame, "$name() needs row data (a hashref) or a row object") unless ref($data) eq 'HASH';
-    _croak_at($frame, "Cannot insert rows linked to a '$table' row that is not in the database") if DBIx::QuickORM::RowState->state($data);
+    croak_at($frame, "$name() needs row data (a hashref) or a row object") unless ref($data) eq 'HASH';
+    croak_at($frame, "Cannot insert rows linked to a '$table' row that is not in the database") if DBIx::QuickORM::RowState->state($data);
     if (my @missing = grep { !exists $data->{$_} } sort keys %$link) {
-        $data = $conn->refresh_row($table, $data, fields => $self->_with_held($table, $data, @missing)) or _croak_at($frame, "Cannot insert linked rows: the row is no longer in the table '$table'");
+        $data = $conn->refresh_row($table, $data, fields => $self->_with_held($table, $data, @missing)) or croak_at($frame, "Cannot insert linked rows: the row is no longer in the table '$table'");
     }
     my %values = map { ($link->{$_} => $data->{$_}) } keys %$link;
     if (my @null = sort grep { !defined $values{$_} } keys %values) {
-        _croak_at($frame, "Cannot insert rows linked to a '$table' row whose linked value is NULL (" . join(', ' => @null) . ")");
+        croak_at($frame, "Cannot insert rows linked to a '$table' row whose linked value is NULL (" . join(', ' => @null) . ")");
     }
     for my $row (@rows) {
         my @set = sort grep { exists $row->{$_} } keys %values;
-        _croak_at($frame, "$name() sets the link field(s) itself; remove " . join(', ' => @set) . " from the row") if @set;
+        croak_at($frame, "$name() sets the link field(s) itself. Remove " . join(', ' => @set) . " from the row") if @set;
     }
 
     my %link_values = map { ($_ => raw($values{$_})) } keys %values;    # row data is in database form already
@@ -2659,7 +2598,7 @@ sub _insert_fk {
 sub _link_for {
     my $self = shift;
     my ($frame, $map, $table, $other, $opts, $insert_method) = @_;
-    _croak_at($frame, "Give 'link' or 'via', not both")                 if defined($opts->{link}) && defined($opts->{via});
+    croak_at($frame, "Give 'link' or 'via', not both") if defined($opts->{link}) && defined($opts->{via});
     return $self->_via_link($frame, $map, $table, $other, $opts->{via}) if defined $opts->{via};
     return $self->_fk_link($frame, $map, $table, $other, $opts->{link}, $insert_method);
 }
@@ -2668,14 +2607,14 @@ sub _via_link {
     my $self = shift;
     my ($frame, $map, $table, $other, $via) = @_;
 
-    _croak_at($frame, "'via' must be a hashref of field => field") unless ref($via) eq 'HASH' && %$via;
+    croak_at($frame, "'via' must be a hashref of field => field") unless ref($via) eq 'HASH' && %$via;
     for my $t ($table, $other) {
-        _croak_at($frame, "The table '$t' is not in the database map") unless $map->table_ref($t);
+        croak_at($frame, "The table '$t' is not in the database map") unless $map->table_ref($t);
     }
     for my $ours (sort keys %$via) {
         my $theirs = $via->{$ours};
-        _croak_at($frame, "'via' names '$ours', which is not a field of '$table'")                        unless $map->field($table, $ours);
-        _croak_at($frame, "'via' names '" . ($theirs // 'undef') . "', which is not a field of '$other'") unless defined($theirs) && $map->field($other, $theirs);
+        croak_at($frame, "'via' names '$ours', which is not a field of '$table'")                        unless $map->field($table, $ours);
+        croak_at($frame, "'via' names '" . ($theirs // 'undef') . "', which is not a field of '$other'") unless defined($theirs) && $map->field($other, $theirs);
     }
 
     return {%$via};
@@ -2686,8 +2625,8 @@ sub _fk_link {
     my ($frame, $map, $table, $other, $given, $insert_method) = @_;
 
     my $forward = ($map->table_ref($table)->{fk} // {})->{$other} // [];
-    _croak_at($frame, "'$table' has a foreign key to '$other', which is not in the database map") if @$forward && !$map->table_ref($other);
-    _croak_at($frame, "The table '$other' is not in the database map") unless $map->table_ref($other);
+    croak_at($frame, "'$table' has a foreign key to '$other', which is not in the database map") if @$forward && !$map->table_ref($other);
+    croak_at($frame, "The table '$other' is not in the database map") unless $map->table_ref($other);
     my @back  = map { +{reverse %$_} } @{($map->table_ref($other)->{fk} // {})->{$table} // []};
     my @links = $insert_method ? @back : (@$forward, @back);
 
@@ -2699,17 +2638,17 @@ sub _fk_link {
     $found{$key->($_)} //= $_ for @links;
 
     if (defined $given) {
-        _croak_at($frame, "'link' must be a hashref of field => field") unless ref($given) eq 'HASH' && %$given;
+        croak_at($frame, "'link' must be a hashref of field => field") unless ref($given) eq 'HASH' && %$given;
         if ($insert_method && !$found{$key->($given)} && first { $key->($_) eq $key->($given) } @$forward) {
-            _croak_at($frame, "$insert_method() inserts rows that point at the '$table' row; the link (" . join(', ' => map { "$_ => $given->{$_}" } sort keys %$given) . ") points from it");
+            croak_at($frame, "$insert_method() inserts rows that point at the '$table' row, but the link (" . join(', ' => map { "$_ => $given->{$_}" } sort keys %$given) . ") points from it");
         }
-        return $found{$key->($given)} // _croak_at($frame, "The link (" . join(', ' => map { "$_ => $given->{$_}" } sort keys %$given) . ") matches no foreign key between '$table' and '$other'");
+        return $found{$key->($given)} // croak_at($frame, "The link (" . join(', ' => map { "$_ => $given->{$_}" } sort keys %$given) . ") matches no foreign key between '$table' and '$other'");
     }
 
     my @keys = sort keys %found;
-    _croak_at($frame, "$insert_method() inserts rows that point at the '$table' row, and '$other' has no foreign key to '$table'") if $insert_method && !@keys;
-    _croak_at($frame, "There is no foreign key between '$table' and '$other'") unless @keys;
-    _croak_at($frame, "There is more than one foreign key between '$table' and '$other'; choose one with 'link'") if @keys > 1;
+    croak_at($frame, "$insert_method() inserts rows that point at the '$table' row, and '$other' has no foreign key to '$table'") if $insert_method && !@keys;
+    croak_at($frame, "There is no foreign key between '$table' and '$other'") unless @keys;
+    croak_at($frame, "There is more than one foreign key between '$table' and '$other'. Choose one with 'link'") if @keys > 1;
     return $found{$keys[0]};
 }
 
@@ -2727,7 +2666,7 @@ sub _temp_table {
         my $builder = DBIx::QuickORM::SchemaBuilder::Table::Temp->new(orm => $self, name => $name);
         for my $column (sort keys %$what) {
             my $spec = $what->{$column};
-            next if ref($spec) eq 'HASH' || ref($spec) eq 'SCALAR' || $builder->_is_sql($spec);
+            next if ref($spec) eq 'HASH' || ref($spec) eq 'SCALAR' || is_sql($spec);
             croak "temp_table(\\%columns): the column '$column' needs a hashref of its options, \\\$sql, or an sql() marker";
         }
         croak "temp_table(\\%columns) takes the key from 'pk' or from 'primary_key' on columns, not both" if $opts{pk} && grep { ref($_) eq 'HASH' && $_->{primary_key} } values %$what;
@@ -3010,7 +2949,7 @@ sub _build_sql_builder {
 
     unless (blessed($builder)) {
         croak "'sql_builder' must be a class name or object"                           unless $STR->($builder) && $builder =~ m/^\w+(?:::\w+)*$/;
-        $self->load_class("'sql_builder' names the class '$builder', which", $builder) unless $builder->can('new');
+        load_class("'sql_builder' names the class '$builder', which", $builder) unless $builder->can('new');
         $builder = $builder->new;
     }
 
@@ -3027,7 +2966,7 @@ sub _where_builders {
 
     my $role = 'DBIx::QuickORM::Role::WhereBuilder';
     for my $builder (@$builders) {
-        $self->load_class("$what names the class '$builder', which", $builder) unless blessed($builder) || $builder->can('build_where');
+        load_class("$what names the class '$builder', which", $builder) unless blessed($builder) || $builder->can('build_where');
         croak "$what names '$builder', which does not compose $role"           unless $builder->DOES($role);
     }
 
@@ -3296,7 +3235,7 @@ sub _apply_row_classes {
         for my $name (grep { !exists $map->table_ref($_)->{row_class} } sort keys %{$map->tables}) {
             my $class = $self->_namespace_class($ns, $name) or next;
             my $what  = "'row_namespace' gives the table '$name' the row class '$class', which";
-            next unless $class->can('new') || $self->load_class($what, $class, 1);
+            next unless $class->can('new') || load_class($what, $class, 1);
             $class->DOES('DBIx::QuickORM::Role::Row') or croak "$what does not do DBIx::QuickORM::Role::Row";
             $map->table_ref($name)->{row_class} = $class;
         }
@@ -3444,6 +3383,9 @@ sub _set_default_fields {
 
     $map->table_ref($table)->{default_fields} = \@fields;
 }
+
+
+no Importer;    # imported functions are not methods
 
 1;
 

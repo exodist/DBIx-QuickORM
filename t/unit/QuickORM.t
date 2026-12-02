@@ -586,11 +586,11 @@ subtest loading => sub {
     like(dies { $orm->load_row_class('Not a class') },                              qr/^The row class 'Not a class' is not a valid package name/,                      "A bad name croaks");
     like(dies { $orm->load_row_class('DBIx::QuickORM::Test::RowNSBroken::Users') }, qr/^The row class 'DBIx::QuickORM::Test::RowNSBroken::Users' could not be loaded/, "A class that fails to load croaks");
 
-    is(DBIx::QuickORM->load_class('The JSON type', 'DBIx::QuickORM::Type::JSON'), 1, "load_class returns true for a class it loads");
-    like(dies { DBIx::QuickORM->load_class('My plugin', 'No::Such::Plugin') }, qr/^My plugin could not be loaded: /, "and croaks for a missing module, naming what it loads");
-    is(DBIx::QuickORM->load_class('My plugin', 'No::Such::Plugin', 1), 0, "unless missing_ok, which returns false");
+    is(DBIx::QuickORM::Util::load_class('The JSON type', 'DBIx::QuickORM::Type::JSON'), 1, "load_class returns true for a class it loads");
+    like(dies { DBIx::QuickORM::Util::load_class('My plugin', 'No::Such::Plugin') }, qr/^My plugin could not be loaded: /, "and croaks for a missing module, naming what it loads");
+    is(DBIx::QuickORM::Util::load_class('My plugin', 'No::Such::Plugin', 1), 0, "unless missing_ok, which returns false");
     like(
-        dies { DBIx::QuickORM->load_class('A row class', 'DBIx::QuickORM::Test::RowNSNested::Users', 1) },
+        dies { DBIx::QuickORM::Util::load_class('A row class', 'DBIx::QuickORM::Test::RowNSNested::Users', 1) },
         qr{^A row class could not be loaded: Can't locate DBIx/QuickORM/Test/NoSuchDependency\.pm},
         "An error inside the module, here a module it uses that is missing, croaks even with missing_ok",
     );

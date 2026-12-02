@@ -14,6 +14,7 @@ use DBIx::QuickORM::LookupTable::Identity();
 use DBIx::QuickORM::RowState();
 use DBIx::QuickORM::Map();
 use DBIx::QuickORM::Txn();
+use DBIx::QuickORM::Util qw/is_marker is_sql load_class/;
 
 use Object::HashBase qw{
     <dbh
@@ -282,7 +283,7 @@ sub init {
     my $dbh = $self->{+DBH};
     croak "The connection did not produce a DBI database handle" unless blessed($dbh) && $dbh->isa('DBI::db');
     croak "The database handle must have RaiseError on"          unless $dbh->{RaiseError};
-    croak "The database handle must have AutoCommit on and no transaction open; the ORM manages transactions"
+    croak "The database handle must have AutoCommit on and no transaction open. The ORM manages transactions"
         unless $dbh->{AutoCommit};
 
     $self->_init_settings;
@@ -296,7 +297,7 @@ sub init {
     $dialect->init_session($dbh, $self->{+TIME_ZONE});
 
     my $ns = $self->{+NAMESPACE} = $dialect->namespace($dbh);
-    croak "The connection has no current schema or database; select one in the DSN" unless defined $ns;
+    croak "The connection has no current schema or database. Select one in the DSN" unless defined $ns;
 
     my $rescan = delete $self->{+RESCAN};
     $self->{+DB_MAP} = $self->{+DB_MAP} ? $self->{+DB_MAP}->shallow_copy : $self->_scanned_map($dialect, $dbh, $ns, $rescan);
@@ -519,9 +520,9 @@ sub insert {
     my $dialect   = $self->{+DIALECT};
     my $pk        = $t->{pk} && @{$t->{pk}} ? $t->{pk} : undef;
     my $returning = !$void   && ($pk || !$as_given) && $dialect->supports_returning_insert;
-    my $given_pk  = $pk      && !grep { !defined($values->{$_}) || $self->_is_sql($values->{$_}) } @$pk;
+    my $given_pk  = $pk      && !grep { !defined($values->{$_}) || is_sql($values->{$_}) } @$pk;
     unless ($void || $returning) {
-        confess "insert() into '$table' has nothing to return: the table has no primary key and the database cannot return the row; call it in void context" unless $pk || $as_given;
+        confess "insert() into '$table' has nothing to return, since the table has no primary key and the database cannot return the row. Call it in void context" unless $pk || $as_given;
         confess "insert() into '$table' needs every primary key field, since the database cannot return a compound key it generates" if $pk && !$given_pk && @$pk > 1;
     }
 
@@ -551,7 +552,7 @@ sub insert {
     my $lookup = $self->lookup;
     my $out;
     if ($as_given) {
-        my %copy = map { $_ => $values->{$_} } grep { !$self->_is_sql($values->{$_}) } @names;
+        my %copy = map { $_ => $values->{$_} } grep { !is_sql($values->{$_}) } @names;
         $out = {%{$self->_plain(\%copy)}, %{$data // {}}};
     }
     else {
@@ -668,15 +669,15 @@ sub insert_many {
     my $sql_ret = $returning && $dialect->supports_returning_insert;
     my @keys;
     if ($returning && !$sql_ret) {
-        confess "insert_many() into '$table' cannot return rows: the table has no primary key and the database cannot return them; pass count => 1 for how many went in" unless $pk;
+        confess "insert_many() into '$table' cannot return rows, since the table has no primary key and the database cannot return them. Pass count => 1 to get the number of rows inserted" unless $pk;
         @keys = map {
             my $row = $_;
             +{map { ($_ => $row->{$_}) } @$pk}
         } @{$hashes // $self->_insert_many_rows($chunks, \@cols)};
-        confess "insert_many() into '$table' cannot return rows unless every row carries its whole primary key, since the database cannot return the keys it generates; pass count => 1 for how many went in"
+        confess "insert_many() into '$table' cannot return rows unless every row carries its whole primary key, since the database cannot return the keys it generates. Pass count => 1 to get the number of rows inserted"
             if grep {
             my $key = $_;
-            grep { !defined($_) || $self->_is_sql($_) } values %$key
+            grep { !defined($_) || is_sql($_) } values %$key
             } @keys;
     }
 
@@ -744,7 +745,7 @@ sub _insert_many_chunks {
             if (ref($value) || (defined($value) && !$raw && $typed)) {
                 local $_ = $name;
                 $value  = $self->_deflate_value($table, $name, $field, $value, $raw);
-                $marked = 1 if ref($value) && $self->_is_marker($value);
+                $marked = 1 if ref($value) && is_marker($value);
             }
             $buf->[$at + $slot] = $value;
         }
@@ -760,7 +761,7 @@ sub _insert_many_chunks {
             my ($name, $field, $slot) = @{$generated[$i]};
             local $_ = $name;
             my $value = $self->_deflate_value($table, $name, $field, $made[$i]);
-            $marked = 1 if ref($value) && $self->_is_marker($value);
+            $marked = 1 if ref($value) && is_marker($value);
             $buf->[$at + $slot] = $value;
         }
         $in++;
@@ -892,7 +893,7 @@ sub update_row {
 
     my $dialect   = $self->{+DIALECT};
     my $returning = $dialect->supports_returning_update;
-    my @sql_pk    = grep { $self->_is_sql($changes->{$_}) } keys %$pk;
+    my @sql_pk    = grep { is_sql($changes->{$_}) } keys %$pk;
     confess "update_row() cannot set the primary key of '$table' with sql() on a database without RETURNING for UPDATE, since the new key could not be known" if @sql_pk && !$returning;
 
     # Fields the row already holds come back too, so an update keeps what the row read (its JSON, say). When the
@@ -1619,7 +1620,7 @@ The temporary table or view follows the transactions. If a transaction that roll
 
 =item 2.
 
-Bind values are sent as given. Wrap one in C<inflated()> to deflate it by its field.
+Bind values are deflated as C<where()> values are: by their field's type when it deflates query values, or when wrapped in C<inflated()>.
 
 =item 3.
 
@@ -1794,7 +1795,7 @@ sub inline_binds {
     for my $bind (@{$self->_resolve_binds($source, $binds)}) {
         my ($name, $value) = @$bind;
         my $binary = defined($name) && $fields->{$name} && ($fields->{$name}->{affinity} // '') eq 'binary';
-        if (ref($value) && $self->_is_marker($value)) {
+        if (ref($value) && is_marker($value)) {
             confess "A " . $value->kind . "() marker cannot be written into a view" unless $value->kind eq 'binary';
             ($binary, $value) = (1, $value->value);
         }
@@ -1883,7 +1884,7 @@ sub deflate {
     $self->_check_fields($table, sort keys %$values);
 
     my $raw = $params{raw};
-    return $values if $raw && !grep { $self->_is_marker($_) } values %$values;
+    return $values if $raw && !grep { is_marker($_) } values %$values;
 
     return {map { $_ => $self->_deflate_value($table, $_, $fields->{$_}, $values->{$_}, $raw) } keys %$values};
 }
@@ -2032,7 +2033,7 @@ sub _deflate_value {
     my ($table, $name, $field, $value, $raw) = @_;
     my $type = $field ? $field->{orm_type} : undef;
 
-    if (ref($value) && $self->_is_marker($value)) {
+    if (ref($value) && is_marker($value)) {
         my $kind = $value->kind;
         return $value if $kind eq 'binary' || $kind eq 'sql';
         $value = $value->value;
@@ -2046,7 +2047,7 @@ sub _deflate_value {
     }
 
     unless ($type) {
-        confess "The field '$name' of '$table' has no type to deflate a reference with; deflate it yourself and pass raw => 1" if ref $value;
+        confess "The field '$name' of '$table' has no type to deflate a reference with. Deflate it yourself and pass raw => 1" if ref $value;
         return $value;
     }
 
@@ -2056,13 +2057,11 @@ sub _deflate_value {
     return $format->($out);
 }
 
-sub _is_marker { blessed($_[1])           && $_[1]->isa('DBIx::QuickORM::Value') ? 1 : 0 }
-sub _is_sql    { $_[0]->_is_marker($_[1]) && $_[1]->kind eq 'sql'                ? 1 : 0 }
 
 sub _plain {
     my $self = shift;
     my ($values) = @_;
-    return {map { my $v = $values->{$_}; ($_ => $self->_is_marker($v) ? $v->value : $v) } keys %$values};
+    return {map { my $v = $values->{$_}; ($_ => is_marker($v) ? $v->value : $v) } keys %$values};
 }
 
 sub _value_sql {
@@ -2072,8 +2071,8 @@ sub _value_sql {
     my (@places, @binds, $marked);
     for my $name (@names) {
         my $value = $values->{$name};
-        $marked = 1 if ref($value) && $self->_is_marker($value);
-        if (ref($value) && $self->_is_sql($value)) {
+        $marked = 1 if ref($value) && is_marker($value);
+        if (ref($value) && is_sql($value)) {
             push @places => $value->value;
             push @binds  => map { [undef, $_] } @{$value->binds};
             next;
@@ -2109,7 +2108,23 @@ sub _resolve_binds {
 
     my $table  = $source->table // '';
     my $fields = $source->field_records;
-    return [map { my ($name, $value) = @$_; [$name, $self->_deflate_value($table, $name // '', defined($name) ? $fields->{$name} : undef, $value, 1)] } @{$binds // []}];
+    return [
+        map {
+            my ($name, $value) = @$_;
+            my $field = defined($name) ? $fields->{$name} : undef;
+            [$name, $self->_deflate_value($table, $name // '', $field, $value, _query_raw($field))]
+        } @{$binds // []}
+    ];
+}
+
+# Keyed by type class: whether its deflate_in_queries() is true.
+my %DEFLATES_IN_QUERIES;
+
+sub _query_raw {
+    my ($field) = @_;
+    my $type = $field ? $field->{orm_type} : undef;
+    return 1 unless $type;
+    return ($DEFLATES_IN_QUERIES{$type} //= $type->can('deflate_in_queries') && $type->deflate_in_queries ? 1 : 0) ? 0 : 1;
 }
 
 sub _check_params {
@@ -2144,7 +2159,7 @@ sub _pk_values {
     my $fields = $map->pk($table);
     my $out    = $self->deflate($table, {map { $fields->[$_] => $values->[$_] } 0 .. $#$fields}, raw => $raw);
     for my $field (@$fields) {
-        confess "sql() cannot be used in a primary key (the field '$field')" if $self->_is_sql($out->{$field});
+        confess "sql() cannot be used in a primary key (the field '$field')" if is_sql($out->{$field});
     }
     return $out;
 }
@@ -2153,14 +2168,14 @@ sub _check_datetime_parsers {
     my $self = shift;
     my ($parsers) = @_;
 
-    croak "'datetime_parsers' must be an arrayref of parsers: classes or objects with parse_datetime, or code references"
+    croak "'datetime_parsers' must be an arrayref of parsers: classes or objects with parse_datetime(), or code references"
         unless ref($parsers) eq 'ARRAY' && !grep { ref($_) ne 'CODE' && !(blessed($_) ? $_->can('parse_datetime') : defined($_) && !ref($_) && m/^\w+(?:::\w+)*\z/) } @$parsers;
 
     for my $parser (grep { !ref($_) } @$parsers) {
         next if $parser->can('parse_datetime');
         require DBIx::QuickORM;
-        DBIx::QuickORM->load_class("'datetime_parsers' names the class '$parser', which", $parser);
-        croak "'datetime_parsers' names the class '$parser', which has no parse_datetime" unless $parser->can('parse_datetime');
+        load_class("'datetime_parsers' names the class '$parser', which", $parser);
+        croak "'datetime_parsers' names the class '$parser', which has no parse_datetime() method" unless $parser->can('parse_datetime');
     }
 
     return [@$parsers];
@@ -2173,7 +2188,7 @@ sub _check_lookup_class {
     my $role = 'DBIx::QuickORM::Role::LookupTable';
     unless ($class->can('new')) {
         require DBIx::QuickORM;
-        DBIx::QuickORM->load_class("The lookup table class '$class'", $class);
+        load_class("The lookup table class '$class'", $class);
     }
     croak "The lookup table class '$class' does not compose $role" unless $class->DOES($role);
     return;
@@ -2201,7 +2216,7 @@ sub _cas_values {
     $self->_check_fields($table, @fields);
 
     for my $field (@fields) {
-        confess "The 'cas' field '$field' is not in the row data: read it first (\$row->field('$field')), or select it with fields" unless exists $data->{$field};
+        confess "The 'cas' field '$field' is not in the row data. Read it first (\$row->field('$field')), or select it with fields()" unless exists $data->{$field};
     }
 
     return map { $_ => $data->{$_} } @fields;
@@ -2242,8 +2257,8 @@ sub _where_sql {
     my (@shape, @binds, $marked);
     for my $field (sort keys %$pairs) {
         my $value = $pairs->{$field};
-        confess "sql() cannot be used in a primary key or compare-and-swap value (the field '$field')" if $self->_is_sql($value);
-        $marked = 1                                                                                    if ref($value) && $self->_is_marker($value);
+        confess "sql() cannot be used in a primary key or compare-and-swap value (the field '$field')" if is_sql($value);
+        $marked = 1                                                                                    if ref($value) && is_marker($value);
         if (defined $value) {
             push @shape => $field;
             push @binds => [$field => $value];
@@ -2283,7 +2298,7 @@ sub _run {
         my ($name, $value) = @$bind;
         my $field = defined($name) ? $fields->{$name}                                            : undef;
         my $attrs = $field         ? ($attrs_of{$field} //= [$dialect->bind_attrs($field)])->[0] : undef;    # once per field record
-        if (ref($value) && $self->_is_marker($value)) {
+        if (ref($value) && is_marker($value)) {
             confess "A " . $value->kind . "() marker cannot be bound here" unless $value->kind eq 'binary';
             ($field, $value) = ({affinity => 'binary'}, $value->value);
             $attrs = $dialect->bind_attrs($field);
@@ -2322,13 +2337,13 @@ sub _run_guard {
     my $txn = $self->{+TXNS}->[-1] or return;
 
     # RELEASE SAVEPOINT reaches a failed level only after ROLLBACK TO it: commit_txn rolls a failed level back first.
-    confess "A statement in the transaction opened at " . $txn->opened_at . " failed, so the transaction can only be rolled back; to recover from a failure and go on, run the work that may fail in a nested transaction.\nThe failure: " . $txn->failed . "\n"
+    confess "A statement in the transaction opened at " . $txn->opened_at . " failed, so the transaction can only be rolled back. To recover from a failure and go on, run the work that may fail in a nested transaction.\nThe failure: " . $txn->failed . "\n"
         if defined($txn->failed) && $sql !~ m/^(?:ROLLBACK|RELEASE SAVEPOINT)\b/;
 }
 
 sub _check_idle {
     my $self = shift;
-    confess "An async query is still pending on this connection; collect its iterator (ready, next, or all) first" if $self->{+BUSY};
+    confess "An async query is still pending on this connection. Collect its iterator first, with ready(), next(), or all()" if $self->{+BUSY};
 }
 
 sub _do { $_[0]->_run({}, $_[1], []) }
@@ -2342,25 +2357,36 @@ sub _fetch {
     my @names = @{$sth->{NAME}};
     $dialect->text_from_db(@names);
 
-    # Most dialects keep the base text_from_db, which does nothing, so their rows skip the call.
-    my $decodes = $dialect->can('text_from_db') != \&DBIx::QuickORM::Dialect::text_from_db;
-    my @text    = $decodes ? grep { (($fields->{$names[$_]} // {})->{affinity} // '') ne 'binary' } 0 .. $#names : ();
+    my @text = $dialect->text_columns($sth, $fields);
 
-    my @rows;
-    while (my $row = $sth->fetchrow_arrayref) {
-        my %row;
-        if (@text) {
-            my @values = @$row;
-            $dialect->text_from_db(@values[@text]);
-            @row{@names} = @values;
-        }
-        else {
+    # One fetchall_arrayref (a single XS call) beats a fetchrow_arrayref method call per row. Each fetched array is
+    # replaced by its row's hash in place. A handle of another class, or with callbacks, is fetched a row at a time
+    # through its own methods.
+    my $rows;
+    if (ref($sth) eq 'DBI::st' && !$sth->{Callbacks}) {
+        $rows = $sth->fetchall_arrayref // [];
+    }
+    else {
+        $rows = [];
+        while (my $row = $sth->fetchrow_arrayref) { push @$rows => [@$row] }
+    }
+    if (@text) {
+        for my $row (@$rows) {
+            $dialect->text_from_db(@{$row}[@text]);
+            my %row;
             @row{@names} = @$row;
+            $row = \%row;
         }
-        push @rows => \%row;
+    }
+    else {
+        for my $row (@$rows) {
+            my %row;
+            @row{@names} = @$row;
+            $row = \%row;
+        }
     }
 
-    return \@rows;
+    return $rows;
 }
 
 sub _isolation {
@@ -2436,7 +2462,7 @@ sub _check_open {
     my ($txn, $action) = @_;
 
     my $where = $txn->opened_at;
-    confess "Cannot $action the transaction opened at $where from process $$; process $self->{+PID} opened it" unless $self->{+PID} == $$;
+    confess "Cannot $action the transaction opened at $where from process $$, because process $self->{+PID} opened it" unless $self->{+PID} == $$;
     confess "Cannot $action the transaction opened at $where: it is already finished"                          unless $self->_is_open($txn);
     confess "Cannot $action the transaction opened at $where: a transaction opened inside it is still open"    unless $txn->depth == @{$self->{+TXNS}};
 }
@@ -2577,6 +2603,9 @@ END {
     local ($?, $@, $!);
     $_->release_inherited for grep { $_ } values %PENDING;
 }
+
+
+no Importer;    # imported functions are not methods
 
 1;
 

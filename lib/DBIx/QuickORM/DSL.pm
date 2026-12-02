@@ -8,6 +8,7 @@ use Carp qw/croak/;
 use Importer();
 use Role::Tiny();
 use Scalar::Util qw/refaddr blessed/;
+use DBIx::QuickORM::Util qw/rethrow_at load_class/;
 
 =pod
 
@@ -760,7 +761,7 @@ sub parent {
     {
         local $BUILDING;    # the class may run its own blocks as it loads
         require DBIx::QuickORM;
-        DBIx::QuickORM->load_class("parent names the class '$class', which", $class) unless $class->can('new');
+        load_class("parent names the class '$class', which", $class) unless $class->can('new');
     }
 
     no strict 'refs';
@@ -1937,13 +1938,13 @@ sub _place_pending {
 }
 
 # Runs a keyword's work. A string error keeps its own location and gains the
-# keyword's call, so nested keywords give a short trace. See DBIx::QuickORM::_rethrow_at.
+# keyword's call, so nested keywords give a short trace. See rethrow_at.
 sub _in_call {
     my ($frame, $what, $code) = @_;
     return if eval { $code->(); 1 };
     my $err = $@;
     require DBIx::QuickORM;
-    DBIx::QuickORM::_rethrow_at($frame, $what, $err);
+    rethrow_at($frame, $what, $err);
 }
 
 sub _run {
@@ -2084,6 +2085,9 @@ sub _remove {
 
     mro::method_changed_in($package);
 }
+
+
+no Importer;    # imported functions are not methods
 
 1;
 

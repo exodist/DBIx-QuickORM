@@ -6,6 +6,7 @@ our $VERSION = '0.000034';
 
 use Carp qw/croak/;
 use Scalar::Util qw/blessed/;
+use DBIx::QuickORM::Util qw/is_sql/;
 
 use Object::HashBase qw{
     <orm
@@ -198,7 +199,7 @@ sub add_column {
     croak "add_column('$name') takes one hashref of options, or SQL" if @_ > 2;
     croak "The column '$name' is already added"                      if grep { $_->{name} eq $name } @{$self->{+COLUMNS}};
 
-    if (ref($how) eq 'SCALAR' || $self->_is_sql($how)) {
+    if (ref($how) eq 'SCALAR' || is_sql($how)) {
         push @{$self->{+COLUMNS}} => {name => $name, sql => $how};
         return $self;
     }
@@ -222,7 +223,7 @@ sub add_column {
         $self->_check_index_dialects("column '$name': 'indexed'", $index)                            if ref $index;
     }
     for my $opt (qw/check generated/) {
-        croak "column '$name': '$opt' must be \\\$sql or an sql() marker" if exists($opts{$opt}) && !(ref($opts{$opt}) eq 'SCALAR' || $self->_is_sql($opts{$opt}));
+        croak "column '$name': '$opt' must be \\\$sql or an sql() marker" if exists($opts{$opt}) && !(ref($opts{$opt}) eq 'SCALAR' || is_sql($opts{$opt}));
     }
     $opts{references} = $self->_check_references($name, $opts{references}) if exists $opts{references};
 
@@ -398,7 +399,7 @@ sub add_check {
     my $self = shift;
     $self->_check_open('add_check');
     my ($sql, $opts) = @_;
-    croak "add_check() takes \\\$sql or an sql() marker, then an optional hashref of options" unless (ref($sql) eq 'SCALAR' || $self->_is_sql($sql)) && @_ <= 2;
+    croak "add_check() takes \\\$sql or an sql() marker, then an optional hashref of options" unless (ref($sql) eq 'SCALAR' || is_sql($sql)) && @_ <= 2;
     $opts = $self->_options(add_check => $opts);
     my @bad = sort grep { $_ ne 'name' } keys %$opts;
     croak "add_check() got unknown option(s): " . join(', ' => @bad) . ", it takes 'name'" if @bad;
@@ -709,7 +710,9 @@ sub _finish {
     return $out;
 }
 
-sub _is_sql { blessed($_[1]) && $_[1]->isa('DBIx::QuickORM::Value') && $_[1]->kind eq 'sql' ? 1 : 0 }
+
+
+no Importer;    # imported functions are not methods
 
 1;
 

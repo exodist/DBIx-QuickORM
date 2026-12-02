@@ -231,8 +231,8 @@ subtest row_namespace => sub {
     croaks_like([row_namespace => 'DBIx::QuickORM::Test::RowNSPlain'],  qr/^'row_namespace' gives the table 'users' the row class 'DBIx::QuickORM::Test::RowNSPlain::Users', which does not do DBIx::QuickORM::Role::Row/,                                         "A module that is not a row class croaks, naming the table and class");
     croaks_like([row_namespace => 'Bad::'],                             qr/^'row_namespace' must be a package name/,                                                                                                                                               "A namespace that is not a package name croaks");
 
-    is(DBIx::QuickORM->load_class(x => 'No::Such::Module', 1), 0, "load_class with missing_ok returns false for a missing module");
-    is(DBIx::QuickORM->load_class(x => "${ns}::Users"),        1, "and true for one it loads");
+    is(DBIx::QuickORM::Util::load_class(x => 'No::Such::Module', 1), 0, "load_class with missing_ok returns false for a missing module");
+    is(DBIx::QuickORM::Util::load_class(x => "${ns}::Users"),        1, "and true for one it loads");
 };
 
 subtest row_class_name => sub {

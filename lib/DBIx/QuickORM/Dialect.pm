@@ -6,6 +6,7 @@ our $VERSION = '0.000034';
 
 use Carp qw/croak/;
 use Scalar::Util qw/blessed weaken/;
+use DBIx::QuickORM::Util qw/is_sql load_class/;
 use DBI();
 use POSIX();
 
@@ -908,7 +909,7 @@ sub _given_class {
     croak "'dialect' must be a class name or object" unless defined($dialect) && !ref($dialect) && $dialect =~ m/^\w+(?:::\w+)*\z/;
     unless ($dialect->can('new')) {
         require DBIx::QuickORM;
-        DBIx::QuickORM->load_class("'dialect' names the class '$dialect', which", $dialect);
+        load_class("'dialect' names the class '$dialect', which", $dialect);
     }
     croak "'dialect' names $dialect, which is not a DBIx::QuickORM::Dialect" unless $dialect->isa('DBIx::QuickORM::Dialect');
     return $dialect;
@@ -2770,12 +2771,15 @@ sub _literal_sql {
     my $self = shift;
     my ($what) = @_;
     return $$what if ref($what) eq 'SCALAR';
-    croak "Literal SQL must be a reference to a string or an sql() marker" unless blessed($what) && $what->isa('DBIx::QuickORM::Value') && $what->kind eq 'sql';
+    croak "Literal SQL must be a reference to a string or an sql() marker" unless is_sql($what);
     my ($sql, @binds) = ($what->value, @{$what->binds // []});
     $sql =~ s/\?/@binds ? $self->quote_literal(shift @binds) : croak "The sql() marker has fewer binds than placeholders"/ge;
     croak "The sql() marker has more binds than placeholders" if @binds;
     return $sql;
 }
+
+no Importer;    # imported functions are not methods
+
 1;
 
 __END__

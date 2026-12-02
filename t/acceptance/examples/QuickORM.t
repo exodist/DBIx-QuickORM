@@ -671,15 +671,6 @@ do_for_pg {
     $orm->temp('popular')->drop;
     is([$orm->temp_tables], [qw/mine scratch/], "dropped");
 
-    # load_class
-    {
-        my $ok   = DBIx::QuickORM->load_class('The JSON type', 'DBIx::QuickORM::Type::JSON');
-        my $have = DBIx::QuickORM->load_class('My plugin',     'My::Optional::Plugin', 1);    # 0, because it is not installed
-
-        is($ok,   1, "loaded");
-        is($have, 0, "missing");
-    }
-
     # require_type
     {
         my $class = $orm->require_type('JSON');                                               # 'DBIx::QuickORM::Type::JSON'

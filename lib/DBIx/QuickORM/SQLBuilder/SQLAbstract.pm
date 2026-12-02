@@ -8,8 +8,9 @@ use Carp qw/croak/;
 use Scalar::Util qw/blessed/;
 use SQL::Abstract 2.000001;
 
-use DBIx::QuickORM::Value();
+use DBIx::QuickORM::Value qw/sql/;
 use DBIx::QuickORM::WhereBuilder::SQLAbstract();
+use DBIx::QuickORM::Util qw/is_marker is_sql/;
 
 use Object::HashBase qw{
     +sqla
@@ -491,7 +492,7 @@ sub convert_where {
     my $type    = ref($where) or return $where;
 
     if (blessed($where)) {
-        return $where             unless $where->isa('DBIx::QuickORM::Value');
+        return $where             unless is_marker($where);
         return undef              unless $where->kind eq 'sql' || defined $where->value;    # so SQL::Abstract writes IS NULL
         return {-value => $where} unless $where->kind eq 'sql';
         return \[$where->value, map { [undef, $_] } @{$where->binds}];
@@ -564,7 +565,7 @@ sub _fields {
 sub _expr {
     my $self = shift;
     my ($dialect, $expr) = @_;
-    return $self->_value(undef, $expr)                                                            if $self->_is_sql($expr);
+    return $self->_value(undef, $expr)                                                            if is_sql($expr);
     return ("$expr->[0](" . ($expr->[1] eq '*' ? '*' : $self->_name($dialect, $expr->[1])) . ')') if ref($expr) eq 'ARRAY';
     return ($self->_name($dialect, $expr));
 }
@@ -577,7 +578,7 @@ sub _having_computed {
     my %computed;
     for my $name (keys %$fields) {
         my ($sql, @binds) = $self->_expr($dialect, $fields->{$name});
-        $sql = "($sql)" if $self->_is_sql($fields->{$name});                # sql() may hold a low-precedence operator
+        $sql = "($sql)" if is_sql($fields->{$name});                # sql() may hold a low-precedence operator
         $computed{$name} = [$sql, @binds];
     }
     return \%computed;
@@ -622,21 +623,23 @@ sub _count_arg {
 sub _value {
     my $self = shift;
     my ($field, $value) = @_;
-    return ('?',           [$field => $value]) unless $self->_is_sql($value);
+    return ('?',           [$field => $value]) unless is_sql($value);
     return ($value->value, map { [undef, $_] } @{$value->binds});
 }
 
-sub _is_sql { blessed($_[1]) && $_[1]->isa('DBIx::QuickORM::Value') && $_[1]->kind eq 'sql' ? 1 : 0 }
 
 sub _group {
     my $self = shift;
     my ($side) = @_;
     return \["( $side )"] unless ref($side);
-    return DBIx::QuickORM::Value::sql("( " . $side->value . " )", @{$side->binds}) if $self->_is_sql($side);
+    return sql("( " . $side->value . " )", @{$side->binds}) if is_sql($side);
     return $side unless ref($side) eq 'REF' && ref($$side) eq 'ARRAY';
     my ($sql, @binds) = @$$side;
     return \["( $sql )", @binds];
 }
+
+
+no Importer;    # imported functions are not methods
 
 1;
 

@@ -8,6 +8,7 @@ use Carp qw/croak/;
 
 use DBIx::QuickORM::DSL();
 use DBIx::QuickORM::Dialect();
+use DBIx::QuickORM::Util qw/rethrow_at load_class/;
 
 use parent 'DBIx::QuickORM';
 
@@ -239,7 +240,7 @@ sub offline {
     my $class = shift;
     my $frame = [caller];
     my $orm;
-    eval { $orm = $class->_offline("$class->offline()", @_); 1 } or DBIx::QuickORM::_rethrow_at($frame, "$class->offline()", $@);
+    eval { $orm = $class->_offline("$class->offline()", @_); 1 } or rethrow_at($frame, "$class->offline()", $@);
     return $orm;
 }
 
@@ -247,7 +248,7 @@ sub db_map_from_schema {
     my $class = shift;
     my $frame = [caller];
     my $map;
-    eval { $map = $class->_offline("$class->db_map_from_schema()", @_)->db_map; 1 } or DBIx::QuickORM::_rethrow_at($frame, "$class->db_map_from_schema()", $@);
+    eval { $map = $class->_offline("$class->db_map_from_schema()", @_)->db_map; 1 } or rethrow_at($frame, "$class->db_map_from_schema()", $@);
     return $map;
 }
 
@@ -319,7 +320,7 @@ sub build_sql {
     my $frame = [caller];
     my $list  = wantarray;    # an eval block has its own context
     my @out;
-    eval { @out = $class->_build_sql($list, @_); 1 } or DBIx::QuickORM::_rethrow_at($frame, "$class->build_sql()", $@);
+    eval { @out = $class->_build_sql($list, @_); 1 } or rethrow_at($frame, "$class->build_sql()", $@);
     return $list ? @out : $out[0];
 }
 
@@ -392,7 +393,7 @@ sub enum_sql {
     my $frame = [caller];
     my $list  = wantarray;    # an eval block has its own context
     my @out;
-    eval { @out = $class->_enum_sql($list, @_); 1 } or DBIx::QuickORM::_rethrow_at($frame, "$class->enum_sql()", $@);
+    eval { @out = $class->_enum_sql($list, @_); 1 } or rethrow_at($frame, "$class->enum_sql()", $@);
     return $list ? @out : $out[0];
 }
 
@@ -463,7 +464,7 @@ my %CONNECT_ARGS = map { $_ => 1 } qw/dbh connect credentials/;
 sub build_schema {
     my $class = shift;
     my $frame = [caller];
-    eval { $class->_build_schema(@_); 1 } or DBIx::QuickORM::_rethrow_at($frame, "$class->build_schema()", $@);
+    eval { $class->_build_schema(@_); 1 } or rethrow_at($frame, "$class->build_schema()", $@);
     return;
 }
 
@@ -515,7 +516,7 @@ sub _table_classes {
 
     if (ref($tables) eq 'ARRAY') {
         for my $table_class (@$tables) {
-            $class->load_class("'tables' lists $table_class, which", $table_class) unless DBIx::QuickORM::DSL->table_spec($table_class);
+            load_class("'tables' lists $table_class, which", $table_class) unless DBIx::QuickORM::DSL->table_spec($table_class);
             croak "'tables' lists $table_class, which declares no table or view"   unless DBIx::QuickORM::DSL->table_spec($table_class);
         }
         return @$tables;
@@ -532,7 +533,7 @@ sub _table_classes {
     }
 
     my @classes = sort keys %found;
-    $class->load_class("The table class '$_'", $_) for @classes;
+    load_class("The table class '$_'", $_) for @classes;
     return grep { DBIx::QuickORM::DSL->table_spec($_) } @classes;
 }
 
@@ -623,6 +624,9 @@ sub _merge {
 
     return %merged;
 }
+
+
+no Importer;    # imported functions are not methods
 
 1;
 

@@ -6,7 +6,7 @@ our $VERSION = '0.000034';
 
 use Carp qw/croak/;
 
-use Exporter qw/import/;
+use Importer 'Importer' => qw/import/;
 our @EXPORT_OK = qw/raw inflated binary sql/;
 
 use Object::HashBase qw{

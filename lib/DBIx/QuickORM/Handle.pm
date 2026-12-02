@@ -13,7 +13,8 @@ use Storable qw/freeze thaw/;
 use DBIx::QuickORM::AggregateRow();
 use DBIx::QuickORM::Iterator();
 use DBIx::QuickORM::Source::Join();
-use DBIx::QuickORM::Value();
+use DBIx::QuickORM::Value qw/sql/;
+use DBIx::QuickORM::Util qw/rethrow_at is_sql/;
 
 use Object::HashBase qw{
     <orm
@@ -25,6 +26,7 @@ use Object::HashBase qw{
     +offset
     +fields
     +row_class
+    +canonical
     +iterator
     +group_by
     +having
@@ -541,7 +543,7 @@ sub having { shift->_modify(having => HAVING(), @_) }
 
 =item $h2 = $h->row_class(undef)
 
-Sets the class this handle builds rows with. With undef, the handle hands out row data, which is plain hashrefs.
+Sets the class this handle builds rows with. With undef, the handle hands out row data, which is plain hashrefs copied as C<data_only()> copies them.
 
 B<Arguments:>
 
@@ -597,10 +599,28 @@ sub row_class {
 
 =item $h2 = $h->data_only
 
-The same as C<row_class(undef)>: rows come back as plain hashrefs.
+=item $h2 = $h->data_only(canonical => 1)
+
+The same as C<row_class(undef)>: rows come back as plain hashrefs. Each
+hashref is a shallow copy of the row cache's hash, so you may change it.
+
+B<Arguments:>
+
+=over 4
+
+=item * canonical => $bool - Optional: Return the row cache's own hashes instead of copies.
+
+=back
 
     my @data = $orm->handle('users')->data_only->all;
     my $name = $data[0]->{name};
+    $data[0]->{name} = 'Changed';    # changes nothing the ORM holds
+
+With C<< canonical => 1 >> you get the hashes the row cache holds, which the
+write methods accept:
+
+    my $canon = $orm->handle('users')->data_only(canonical => 1)->find($id);
+    $orm->update_row(users => $canon, {email => 'alice@example.org'});
 
 B<NOTES:>
 
@@ -608,7 +628,31 @@ B<NOTES:>
 
 =item 1.
 
-The hashrefs of a table with a primary key are the row cache's own copies. Never change them. Use C<bare()> for hashrefs of your own.
+The rows still go through the row cache. Only the hashrefs handed to you are copies.
+
+=item 2.
+
+A copy is not canonical. If you pass one to C<update_row()> or C<delete_row()>, the call croaks under C<enforce_canon>, as it does for a C<bare()> hashref.
+
+=item 3.
+
+With C<< canonical => 1 >>, the hashrefs are the row cache's own. Never change them.
+
+=item 4.
+
+The copy is shallow. A value that is a reference, such as a PostgreSQL array, is shared with the row cache's hash.
+
+=item 5.
+
+A copy does not keep the row in the row cache. Hold a row object or the canonical hash for that.
+
+=item 6.
+
+C<bare()> also gives hashrefs you may change, and is faster, since it skips the row cache.
+
+=item 7.
+
+If the table has no primary key, or the lookup table caches nothing (C<Scoped>, C<Unchecked>), every read gives new hashrefs. Nothing is copied, and C<< canonical => 1 >> changes nothing.
 
 =back
 
@@ -618,8 +662,9 @@ The hashrefs of a table with a primary key are the row cache's own copies. Never
 
 sub data_only {
     my $self = shift;
-    croak "data_only() takes no arguments" if @_;
-    return $self->_modify(data_only => ROW_CLASS(), undef);
+    croak "data_only() takes only 'canonical => \$bool'" if @_ && !(@_ == 2 && $_[0] eq 'canonical');
+    my %opts = @_;
+    return $self->_modify(data_only => ROW_CLASS(), undef)->_modify(data_only => CANONICAL(), $opts{canonical} ? 1 : undef);
 }
 
 =pod
@@ -1662,7 +1707,7 @@ sub temp_table {
     my $self  = shift;
     my $frame = [caller];
     my $temp;
-    eval { $temp = $self->_temp(table => @_); 1 } or DBIx::QuickORM::_rethrow_at($frame, 'temp_table()', $@);
+    eval { $temp = $self->_temp(table => @_); 1 } or rethrow_at($frame, 'temp_table()', $@);
     return $temp;
 }
 
@@ -1670,7 +1715,7 @@ sub temp_view {
     my $self  = shift;
     my $frame = [caller];
     my $temp;
-    eval { $temp = $self->_temp(view => @_); 1 } or DBIx::QuickORM::_rethrow_at($frame, 'temp_view()', $@);
+    eval { $temp = $self->_temp(view => @_); 1 } or rethrow_at($frame, 'temp_view()', $@);
     return $temp;
 }
 
@@ -1883,14 +1928,14 @@ sub _send {
     }
 
     my $async = $mode eq 'async';
-    croak "$mode() cannot start a query while a transaction is open; start it before the transaction, or after it ends" if !$async && @{$conn->txns};
+    croak "$mode() cannot start a query while a transaction is open. Start it before the transaction, or after it ends" if !$async && @{$conn->txns};
 
     my $pending =
           $async           ? $conn->select(@query, async => 1)
         : $mode eq 'aside' ? $self->_aside($conn, @query)
         :                    $self->_forked($conn, @query);
     my $collect = $pending->{collect};
-    my $blocked = $async ? undef : sub { @{$orm->connection->txns} ? "This $mode() query cannot be read while a transaction is open; read it after the transaction ends" : undef };
+    my $blocked = $async ? undef : sub { @{$orm->connection->txns} ? "This $mode() query cannot be read while a transaction is open. Read it after the transaction ends" : undef };
     # The iterator passes its reader's frame, so the rows the result brings are attributed to that call.
     my $take = sub {
         my $debug = $orm->debug;    # $orm, not the handle, so the handle's pending query makes no cycle
@@ -1914,17 +1959,18 @@ sub _modify {
     croak "$method() takes one argument" if @args > 1;
 
     my ($value) = @args;
-    croak "fields() takes an arrayref of field names or a hashref of computed columns" if $key eq FIELDS()    && !$self->_fields_ok($value);
+    croak "fields() takes an arrayref of field names or a hashref of computed fields" if $key eq FIELDS()    && !$self->_fields_ok($value);
     croak "row_class() takes a class name or undef"                                    if $key eq ROW_CLASS() && ref($value);
 
     my %clone = (%$self, $key => $value);
     delete @clone{+ITERATOR, +TEMP_TABLE, +TEMP_VIEW};
+    delete $clone{+CANONICAL} if $key eq ROW_CLASS();
     delete $clone{+STATE} if $key eq WHERE() || $key eq SOURCE();
     delete $clone{+COLUMNS} if $key eq FIELDS() || $key eq SOURCE() || $key eq GROUP_BY();
 
     my $clone = bless(\%clone, ref($self));
     $clone->_columns if $key eq FIELDS() && ref($value) eq 'HASH';
-    croak "$method() returns a new handle and leaves this one unchanged; calling it in void context does nothing" unless defined wantarray;
+    croak "$method() returns a new handle and leaves this one unchanged, so calling it in void context does nothing" unless defined wantarray;
     return $clone;
 }
 
@@ -1935,7 +1981,7 @@ sub _combine_where {
 
     my $old  = $self->{+WHERE};
     my $type = ref($old);
-    croak "$op() needs a where to combine with; this handle has none, use where() instead"
+    croak "$op() needs a where to combine with, and this handle has none. Use where() instead"
         if !defined($old) || ($type eq 'HASH' && !%$old) || ($type eq 'ARRAY' && !@$old) || ($type eq '' && $old eq '');
 
     return $self->_modify($op, WHERE(), $self->{+ORM}->sql_builder->combine_where(op => $op, left => $old, right => $args[0]));
@@ -2189,24 +2235,24 @@ sub _column {
     my ($name, $spec, $like) = @_;
 
     return {expr => $spec, $self->_field_facts($name, $spec)} if $self->_is_name($spec);
-    $spec = DBIx::QuickORM::Value::sql($$spec) if ref($spec) eq 'SCALAR';    # \"SQL" is sql("SQL")
-    $spec = $self->_is_sql($spec) ? {sql => $spec} : ref($spec) eq 'ARRAY' ? {agg => $spec} : $spec;
-    croak "Column '$name' must be a field name, an sql() marker, \\'SQL', [func, field], or a hashref" unless ref($spec) eq 'HASH';
+    $spec = sql($$spec) if ref($spec) eq 'SCALAR';    # \"SQL" is sql("SQL")
+    $spec = is_sql($spec) ? {sql => $spec} : ref($spec) eq 'ARRAY' ? {agg => $spec} : $spec;
+    croak "The computed field '$name' must be a field name, an sql() marker, \\'SQL', [func, field], or a hashref" unless ref($spec) eq 'HASH';
 
     my @unknown = sort grep { !$COLUMN_KEYS{$_} } keys %$spec;
     croak "Unknown key(s) in column '$name': " . CORE::join(', ' => @unknown) if @unknown;
-    croak "Column '$name' needs exactly one of 'sql' or 'agg'" unless exists($spec->{sql}) xor exists($spec->{agg});
+    croak "The computed field '$name' needs exactly one of 'sql' or 'agg'" unless exists($spec->{sql}) xor exists($spec->{agg});
 
     my %column;
     if (exists $spec->{sql}) {
-        croak "'sql' in column '$name' must be an sql() marker" unless $self->_is_sql($spec->{sql});
+        croak "'sql' in column '$name' must be an sql() marker" unless is_sql($spec->{sql});
         $column{expr} = $spec->{sql};
     }
     else {
         my $agg = $spec->{agg};
         my ($func, $field) = ref($agg) eq 'ARRAY' && @$agg == 2 ? @$agg : ();
         croak "'agg' in column '$name' must be [func, field]" unless $self->_is_name($func) && $self->_is_name($field);
-        croak "Column '$name' names the function '$func', which is not a word (/^\\w+\$/)" unless $func =~ m/^\w+\z/;
+        croak "The computed field '$name' names the function '$func', which is not a word (/^\\w+\$/)" unless $func =~ m/^\w+\z/;
         # _field_facts also checks the field exists. '*' names no field, so has no facts.
         my %facts = $field eq '*' ? () : $self->_field_facts($name, $field);
         %column = (expr => [uc($func), $field], $like->{lc $func} && !defined($spec->{like}) ? %facts : ());
@@ -2234,12 +2280,12 @@ sub _field_facts {
     my $self = shift;
     my ($name, $field) = @_;
 
-    croak "Column '$name' must name a field" unless $self->_is_name($field);
+    croak "The computed field '$name' must name a field" unless $self->_is_name($field);
 
     my $source  = $self->{+SOURCE};
     my $records = $source->field_records;
     return () unless %$records;
-    my $record = $records->{$field} or croak "Column '$name' names '$field', which is not a field of the handle's source";
+    my $record = $records->{$field} or croak "The computed field '$name' names '$field', which is not a field of the handle's source";
 
     my ($alias, $short) = $field =~ m/^(?:(.+)\.)?([^.]+)\z/;
     my $table = $source->table                                 // $source->component_table($alias);
@@ -2276,9 +2322,12 @@ sub _column_fk {
 }
 
 sub _is_name { defined($_[1]) && !ref($_[1])                         && length($_[1])        ? 1 : 0 }
-sub _is_sql  { blessed($_[1]) && $_[1]->isa('DBIx::QuickORM::Value') && $_[1]->kind eq 'sql' ? 1 : 0 }
 
-sub _row_class_arg { exists($_[0]->{+ROW_CLASS}) ? (row_class => $_[0]->{+ROW_CLASS}) : () }
+sub _row_class_arg {
+    my $self = shift;
+    return () unless exists $self->{+ROW_CLASS};
+    return (row_class => $self->{+ROW_CLASS}, $self->{+CANONICAL} ? (canonical => 1) : ());
+}
 
 sub _row {
     my $self = shift;
@@ -2311,6 +2360,9 @@ sub _row_table {
     croak "$action() works on the whole table, but the handle has a " . CORE::join(', ' => @set) if @set;
     return $table;
 }
+
+
+no Importer;    # imported functions are not methods
 
 1;
 

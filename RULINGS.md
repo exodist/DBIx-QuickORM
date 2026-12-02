@@ -1145,6 +1145,21 @@ where new was called appended to the message?" then "do it, and add this as
 an option for other locations that have similar issues, but no need to
 audit/fix other locations at this time."*
 
+*Amended 2026-12-02: the two helpers live in `DBIx::QuickORM::Util` as
+`croak_at` and `rethrow_at`, exported on request, and every module that uses
+them imports them and calls them by their short names. The owner, on the
+fully qualified `DBIx::QuickORM::_croak_at()` calls: "remove the _ since the
+utility can document what it exports publicly, and the modules that import
+them do not need to document them. Then fix the calls not to be fully
+qualified."*
+
+*Amended again 2026-12-02: Util also holds `is_marker` and `is_sql` (which
+replace four private copies of the value-marker tests) and `load_class`. Util
+and Value export through Importer (`use Importer 'Importer' => qw/import/`),
+and every module that imports from them ends with `no Importer;`, so the
+imported functions are not also callable as its methods. The owner: "We should
+use Importer.pm for our exports where possible."*
+
 Revisit if: users report errors pointing inside the distribution for a
 mistake they commonly make.
 
@@ -1397,7 +1412,11 @@ practice, a backend's stated level costs a round trip that matters, or
 - Declined: a `delete_cascade` helper. The docs point at `ON DELETE CASCADE`
   in the schema instead.
 - Review flags agreed: (a) a clear in the root transaction applies to the
-  outside level on commit; (b) `load_class` is a public class method; (c) a
+  outside level on commit; (b) `load_class` is a public class method
+  (*amended 2026-12-02: it is the function `load_class` in
+  `DBIx::QuickORM::Util`; the owner: "load_class should probably be moved
+  to util, just because it is documented and used this way does not mean it
+  is correct"*); (c) a
   `types` hashref without `class` keeps the field's type; (d) `raw` covers
   only the values given, generated values are always deflated (reworded
   2026-11-24: deflated by the normal rule; `raw` never skips them); (e) the

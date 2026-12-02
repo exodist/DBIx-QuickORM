@@ -5,6 +5,7 @@ use warnings;
 our $VERSION = '0.000034';
 
 use Scalar::Util qw/blessed/;
+use DBIx::QuickORM::Util qw/is_sql/;
 
 use Role::Tiny::With qw/with/;
 with 'DBIx::QuickORM::Role::WhereBuilder';
@@ -132,7 +133,7 @@ sub can_build_where {
     my $class = shift;
     my ($where) = @_;
     return 1 if defined($where) && !ref($where);
-    return blessed($where) && $where->isa('DBIx::QuickORM::Value') && $where->kind eq 'sql' ? 1 : 0;
+    return is_sql($where);
 }
 
 sub build_where {
@@ -141,6 +142,9 @@ sub build_where {
     my ($sql, @binds) = ref($where) ? ($where->value, map { [undef, $_] } @{$where->binds}) : ($where);
     return length($sql) ? ("( $sql )", \@binds) : ('', []);
 }
+
+
+no Importer;    # imported functions are not methods
 
 1;
 
