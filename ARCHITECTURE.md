@@ -118,10 +118,11 @@ Keep the set small. Add a module only when a real need appears.
 | `DBIx::QuickORM::Debug` | What `debug => 1` records: the caller slot, why hashes stopped being canon, the last clears (section 6.8). |
 | `DBIx::QuickORM::RowState` | Whether a row hash is stored (deleted, vivified), and the per-transaction undo of those marks (section 6.7). |
 | `DBIx::QuickORM::Txn` | A transaction or savepoint: commit, rollback. |
-| `DBIx::QuickORM::Map` | The database map: one object over plain data. |
+| `DBIx::QuickORM::Map` | The database map: one object over plain data, each table behind a `Map::Table`. |
+| `DBIx::QuickORM::Map::Table` | One table of the map: a blessed closure over its record, which rows keep. |
 | `DBIx::QuickORM::SchemaBuilder::Table` | A table's description as plain data: fields, indexes, primary key, constraints, foreign keys, row class, `fill`. The base for every table builder, and what a `schema` block builds. |
 | `DBIx::QuickORM::SchemaBuilder::Table::Temp` | The table builder `temp_table` hands out. `build` creates the table as temporary. |
-| `DBIx::QuickORM::SchemaBuilder::ORM` | What the `orm` block's `schema` block describes: settings, extensions, SQL before and after the tables. |
+| `DBIx::QuickORM::SchemaBuilder::ORM` | What the `orm` block's `schema` block describes: settings, extensions, and the header and footer SQL around the tables. |
 | `DBIx::QuickORM::Connection::Offline` | The stand-in connection of an offline ORM: a dialect and a map, no database, a `dbh` that croaks. |
 | `DBIx::QuickORM::Command::GenerateSQL` | What `qorm-generate-sql` runs: loads an ORM class and prints its `build_sql`. |
 | `DBIx::QuickORM::Process::BuildSchema` | Turns table definitions into the SQL that creates them, in an order that works (section 10.10). |
@@ -219,8 +220,15 @@ Run once on every new handle, whatever form produced it:
   `AutoInactiveDestroy` on. `HandleError` is set to raise classified errors
   (section 9).
 - The driver name is looked up in one table of supported drivers. Anything
-  absent croaks naming them. No DSN parsing.
-- The dialect is chosen in the same step. For the MySQL family it comes from
+  absent croaks naming them. No DSN parsing. `new(dialect => $class_or_object)`
+  skips that lookup: the given dialect (a class loaded when missing, or an
+  object whose settings are copied) is built for each handle, the ORM's first
+  and every later connection (`_connect_like`), and for schema building with
+  `new(deploy => 1)`. The Dialect base
+  croaks, naming the method, when a dialect lacks one every dialect needs.
+- Without one, the dialect is chosen in the same step, for the first
+  connection. Later connections (`_connect_like`) copy the first one's
+  dialect. For the MySQL family it comes from
   the server version, never the driver: MySQL versus MariaDB is a server fact.
   Percona and MySQL Community are not split.
 - The dialect is an object, one per Connection, holding the server's version
@@ -293,7 +301,14 @@ settings live only on the Connection.
 
 One object over plain nested data: strings, hashes, and arrays only, plus a
 field's `format` code reference (section 7.4). If anything blessed ever needs
-to go in, flag it first. Code references cannot be dumped, so a map written
+to go in, flag it first. Each table's record sits behind a
+`DBIx::QuickORM::Map::Table`, a blessed closure returning it (RULINGS
+2026-12-01): `$map->table($name)` gives the object, `table_ref($name)` the
+record, `tables` the objects by name, and `dump` the records by name. Every
+row keeps its table's object (`qorm_table_record`), so it reads its own
+table's fields without the ORM, and a dropped or reused temporary table does
+not change them. A closure keeps a dumped row or map short. The record gains
+its table's `name`. Code references cannot be dumped, so a map written
 out as data (post-MVP) leaves them out, and loading it reattaches them from
 the ORM's arguments (`types`, `type_options`).
 
@@ -1172,8 +1187,8 @@ my $txn = $orm->txn;
 $txn->commit;                       # or $txn->rollback
 
 $orm->txn(sub { my $txn = shift; ... });             # commits on normal return
-$orm->txn(sub { ... }, retry => 3);                  # root only
-$orm->txn(sub { ... }, isolation => 'serializable'); # root only
+$orm->txn(retry => 3, sub { ... });                  # root only, the block first or last
+$orm->txn(isolation => 'serializable', sub { ... }); # root only
 ```
 
 - Nested `txn` calls use savepoints. DuckDB has none, so a nested `txn` there
@@ -1619,12 +1634,18 @@ Writing a database's tables in code, and creating them or getting their SQL.
 `AI_DOCS/2026-11-29-schema-building.md` hold the rulings. Where they
 differ, `RULINGS.md` wins.
 
-- A table class imports the DSL's `:schema` tag and gives a `schema` block
-  (`column` with column keywords in a block or as a hashref, table-level
-  constraint keywords taking a target then options, the builder also as the
-  block's argument) or `schema_sql` calls (`dialect => $sql` pairs with
-  `depends`, each call's `depends` for its own dialects). A `schema` block's code is stashed when it is declared,
-  and its keywords removed then: the block's calls stay bound to them. It runs
+- A table or view (in a table class, or in the `orm` block) gives a `schema`
+  block (`column` with column keywords in a block or as a hashref,
+  table-level constraint keywords taking a target then options, the builder
+  also as the block's argument) or `schema_sql` calls (`dialect => $sql`
+  pairs with `depends`, each call's `depends` for its own dialects), inside
+  its sub or, for a `schema` block, as its value: `table NAME => schema {
+  ... }`. `schema` decides by calling context: used as a value it returns a
+  `DBIx::QuickORM::DSL::Schema` holding the block, and in void context it
+  attaches to the block running (the `orm` block, or a table's or view's
+  sub). The DSL calls every block and sub in void context. A `schema`
+  block's code is stashed when it is declared, and its keywords removed
+  with the table's: the block's calls stay bound to them. It runs
   only when `DSL->table_schema` needs it, with `$BUILDING` set to a `schema`
   block, once, and its spec is kept. Startup never runs it.
 - The ORM class's `build_sql(dialect => $name, version => $v, tables => [...])`
@@ -1655,24 +1676,25 @@ differ, `RULINGS.md` wins.
   `add_foreign_key` write real `FOREIGN KEY`s. DuckDB croaks for foreign key
   actions.
 - Per-dialect SQL (`schema_sql`, `view_sql`, and the orm block's
-  `schema_sql`) is `dialect => $sql` pairs, keyed by `Dialect->dialect_keys`
+  `schema_header` and `schema_footer`) is `dialect => $sql` pairs, keyed by `Dialect->dialect_keys`
   and parsed by `Dialect->dialect_pairs`. `Process::BuildSchema` picks each
   table's or view's entry across its calls (`_pick_entry`: the exact
   dialect, then `any_mysql`, then `any`). A missing entry croaks for a table
   or view, and an undef one leaves it out, which needs the class to be
   elective (checked when the schema is built, in `ORM->_schema_process`).
-- `table { elective }` (and `new`'s `elective => \@tables`, unioned across
+- `table NAME => sub { elective }` (and `new`'s `elective => \@tables`, unioned across
   table classes, `override`, and `new`) lets a table be absent: `init`'s
   `_drop_absent_elective` drops the per-table arguments naming it, the ORM
   class skips its claim, and a handle on it gets a note from `_absent_note`.
-- A view class (`:view`, a `view` block: the `table` block's keywords, and
-  `kind => 'view'` in its spec) gives `view_sql` in its `schema` block
+- A view (`view NAME => ...`, in a view class (`:view`) or the `orm` block:
+  a table's keywords, and `kind => 'view'` in its spec) gives `view_sql` in
+  its `schema` block
   (`SchemaBuilder::View`: entries per call, each with `depends` and
-  `columns`), which describes no table. `view_sql` needs a view class, and a
-  view class's schema is `view_sql` only. `ORM->new` croaks when a `view`
-  class names a table or a `table` class a view. Views are created after
+  `columns`), which describes no table. `view_sql` needs a view, and a view's
+  schema is `view_sql` only. `ORM->new` croaks when a `view` names a table or
+  a `table` a view. Views are created after
   every table, each after the views it reads. What a scan cannot tell about
-  a view (its `pk` and the like) stays in its `view` block.
+  a view (its `pk` and the like) stays in its `view` sub.
 - Indexes: a column's `indexed` (1, or per-dialect entries) and `add_index`'s
   `dialect` resolve in the dialect's `_dialect_indexes`, inside
   `create_table_sql`, so temporary tables and schema building share it. An
@@ -1687,15 +1709,15 @@ differ, `RULINGS.md` wins.
   `pretty` lays tables out a line per column (`create_table_sql`), and in the
   string separates `Process::BuildSchema->groups` with blank lines.
 - A `schema` block inside the `orm` block (its keywords `setting`,
-  `extension`, and `schema_sql` are in the `:orm` tag. `schema_sql`
-  is the table classes' sub, which runs as ORM-level SQL inside this block,
-  so no keyword named `sql` collides with the `sql()` marker) is stashed the
-  same way and run by `DSL->orm_schema` into a `SchemaBuilder::ORM` spec. Its
-  parts go around the tables: settings, extensions, the named enums the
-  tables use, SQL, the tables and views, then the SQL given `after`. Only
-  `schema_sql` is per dialect, and a dialect without an entry skips it.
+  `extension`, `schema_header`, and `schema_footer` are in the `:orm` tag,
+  and `schema_sql` croaks there: it is a table's or view's raw SQL only) is
+  stashed the same way and run by `DSL->orm_schema` into a
+  `SchemaBuilder::ORM` spec. Its parts go around the tables: settings,
+  extensions, the named enums the tables use, the header, the tables and
+  views, then the footer. The header and footer are per dialect, and a
+  dialect without an entry skips them.
 - Enums: the DSL keeps a registry, namespace (an ORM class) to name to
-  values, filled by `enum NAME => [...]` outside any block. The namespace is
+  values, filled by `enum NAME => [...]` in an `orm` block (for that class) or outside any block. The namespace is
   given, or the nearest package in the caller's name that imported `:orm` or
   isa `DBIx::QuickORM::ORM`, each `require`d first when not in `%INC`. One
   not found waits in a pending list, placed when an ORM next resolves an
@@ -1897,7 +1919,8 @@ result arrives it is ingested like any other (section 10.6).
 ## 13. Class-based definition
 
 For larger applications, an ORM can be defined as classes. Tables that need no
-customization need no class.
+customization need nothing. Others go in the `orm` block, or in table classes
+of their own, typically those with their own row class.
 
 ```perl
 package My::ORM;
@@ -1905,14 +1928,14 @@ use DBIx::QuickORM::DSL ':orm';
 
 orm {
     row_class 'My::ORM::Row';
-    override(omit => {audit_log => ['payload']}, types => {sessions => {data => 'JSON'}});
+    table audit_log => sub { omit 'payload' };
+    table sessions  => sub { type data => 'JSON' };
 };
 
 package My::ORM::Users;
 use DBIx::QuickORM::DSL qw/:table :row/;   # a table spec and its row class
 
-table {
-    name 'users';
+table users => sub {
     omit qw/bio/;
     type prefs  => 'JSON';
     type legacy => '+My::Type::Legacy';
@@ -1929,14 +1952,18 @@ my $orm = My::ORM->new(dbh => $dbh);
 ```
 
 - The DSL exports through `Importer`. `use DBIx::QuickORM::DSL @tags` takes
-  the tags `:orm`, `:table`, `:view`, `:row`, and `:schema` (section 10.10), each holding its block and that
-  block's keywords, and `:temp` (section 10.9), which holds no block. Any
-  keyword may also be imported by name. The tags decide which blocks the package may run, and the
-  blocks that run decide its role: a table spec, a row class, or both. A
-  package registers nothing at import: a combined package becomes its table's
-  row class only once its `row` block has run, so one importing `:row` with no
+  the tags `:orm` (the `orm` block's keywords, plus `table`, `view`, and
+  their keywords and the schema keywords, for tables and views defined in
+  the `orm` block), `:table` and `:view` (`table` or `view`, its keywords,
+  and the schema keywords of section 10.10), `:row`, and `:temp` (section
+  10.9), which holds no block. Any keyword may also be imported by name. The
+  tags and block keywords named decide what the package may give, and what
+  it gives decides its role: a table spec, a row class, or both. A package
+  registers nothing at import: a combined package becomes its table's row
+  class only once its `row` block has run, so one importing `:row` with no
   `row` block leaves the table the default row class. Table and row may also
-  live in separate packages. `:orm` with `:table` or `:row` croaks.
+  live in separate packages. `:orm` with `:table`, `:view`, or `:row`
+  croaks.
 - `:temp` goes in a `use` of its own, croaking with anything else. It first
   removes every DSL name in the package, so blocks imported and compiled
   before it keep working, and its keywords stay until `no
@@ -1944,7 +1971,14 @@ my $orm = My::ORM->new(dbh => $dbh);
 - Importer's renaming works (`':table', type => {-as => 'col_type'}`). A
   keyword renamed explicitly is installed only under its new name.
 - Keywords work only inside their block. Anywhere else they croak.
-- Each block unimports its keywords when it completes. `no DBIx::QuickORM::DSL`
+- `table` and `view` take a name, then optionally a sub (run at once, for
+  the table's keywords) or a `schema` block's value. A table class gives
+  one. In the `orm` block any number go, recorded under `$orm/$name`
+  (`DSL->orm_tables`), and `ORM->_table_ids` puts them before the table
+  classes. A name given twice there, or by both the `orm` block and a table
+  class, croaks.
+- Each block, and a table class's `table` or `view`, unimports its tag's
+  keywords when it completes. `no DBIx::QuickORM::DSL`
   (or `no DBIx::QuickORM::DSL @tags`) unimports manually, as cleanup only,
   and may come after the blocks. Removal deletes only names that still hold
   one of the DSL's subs, whatever name they were imported as.
@@ -1961,10 +1995,11 @@ my $orm = My::ORM->new(dbh => $dbh);
   `auto_omit` (a list of `types => [...]`, `db_types => [...]`),
   `retain_cache`, `tables` (namespace or list of table classes), and
   `override(...)`, which takes any `new` argument except the connection forms.
-- **`table` keywords:** `name` (required, since package names never decide
-  behavior), `omit` or `default_fields`, `type`, `fk`, `pk` (a view only),
-  `row_class` (redundant
-  in a combined package, and croaks there if it names another class).
+- **`table` and `view` keywords:** `omit` or `default_fields`, `type`, `fk`,
+  `pk` (a view, or a table with no primary key), `elective`, `row_class`
+  (redundant in a combined package, and croaks there if it names another
+  class), plus `schema` and `schema_sql`. Package names never decide
+  behavior: the table's name is `table`'s first argument.
 - **`row` keywords:** `with_role` (`DBIx::QuickORM::Role::Row` or a given
   role) and `parent` (`DBIx::QuickORM::Row` or a given class). More only as
   needs appear.
@@ -1973,11 +2008,13 @@ my $orm = My::ORM->new(dbh => $dbh);
   spec, so other modules there get loaded too (documented). `tables` replaces
   the scan. Row classes are never discovered by the DSL. `row_namespace`
   derives them by name (section 5.3).
-- Specs live in a registry inside the DSL module, keyed by package, not in
-  methods on the classes.
+- Specs live in a registry inside the DSL module, keyed by package (or
+  `$orm/$name` for the `orm` block's tables), not in methods on the
+  classes.
 - `DBIx::QuickORM::ORM` is the base class `orm` sets up. Its `new` turns the
   specs into `new` arguments. Precedence, low to high: the `orm` block
-  (including `override`), table classes, arguments to `new`.
+  (including `override`), its tables and the table classes, arguments to
+  `new`.
 - Specs are not inherited: `new` croaks, naming the class, when the class
   has no `orm` block of its own (a subclass of an ORM class needs one).
 

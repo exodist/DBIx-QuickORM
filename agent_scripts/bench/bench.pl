@@ -111,6 +111,14 @@ my @SCENARIOS = (
                     sum0 map { $_->{views} } $orm->handle('posts')->where({id => {'<=' => 1000}})->data_only->all;
                 }
             },
+            # The row cache's own hashes, uncopied. Before data_only() handed out copies it gave these, so master runs the plain form.
+            qorm_data_only_canon => {
+                code => sub {
+                    my $h = $orm->handle('posts')->where({id => {'<=' => 1000}});
+                    $h = eval { $h->data_only(canonical => 1) } // $h->data_only;
+                    sum0 map { $_->{views} } $h->all;
+                }
+            },
             (
                 qorm_bare => {
                     code => sub {

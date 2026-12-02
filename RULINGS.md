@@ -18,6 +18,301 @@ See `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-12-01 — A Boolean type
+
+**Ruling: `DBIx::QuickORM::Type::Boolean` reads a boolean as
+`JSON::PP::true` or `JSON::PP::false` and writes 1 or 0. It is in the
+default `autotype` list, claiming `boolean` and `bool` fields everywhere
+and `tinyint(1)` fields on MySQL and MariaDB. `Boolean::Strict` claims only
+`boolean` and `bool`, and is the opt-out for `tinyint(1)`. Boolean
+deflates query values (see "Types can deflate plain values in queries").**
+
+- Inflated form: the owner chose `JSON::PP` booleans ("D1: A").
+- `''` is false: "if duckdb can return '' as false, then we should accept
+  it as false too". DuckDB returns `''` for false.
+- `tinyint(1)`: "D2: 1". The owner asked for "an option to the type
+  somehow, on by default (for scan) but can be disabled if not wanted".
+  A user lists `Boolean::Strict` in `autotype` in place of `Boolean`, or
+  removes one field's type with `types => {t => {col => undef}}`.
+
+Deflate accepts 1/0, `'true'`/`'false'` and `'t'`/`'f'` in any case, `''`,
+`\1`/`\0`, and `JSON::PP::Boolean` objects (Cpanel::JSON::XS booleans are
+those). Perl's own booleans are `1` and `''`, so they need no special case.
+Anything else croaks, naming the field. `is_inflated()` is false only for
+exactly 1 and 0, so those pass cheaply and are not deflated twice by a
+handle's `update()`.
+
+For `where({flag => \0})` to work, the SQL::Abstract where builder turns a
+field's direct `\1` or `\0` value into 1 or 0. SQL::Abstract would write
+it as literal SQL (`flag 0`, invalid). Under an operator
+(`{n => {'>' => \'1'}}`) a scalar ref stays literal SQL, as existing code
+relies on.
+
+Revisit if: users want a different inflated form (Perl's own booleans once
+the floor allows), or `tinyint(1)` fields used as small numbers get
+claimed by mistake often enough to flip the default.
+
+## 2026-12-01 — Types can deflate plain values in queries
+
+**Ruling: a type may return true from `deflate_in_queries()`. Values given
+to `where()` (and any other bind tied to a field) are then deflated by the
+same rule as inserts: a reference is deflated, and a plain value is deflated
+when `is_inflated()` says so, otherwise sent as given. The role default is
+false, so the value is sent as given. UUID and DateTime opt in. JSON does
+not.**
+
+The owner: "can we do it more generically so other types can do similar,
+like being able to use string uuids when the db uses bin(16)? and passing in
+datetime objects in the query". On JSON: "Obviously having json in a where
+is a bad idea, so it would not do it."
+
+It is opt-in per type, so custom types (like the documentation's Email
+type, which lower-cases on write) keep sending plain query values as given.
+`inflated()` still forces deflation for a field whose type does not opt in.
+A bind with no field (raw SQL, `sql()` binds) has no type and is sent as
+given. A handle's `update()` hands the SQL builder deflated values, as the
+builder contract says, and their binds then pass through the query path
+again. So a type that opts in must return false from `is_inflated()` for
+what `deflate()` returns (the built-in types do). Wrapping those values in
+`raw()` was tried and rejected: it breaks the builder contract that values
+arrive deflated and unwrapped.
+
+Revisit if: a built-in type's query deflation surprises users (a plain
+value that `is_inflated()` misreads), or the per-bind check shows up in
+profiles.
+
+## 2026-12-01 — data_only and data => 1 hand out copies
+
+**Ruling: `data_only()`, `data => 1`, and `row_class => undef` (on a call
+or a handle) return a shallow copy of the row cache's canonical hash. The
+cache is ingested, merged, and stored exactly as before. Only the hashref
+handed to the caller is a copy. `canonical => 1` (`data_only(canonical =>
+1)`, or beside `data => 1` or `row_class => undef`) returns the cache's own
+hash. Given without row data, it croaks. Row objects still hold the
+canonical hash.**
+
+The owner's reasoning: people modify `data_only` hashes assuming there is no
+state tracking behind them, which corrupts the cache. Marking the hashes
+read-only was rejected as too slow. The copy is shallow: a reference value
+(DBD::Pg returns array columns as arrayrefs) is shared by the copy and the
+canonical hash.
+
+Consequences: a copy is not canonical, so `update_row()` and `delete_row()`
+croak on it under `enforce_canon`, as for a `bare()` hash. A copy does not
+keep the row in the weak cache. Internal callers that pass row data back to
+writes or compare identity (`find_or_insert`, `$row->insert`, `vivify`) ask
+for the canonical hash. Lookup tables that cache nothing (`Scoped`,
+`Unchecked`) and tables without a primary key hand out fresh hashes
+uncopied, and accept `canonical => 1` harmlessly.
+
+Not covered: a table or ORM whose row class is undef (with no `data` or
+`row_class` on the call) still hands out the cache's own hashes, so code
+written for hashref-only ORMs keeps writing with what it read. The owner has
+not ruled on this.
+
+Revisit if: the copy shows up as a measured cost on bulk `data_only` reads,
+or users keep tripping over copies refused by writes.
+
+## 2026-12-01 — String errors gain context, never rewritten
+
+**Ruling: an error keeps its own location. Code that wants to show where the
+user called it wraps the work in an eval and rethrows with `_rethrow_at`:
+an exception object passes through untouched, and a string gets
+`(from name() at FILE line N)` appended. Error text is never rewritten or
+stripped.**
+
+The owner, on `temp_table` errors: "inside temp_table wrap what it does in
+an eval, and re-throw errors that are strings with proper context appended,
+we have prior-art for doing this. Each DSL command can probably do this,
+then we also get trace of the dsl calls in a nested set (but not a complete
+stack trace)." Prior art: `new()` and `set_datetime_parsers()`. An earlier
+fix stripped locations with a regex, which missed errors raised while the
+table was built and edited message text.
+
+Nested wrappers stack: an error inside `column` inside `table` inside `orm`
+shows the error's own place, then one `(from ...)` line per DSL call.
+
+Revisit if: the appended lines grow noisy enough that a full stack trace
+(confess) reads better.
+
+## 2026-12-01 — The DSL is never required
+
+**Ruling: every feature works without the DSL. The DSL is sugar, an
+alternate form. Modules that define schemas or row classes may still depend
+on it.**
+
+The owner, asking for `temp_table(\%columns)`: "it is a good one to have when
+people do not want to use the dsl, as a general note the dsl should not be
+required for anything, it is sugar to provide an alternate form. (Though
+schmebuilding and defining row classes and such in their own modules can
+depend on the DSL)."
+
+So `temp_table` takes a hashref of column names to `add_column` options,
+created in name order, with `pk => [...]` for a compound key. A new feature
+that only a DSL keyword reaches needs a plain-Perl form too.
+
+Revisit if: a feature cannot reasonably have a non-DSL form.
+
+## 2026-12-01 — Documentation is code first, over one shared schema
+
+**Ruling: examples come first, words only where the code is not enough.
+Every example runs against one of two documentation schemas.**
+
+- `DBIx::QuickORM::Manual::DocSchema` is the simple schema: `users` (id,
+  uuid, name, email, prefs JSON, created timestamp) and `posts` (id,
+  user_id, title, views, `status` enum draft/published, `user_id` indexed).
+  The owner: "If DocSchema is too complex than the simple examples are too
+  hard to understand."
+- `DBIx::QuickORM::Manual::DocSchema::Extended` is standalone: the simple
+  schema copied in full, plus what other examples need (composite keys,
+  virtual and self-referencing keys, binary and UUID columns, raw SQL, views). It grows as
+  examples need it. Each page links to the other.
+- Both give dialect-agnostic pseudo-SQL, the schema-building code, and the
+  generated SQL per dialect. Mirrors check the generated SQL against
+  `build_sql(pretty => 1)`.
+- Docs link the simple schema near their start, and the extended one right
+  above the examples that use it.
+- The main module's QUICKSTART replaces `Manual::Quickstart`. Its sections
+  end with "For more details see L<...>" pointing at the matching manual.
+  Its scan overrides are types, autotype, and time zones only, the ones
+  most likely needed (a wrong time zone is the likeliest problem).
+  `Manual::ScanOverrides` covers every override, those three in more depth.
+- Only public methods and exports are documented: no `PRIVATE METHODS`
+  sections, no `_name` items, internal modules included.
+- Every non-accessor method of a user-facing or extension-author module gets
+  an example. This amends "Every non-trivial documented method gets a code
+  example" (2026-11-30), whose "not self-evident" bar no longer applies
+  there. Internal plumbing modules keep the same template with a one-line
+  "internal" DESCRIPTION, no SYNOPSIS, and no examples.
+- `TEMPLATE.pod` holds the format: `ATTRIBUTES AND METHODS` replaces the
+  separate attribute, public, and private sections, accessors use the
+  owner's one-line wording, other methods give at most three `=item` forms,
+  one or two sentences, an `Arguments` list, then examples. *Amended
+  2026-12-01: an accessor's sentence says what it returns, not "Simple
+  getter for attribute X". The owner: "Returns the current
+  L<DBIx::QuickORM::Connection>, making a new connection if there is no
+  current one for this process. We should follow this as a pattern specially
+  for anything that returns anything complex like an object or data
+  structure."*
+- `Arguments` lists number the ordered arguments (`=item 1.` alone, the
+  argument as its own paragraph) and bullet the named ones (`=item * ...` on
+  one line), in two lists with the ordered first, since POD cannot mix them
+  in one list. Neither renders bold. The owner: "giving ordered a number, and
+  making none of them bold when the docs are rendered, similar to how we made
+  notes not bold."
+- A plain `=item` renders bold, like a heading, so it is only for method,
+  function, and DSL keyword entries. Every other list, including one nested
+  under such an entry, uses `=item *` (or `=item 1.` where order matters).
+  The owner: "=item bolds things and makes them look like a header, thats
+  fine for method/function items, but not for things nested under them."
+  A list of import tags or options is written like named arguments, one
+  `=item *` per entry (the owner: "it is essentially arguments to
+  ->import() anyway").
+- What a dialect supports is stated as current, not permanent: "`async()`
+  currently works on PostgreSQL, MySQL, and MariaDB. Other dialects may add
+  support later." The owner: "it is possible others will add support later,
+  or new dialects may be written." Facts about a database itself (only
+  PostgreSQL has `citext`) stay as plain statements.
+- An `Arguments` list is needed only where the `=item` line and the example
+  leave something unclear: optional or named arguments, defaults, accepted
+  shapes, or more than two arguments. One obvious argument needs none.
+- NOTES lists are numbered: `=item 1.` alone on its line, then the note
+  as its own paragraph, so a note can be named by number and does not
+  render bold. The owner: "I wanted them as numbered lists so we can refer
+  to notes in a section by number, and so they do not render bold."
+- "Field" is the ORM's view of a column, and "column" belongs to schema
+  building (SchemaBuilder, the DSL's `column` keyword, `CREATE TABLE`). Prose
+  never mixes them for one thing: following a foreign key, reading a value,
+  or computing one in a query is about fields. The owner: "field refers to
+  the orms understanding of a column, 'column' refers to schema building."
+- Prose follows the shared discouraged writing structures (condition-first
+  sentences, method names written as `C<clear()>`, whole sentences rather
+  than fragments). Keeping one of those structures needs a reason, given in
+  the report.
+- The DSL's class methods (`orm_spec`, `table_spec`, `orm_tables`,
+  `orm_schema`, `table_schema`, `enum_values`) stay public as a read-only
+  introspection API for tools such as a future schema-diff tool, each with an
+  example and a note that the data's shape may change while the distribution
+  is experimental. They are no API for adding DSL keywords.
+- A private method a ruling names as an override point may be named in a
+  one-line NOTE, without an item of its own: Role::Row's `_inflation_cache`
+  and `_inflated_value` (2026-11-22). Private names keep them from clashing
+  with field accessors.
+- Custom dialects: `new(dialect => $class_or_object)` overrides the driver
+  map (a class name is loaded when missing), and the Dialect base croaks
+  naming any method a dialect must provide but lacks. Chosen over leaving
+  dialects closed, with no known user yet.
+  `dialect` means one thing everywhere: `build_schema` takes it too, and
+  `build_sql`, `offline`, `enum_sql`, and `db_map_from_schema` accept a
+  dialect class or object as well as a database name. *Amended
+  2026-12-01: the command line's `--dialect` takes a dialect class too (the
+  owner: "yes on --dialect option").*
+- Map tables are `DBIx::QuickORM::Map::Table` objects: blessed closures over
+  the table record (which gains `name`), stringifying as
+  `DBIx::QuickORM::Map::Table(users)`, with `table_data`, `name`, and
+  accessors. `$map->table($name)` gives the object, `table_ref($name)` the
+  record, `tables` `{name => object}`, `dump` `{name => record}`. Every row
+  keeps its table's object in `+qorm_table_record`
+  (`$row->qorm_table_record` returns the record), so rows of a dropped or
+  reused temp table keep their own metadata and reads skip the ORM. A
+  closure keeps `Dumper($row)` short, and the owner accepted that Dumper
+  shows no table name. Row methods that are uncommon and mostly internal
+  take a `qorm_` prefix, the common ones stay as they are.
+  *Amended 2026-12-01: the role no longer assumes rows are hashes. It
+  defines the interface and the storage-free methods, and requires `orm`,
+  `table`, `row_data`, `set_row_data`, and `qorm_table` (the row's
+  `Map::Table` object, passed to `new` as `qorm_table`). The row class owns
+  storage: `DBIx::QuickORM::Row` uses HashBase (`<qorm_table`) and keeps
+  `fast_bless`. The owner reversed the earlier "We can assume it is a hash"
+  ruling: "make the role be just to define the interface, required methods,
+  and common implementations, while letting the object that implements it
+  do the storage and anything that requires knowledge of how it is stored."
+  A role that also supplied `new` and the accessors was tried and dropped:
+  Role::Tiny installs a role's method over an inherited one, so it replaced
+  a parent class's constructor.*
+
+---
+
+## 2026-12-01 — One-module schemas: tables and views inside the orm block
+
+**Ruling: an ORM and its whole schema can live in one module.**
+
+- Tags: `:orm` imports the orm, table, view, and schema keywords. `:table`
+  is the table and schema keywords, `:view` the view and schema keywords.
+  `:schema` is gone. `:row` and `:temp` stay. `:orm` still croaks beside
+  `:table`, `:view`, or `:row` in one package.
+- Forms, the same in an orm block and in table or view classes:
+  `table 'NAME'`, `table NAME => sub { ... }`, `table NAME => schema { ...
+  }`, and `schema { ... }` or `schema_sql ...` inside the sub. `view` takes
+  the same forms. The `table { ... }` and `view { ... }` blocks, the `name`
+  keyword, and a table class's top-level `schema` and `schema_sql` are gone,
+  with no shims: one place for a table's schema.
+- `schema { ... }` decides by calling context. In void context it attaches
+  to the block running (orm: the ORM-level schema, a table or view sub: that
+  table's). Otherwise it returns its block for `table` or `view` to take.
+  The DSL calls every block and sub in void context. No croak for an
+  unused returned block.
+- The ORM-level `schema_sql ..., after => 1` is replaced by `schema_header`
+  (SQL before the tables) and `schema_footer` (after them), the same names
+  on `SchemaBuilder::ORM`, with spec keys `header` and `footer`.
+  `schema_sql` now means only a table's or view's raw SQL. Order: settings,
+  extensions, enums, header, tables and views, footer. The owner: "I do not
+  like the `after => 1` tail on schema currently."
+- Mixing is intended: some tables in the orm block, others in table classes
+  (simple ones inline, complex ones or those with their own row class in
+  files). Inline tables follow every table-class rule, precedence included.
+  A table named both inline and by a class croaks, as two classes do.
+- Enums may be defined at the top of the orm block (`enum NAME => \@values`,
+  for that class), beside the tables using them. The outside-block form
+  stays for table classes and enum modules. This replaces "The orm block
+  defines none" (2026-11-30). Not in the orm's `schema` block, which runs
+  only when building, so `temp_table` callbacks could miss the enum.
+
+This amends "The DSL exports through Importer, by tag" (2026-11-23) and the
+`:schema` tag of the 2026-11-30 entries.
+
+---
+
 ## 2026-11-30 — Documentation example tests are author tests
 
 **Ruling: the tests that copy documentation examples (`t/acceptance/examples/`,
@@ -945,6 +1240,21 @@ where new was called appended to the message?" then "do it, and add this as
 an option for other locations that have similar issues, but no need to
 audit/fix other locations at this time."*
 
+*Amended 2026-12-02: the two helpers live in `DBIx::QuickORM::Util` as
+`croak_at` and `rethrow_at`, exported on request, and every module that uses
+them imports them and calls them by their short names. The owner, on the
+fully qualified `DBIx::QuickORM::_croak_at()` calls: "remove the _ since the
+utility can document what it exports publicly, and the modules that import
+them do not need to document them. Then fix the calls not to be fully
+qualified."*
+
+*Amended again 2026-12-02: Util also holds `is_marker` and `is_sql` (which
+replace four private copies of the value-marker tests) and `load_class`. Util
+and Value export through Importer (`use Importer 'Importer' => qw/import/`),
+and every module that imports from them ends with `no Importer;`, so the
+imported functions are not also callable as its methods. The owner: "We should
+use Importer.pm for our exports where possible."*
+
 Revisit if: users report errors pointing inside the distribution for a
 mistake they commonly make.
 
@@ -1197,7 +1507,11 @@ practice, a backend's stated level costs a round trip that matters, or
 - Declined: a `delete_cascade` helper. The docs point at `ON DELETE CASCADE`
   in the schema instead.
 - Review flags agreed: (a) a clear in the root transaction applies to the
-  outside level on commit; (b) `load_class` is a public class method; (c) a
+  outside level on commit; (b) `load_class` is a public class method
+  (*amended 2026-12-02: it is the function `load_class` in
+  `DBIx::QuickORM::Util`; the owner: "load_class should probably be moved
+  to util, just because it is documented and used this way does not mean it
+  is correct"*); (c) a
   `types` hashref without `class` keeps the field's type; (d) `raw` covers
   only the values given, generated values are always deflated (reworded
   2026-11-24: deflated by the normal rule; `raw` never skips them); (e) the

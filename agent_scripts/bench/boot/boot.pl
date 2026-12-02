@@ -102,7 +102,7 @@ sub gen_qorm {
     for my $tb (@$tables) {
         my @types = map { "    type $_->[0] => 'JSON';\n" } grep { $_->[1] eq 'json' } @{$tb->{cols}};
         my $pkg   = "${ns}::Tables::" . ucfirst($tb->{name});
-        write_file("$lib/" . ($pkg =~ s{::}{/}gr) . ".pm", "package $pkg;\nuse DBIx::QuickORM::DSL qw/:table :row/;\n\ntable {\n    name '$tb->{name}';\n@types};\n\nrow { parent };\n\n1;\n");
+        write_file("$lib/" . ($pkg =~ s{::}{/}gr) . ".pm", "package $pkg;\nuse DBIx::QuickORM::DSL qw/:table :row/;\n\ntable $tb->{name} => sub {\n@types};\n\nrow { parent };\n\n1;\n");
     }
 }
 
