@@ -1,0 +1,15 @@
+{
+   "anchor" : {
+      "blob" : "994a18a30491838c87f691b59680bd43dad43004",
+      "block" : "NAME",
+      "path" : "lib/DBIx/QuickORM/Manual/Classes.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796190871
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Can this document and RowClasses be combined into one? Does that make sense or are they clearly different concepts?",
+   "kind" : "comment",
+   "time" : 1796189696
+}

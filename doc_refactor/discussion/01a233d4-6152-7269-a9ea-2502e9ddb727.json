@@ -1,0 +1,15 @@
+{
+   "anchor" : {
+      "blob" : "192e0f4070d5a3c54d3190293baff51255bb4317",
+      "block" : "QUICKSTART",
+      "path" : "lib/DBIx/QuickORM.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796181365
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "the rescan note should probably be listed under the CONNECTION header, before any of the 3 forms.\nThe notes for EXISTING DBH are too extensive. limit to two: 1: Nothing that requires a second query, such as forking or reconnecting will work. 2: The ORM assumes control of the handle and may change its properties at will, it is not safe to keep using outside the ORM.",
+   "kind" : "comment",
+   "time" : 1796165886
+}

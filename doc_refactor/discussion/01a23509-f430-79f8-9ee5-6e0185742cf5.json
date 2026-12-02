@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Fixed to 'reading the database when the row is not in the cache', and added as entry 11 of the shared discouraged structures ('a state described as an ability'). Three other cases fixed: Background ('if the row is in the row cache'), DocSchema::Extended ('that a scan does not find'), and Dialect's enum_column ('when the column type already allows only the enum's values').",
+   "parent" : "01a23506-2acf-70b2-887d-246e77b9c0cb",
+   "time" : 1796186174
+}

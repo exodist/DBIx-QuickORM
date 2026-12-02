@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done (uncommitted yet): txn takes its block first or last on both the ORM and Connection. RETRY now reads txn(retry => 3, sub { ... }). Tested in t/acceptance/Transactions.t.",
+   "parent" : "01a233ef-c8c2-7d0b-831f-2068b180524b",
+   "time" : 1796168704
+}

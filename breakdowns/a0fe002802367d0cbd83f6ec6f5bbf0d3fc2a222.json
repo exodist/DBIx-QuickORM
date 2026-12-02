@@ -1,0 +1,222 @@
+[
+   {
+      "first_line" : "sub build_schema {",
+      "lines" : [
+         [
+            22,
+            31
+         ]
+      ],
+      "name" : "main->build_schema"
+   },
+   {
+      "first_line" : "sub inflate     { $_[1] }",
+      "lines" : [
+         [
+            38,
+            38
+         ]
+      ],
+      "name" : "My::Test::PrefixText->inflate"
+   },
+   {
+      "first_line" : "sub deflate     { \"x$_[1]\" }",
+      "lines" : [
+         [
+            39,
+            39
+         ]
+      ],
+      "name" : "My::Test::PrefixText->deflate"
+   },
+   {
+      "first_line" : "sub is_inflated { defined $_[1] }",
+      "lines" : [
+         [
+            40,
+            40
+         ]
+      ],
+      "name" : "My::Test::PrefixText->is_inflated"
+   },
+   {
+      "first_line" : "sub row_data { $_[0]->{data} }",
+      "lines" : [
+         [
+            46,
+            46
+         ]
+      ],
+      "name" : "My::ReadOnlyRow->row_data"
+   },
+   {
+      "first_line" : "subtest insert => sub {",
+      "lines" : [
+         [
+            63,
+            103
+         ]
+      ],
+      "name" : "insert"
+   },
+   {
+      "first_line" : "subtest void_insert => sub {",
+      "lines" : [
+         [
+            105,
+            124
+         ]
+      ],
+      "name" : "void_insert"
+   },
+   {
+      "first_line" : "subtest update_row => sub {",
+      "lines" : [
+         [
+            126,
+            151
+         ]
+      ],
+      "name" : "update_row"
+   },
+   {
+      "first_line" : "subtest cas => sub {",
+      "lines" : [
+         [
+            153,
+            177
+         ]
+      ],
+      "name" : "cas"
+   },
+   {
+      "first_line" : "subtest cas_update => sub {",
+      "lines" : [
+         [
+            179,
+            227
+         ]
+      ],
+      "name" : "cas_update"
+   },
+   {
+      "first_line" : "subtest pk_change => sub {",
+      "lines" : [
+         [
+            229,
+            240
+         ]
+      ],
+      "name" : "pk_change"
+   },
+   {
+      "first_line" : "subtest delete_row => sub {",
+      "lines" : [
+         [
+            242,
+            250
+         ]
+      ],
+      "name" : "delete_row"
+   },
+   {
+      "first_line" : "subtest refresh_row => sub {",
+      "lines" : [
+         [
+            252,
+            280
+         ]
+      ],
+      "name" : "refresh_row"
+   },
+   {
+      "first_line" : "subtest find_by_key => sub {",
+      "lines" : [
+         [
+            282,
+            344
+         ]
+      ],
+      "name" : "find_by_key"
+   },
+   {
+      "first_line" : "subtest select => sub {",
+      "lines" : [
+         [
+            346,
+            365
+         ]
+      ],
+      "name" : "select"
+   },
+   {
+      "first_line" : "subtest binary => sub {",
+      "lines" : [
+         [
+            367,
+            374
+         ]
+      ],
+      "name" : "binary"
+   },
+   {
+      "first_line" : "subtest deflation => sub {",
+      "lines" : [
+         [
+            376,
+            383
+         ]
+      ],
+      "name" : "deflation"
+   },
+   {
+      "first_line" : "subtest row_objects => sub {",
+      "lines" : [
+         [
+            385,
+            405
+         ]
+      ],
+      "name" : "row_objects"
+   },
+   {
+      "first_line" : "subtest return_rule => sub {",
+      "lines" : [
+         [
+            407,
+            457
+         ]
+      ],
+      "name" : "return_rule"
+   },
+   {
+      "first_line" : "subtest row_takes_new_data => sub {",
+      "lines" : [
+         [
+            459,
+            480
+         ]
+      ],
+      "name" : "row_takes_new_data"
+   },
+   {
+      "first_line" : "subtest as_given => sub {",
+      "lines" : [
+         [
+            482,
+            526
+         ]
+      ],
+      "name" : "as_given"
+   },
+   {
+      "first_line" : "subtest find_or_insert => sub {",
+      "lines" : [
+         [
+            528,
+            596
+         ]
+      ],
+      "name" : "find_or_insert"
+   }
+]

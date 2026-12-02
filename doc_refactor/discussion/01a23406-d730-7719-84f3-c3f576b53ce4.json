@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "It was fixed in the worktree but not committed, so the review still showed the old version. Committed now in 43248c71: txn(retry => 3, sub { ... }), and txn takes its block first or last.",
+   "parent" : "01a23405-0003-74b6-af0f-bdbdb0e869ea",
+   "time" : 1796169193
+}

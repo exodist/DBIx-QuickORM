@@ -1,0 +1,82 @@
+[
+   {
+      "first_line" : "subtest vivify => sub {",
+      "lines" : [
+         [
+            30,
+            61
+         ]
+      ],
+      "name" : "vivify"
+   },
+   {
+      "first_line" : "subtest delete_marks => sub {",
+      "lines" : [
+         [
+            63,
+            80
+         ]
+      ],
+      "name" : "delete_marks"
+   },
+   {
+      "first_line" : "subtest refresh_finds_nothing => sub {",
+      "lines" : [
+         [
+            82,
+            92
+         ]
+      ],
+      "name" : "refresh_finds_nothing"
+   },
+   {
+      "first_line" : "subtest rollback => sub {",
+      "lines" : [
+         [
+            94,
+            143
+         ]
+      ],
+      "name" : "rollback"
+   },
+   {
+      "first_line" : "subtest insert_rollback => sub {",
+      "lines" : [
+         [
+            145,
+            221
+         ]
+      ],
+      "name" : "insert_rollback"
+   },
+   {
+      "first_line" : "subtest copy_after_rollback => sub {",
+      "lines" : [
+         [
+            223,
+            246
+         ]
+      ],
+      "name" : "copy_after_rollback"
+   },
+   {
+      "first_line" : "subtest txn_marks_outside => sub {",
+      "lines" : [
+         [
+            248,
+            274
+         ]
+      ],
+      "name" : "txn_marks_outside"
+   },
+   {
+      "first_line" : "subtest typed_compound_key => sub {",
+      "lines" : [
+         [
+            276,
+            293
+         ]
+      ],
+      "name" : "typed_compound_key"
+   }
+]

@@ -1,0 +1,15 @@
+{
+   "anchor" : {
+      "blob" : "c10da62c840c7d4a63fb26904071b185e68c2bc3",
+      "block" : "ALL OR NOTHING",
+      "path" : "lib/DBIx/QuickORM/Manual/BulkInsert.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796189088
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "This section needs clarification, I am not sure what it is trying to demonstrate or how the code example does so.",
+   "kind" : "comment",
+   "time" : 1796189007
+}

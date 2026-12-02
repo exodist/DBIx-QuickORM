@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done across all modules: every 'Simple getter/setter for attribute X' (106 of them, plus one plural) is now a sentence saying what it returns, checked against the code. connection() uses your sentence. NOTES that only repeated the new sentence were dropped. TEMPLATE.pod, RULINGS (your earlier one-line accessor ruling marked amended), and the Agents template and DOCUMENTATION.md carry the rule.",
+   "parent" : "01a23501-25d9-7eb1-8d6a-81f07bfd3efa",
+   "time" : 1796186174
+}

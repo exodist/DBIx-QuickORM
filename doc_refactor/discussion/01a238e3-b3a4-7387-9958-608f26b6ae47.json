@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done as a new commit (Put the DSL's import() and unimport() near the top). Both now sit right after the package variables they use (%EXPORT_TAGS, %OURS, %NAME_OF), before the EXPORTS docs and every other sub. It is a pure move, 62 lines out and in. The DSL is the only module that defines its own import or unimport: Util and Value take Importer's import through 'use Importer ...' near the top, with no sub of their own.",
+   "parent" : "01a238bb-f6b5-78d1-af47-7f34a28fc97c",
+   "time" : 1796250776
+}

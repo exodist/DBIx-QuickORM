@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done as discussed: the Boolean type (bb1e5604) inflates to JSON::PP::true/false, accepts 1/0, t/f, true/false, '' (DuckDB false), \\1/\\0 and JSON::PP/Cpanel booleans, is on by default (Boolean::Strict skips MySQL tinyint(1)), and deflates query values. This Booleans entry now describes the type.",
+   "parent" : "01a23575-9525-7c86-ae45-9196eacf9f43",
+   "time" : 1796232638
+}

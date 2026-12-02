@@ -1,0 +1,20 @@
+{
+   "anchor" : {
+      "blob" : "192e0f4070d5a3c54d3190293baff51255bb4317",
+      "lines" : [
+         [
+            413,
+            413
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796181365
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Make the fields spec multi-line",
+   "kind" : "comment",
+   "time" : 1796167795
+}

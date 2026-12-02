@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done in 5a8d1598: new DBIx::QuickORM::Manual::RowData covers what the hash holds (missing key, undef value, raw values, key always fetched), row_data on a row and why a write gives it a new hash, keying data about a row in a fieldhash, and passing it to $orm methods in place of a row. ROW DATA left the main module, and the CRUD note now points at the manual.",
+   "parent" : "01a23423-38a7-73db-8087-c89b6e663451",
+   "time" : 1796171274
+}

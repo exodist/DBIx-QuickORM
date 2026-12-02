@@ -1,0 +1,15 @@
+{
+   "anchor" : {
+      "blob" : "18af3269f437ae491750b944b3e8b5521595d6ba",
+      "block" : "THE ROWS YOU HOLD",
+      "path" : "lib/DBIx/QuickORM/Manual/Transactions.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796191336
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "The title of this section seems to be a discouraged pattern, fixed int he other branch already?",
+   "kind" : "comment",
+   "time" : 1796191081
+}

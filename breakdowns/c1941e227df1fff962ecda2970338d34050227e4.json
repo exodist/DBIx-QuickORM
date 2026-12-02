@@ -1,0 +1,216 @@
+[
+   {
+      "doc_lines" : [
+         [
+            15,
+            22
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            23,
+            28
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            29,
+            54
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            55,
+            78
+         ],
+         [
+            87,
+            90
+         ],
+         [
+            95,
+            95
+         ],
+         [
+            109,
+            112
+         ],
+         [
+            123,
+            126
+         ],
+         [
+            130,
+            130
+         ],
+         [
+            150,
+            153
+         ],
+         [
+            164,
+            167
+         ],
+         [
+            174,
+            174
+         ],
+         [
+            198,
+            201
+         ]
+      ],
+      "name" : "ATTRIBUTES AND METHODS"
+   },
+   {
+      "first_line" : "sub init {",
+      "lines" : [
+         [
+            80,
+            85
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            96,
+            108
+         ]
+      ],
+      "first_line" : "sub decanon { my $n = $_[0]->{+NOTES}->{$_[1]} or return undef; $n->{decanon} }",
+      "lines" : [
+         [
+            114,
+            114
+         ]
+      ],
+      "name" : "decanon"
+   },
+   {
+      "doc_lines" : [
+         [
+            91,
+            94
+         ]
+      ],
+      "first_line" : "sub note_decanon {",
+      "lines" : [
+         [
+            116,
+            121
+         ]
+      ],
+      "name" : "note_decanon"
+   },
+   {
+      "doc_lines" : [
+         [
+            131,
+            149
+         ]
+      ],
+      "first_line" : "sub deleted_by { my $n = $_[0]->{+NOTES}->{$_[1]} or return undef; $n->{deleted_by} }",
+      "lines" : [
+         [
+            155,
+            155
+         ]
+      ],
+      "name" : "deleted_by"
+   },
+   {
+      "doc_lines" : [
+         [
+            127,
+            129
+         ]
+      ],
+      "first_line" : "sub note_deleted {",
+      "lines" : [
+         [
+            157,
+            162
+         ]
+      ],
+      "name" : "note_deleted"
+   },
+   {
+      "doc_lines" : [
+         [
+            175,
+            197
+         ]
+      ],
+      "first_line" : "sub last_clear {",
+      "lines" : [
+         [
+            203,
+            208
+         ]
+      ],
+      "name" : "last_clear"
+   },
+   {
+      "doc_lines" : [
+         [
+            168,
+            173
+         ]
+      ],
+      "first_line" : "sub note_clear {",
+      "lines" : [
+         [
+            210,
+            216
+         ]
+      ],
+      "name" : "note_clear"
+   },
+   {
+      "doc_lines" : [
+         [
+            222,
+            226
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            227,
+            234
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            235,
+            242
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            243,
+            252
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

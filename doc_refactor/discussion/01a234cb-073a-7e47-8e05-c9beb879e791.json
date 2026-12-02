@@ -1,0 +1,15 @@
+{
+   "anchor" : {
+      "blob" : "ad9f5466a00d2c0cce42acf5e8a9d7e1bf8ba2be",
+      "block" : "DESCRIPTION",
+      "path" : "lib/DBIx/QuickORM/AggregateRow.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796185913
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "We do not need the note about the plain bless, remove that sentence. Also remove the primary key sentance and \"field reads work\" sentance. Not needed.",
+   "kind" : "comment",
+   "time" : 1796182050
+}

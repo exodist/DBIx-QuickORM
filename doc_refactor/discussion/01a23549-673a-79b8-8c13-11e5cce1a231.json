@@ -1,0 +1,15 @@
+{
+   "anchor" : {
+      "blob" : "1e9c4e1167e950bb6ac2e808dfb09516eb229106",
+      "block" : "DIALECT AGNOSTIC SCHEMA",
+      "path" : "lib/DBIx/QuickORM/Manual/DocSchema/Extended.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796191173
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Should add comments to the agnostic schema for things like the fk the db does not know about.",
+   "kind" : "comment",
+   "time" : 1796190332
+}

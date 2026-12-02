@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Added in 109d8771: temp_table({user_id => {...}, score => {...}}), each column on its own line, no DSL. Columns are created in name order, pk => [...] gives a compound key. Recorded the 'DSL is never required' ruling.",
+   "parent" : "01a23409-7bbf-7edf-9b3e-ee2de3437039",
+   "time" : 1796170587
+}

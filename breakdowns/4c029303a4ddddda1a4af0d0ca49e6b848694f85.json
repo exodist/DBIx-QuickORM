@@ -1,0 +1,305 @@
+[
+   {
+      "doc_lines" : [
+         [
+            24,
+            31
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            32,
+            35
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            36,
+            74
+         ],
+         [
+            105,
+            108
+         ],
+         [
+            114,
+            114
+         ],
+         [
+            118,
+            118
+         ],
+         [
+            122,
+            125
+         ],
+         [
+            133,
+            136
+         ],
+         [
+            164,
+            167
+         ],
+         [
+            178,
+            181
+         ],
+         [
+            185,
+            185
+         ],
+         [
+            205,
+            208
+         ],
+         [
+            224,
+            227
+         ],
+         [
+            249,
+            252
+         ],
+         [
+            273,
+            276
+         ],
+         [
+            296,
+            299
+         ],
+         [
+            320,
+            323
+         ],
+         [
+            353,
+            356
+         ]
+      ],
+      "name" : "ATTRIBUTES AND METHODS"
+   },
+   {
+      "first_line" : "sub init {",
+      "lines" : [
+         [
+            76,
+            103
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            109,
+            113
+         ]
+      ],
+      "first_line" : "sub table     { undef }",
+      "lines" : [
+         [
+            127,
+            127
+         ]
+      ],
+      "name" : "table"
+   },
+   {
+      "doc_lines" : [
+         [
+            111,
+            113
+         ]
+      ],
+      "first_line" : "sub pk        { undef }",
+      "lines" : [
+         [
+            128,
+            128
+         ]
+      ],
+      "name" : "pk"
+   },
+   {
+      "doc_lines" : [
+         [
+            115,
+            117
+         ]
+      ],
+      "first_line" : "sub query_sql { () }",
+      "lines" : [
+         [
+            129,
+            129
+         ]
+      ],
+      "name" : "query_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            119,
+            121
+         ]
+      ],
+      "first_line" : "sub field_records { $_[0]->{+RECORDS} }",
+      "lines" : [
+         [
+            131,
+            131
+         ]
+      ],
+      "name" : "field_records"
+   },
+   {
+      "doc_lines" : [
+         [
+            137,
+            163
+         ]
+      ],
+      "first_line" : "sub extend {",
+      "lines" : [
+         [
+            169,
+            176
+         ]
+      ],
+      "name" : "extend"
+   },
+   {
+      "doc_lines" : [
+         [
+            182,
+            184
+         ]
+      ],
+      "first_line" : "sub tables {",
+      "lines" : [
+         [
+            210,
+            212
+         ]
+      ],
+      "name" : "tables"
+   },
+   {
+      "doc_lines" : [
+         [
+            186,
+            204
+         ]
+      ],
+      "first_line" : "sub component_table {",
+      "lines" : [
+         [
+            214,
+            222
+         ]
+      ],
+      "name" : "component_table"
+   },
+   {
+      "doc_lines" : [
+         [
+            228,
+            248
+         ]
+      ],
+      "first_line" : "sub select_fields {",
+      "lines" : [
+         [
+            254,
+            271
+         ]
+      ],
+      "name" : "select_fields"
+   },
+   {
+      "doc_lines" : [
+         [
+            277,
+            295
+         ]
+      ],
+      "first_line" : "sub from_sql {",
+      "lines" : [
+         [
+            301,
+            318
+         ]
+      ],
+      "name" : "from_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            324,
+            352
+         ]
+      ],
+      "first_line" : "sub results {",
+      "lines" : [
+         [
+            358,
+            408
+         ]
+      ],
+      "name" : "results"
+   },
+   {
+      "first_line" : "sub _check_temps {",
+      "lines" : [
+         [
+            410,
+            419
+         ]
+      ],
+      "name" : "_check_temps"
+   },
+   {
+      "doc_lines" : [
+         [
+            425,
+            429
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            430,
+            437
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            438,
+            445
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            446,
+            455
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

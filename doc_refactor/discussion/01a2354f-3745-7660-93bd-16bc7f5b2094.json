@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Normalized on the work branch. MySQL sends JSON values (columns and JSON function results) as driver type 245 with the binary charset. A new dialect hook, text_columns($sth, \\%fields), picks which fetched columns text_from_db() converts. MySQL picks type 245 and decodes the bytes unless the value is characters already, so MariaDB (LONGTEXT JSON) never double-decodes. raw_field(), untyped fields, row data, and JSON_EXTRACT results now all give characters. Note 4 is gone, and the TEXT section no longer lists it as a difference. New test t/acceptance/MySQLJSONText.t runs on every MySQL and MariaDB set. Full suite passes.",
+   "parent" : "01a23547-58c2-76c7-aa18-f6a9fbad78ea",
+   "time" : 1796190713
+}

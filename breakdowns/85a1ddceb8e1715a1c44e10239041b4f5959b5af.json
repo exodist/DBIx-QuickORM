@@ -1,0 +1,32 @@
+[
+   {
+      "first_line" : "sub do_something_else { $polls++ }",
+      "lines" : [
+         [
+            15,
+            15
+         ]
+      ],
+      "name" : "main->do_something_else"
+   },
+   {
+      "first_line" : "sub names { [map { ref($_) eq 'HASH' ? $_->{name} : $_->field('name') } @_] }",
+      "lines" : [
+         [
+            17,
+            17
+         ]
+      ],
+      "name" : "main->names"
+   },
+   {
+      "first_line" : "sub greeting { 'Hello, ' . $_[0]->field('name') }",
+      "lines" : [
+         [
+            205,
+            205
+         ]
+      ],
+      "name" : "My::User->greeting"
+   }
+]

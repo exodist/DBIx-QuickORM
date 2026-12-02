@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done on the work branch. The agnostic SQL now has a comment line before each special part: -- a self-referencing key (users.referred_by), -- no FOREIGN KEY: a key the database does not know (comments.user_id), -- a binary column (files.data), -- a composite primary key (post_tags), -- a UUID primary key (sessions), -- no primary key (audit_log), -- a view, with no primary key the database knows (popular_posts). The code has the matching # comments.",
+   "parent" : "01a23549-673a-79b8-8c13-11e5cce1a231",
+   "time" : 1796191173
+}

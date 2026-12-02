@@ -1,0 +1,110 @@
+[
+   {
+      "doc_lines" : [
+         [
+            7,
+            14
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            15,
+            22
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            23,
+            63
+         ]
+      ],
+      "name" : "INNER AND LEFT JOINS"
+   },
+   {
+      "doc_lines" : [
+         [
+            64,
+            82
+         ]
+      ],
+      "name" : "FILTERING, ORDERING, AND FIELDS"
+   },
+   {
+      "doc_lines" : [
+         [
+            83,
+            88
+         ]
+      ],
+      "name" : "ALIASES"
+   },
+   {
+      "doc_lines" : [
+         [
+            89,
+            121
+         ]
+      ],
+      "name" : "SELF JOINS"
+   },
+   {
+      "doc_lines" : [
+         [
+            122,
+            143
+         ]
+      ],
+      "name" : "JOINING FROM A JOINED TABLE"
+   },
+   {
+      "doc_lines" : [
+         [
+            144,
+            172
+         ]
+      ],
+      "name" : "JOIN ROWS"
+   },
+   {
+      "doc_lines" : [
+         [
+            178,
+            182
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            183,
+            190
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            191,
+            198
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            199,
+            208
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

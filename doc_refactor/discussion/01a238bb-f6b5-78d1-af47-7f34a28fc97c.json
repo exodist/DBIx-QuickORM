@@ -1,0 +1,20 @@
+{
+   "anchor" : {
+      "blob" : "030365b22d206ebbd03eec527a8b8007dc294b47",
+      "lines" : [
+         [
+            1782,
+            1782
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM/DSL.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796250776
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Import and unimport should be closer to the top, they should come before any non-constant subs, but after boilerplate, imports and use statements. Do this for all our exporters.",
+   "kind" : "comment",
+   "time" : 1796248172
+}

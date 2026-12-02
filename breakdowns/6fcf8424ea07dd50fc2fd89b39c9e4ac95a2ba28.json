@@ -1,0 +1,42 @@
+[
+   {
+      "first_line" : "sub run_cmd {",
+      "lines" : [
+         [
+            38,
+            49
+         ]
+      ],
+      "name" : "GenSQLDocs->run_cmd"
+   },
+   {
+      "first_line" : "subtest generate => sub {",
+      "lines" : [
+         [
+            51,
+            70
+         ]
+      ],
+      "name" : "generate"
+   },
+   {
+      "first_line" : "subtest usage => sub {",
+      "lines" : [
+         [
+            72,
+            89
+         ]
+      ],
+      "name" : "usage"
+   },
+   {
+      "first_line" : "subtest errors => sub {",
+      "lines" : [
+         [
+            91,
+            103
+         ]
+      ],
+      "name" : "errors"
+   }
+]

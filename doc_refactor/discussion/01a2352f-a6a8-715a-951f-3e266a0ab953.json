@@ -1,0 +1,15 @@
+{
+   "anchor" : {
+      "blob" : "79557250ca11844a609896e2d8134c8281cb603d",
+      "block" : "ASIDE",
+      "path" : "lib/DBIx/QuickORM/Manual/Background.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796188698
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "a sentance or two explaining that aside is an async query run on a second connection.",
+   "kind" : "comment",
+   "time" : 1796188645
+}

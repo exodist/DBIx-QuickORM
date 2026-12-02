@@ -1,0 +1,20 @@
+{
+   "anchor" : {
+      "blob" : "6f74cc28261ee0861aabbbae6a7a0c0975fea877",
+      "lines" : [
+         [
+            807,
+            807
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796181365
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "This is terrible. Instead write: \"This will return undef unless you passed 'debug => 1' as a construction argument. When you did ask for debugging this will be an instance of L<DBIx::QuickORM::Debug>",
+   "kind" : "comment",
+   "time" : 1796168314
+}

@@ -1,0 +1,52 @@
+[
+   {
+      "first_line" : "subtest scanned => sub {",
+      "lines" : [
+         [
+            19,
+            28
+         ]
+      ],
+      "name" : "scanned"
+   },
+   {
+      "first_line" : "subtest declared_pk => sub {",
+      "lines" : [
+         [
+            30,
+            40
+         ]
+      ],
+      "name" : "declared_pk"
+   },
+   {
+      "first_line" : "subtest declared_fk => sub {",
+      "lines" : [
+         [
+            42,
+            83
+         ]
+      ],
+      "name" : "declared_fk"
+   },
+   {
+      "first_line" : "subtest table_pk => sub {",
+      "lines" : [
+         [
+            85,
+            94
+         ]
+      ],
+      "name" : "table_pk"
+   },
+   {
+      "first_line" : "subtest materialized => sub {",
+      "lines" : [
+         [
+            96,
+            103
+         ]
+      ],
+      "name" : "materialized"
+   }
+]

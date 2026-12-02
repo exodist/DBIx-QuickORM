@@ -1,0 +1,110 @@
+[
+   {
+      "doc_lines" : [
+         [
+            7,
+            14
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            15,
+            23
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            24,
+            74
+         ]
+      ],
+      "name" : "AN ORM CLASS"
+   },
+   {
+      "doc_lines" : [
+         [
+            75,
+            99
+         ]
+      ],
+      "name" : "A ROW CLASS FOR EVERY TABLE"
+   },
+   {
+      "doc_lines" : [
+         [
+            100,
+            165
+         ]
+      ],
+      "name" : "A TABLE IN ITS OWN CLASS"
+   },
+   {
+      "doc_lines" : [
+         [
+            166,
+            194
+         ]
+      ],
+      "name" : "PRECEDENCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            195,
+            219
+         ]
+      ],
+      "name" : "NAMING THE TABLE CLASSES"
+   },
+   {
+      "doc_lines" : [
+         [
+            220,
+            226
+         ]
+      ],
+      "name" : "SCHEMA BUILDING"
+   },
+   {
+      "doc_lines" : [
+         [
+            232,
+            236
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            237,
+            244
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            245,
+            252
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            253,
+            262
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

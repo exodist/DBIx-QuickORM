@@ -1,0 +1,187 @@
+[
+   {
+      "doc_lines" : [
+         [
+            17,
+            24
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            25,
+            28
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            29,
+            63
+         ]
+      ],
+      "name" : "ATTRIBUTES AND METHODS"
+   },
+   {
+      "first_line" : "sub init {",
+      "lines" : [
+         [
+            65,
+            71
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            73,
+            82
+         ]
+      ],
+      "first_line" : "sub table         { undef }",
+      "lines" : [
+         [
+            105,
+            105
+         ]
+      ],
+      "name" : "table"
+   },
+   {
+      "doc_lines" : [
+         [
+            73,
+            82
+         ]
+      ],
+      "first_line" : "sub pk            { undef }",
+      "lines" : [
+         [
+            106,
+            106
+         ]
+      ],
+      "name" : "pk"
+   },
+   {
+      "doc_lines" : [
+         [
+            83,
+            96
+         ]
+      ],
+      "first_line" : "sub select_fields { $_[1] }",
+      "lines" : [
+         [
+            107,
+            107
+         ]
+      ],
+      "name" : "select_fields"
+   },
+   {
+      "doc_lines" : [
+         [
+            97,
+            103
+         ]
+      ],
+      "first_line" : "sub field_records { +{} }",
+      "lines" : [
+         [
+            108,
+            108
+         ]
+      ],
+      "name" : "field_records"
+   },
+   {
+      "doc_lines" : [
+         [
+            110,
+            144
+         ]
+      ],
+      "first_line" : "sub from_sql {",
+      "lines" : [
+         [
+            146,
+            150
+         ]
+      ],
+      "name" : "from_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            152,
+            162
+         ]
+      ],
+      "first_line" : "sub query_sql {",
+      "lines" : [
+         [
+            164,
+            167
+         ]
+      ],
+      "name" : "query_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            169,
+            203
+         ]
+      ],
+      "first_line" : "sub results {",
+      "lines" : [
+         [
+            205,
+            209
+         ]
+      ],
+      "name" : "results"
+   },
+   {
+      "doc_lines" : [
+         [
+            215,
+            219
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            220,
+            227
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            228,
+            235
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            236,
+            245
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

@@ -1,0 +1,101 @@
+[
+   {
+      "doc_lines" : [
+         [
+            7,
+            14
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            15,
+            20
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            21,
+            211
+         ]
+      ],
+      "name" : "TEMPORARY TABLES"
+   },
+   {
+      "doc_lines" : [
+         [
+            212,
+            243
+         ]
+      ],
+      "name" : "TEMPORARY VIEWS"
+   },
+   {
+      "doc_lines" : [
+         [
+            244,
+            270
+         ]
+      ],
+      "name" : "LIFETIME"
+   },
+   {
+      "doc_lines" : [
+         [
+            271,
+            292
+         ]
+      ],
+      "name" : "TRANSACTIONS"
+   },
+   {
+      "doc_lines" : [
+         [
+            293,
+            319
+         ]
+      ],
+      "name" : "VIEWS IN THE SCAN"
+   },
+   {
+      "doc_lines" : [
+         [
+            325,
+            329
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            330,
+            337
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            338,
+            345
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            346,
+            355
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

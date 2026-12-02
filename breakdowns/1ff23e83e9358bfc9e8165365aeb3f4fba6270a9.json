@@ -1,0 +1,83 @@
+[
+   {
+      "doc_lines" : [
+         [
+            7,
+            14
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            15,
+            23
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            24,
+            70
+         ]
+      ],
+      "name" : "INSERTING MANY ROWS"
+   },
+   {
+      "doc_lines" : [
+         [
+            71,
+            102
+         ]
+      ],
+      "name" : "ALL OR NOTHING"
+   },
+   {
+      "doc_lines" : [
+         [
+            103,
+            132
+         ]
+      ],
+      "name" : "MYSQL"
+   },
+   {
+      "doc_lines" : [
+         [
+            138,
+            142
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            143,
+            150
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            151,
+            158
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            159,
+            168
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

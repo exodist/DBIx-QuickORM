@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done: MANUALS is now one line linking DBIx::QuickORM::Manual (the index lists every page, including DocSchema, DocSchema::Extended and ScanOverrides). Lands in the next commit.",
+   "parent" : "01a233f7-d553-7ac6-94f7-e076c83787c8",
+   "time" : 1796168307
+}

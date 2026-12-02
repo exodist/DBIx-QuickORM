@@ -1,0 +1,164 @@
+[
+   {
+      "doc_lines" : [
+         [
+            9,
+            16
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            17,
+            24
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            25,
+            28
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            29,
+            32
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            33,
+            41
+         ]
+      ],
+      "first_line" : "sub supports_returning_insert { 1 }",
+      "lines" : [
+         [
+            55,
+            55
+         ]
+      ],
+      "name" : "supports_returning_insert"
+   },
+   {
+      "first_line" : "sub unsupported               { $_[0]->_too_old(10_005_000, 'MariaDB 10.5', 'RETURNING') }",
+      "lines" : [
+         [
+            56,
+            56
+         ]
+      ],
+      "name" : "unsupported"
+   },
+   {
+      "doc_lines" : [
+         [
+            33,
+            41
+         ]
+      ],
+      "first_line" : "sub supports_returning_delete { 1 }",
+      "lines" : [
+         [
+            57,
+            57
+         ]
+      ],
+      "name" : "supports_returning_delete"
+   },
+   {
+      "doc_lines" : [
+         [
+            42,
+            45
+         ]
+      ],
+      "first_line" : "sub db_type_keys              { ('mariadb', 'any_mysql', 'any') }",
+      "lines" : [
+         [
+            58,
+            58
+         ]
+      ],
+      "name" : "db_type_keys"
+   },
+   {
+      "doc_lines" : [
+         [
+            46,
+            53
+         ]
+      ],
+      "first_line" : "sub native_error_kinds { \\%NATIVE_KIND }",
+      "lines" : [
+         [
+            71,
+            71
+         ]
+      ],
+      "name" : "native_error_kinds"
+   },
+   {
+      "doc_lines" : [
+         [
+            73,
+            84
+         ]
+      ],
+      "first_line" : "sub _scan_key_columns { $_[0]->server_version >= 10_000_005 ? ('CURRENT_ROLE()') : () }",
+      "lines" : [
+         [
+            86,
+            86
+         ]
+      ],
+      "name" : "_scan_key_columns"
+   },
+   {
+      "doc_lines" : [
+         [
+            92,
+            96
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            97,
+            104
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            105,
+            112
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            113,
+            122
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

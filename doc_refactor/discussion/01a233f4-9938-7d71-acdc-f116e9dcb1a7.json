@@ -1,0 +1,20 @@
+{
+   "anchor" : {
+      "blob" : "6f74cc28261ee0861aabbbae6a7a0c0975fea877",
+      "lines" : [
+         [
+            375,
+            375
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796181365
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "These notes are redundant now with the handles text above, remove them.",
+   "kind" : "comment",
+   "time" : 1796167997
+}

@@ -1,0 +1,90 @@
+[
+   {
+      "doc_lines" : [
+         [
+            11,
+            18
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            19,
+            24
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            25,
+            38
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            39,
+            47
+         ]
+      ],
+      "name" : "EXPORTS"
+   },
+   {
+      "doc_lines" : [
+         [
+            67,
+            80
+         ]
+      ],
+      "first_line" : "sub do_for_pg(&) {",
+      "lines" : [
+         [
+            82,
+            90
+         ]
+      ],
+      "name" : "do_for_pg"
+   },
+   {
+      "doc_lines" : [
+         [
+            96,
+            100
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            101,
+            108
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            109,
+            116
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            117,
+            126
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

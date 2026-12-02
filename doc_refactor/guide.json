@@ -1,0 +1,34 @@
+[
+  {
+    "target": {},
+    "commentary": "This branch does three things. An ORM and its whole schema can now live in one module, every module's documentation is rewritten with examples first, and rows keep their own table's metadata. Most of the diff is documentation, so the tour starts with the format the rewrite follows."
+  },
+  {
+    "target": {"path": "TEMPLATE.pod", "mode": "asis"},
+    "commentary": "This is the documentation format every module now follows. Simple accessors get one line, other methods get a sentence or two, an arguments list only where the example leaves something unclear, then examples and notes."
+  },
+  {
+    "target": {"path": "lib/DBIx/QuickORM/Manual/DocSchema.pm", "block": "HOW TO DEFINE THE SCHEMA IN CODE", "mode": "asis"},
+    "commentary": "Every example in the documentation runs against this small schema. It is also the first one-module schema, with the tables and the enum inside the orm block. The extended page beside it adds what only some examples need."
+  },
+  {
+    "target": {"path": "lib/DBIx/QuickORM.pm", "block": "QUICKSTART", "mode": "asis"},
+    "commentary": "The quickstart now lives in the main module and replaces the separate manual page. It follows your outline section by section, each ending with a pointer to the matching manual."
+  },
+  {
+    "target": {"path": "lib/DBIx/QuickORM/DSL.pm", "block": "table", "mode": "asis"},
+    "commentary": "Here is the new table form. A table takes its name first, then optionally a sub with its settings or a schema block, and the same call works in a table class or inside the orm block."
+  },
+  {
+    "target": {"path": "lib/DBIx/QuickORM/DSL.pm", "block": "schema", "mode": "asis"},
+    "commentary": "Notice how schema decides what it belongs to. Used as a value it is handed to a table, and in void context it attaches to whichever block or table sub is running."
+  },
+  {
+    "target": {"path": "lib/DBIx/QuickORM/Map/Table.pm", "mode": "asis"},
+    "commentary": "This new class holds one table's record behind a closure. Every row keeps one, so rows of a dropped or reused temporary table still read their own fields, and a dumped row stays short."
+  },
+  {
+    "target": {"path": "lib/DBIx/QuickORM/Txn.pm", "block": "ATTRIBUTES AND METHODS", "mode": "asis"},
+    "commentary": "This module was the pilot for the rewrite, so it is a good place to judge the format at module scale. The rest of the modules followed it."
+  }
+]

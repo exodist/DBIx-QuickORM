@@ -1,0 +1,20 @@
+{
+   "anchor" : {
+      "blob" : "79557250ca11844a609896e2d8134c8281cb603d",
+      "lines" : [
+         [
+            57,
+            57
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM/Manual/Background.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796188698
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "\"currently\" these are the only dialects they work on currently, but it is possible others will add support later, or new dialects may be written.",
+   "kind" : "comment",
+   "time" : 1796188620
+}

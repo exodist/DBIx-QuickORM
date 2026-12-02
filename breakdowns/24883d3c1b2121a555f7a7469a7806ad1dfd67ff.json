@@ -1,0 +1,119 @@
+[
+   {
+      "doc_lines" : [
+         [
+            11,
+            18
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            19,
+            26
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            27,
+            83
+         ]
+      ],
+      "name" : "DIALECT AGNOSTIC SCHEMA"
+   },
+   {
+      "doc_lines" : [
+         [
+            84,
+            137
+         ]
+      ],
+      "name" : "HOW TO DEFINE THE SCHEMA IN CODE"
+   },
+   {
+      "doc_lines" : [
+         [
+            138,
+            189
+         ]
+      ],
+      "name" : "GENERATED RESULT: SQLite"
+   },
+   {
+      "doc_lines" : [
+         [
+            190,
+            243
+         ]
+      ],
+      "name" : "GENERATED RESULT: PostgreSQL"
+   },
+   {
+      "doc_lines" : [
+         [
+            244,
+            295
+         ]
+      ],
+      "name" : "GENERATED RESULT: MariaDB"
+   },
+   {
+      "doc_lines" : [
+         [
+            296,
+            347
+         ]
+      ],
+      "name" : "GENERATED RESULT: MySQL"
+   },
+   {
+      "doc_lines" : [
+         [
+            348,
+            404
+         ]
+      ],
+      "name" : "GENERATED RESULT: DuckDB"
+   },
+   {
+      "doc_lines" : [
+         [
+            405,
+            409
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            410,
+            417
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            418,
+            425
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            426,
+            435
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

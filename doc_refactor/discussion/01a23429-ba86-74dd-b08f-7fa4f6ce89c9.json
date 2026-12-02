@@ -1,0 +1,15 @@
+{
+   "anchor" : {
+      "blob" : "8f287200664b49b352ef1b6d27e9f11ef02550dd",
+      "block" : "KEEPING DATA ABOUT A ROW",
+      "path" : "lib/DBIx/QuickORM/Manual/RowData.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796181365
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "This section is not what I intended, I meant indicate that row_data hashes are used as keys in an internal fieldhash so that we can find meta-data about a specific hash for things like what transaction it came from.",
+   "kind" : "comment",
+   "time" : 1796171479
+}

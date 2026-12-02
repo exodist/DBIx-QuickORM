@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Decided in chat the other way: Role::Row is now the interface plus storage-free methods, and the row class owns storage. The role requires orm, table, row_data, set_row_data, and qorm_table (the row's Map::Table object, passed to new() as qorm_table) and never reads a hash slot. DBIx::QuickORM::Row uses HashBase with <qorm_table and keeps fast_bless(). A role that also gave new() and the accessors was tried and dropped, since Role::Tiny puts a role method over an inherited one and so replaced a parent's constructor. RULINGS records the reversal.",
+   "parent" : "01a2355a-e003-7bc4-87cf-12013965579c",
+   "time" : 1796192321
+}

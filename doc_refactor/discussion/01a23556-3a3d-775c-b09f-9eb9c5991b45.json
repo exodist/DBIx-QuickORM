@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done on the work branch. WHAT IT HOLDS now has 'How the hash is interpreted:' with three =item * entries (missing = not fetched, present but undef = fetched and NULL, values as sent, not inflated), and NOTES keeps the other three. The same shape was in canon_status() in LookupTable::Identity and ::Scoped (one numbered note per cause, 'C<txn> means ...'), so those are now 'What each cause means:' bullet lists. Possible discouraged pattern proposed in chat.",
+   "parent" : "01a23552-ec60-789e-b4de-184f201d3de3",
+   "time" : 1796191173
+}

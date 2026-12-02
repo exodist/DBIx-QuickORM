@@ -1,0 +1,202 @@
+[
+   {
+      "first_line" : "sub load {",
+      "lines" : [
+         [
+            10,
+            13
+         ]
+      ],
+      "name" : "main->load"
+   },
+   {
+      "first_line" : "sub has_sub {",
+      "lines" : [
+         [
+            15,
+            19
+         ]
+      ],
+      "name" : "main->has_sub"
+   },
+   {
+      "first_line" : "subtest import => sub {",
+      "lines" : [
+         [
+            21,
+            51
+         ]
+      ],
+      "name" : "import"
+   },
+   {
+      "first_line" : "subtest table => sub {",
+      "lines" : [
+         [
+            53,
+            102
+         ]
+      ],
+      "name" : "table"
+   },
+   {
+      "first_line" : "subtest row => sub {",
+      "lines" : [
+         [
+            104,
+            129
+         ]
+      ],
+      "name" : "row"
+   },
+   {
+      "first_line" : "subtest combined => sub {",
+      "lines" : [
+         [
+            131,
+            173
+         ]
+      ],
+      "name" : "combined"
+   },
+   {
+      "first_line" : "subtest collision => sub {",
+      "lines" : [
+         [
+            175,
+            194
+         ]
+      ],
+      "name" : "collision"
+   },
+   {
+      "first_line" : "subtest orm => sub {",
+      "lines" : [
+         [
+            196,
+            235
+         ]
+      ],
+      "name" : "orm"
+   },
+   {
+      "first_line" : "subtest unimport => sub {",
+      "lines" : [
+         [
+            237,
+            279
+         ]
+      ],
+      "name" : "unimport"
+   },
+   {
+      "first_line" : "subtest rename => sub {",
+      "lines" : [
+         [
+            281,
+            325
+         ]
+      ],
+      "name" : "rename"
+   },
+   {
+      "first_line" : "subtest schema => sub {",
+      "lines" : [
+         [
+            327,
+            457
+         ]
+      ],
+      "name" : "schema"
+   },
+   {
+      "first_line" : "subtest context => sub {",
+      "lines" : [
+         [
+            459,
+            475
+         ]
+      ],
+      "name" : "context"
+   },
+   {
+      "first_line" : "subtest inline => sub {",
+      "lines" : [
+         [
+            477,
+            516
+         ]
+      ],
+      "name" : "inline"
+   },
+   {
+      "first_line" : "sub schema_spec {",
+      "lines" : [
+         [
+            521,
+            526
+         ]
+      ],
+      "name" : "DSLT::Inline2->schema_spec"
+   },
+   {
+      "first_line" : "subtest columns => sub {",
+      "lines" : [
+         [
+            528,
+            607
+         ]
+      ],
+      "name" : "columns"
+   },
+   {
+      "first_line" : "subtest table_constraints => sub {",
+      "lines" : [
+         [
+            609,
+            644
+         ]
+      ],
+      "name" : "table_constraints"
+   },
+   {
+      "first_line" : "subtest type => sub {",
+      "lines" : [
+         [
+            646,
+            651
+         ]
+      ],
+      "name" : "type"
+   },
+   {
+      "first_line" : "subtest temp => sub {",
+      "lines" : [
+         [
+            653,
+            694
+         ]
+      ],
+      "name" : "temp"
+   },
+   {
+      "first_line" : "subtest enums => sub {",
+      "lines" : [
+         [
+            696,
+            765
+         ]
+      ],
+      "name" : "enums"
+   },
+   {
+      "first_line" : "subtest outside => sub {",
+      "lines" : [
+         [
+            767,
+            770
+         ]
+      ],
+      "name" : "outside"
+   }
+]

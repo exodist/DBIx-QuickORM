@@ -1,0 +1,306 @@
+[
+   {
+      "doc_lines" : [
+         [
+            16,
+            23
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            24,
+            30
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            31,
+            111
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            112,
+            115
+         ],
+         [
+            123,
+            123
+         ],
+         [
+            138,
+            138
+         ],
+         [
+            144,
+            144
+         ],
+         [
+            168,
+            171
+         ],
+         [
+            180,
+            183
+         ],
+         [
+            202,
+            205
+         ],
+         [
+            221,
+            224
+         ],
+         [
+            253,
+            256
+         ],
+         [
+            267,
+            270
+         ],
+         [
+            328,
+            331
+         ]
+      ],
+      "name" : "ATTRIBUTES AND METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            116,
+            122
+         ]
+      ],
+      "first_line" : "sub base_types                      { ('date', 'datetime', 'timestamp', 'timestamptz', 'timestamp without time zone', 'timestamp with time zone') }",
+      "lines" : [
+         [
+            175,
+            175
+         ]
+      ],
+      "name" : "base_types"
+   },
+   {
+      "doc_lines" : [
+         [
+            124,
+            137
+         ]
+      ],
+      "first_line" : "sub is_inflated                     { blessed($_[1]) && ($_[1]->isa('DateTime') || $_[1]->isa('DBIx::QuickORM::Type::DateTime::Lazy')) ? 1 : 0 }",
+      "lines" : [
+         [
+            176,
+            176
+         ]
+      ],
+      "name" : "is_inflated"
+   },
+   {
+      "doc_lines" : [
+         [
+            139,
+            143
+         ]
+      ],
+      "first_line" : "sub inflated_is_immutable_for_cache { 1 }",
+      "lines" : [
+         [
+            177,
+            177
+         ]
+      ],
+      "name" : "inflated_is_immutable_for_cache"
+   },
+   {
+      "doc_lines" : [
+         [
+            145,
+            167
+         ]
+      ],
+      "first_line" : "sub db_type_for                     { $DB_TYPE{$_[1]->name} }",
+      "lines" : [
+         [
+            178,
+            178
+         ]
+      ],
+      "name" : "db_type_for"
+   },
+   {
+      "doc_lines" : [
+         [
+            184,
+            201
+         ]
+      ],
+      "first_line" : "sub inflate {",
+      "lines" : [
+         [
+            207,
+            219
+         ]
+      ],
+      "name" : "inflate"
+   },
+   {
+      "doc_lines" : [
+         [
+            225,
+            252
+         ]
+      ],
+      "first_line" : "sub deflate {",
+      "lines" : [
+         [
+            258,
+            265
+         ]
+      ],
+      "name" : "deflate"
+   },
+   {
+      "doc_lines" : [
+         [
+            271,
+            327
+         ]
+      ],
+      "first_line" : "sub canonical_key_value {",
+      "lines" : [
+         [
+            333,
+            349
+         ]
+      ],
+      "name" : "canonical_key_value"
+   },
+   {
+      "first_line" : "sub _unwrap {",
+      "lines" : [
+         [
+            351,
+            355
+         ]
+      ],
+      "name" : "_unwrap"
+   },
+   {
+      "first_line" : "sub _facts {",
+      "lines" : [
+         [
+            360,
+            371
+         ]
+      ],
+      "name" : "_facts"
+   },
+   {
+      "first_line" : "sub _kind {",
+      "lines" : [
+         [
+            373,
+            380
+         ]
+      ],
+      "name" : "_kind"
+   },
+   {
+      "first_line" : "sub _zone {",
+      "lines" : [
+         [
+            382,
+            386
+         ]
+      ],
+      "name" : "_zone"
+   },
+   {
+      "first_line" : "sub _load_datetime {",
+      "lines" : [
+         [
+            388,
+            394
+         ]
+      ],
+      "name" : "_load_datetime"
+   },
+   {
+      "first_line" : "sub _parse {",
+      "lines" : [
+         [
+            396,
+            421
+         ]
+      ],
+      "name" : "_parse"
+   },
+   {
+      "first_line" : "sub _format {",
+      "lines" : [
+         [
+            423,
+            436
+         ]
+      ],
+      "name" : "_format"
+   },
+   {
+      "first_line" : "sub _format_own {",
+      "lines" : [
+         [
+            438,
+            447
+         ]
+      ],
+      "name" : "_format_own"
+   },
+   {
+      "doc_lines" : [
+         [
+            453,
+            457
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            458,
+            465
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            466,
+            473
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            474,
+            483
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

@@ -1,0 +1,1069 @@
+[
+   {
+      "doc_lines" : [
+         [
+            12,
+            19
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            20,
+            26
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            27,
+            98
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            144,
+            213
+         ]
+      ],
+      "name" : "EXPORTS"
+   },
+   {
+      "doc_lines" : [
+         [
+            214,
+            240
+         ]
+      ],
+      "first_line" : "sub orm(&) { _run(orm => scalar(caller), @_) }",
+      "lines" : [
+         [
+            242,
+            242
+         ]
+      ],
+      "name" : "orm"
+   },
+   {
+      "doc_lines" : [
+         [
+            244,
+            270
+         ]
+      ],
+      "first_line" : "sub row_class {",
+      "lines" : [
+         [
+            342,
+            349
+         ]
+      ],
+      "name" : "row_class"
+   },
+   {
+      "doc_lines" : [
+         [
+            271,
+            281
+         ]
+      ],
+      "first_line" : "sub autotype        { _building('autotype')->{spec}->{autotype}               = [@_] }",
+      "lines" : [
+         [
+            350,
+            350
+         ]
+      ],
+      "name" : "autotype"
+   },
+   {
+      "doc_lines" : [
+         [
+            282,
+            287
+         ]
+      ],
+      "first_line" : "sub append_autotype { _building('append_autotype')->{spec}->{append_autotype} = [@_] }",
+      "lines" : [
+         [
+            351,
+            351
+         ]
+      ],
+      "name" : "append_autotype"
+   },
+   {
+      "doc_lines" : [
+         [
+            288,
+            308
+         ]
+      ],
+      "first_line" : "sub auto_omit       { _building('auto_omit')->{spec}->{auto_omit}             = {@_} }",
+      "lines" : [
+         [
+            352,
+            352
+         ]
+      ],
+      "name" : "auto_omit"
+   },
+   {
+      "doc_lines" : [
+         [
+            309,
+            314
+         ]
+      ],
+      "first_line" : "sub retain_cache    { _building('retain_cache')->{spec}->{retain_cache}       = $_[0] }",
+      "lines" : [
+         [
+            353,
+            353
+         ]
+      ],
+      "name" : "retain_cache"
+   },
+   {
+      "doc_lines" : [
+         [
+            315,
+            340
+         ]
+      ],
+      "first_line" : "sub tables          { _building('tables')->{spec}->{tables}                   = $_[0] }",
+      "lines" : [
+         [
+            354,
+            354
+         ]
+      ],
+      "name" : "tables"
+   },
+   {
+      "doc_lines" : [
+         [
+            356,
+            392
+         ]
+      ],
+      "first_line" : "sub override {",
+      "lines" : [
+         [
+            394,
+            402
+         ]
+      ],
+      "name" : "override"
+   },
+   {
+      "doc_lines" : [
+         [
+            404,
+            461
+         ],
+         [
+            770,
+            814
+         ]
+      ],
+      "first_line" : "sub table { _define(table => scalar(caller), @_) }",
+      "lines" : [
+         [
+            463,
+            463
+         ]
+      ],
+      "name" : "table"
+   },
+   {
+      "doc_lines" : [
+         [
+            465,
+            479
+         ]
+      ],
+      "first_line" : "sub omit           { push @{_building('omit')->{spec}->{omit}}                     => @_ }",
+      "lines" : [
+         [
+            508,
+            508
+         ]
+      ],
+      "name" : "omit"
+   },
+   {
+      "doc_lines" : [
+         [
+            480,
+            506
+         ]
+      ],
+      "first_line" : "sub default_fields { push @{_building('default_fields')->{spec}->{default_fields}} => @_ }",
+      "lines" : [
+         [
+            509,
+            509
+         ]
+      ],
+      "name" : "default_fields"
+   },
+   {
+      "doc_lines" : [
+         [
+            511,
+            554
+         ]
+      ],
+      "first_line" : "sub type {",
+      "lines" : [
+         [
+            556,
+            561
+         ]
+      ],
+      "name" : "type"
+   },
+   {
+      "doc_lines" : [
+         [
+            563,
+            578
+         ]
+      ],
+      "first_line" : "sub fk {",
+      "lines" : [
+         [
+            580,
+            583
+         ]
+      ],
+      "name" : "fk"
+   },
+   {
+      "doc_lines" : [
+         [
+            585,
+            600
+         ]
+      ],
+      "first_line" : "sub pk { _building('pk')->{spec}->{pks} = [@_] }",
+      "lines" : [
+         [
+            602,
+            602
+         ]
+      ],
+      "name" : "pk"
+   },
+   {
+      "doc_lines" : [
+         [
+            604,
+            618
+         ]
+      ],
+      "first_line" : "sub elective { _building('elective')->{spec}->{elective} = 1; return }",
+      "lines" : [
+         [
+            620,
+            620
+         ]
+      ],
+      "name" : "elective"
+   },
+   {
+      "doc_lines" : [
+         [
+            622,
+            655
+         ]
+      ],
+      "first_line" : "sub view { _define(view => scalar(caller), @_) }",
+      "lines" : [
+         [
+            657,
+            657
+         ]
+      ],
+      "name" : "view"
+   },
+   {
+      "doc_lines" : [
+         [
+            659,
+            691
+         ]
+      ],
+      "first_line" : "sub row(&) { _run(row => scalar(caller), @_) }",
+      "lines" : [
+         [
+            693,
+            693
+         ]
+      ],
+      "name" : "row"
+   },
+   {
+      "doc_lines" : [
+         [
+            695,
+            720
+         ]
+      ],
+      "first_line" : "sub with_role {",
+      "lines" : [
+         [
+            722,
+            725
+         ]
+      ],
+      "name" : "with_role"
+   },
+   {
+      "doc_lines" : [
+         [
+            727,
+            752
+         ]
+      ],
+      "first_line" : "sub parent {",
+      "lines" : [
+         [
+            754,
+            768
+         ]
+      ],
+      "name" : "parent"
+   },
+   {
+      "doc_lines" : [
+         [
+            404,
+            461
+         ],
+         [
+            770,
+            814
+         ]
+      ],
+      "first_line" : "sub schema(&) {",
+      "lines" : [
+         [
+            865,
+            883
+         ]
+      ],
+      "name" : "schema"
+   },
+   {
+      "doc_lines" : [
+         [
+            815,
+            863
+         ]
+      ],
+      "first_line" : "sub schema_sql {",
+      "lines" : [
+         [
+            885,
+            903
+         ]
+      ],
+      "name" : "schema_sql"
+   },
+   {
+      "first_line" : "sub _orm_schema_building {",
+      "lines" : [
+         [
+            906,
+            910
+         ]
+      ],
+      "name" : "_orm_schema_building"
+   },
+   {
+      "doc_lines" : [
+         [
+            912,
+            957
+         ]
+      ],
+      "first_line" : "sub setting       { _orm_schema_building('setting')->setting(@_);             return }",
+      "lines" : [
+         [
+            959,
+            959
+         ]
+      ],
+      "name" : "setting"
+   },
+   {
+      "doc_lines" : [
+         [
+            912,
+            957
+         ]
+      ],
+      "first_line" : "sub extension     { _orm_schema_building('extension')->extension(@_);         return }",
+      "lines" : [
+         [
+            960,
+            960
+         ]
+      ],
+      "name" : "extension"
+   },
+   {
+      "doc_lines" : [
+         [
+            912,
+            957
+         ]
+      ],
+      "first_line" : "sub schema_header { _orm_schema_building('schema_header')->schema_header(@_); return }",
+      "lines" : [
+         [
+            961,
+            961
+         ]
+      ],
+      "name" : "schema_header"
+   },
+   {
+      "doc_lines" : [
+         [
+            912,
+            957
+         ]
+      ],
+      "first_line" : "sub schema_footer { _orm_schema_building('schema_footer')->schema_footer(@_); return }",
+      "lines" : [
+         [
+            962,
+            962
+         ]
+      ],
+      "name" : "schema_footer"
+   },
+   {
+      "doc_lines" : [
+         [
+            964,
+            1011
+         ]
+      ],
+      "first_line" : "sub view_sql {",
+      "lines" : [
+         [
+            1013,
+            1018
+         ]
+      ],
+      "name" : "view_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            1020,
+            1059
+         ]
+      ],
+      "first_line" : "sub column {",
+      "lines" : [
+         [
+            1061,
+            1074
+         ]
+      ],
+      "name" : "column"
+   },
+   {
+      "doc_lines" : [
+         [
+            1076,
+            1088
+         ]
+      ],
+      "first_line" : "sub db_type   { _column_one(db_type => @_) }",
+      "lines" : [
+         [
+            1139,
+            1139
+         ]
+      ],
+      "name" : "db_type"
+   },
+   {
+      "doc_lines" : [
+         [
+            1089,
+            1094
+         ]
+      ],
+      "first_line" : "sub not_null  { _column_flag(not_null => @_) }",
+      "lines" : [
+         [
+            1140,
+            1140
+         ]
+      ],
+      "name" : "not_null"
+   },
+   {
+      "doc_lines" : [
+         [
+            1095,
+            1100
+         ]
+      ],
+      "first_line" : "sub identity  { _column_flag(identity => @_) }",
+      "lines" : [
+         [
+            1141,
+            1141
+         ]
+      ],
+      "name" : "identity"
+   },
+   {
+      "doc_lines" : [
+         [
+            1101,
+            1110
+         ]
+      ],
+      "first_line" : "sub default   { _column_one(default   => @_) }",
+      "lines" : [
+         [
+            1142,
+            1142
+         ]
+      ],
+      "name" : "default"
+   },
+   {
+      "doc_lines" : [
+         [
+            1111,
+            1126
+         ]
+      ],
+      "first_line" : "sub generated { _column_one(generated => @_) }",
+      "lines" : [
+         [
+            1143,
+            1143
+         ]
+      ],
+      "name" : "generated"
+   },
+   {
+      "doc_lines" : [
+         [
+            1127,
+            1137
+         ]
+      ],
+      "first_line" : "sub collate   { _column_one(collate   => @_) }",
+      "lines" : [
+         [
+            1144,
+            1144
+         ]
+      ],
+      "name" : "collate"
+   },
+   {
+      "doc_lines" : [
+         [
+            1146,
+            1162
+         ]
+      ],
+      "first_line" : "sub indexed {",
+      "lines" : [
+         [
+            1164,
+            1167
+         ]
+      ],
+      "name" : "indexed"
+   },
+   {
+      "doc_lines" : [
+         [
+            1169,
+            1208
+         ]
+      ],
+      "first_line" : "sub references {",
+      "lines" : [
+         [
+            1210,
+            1213
+         ]
+      ],
+      "name" : "references"
+   },
+   {
+      "doc_lines" : [
+         [
+            1215,
+            1241
+         ]
+      ],
+      "first_line" : "sub primary_key {",
+      "lines" : [
+         [
+            1243,
+            1247
+         ]
+      ],
+      "name" : "primary_key"
+   },
+   {
+      "doc_lines" : [
+         [
+            1249,
+            1275
+         ]
+      ],
+      "first_line" : "sub unique {",
+      "lines" : [
+         [
+            1277,
+            1281
+         ]
+      ],
+      "name" : "unique"
+   },
+   {
+      "doc_lines" : [
+         [
+            1283,
+            1315
+         ]
+      ],
+      "first_line" : "sub check {",
+      "lines" : [
+         [
+            1317,
+            1321
+         ]
+      ],
+      "name" : "check"
+   },
+   {
+      "doc_lines" : [
+         [
+            1323,
+            1354
+         ]
+      ],
+      "first_line" : "sub foreign_key {",
+      "lines" : [
+         [
+            1356,
+            1360
+         ]
+      ],
+      "name" : "foreign_key"
+   },
+   {
+      "doc_lines" : [
+         [
+            1362,
+            1391
+         ]
+      ],
+      "first_line" : "sub add_index {",
+      "lines" : [
+         [
+            1393,
+            1397
+         ]
+      ],
+      "name" : "add_index"
+   },
+   {
+      "doc_lines" : [
+         [
+            1399,
+            1473
+         ]
+      ],
+      "first_line" : "sub enum {",
+      "lines" : [
+         [
+            1475,
+            1491
+         ]
+      ],
+      "name" : "enum"
+   },
+   {
+      "doc_lines" : [
+         [
+            1493,
+            1546
+         ]
+      ],
+      "first_line" : "sub fill {",
+      "lines" : [
+         [
+            1548,
+            1553
+         ]
+      ],
+      "name" : "fill"
+   },
+   {
+      "doc_lines" : [
+         [
+            1558,
+            1591
+         ]
+      ],
+      "name" : "ATTRIBUTES AND METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            1592,
+            1598
+         ]
+      ],
+      "first_line" : "sub orm_spec   { $ORM_SPECS{$_[1]} }",
+      "lines" : [
+         [
+            1627,
+            1627
+         ]
+      ],
+      "name" : "orm_spec"
+   },
+   {
+      "doc_lines" : [
+         [
+            1599,
+            1615
+         ]
+      ],
+      "first_line" : "sub table_spec { $TABLE_SPECS{$_[1]} }",
+      "lines" : [
+         [
+            1628,
+            1628
+         ]
+      ],
+      "name" : "table_spec"
+   },
+   {
+      "doc_lines" : [
+         [
+            1616,
+            1625
+         ]
+      ],
+      "first_line" : "sub orm_tables { @{$ORM_TABLES{$_[1]} // []} }",
+      "lines" : [
+         [
+            1629,
+            1629
+         ]
+      ],
+      "name" : "orm_tables"
+   },
+   {
+      "doc_lines" : [
+         [
+            1631,
+            1642
+         ]
+      ],
+      "first_line" : "sub orm_schema {",
+      "lines" : [
+         [
+            1672,
+            1685
+         ]
+      ],
+      "name" : "orm_schema"
+   },
+   {
+      "doc_lines" : [
+         [
+            1643,
+            1670
+         ]
+      ],
+      "first_line" : "sub table_schema {",
+      "lines" : [
+         [
+            1687,
+            1718
+         ]
+      ],
+      "name" : "table_schema"
+   },
+   {
+      "doc_lines" : [
+         [
+            1720,
+            1757
+         ]
+      ],
+      "first_line" : "sub enum_values {",
+      "lines" : [
+         [
+            1759,
+            1769
+         ]
+      ],
+      "name" : "enum_values"
+   },
+   {
+      "first_line" : "sub import {",
+      "lines" : [
+         [
+            1771,
+            1811
+         ]
+      ],
+      "name" : "import"
+   },
+   {
+      "first_line" : "sub unimport {",
+      "lines" : [
+         [
+            1813,
+            1821
+         ]
+      ],
+      "name" : "unimport"
+   },
+   {
+      "first_line" : "sub _building {",
+      "lines" : [
+         [
+            1823,
+            1833
+         ]
+      ],
+      "name" : "_building"
+   },
+   {
+      "first_line" : "sub _table_building {",
+      "lines" : [
+         [
+            1835,
+            1839
+         ]
+      ],
+      "name" : "_table_building"
+   },
+   {
+      "first_line" : "sub _column {",
+      "lines" : [
+         [
+            1841,
+            1845
+         ]
+      ],
+      "name" : "_column"
+   },
+   {
+      "first_line" : "sub _set_column {",
+      "lines" : [
+         [
+            1847,
+            1853
+         ]
+      ],
+      "name" : "_set_column"
+   },
+   {
+      "first_line" : "sub _column_one {",
+      "lines" : [
+         [
+            1855,
+            1859
+         ]
+      ],
+      "name" : "_column_one"
+   },
+   {
+      "first_line" : "sub _column_flag {",
+      "lines" : [
+         [
+            1861,
+            1865
+         ]
+      ],
+      "name" : "_column_flag"
+   },
+   {
+      "first_line" : "sub _temp_building {",
+      "lines" : [
+         [
+            1867,
+            1872
+         ]
+      ],
+      "name" : "_temp_building"
+   },
+   {
+      "first_line" : "sub _define_enum {",
+      "lines" : [
+         [
+            1874,
+            1887
+         ]
+      ],
+      "name" : "_define_enum"
+   },
+   {
+      "first_line" : "sub _enum_namespace {",
+      "lines" : [
+         [
+            1889,
+            1904
+         ]
+      ],
+      "name" : "_enum_namespace"
+   },
+   {
+      "first_line" : "sub _add_enum {",
+      "lines" : [
+         [
+            1906,
+            1915
+         ]
+      ],
+      "name" : "_add_enum"
+   },
+   {
+      "first_line" : "sub _place_pending {",
+      "lines" : [
+         [
+            1917,
+            1927
+         ]
+      ],
+      "name" : "_place_pending"
+   },
+   {
+      "first_line" : "sub _run {",
+      "lines" : [
+         [
+            1929,
+            1947
+         ]
+      ],
+      "name" : "_run"
+   },
+   {
+      "first_line" : "sub _define {",
+      "lines" : [
+         [
+            1949,
+            1989
+         ]
+      ],
+      "name" : "_define"
+   },
+   {
+      "first_line" : "sub _start {",
+      "lines" : [
+         [
+            1992,
+            2012
+         ]
+      ],
+      "name" : "_start"
+   },
+   {
+      "first_line" : "sub _finish_orm {",
+      "lines" : [
+         [
+            2014,
+            2022
+         ]
+      ],
+      "name" : "_finish_orm"
+   },
+   {
+      "first_line" : "sub _claim_table {",
+      "lines" : [
+         [
+            2024,
+            2030
+         ]
+      ],
+      "name" : "_claim_table"
+   },
+   {
+      "first_line" : "sub _code {",
+      "lines" : [
+         [
+            2032,
+            2038
+         ]
+      ],
+      "name" : "_code"
+   },
+   {
+      "first_line" : "sub _remove {",
+      "lines" : [
+         [
+            2040,
+            2064
+         ]
+      ],
+      "name" : "_remove"
+   },
+   {
+      "doc_lines" : [
+         [
+            2070,
+            2074
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            2075,
+            2082
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            2083,
+            2090
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            2091,
+            2100
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

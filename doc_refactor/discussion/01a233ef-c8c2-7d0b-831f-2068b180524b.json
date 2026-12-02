@@ -1,0 +1,20 @@
+{
+   "anchor" : {
+      "blob" : "192e0f4070d5a3c54d3190293baff51255bb4317",
+      "lines" : [
+         [
+            340,
+            340
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796181365
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Would be good if the sub could come before OR after the named parameters, so shift it off if the first is a coderef, pop it off if the last is a coderef, whatever is left is named args. Then this example can be updated to put the retry above the sub, which is likely to be the more common form used by humans.",
+   "kind" : "comment",
+   "time" : 1796167682
+}

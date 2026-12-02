@@ -1,0 +1,15 @@
+{
+   "anchor" : {
+      "blob" : "79557250ca11844a609896e2d8134c8281cb603d",
+      "block" : "WHERE THE DATABASE CANNOT",
+      "path" : "lib/DBIx/QuickORM/Manual/Background.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796188804
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "This sections name is terrible. Bad pattern? Suggest: \"Databases without async support\"",
+   "kind" : "comment",
+   "time" : 1796188723
+}

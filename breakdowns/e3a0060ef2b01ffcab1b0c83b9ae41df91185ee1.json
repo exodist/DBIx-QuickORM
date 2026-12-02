@@ -1,0 +1,228 @@
+[
+   {
+      "doc_lines" : [
+         [
+            12,
+            19
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            20,
+            25
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            26,
+            84
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            85,
+            284
+         ],
+         [
+            288,
+            291
+         ],
+         [
+            328,
+            331
+         ],
+         [
+            335,
+            338
+         ],
+         [
+            357,
+            360
+         ],
+         [
+            364,
+            367
+         ],
+         [
+            388,
+            391
+         ],
+         [
+            395,
+            398
+         ],
+         [
+            420,
+            423
+         ],
+         [
+            427,
+            430
+         ],
+         [
+            463,
+            466
+         ],
+         [
+            470,
+            473
+         ],
+         [
+            538,
+            541
+         ]
+      ],
+      "name" : "ATTRIBUTES AND METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            292,
+            327
+         ]
+      ],
+      "first_line" : "sub is_inflated { undef }",
+      "lines" : [
+         [
+            333,
+            333
+         ]
+      ],
+      "name" : "is_inflated"
+   },
+   {
+      "doc_lines" : [
+         [
+            339,
+            356
+         ]
+      ],
+      "first_line" : "sub db_type_for { undef }",
+      "lines" : [
+         [
+            362,
+            362
+         ]
+      ],
+      "name" : "db_type_for"
+   },
+   {
+      "doc_lines" : [
+         [
+            368,
+            387
+         ]
+      ],
+      "first_line" : "sub inflated_is_immutable_for_cache { 0 }",
+      "lines" : [
+         [
+            393,
+            393
+         ]
+      ],
+      "name" : "inflated_is_immutable_for_cache"
+   },
+   {
+      "doc_lines" : [
+         [
+            399,
+            419
+         ]
+      ],
+      "first_line" : "sub inflate_on_each_read { 0 }",
+      "lines" : [
+         [
+            425,
+            425
+         ]
+      ],
+      "name" : "inflate_on_each_read"
+   },
+   {
+      "doc_lines" : [
+         [
+            431,
+            462
+         ]
+      ],
+      "first_line" : "sub inflate_is_identity { 0 }",
+      "lines" : [
+         [
+            468,
+            468
+         ]
+      ],
+      "name" : "inflate_is_identity"
+   },
+   {
+      "doc_lines" : [
+         [
+            474,
+            537
+         ]
+      ],
+      "first_line" : "sub clone_inflated {",
+      "lines" : [
+         [
+            543,
+            551
+         ]
+      ],
+      "name" : "clone_inflated"
+   },
+   {
+      "first_line" : "sub _for_field {",
+      "lines" : [
+         [
+            553,
+            558
+         ]
+      ],
+      "name" : "_for_field"
+   },
+   {
+      "doc_lines" : [
+         [
+            564,
+            568
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            569,
+            576
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            577,
+            584
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            585,
+            594
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

@@ -1,0 +1,192 @@
+[
+   {
+      "first_line" : "sub new {",
+      "lines" : [
+         [
+            23,
+            27
+         ]
+      ],
+      "name" : "My::Email->new"
+   },
+   {
+      "first_line" : "sub user    { $_[0]->{user} }",
+      "lines" : [
+         [
+            29,
+            29
+         ]
+      ],
+      "name" : "My::Email->user"
+   },
+   {
+      "first_line" : "sub domain  { $_[0]->{domain} }",
+      "lines" : [
+         [
+            30,
+            30
+         ]
+      ],
+      "name" : "My::Email->domain"
+   },
+   {
+      "first_line" : "sub address { \"$_[0]->{user}\\@$_[0]->{domain}\" }",
+      "lines" : [
+         [
+            31,
+            31
+         ]
+      ],
+      "name" : "My::Email->address"
+   },
+   {
+      "first_line" : "sub matches {",
+      "lines" : [
+         [
+            38,
+            41
+         ]
+      ],
+      "name" : "My::Type::Email->matches"
+   },
+   {
+      "first_line" : "sub inflate { my ($class, $raw,   $field, $conn) = @_; My::Email->new($raw) }",
+      "lines" : [
+         [
+            43,
+            43
+         ]
+      ],
+      "name" : "My::Type::Email->inflate"
+   },
+   {
+      "first_line" : "sub deflate { my ($class, $value, $field, $conn) = @_; ref($value) ? $value->address : lc $value }",
+      "lines" : [
+         [
+            44,
+            44
+         ]
+      ],
+      "name" : "My::Type::Email->deflate"
+   },
+   {
+      "first_line" : "sub is_inflated { 1 }    # deflate plain addresses too, so they are stored in lower case",
+      "lines" : [
+         [
+            46,
+            46
+         ]
+      ],
+      "name" : "My::Type::Email->is_inflated"
+   },
+   {
+      "first_line" : "sub inflated_is_immutable_for_cache { 1 }    # read-only: every read can share one object",
+      "lines" : [
+         [
+            48,
+            48
+         ]
+      ],
+      "name" : "My::Type::Email->inflated_is_immutable_for_cache"
+   },
+   {
+      "first_line" : "sub base_types { qw/json jsonb/ }    # claims every json and jsonb column",
+      "lines" : [
+         [
+            83,
+            83
+         ]
+      ],
+      "name" : "My::Type::Prefs->base_types"
+   },
+   {
+      "first_line" : "sub inflate { my ($class, $raw,   $field, $conn) = @_; JSON::PP::decode_json($raw) }",
+      "lines" : [
+         [
+            85,
+            85
+         ]
+      ],
+      "name" : "My::Type::Prefs->inflate"
+   },
+   {
+      "first_line" : "sub deflate { my ($class, $value, $field, $conn) = @_; ref($value) ? JSON::PP::encode_json($value) : $value }",
+      "lines" : [
+         [
+            86,
+            86
+         ]
+      ],
+      "name" : "My::Type::Prefs->deflate"
+   },
+   {
+      "first_line" : "sub clone_inflated { my ($class, $value) = @_; return {%$value} }",
+      "lines" : [
+         [
+            89,
+            89
+         ]
+      ],
+      "name" : "My::Type::Prefs->clone_inflated"
+   },
+   {
+      "first_line" : "sub matches { my ($class, $name, $field, $dialect) = @_; $name eq 'tag' }",
+      "lines" : [
+         [
+            118,
+            118
+         ]
+      ],
+      "name" : "My::Type::Tag->matches"
+   },
+   {
+      "first_line" : "sub inflate             { my ($class, $raw,   $field, $conn) = @_; $raw }",
+      "lines" : [
+         [
+            120,
+            120
+         ]
+      ],
+      "name" : "My::Type::Tag->inflate"
+   },
+   {
+      "first_line" : "sub deflate             { my ($class, $value, $field, $conn) = @_; lc $value }",
+      "lines" : [
+         [
+            121,
+            121
+         ]
+      ],
+      "name" : "My::Type::Tag->deflate"
+   },
+   {
+      "first_line" : "sub canonical_key_value { my ($class, $value, $field, $conn) = @_; lc $value }",
+      "lines" : [
+         [
+            122,
+            122
+         ]
+      ],
+      "name" : "My::Type::Tag->canonical_key_value"
+   },
+   {
+      "first_line" : "sub is_inflated         { 1 }    # deflate every plain tag",
+      "lines" : [
+         [
+            124,
+            124
+         ]
+      ],
+      "name" : "My::Type::Tag->is_inflated"
+   },
+   {
+      "first_line" : "sub inflate_is_identity { 1 }    # reads hand out the stored text, no inflate call",
+      "lines" : [
+         [
+            125,
+            125
+         ]
+      ],
+      "name" : "My::Type::Tag->inflate_is_identity"
+   }
+]

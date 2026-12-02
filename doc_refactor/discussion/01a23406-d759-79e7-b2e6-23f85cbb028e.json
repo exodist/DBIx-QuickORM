@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "This comment is anchored on RETRY's NOTES (when it runs again, which errors, the block must be safe to rerun), but the wording matches the SIMPLE FETCH notes, which are removed in 43248c71. I kept the RETRY notes since the HANDLES text does not cover them. Say if you do want them gone. If you clicked the fetch notes, the docs-split view may have anchored this 36 lines off.",
+   "parent" : "01a23405-ae81-7a4f-a6d7-2b513979aca7",
+   "time" : 1796169193
+}

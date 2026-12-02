@@ -1,0 +1,20 @@
+{
+   "anchor" : {
+      "blob" : "97f2b7aef9828b2165fb4bf177b4c426bc92e12e",
+      "lines" : [
+         [
+            424,
+            424
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796181365
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "do we have/support a temp_table({column_name => {...}, ...}) form? (still put each column on its own line.",
+   "kind" : "comment",
+   "time" : 1796169366
+}

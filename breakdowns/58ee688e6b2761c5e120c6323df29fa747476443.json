@@ -1,0 +1,92 @@
+[
+   {
+      "doc_lines" : [
+         [
+            11,
+            18
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            19,
+            27
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            28,
+            55
+         ]
+      ],
+      "name" : "WHAT IT HOLDS"
+   },
+   {
+      "doc_lines" : [
+         [
+            56,
+            79
+         ]
+      ],
+      "name" : "IN A ROW OBJECT"
+   },
+   {
+      "doc_lines" : [
+         [
+            80,
+            108
+         ]
+      ],
+      "name" : "WHAT THE ORM KEEPS ABOUT A HASH"
+   },
+   {
+      "doc_lines" : [
+         [
+            109,
+            131
+         ]
+      ],
+      "name" : "IN PLACE OF ROWS"
+   },
+   {
+      "doc_lines" : [
+         [
+            132,
+            136
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            137,
+            144
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            145,
+            152
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            153,
+            162
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done on the work branch: DSL.pm's import tags are =item * entries in the named-argument form (C<:orm> - ...). It is the only import list in the dist. TEMPLATE.pod's EXPORTS guidance and RULINGS now say import tag and option lists are written like named arguments.",
+   "parent" : "01a23517-7a2b-794c-8de2-c7f22f8b1271",
+   "time" : 1796187123
+}

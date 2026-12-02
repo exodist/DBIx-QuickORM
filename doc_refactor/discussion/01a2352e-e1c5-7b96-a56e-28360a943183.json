@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Added on the work branch, above the example: min() and max() return one of their inputs, so the ORM keeps the field's type and foreign keys for them (a created timestamp comes back as a DateTime), while count() and sum() make a new value with no type. like_aggregates names more functions that return one of their inputs, so the ORM treats them the way it treats min() and max().",
+   "parent" : "01a2352d-e5e9-7c37-ac50-b8f7f351a3a1",
+   "time" : 1796188594
+}

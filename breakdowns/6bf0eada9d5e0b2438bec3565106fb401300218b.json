@@ -1,0 +1,142 @@
+[
+   {
+      "first_line" : "sub inflate { $INFLATED++; my $class = shift; $class->SUPER::inflate(@_) }",
+      "lines" : [
+         [
+            15,
+            15
+         ]
+      ],
+      "name" : "My::Test::CountingJSON->inflate"
+   },
+   {
+      "first_line" : "sub inflate              { $INFLATED++; my $class = shift; $class->SUPER::inflate(@_) }",
+      "lines" : [
+         [
+            22,
+            22
+         ]
+      ],
+      "name" : "My::Test::CloningJSON->inflate"
+   },
+   {
+      "first_line" : "sub inflate_on_each_read { 0 }",
+      "lines" : [
+         [
+            23,
+            23
+         ]
+      ],
+      "name" : "My::Test::CloningJSON->inflate_on_each_read"
+   },
+   {
+      "first_line" : "subtest autotype => sub {",
+      "lines" : [
+         [
+            77,
+            101
+         ]
+      ],
+      "name" : "autotype"
+   },
+   {
+      "first_line" : "subtest arrays => sub {",
+      "lines" : [
+         [
+            103,
+            122
+         ]
+      ],
+      "name" : "arrays"
+   },
+   {
+      "first_line" : "subtest json => sub {",
+      "lines" : [
+         [
+            124,
+            135
+         ]
+      ],
+      "name" : "json"
+   },
+   {
+      "first_line" : "subtest json_reads => sub {",
+      "lines" : [
+         [
+            137,
+            172
+         ]
+      ],
+      "name" : "json_reads"
+   },
+   {
+      "first_line" : "subtest uuid => sub {",
+      "lines" : [
+         [
+            174,
+            190
+         ]
+      ],
+      "name" : "uuid"
+   },
+   {
+      "first_line" : "subtest datetime => sub {",
+      "lines" : [
+         [
+            192,
+            240
+         ]
+      ],
+      "name" : "datetime"
+   },
+   {
+      "first_line" : "subtest uuid_keys => sub {",
+      "lines" : [
+         [
+            242,
+            261
+         ]
+      ],
+      "name" : "uuid_keys"
+   },
+   {
+      "first_line" : "subtest datetime_keys => sub {",
+      "lines" : [
+         [
+            263,
+            298
+         ]
+      ],
+      "name" : "datetime_keys"
+   },
+   {
+      "first_line" : "subtest wall_clock_keys => sub {",
+      "lines" : [
+         [
+            300,
+            332
+         ]
+      ],
+      "name" : "wall_clock_keys"
+   },
+   {
+      "first_line" : "subtest mysql_family_json_scan => sub {",
+      "lines" : [
+         [
+            334,
+            343
+         ]
+      ],
+      "name" : "mysql_family_json_scan"
+   },
+   {
+      "first_line" : "subtest booleans => sub {",
+      "lines" : [
+         [
+            345,
+            360
+         ]
+      ],
+      "name" : "booleans"
+   }
+]

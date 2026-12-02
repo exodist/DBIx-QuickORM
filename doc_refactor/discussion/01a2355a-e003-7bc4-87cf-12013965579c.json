@@ -1,0 +1,15 @@
+{
+   "anchor" : {
+      "blob" : "0f9e98287bcd76c83aa73aacf10755abe6af88bf",
+      "block" : "NAME",
+      "path" : "lib/DBIx/QuickORM/Row.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796192321
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "With our Role now using Object::HashBase would it make sense to move the remaining items from this class to the role, then making this class simply consume the role and use Object::HashBase, and nothing else?  That way any row class can just consume the role witohut subclassing this and have full functionality they can override as needed.",
+   "kind" : "comment",
+   "time" : 1796191477
+}

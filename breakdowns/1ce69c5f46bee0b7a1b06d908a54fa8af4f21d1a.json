@@ -1,0 +1,242 @@
+[
+   {
+      "doc_lines" : [
+         [
+            19,
+            26
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            27,
+            32
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            33,
+            80
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            81,
+            105
+         ],
+         [
+            121,
+            124
+         ],
+         [
+            128,
+            128
+         ],
+         [
+            134,
+            134
+         ],
+         [
+            157,
+            157
+         ],
+         [
+            172,
+            175
+         ],
+         [
+            199,
+            202
+         ],
+         [
+            208,
+            208
+         ],
+         [
+            222,
+            222
+         ],
+         [
+            246,
+            249
+         ]
+      ],
+      "name" : "ATTRIBUTES AND METHODS"
+   },
+   {
+      "first_line" : "sub init {",
+      "lines" : [
+         [
+            107,
+            119
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            125,
+            127
+         ]
+      ],
+      "first_line" : "sub name { $_[0]->{+TABLE} }",
+      "lines" : [
+         [
+            177,
+            177
+         ]
+      ],
+      "name" : "name"
+   },
+   {
+      "doc_lines" : [
+         [
+            129,
+            133
+         ]
+      ],
+      "first_line" : "sub handle {",
+      "lines" : [
+         [
+            179,
+            183
+         ]
+      ],
+      "name" : "handle"
+   },
+   {
+      "doc_lines" : [
+         [
+            135,
+            156
+         ]
+      ],
+      "first_line" : "sub drop {",
+      "lines" : [
+         [
+            185,
+            189
+         ]
+      ],
+      "name" : "drop"
+   },
+   {
+      "doc_lines" : [
+         [
+            158,
+            171
+         ]
+      ],
+      "first_line" : "sub is_live {",
+      "lines" : [
+         [
+            191,
+            197
+         ]
+      ],
+      "name" : "is_live"
+   },
+   {
+      "doc_lines" : [
+         [
+            203,
+            207
+         ]
+      ],
+      "first_line" : "sub pk            { my $self = shift; $self->_check; $self->SUPER::pk(@_) }",
+      "lines" : [
+         [
+            251,
+            251
+         ]
+      ],
+      "name" : "pk"
+   },
+   {
+      "doc_lines" : [
+         [
+            209,
+            221
+         ]
+      ],
+      "first_line" : "sub select_fields { my $self = shift; $self->_check; $self->SUPER::select_fields(@_) }",
+      "lines" : [
+         [
+            252,
+            252
+         ]
+      ],
+      "name" : "select_fields"
+   },
+   {
+      "doc_lines" : [
+         [
+            223,
+            245
+         ]
+      ],
+      "first_line" : "sub from_sql      { my $self = shift; $self->_check; $self->SUPER::from_sql(@_) }",
+      "lines" : [
+         [
+            253,
+            253
+         ]
+      ],
+      "name" : "from_sql"
+   },
+   {
+      "first_line" : "sub _check {",
+      "lines" : [
+         [
+            255,
+            267
+         ]
+      ],
+      "name" : "_check"
+   },
+   {
+      "doc_lines" : [
+         [
+            273,
+            277
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            278,
+            285
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            286,
+            293
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            294,
+            303
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

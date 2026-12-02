@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done in 6f44f67d. The rescan note and the 'For more details see new()' link now sit under CONNECTING, before the three forms. EXISTING DBH has your two notes. I wrote 'a second connection' where you wrote 'a second query', since forking and reconnecting need a second connection, not another query: say if you meant otherwise.",
+   "parent" : "01a233d4-6152-7269-a9ea-2502e9ddb727",
+   "time" : 1796167826
+}

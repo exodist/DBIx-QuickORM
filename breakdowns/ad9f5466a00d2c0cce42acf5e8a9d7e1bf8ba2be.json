@@ -1,0 +1,262 @@
+[
+   {
+      "doc_lines" : [
+         [
+            19,
+            26
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            27,
+            41
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            42,
+            66
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            67,
+            89
+         ]
+      ],
+      "name" : "ATTRIBUTES"
+   },
+   {
+      "first_line" : "sub init {",
+      "lines" : [
+         [
+            91,
+            96
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            98,
+            101
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            102,
+            105
+         ]
+      ],
+      "first_line" : "sub table        { undef }",
+      "lines" : [
+         [
+            115,
+            115
+         ]
+      ],
+      "name" : "table"
+   },
+   {
+      "doc_lines" : [
+         [
+            106,
+            113
+         ]
+      ],
+      "first_line" : "sub set_row_data { croak \"An aggregate row's data cannot be replaced\" }",
+      "lines" : [
+         [
+            116,
+            116
+         ]
+      ],
+      "name" : "set_row_data"
+   },
+   {
+      "doc_lines" : [
+         [
+            118,
+            141
+         ]
+      ],
+      "first_line" : "sub inflated_field { ($_[0]->inflated_fields($_[1]))[0] }",
+      "lines" : [
+         [
+            143,
+            143
+         ]
+      ],
+      "name" : "inflated_field"
+   },
+   {
+      "doc_lines" : [
+         [
+            145,
+            158
+         ]
+      ],
+      "first_line" : "sub field {",
+      "lines" : [
+         [
+            162,
+            171
+         ]
+      ],
+      "name" : "field"
+   },
+   {
+      "doc_lines" : [
+         [
+            118,
+            141
+         ]
+      ],
+      "first_line" : "sub inflated_fields {",
+      "lines" : [
+         [
+            173,
+            177
+         ]
+      ],
+      "name" : "inflated_fields"
+   },
+   {
+      "doc_lines" : [
+         [
+            179,
+            196
+         ]
+      ],
+      "first_line" : "sub raw_fields {",
+      "lines" : [
+         [
+            198,
+            203
+         ]
+      ],
+      "name" : "raw_fields"
+   },
+   {
+      "doc_lines" : [
+         [
+            205,
+            248
+         ]
+      ],
+      "first_line" : "sub follow_fk {",
+      "lines" : [
+         [
+            250,
+            287
+         ]
+      ],
+      "name" : "follow_fk"
+   },
+   {
+      "doc_lines" : [
+         [
+            289,
+            292
+         ]
+      ],
+      "name" : "PRIVATE METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            293,
+            300
+         ]
+      ],
+      "first_line" : "sub _direct_columns {",
+      "lines" : [
+         [
+            309,
+            312
+         ]
+      ],
+      "name" : "_direct_columns"
+   },
+   {
+      "doc_lines" : [
+         [
+            314,
+            327
+         ]
+      ],
+      "first_line" : "sub _bless_ok {",
+      "lines" : [
+         [
+            329,
+            334
+         ]
+      ],
+      "name" : "_bless_ok"
+   },
+   {
+      "doc_lines" : [
+         [
+            301,
+            307
+         ]
+      ],
+      "first_line" : "sub _column {",
+      "lines" : [
+         [
+            336,
+            340
+         ]
+      ],
+      "name" : "_column"
+   },
+   {
+      "doc_lines" : [
+         [
+            352,
+            356
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            357,
+            364
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            365,
+            372
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            373,
+            382
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

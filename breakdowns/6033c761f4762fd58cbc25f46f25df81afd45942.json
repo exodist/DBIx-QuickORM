@@ -1,0 +1,106 @@
+[
+   {
+      "doc_lines" : [
+         [
+            10,
+            17
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            18,
+            23
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            24,
+            39
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            40,
+            45
+         ]
+      ],
+      "name" : "EXPORTS"
+   },
+   {
+      "doc_lines" : [
+         [
+            46,
+            66
+         ]
+      ],
+      "first_line" : "sub croak_at {",
+      "lines" : [
+         [
+            113,
+            116
+         ]
+      ],
+      "name" : "croak_at"
+   },
+   {
+      "doc_lines" : [
+         [
+            67,
+            111
+         ]
+      ],
+      "first_line" : "sub rethrow_at {",
+      "lines" : [
+         [
+            118,
+            128
+         ]
+      ],
+      "name" : "rethrow_at"
+   },
+   {
+      "doc_lines" : [
+         [
+            134,
+            138
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            139,
+            146
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            147,
+            154
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            155,
+            164
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

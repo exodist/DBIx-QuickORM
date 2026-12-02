@@ -1,0 +1,177 @@
+[
+   {
+      "doc_lines" : [
+         [
+            18,
+            25
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            26,
+            30
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            31,
+            69
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            70,
+            111
+         ]
+      ],
+      "name" : "ATTRIBUTES AND METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            112,
+            117
+         ],
+         [
+            146,
+            146
+         ],
+         [
+            174,
+            174
+         ],
+         [
+            199,
+            202
+         ],
+         [
+            208,
+            211
+         ],
+         [
+            248,
+            251
+         ]
+      ],
+      "name" : "EXPORTS"
+   },
+   {
+      "doc_lines" : [
+         [
+            118,
+            145
+         ]
+      ],
+      "first_line" : "sub raw      { __PACKAGE__->_mark(raw      => @_) }",
+      "lines" : [
+         [
+            204,
+            204
+         ]
+      ],
+      "name" : "raw"
+   },
+   {
+      "doc_lines" : [
+         [
+            147,
+            173
+         ]
+      ],
+      "first_line" : "sub inflated { __PACKAGE__->_mark(inflated => @_) }",
+      "lines" : [
+         [
+            205,
+            205
+         ]
+      ],
+      "name" : "inflated"
+   },
+   {
+      "doc_lines" : [
+         [
+            175,
+            198
+         ]
+      ],
+      "first_line" : "sub binary   { __PACKAGE__->_mark(binary   => @_) }",
+      "lines" : [
+         [
+            206,
+            206
+         ]
+      ],
+      "name" : "binary"
+   },
+   {
+      "doc_lines" : [
+         [
+            212,
+            247
+         ]
+      ],
+      "first_line" : "sub sql {",
+      "lines" : [
+         [
+            253,
+            257
+         ]
+      ],
+      "name" : "sql"
+   },
+   {
+      "first_line" : "sub _mark {",
+      "lines" : [
+         [
+            259,
+            264
+         ]
+      ],
+      "name" : "_mark"
+   },
+   {
+      "doc_lines" : [
+         [
+            270,
+            274
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            275,
+            282
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            283,
+            290
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            291,
+            300
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

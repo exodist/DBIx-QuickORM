@@ -1,0 +1,102 @@
+[
+   {
+      "first_line" : "subtest built => sub {",
+      "lines" : [
+         [
+            172,
+            213
+         ]
+      ],
+      "name" : "built"
+   },
+   {
+      "first_line" : "subtest offline => sub {",
+      "lines" : [
+         [
+            215,
+            233
+         ]
+      ],
+      "name" : "offline"
+   },
+   {
+      "first_line" : "subtest skipped_on_a_dialect => sub {",
+      "lines" : [
+         [
+            235,
+            239
+         ]
+      ],
+      "name" : "skipped_on_a_dialect"
+   },
+   {
+      "first_line" : "subtest quoting => sub {",
+      "lines" : [
+         [
+            241,
+            253
+         ]
+      ],
+      "name" : "quoting"
+   },
+   {
+      "first_line" : "subtest quoting_mysql_session_modes => sub {",
+      "lines" : [
+         [
+            255,
+            285
+         ]
+      ],
+      "name" : "quoting_mysql_session_modes"
+   },
+   {
+      "first_line" : "subtest binary_literals_mysql => sub {",
+      "lines" : [
+         [
+            287,
+            296
+         ]
+      ],
+      "name" : "binary_literals_mysql"
+   },
+   {
+      "first_line" : "subtest cycles => sub {",
+      "lines" : [
+         [
+            298,
+            307
+         ]
+      ],
+      "name" : "cycles"
+   },
+   {
+      "first_line" : "subtest indexes => sub {",
+      "lines" : [
+         [
+            309,
+            321
+         ]
+      ],
+      "name" : "indexes"
+   },
+   {
+      "first_line" : "subtest again => sub {",
+      "lines" : [
+         [
+            323,
+            330
+         ]
+      ],
+      "name" : "again"
+   },
+   {
+      "first_line" : "subtest citext_unique => sub {",
+      "lines" : [
+         [
+            332,
+            343
+         ]
+      ],
+      "name" : "citext_unique"
+   }
+]

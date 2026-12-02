@@ -1,0 +1,22 @@
+[
+   {
+      "first_line" : "sub cleanup_posts { $dbh->do(\"DELETE FROM posts WHERE id > 10000\") }",
+      "lines" : [
+         [
+            51,
+            51
+         ]
+      ],
+      "name" : "cleanup_posts"
+   },
+   {
+      "first_line" : "sub post_count { scalar $dbh->selectrow_array(\"SELECT COUNT(*) FROM posts\") }",
+      "lines" : [
+         [
+            56,
+            56
+         ]
+      ],
+      "name" : "post_count"
+   }
+]

@@ -1,0 +1,269 @@
+[
+   {
+      "doc_lines" : [
+         [
+            24,
+            31
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            32,
+            50
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            51,
+            62
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            63,
+            82
+         ]
+      ],
+      "name" : "ATTRIBUTES"
+   },
+   {
+      "first_line" : "sub init {",
+      "lines" : [
+         [
+            84,
+            111
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            113,
+            116
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            117,
+            123
+         ]
+      ],
+      "first_line" : "sub table     { undef }",
+      "lines" : [
+         [
+            136,
+            136
+         ]
+      ],
+      "name" : "table"
+   },
+   {
+      "doc_lines" : [
+         [
+            117,
+            123
+         ]
+      ],
+      "first_line" : "sub pk        { undef }",
+      "lines" : [
+         [
+            137,
+            137
+         ]
+      ],
+      "name" : "pk"
+   },
+   {
+      "doc_lines" : [
+         [
+            124,
+            127
+         ]
+      ],
+      "first_line" : "sub query_sql { () }",
+      "lines" : [
+         [
+            138,
+            138
+         ]
+      ],
+      "name" : "query_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            128,
+            134
+         ]
+      ],
+      "first_line" : "sub field_records { $_[0]->{+RECORDS} }",
+      "lines" : [
+         [
+            140,
+            140
+         ]
+      ],
+      "name" : "field_records"
+   },
+   {
+      "doc_lines" : [
+         [
+            142,
+            156
+         ]
+      ],
+      "first_line" : "sub extend {",
+      "lines" : [
+         [
+            158,
+            165
+         ]
+      ],
+      "name" : "extend"
+   },
+   {
+      "doc_lines" : [
+         [
+            176,
+            182
+         ]
+      ],
+      "first_line" : "sub tables {",
+      "lines" : [
+         [
+            184,
+            186
+         ]
+      ],
+      "name" : "tables"
+   },
+   {
+      "doc_lines" : [
+         [
+            167,
+            175
+         ]
+      ],
+      "first_line" : "sub component_table {",
+      "lines" : [
+         [
+            188,
+            196
+         ]
+      ],
+      "name" : "component_table"
+   },
+   {
+      "doc_lines" : [
+         [
+            198,
+            215
+         ]
+      ],
+      "first_line" : "sub select_fields {",
+      "lines" : [
+         [
+            217,
+            234
+         ]
+      ],
+      "name" : "select_fields"
+   },
+   {
+      "doc_lines" : [
+         [
+            236,
+            247
+         ]
+      ],
+      "first_line" : "sub from_sql {",
+      "lines" : [
+         [
+            249,
+            266
+         ]
+      ],
+      "name" : "from_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            268,
+            287
+         ]
+      ],
+      "first_line" : "sub results {",
+      "lines" : [
+         [
+            289,
+            339
+         ]
+      ],
+      "name" : "results"
+   },
+   {
+      "doc_lines" : [
+         [
+            341,
+            352
+         ]
+      ],
+      "first_line" : "sub _check_temps {",
+      "lines" : [
+         [
+            354,
+            363
+         ]
+      ],
+      "name" : "_check_temps"
+   },
+   {
+      "doc_lines" : [
+         [
+            369,
+            373
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            374,
+            381
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            382,
+            389
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            390,
+            399
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

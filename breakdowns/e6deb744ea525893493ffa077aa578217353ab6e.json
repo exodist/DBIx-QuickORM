@@ -1,0 +1,52 @@
+[
+   {
+      "first_line" : "subtest autotype => sub {",
+      "lines" : [
+         [
+            29,
+            36
+         ]
+      ],
+      "name" : "autotype"
+   },
+   {
+      "first_line" : "subtest reads => sub {",
+      "lines" : [
+         [
+            38,
+            47
+         ]
+      ],
+      "name" : "reads"
+   },
+   {
+      "first_line" : "subtest writes => sub {",
+      "lines" : [
+         [
+            49,
+            80
+         ]
+      ],
+      "name" : "writes"
+   },
+   {
+      "first_line" : "subtest where => sub {",
+      "lines" : [
+         [
+            82,
+            98
+         ]
+      ],
+      "name" : "where"
+   },
+   {
+      "first_line" : "subtest strict => sub {",
+      "lines" : [
+         [
+            100,
+            117
+         ]
+      ],
+      "name" : "strict"
+   }
+]

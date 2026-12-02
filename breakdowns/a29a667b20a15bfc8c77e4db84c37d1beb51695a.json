@@ -1,0 +1,218 @@
+[
+   {
+      "doc_lines" : [
+         [
+            17,
+            24
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            25,
+            30
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            31,
+            58
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            59,
+            62
+         ]
+      ],
+      "name" : "ATTRIBUTES AND METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            63,
+            74
+         ]
+      ],
+      "first_line" : "sub new {",
+      "lines" : [
+         [
+            105,
+            110
+         ]
+      ],
+      "name" : "new"
+   },
+   {
+      "doc_lines" : [
+         [
+            75,
+            82
+         ]
+      ],
+      "first_line" : "sub table_data { $_[0]->() }",
+      "lines" : [
+         [
+            112,
+            112
+         ]
+      ],
+      "name" : "table_data"
+   },
+   {
+      "doc_lines" : [
+         [
+            83,
+            94
+         ]
+      ],
+      "first_line" : "sub name       { $_[0]->()->{name} }",
+      "lines" : [
+         [
+            113,
+            113
+         ]
+      ],
+      "name" : "name"
+   },
+   {
+      "doc_lines" : [
+         [
+            83,
+            94
+         ]
+      ],
+      "first_line" : "sub fields     { $_[0]->()->{fields} }",
+      "lines" : [
+         [
+            114,
+            114
+         ]
+      ],
+      "name" : "fields"
+   },
+   {
+      "doc_lines" : [
+         [
+            83,
+            94
+         ]
+      ],
+      "first_line" : "sub pk         { $_[0]->()->{pk} }",
+      "lines" : [
+         [
+            115,
+            115
+         ]
+      ],
+      "name" : "pk"
+   },
+   {
+      "doc_lines" : [
+         [
+            83,
+            94
+         ]
+      ],
+      "first_line" : "sub unique     { $_[0]->()->{unique} }",
+      "lines" : [
+         [
+            116,
+            116
+         ]
+      ],
+      "name" : "unique"
+   },
+   {
+      "doc_lines" : [
+         [
+            83,
+            94
+         ]
+      ],
+      "first_line" : "sub fk         { $_[0]->()->{fk} }",
+      "lines" : [
+         [
+            117,
+            117
+         ]
+      ],
+      "name" : "fk"
+   },
+   {
+      "doc_lines" : [
+         [
+            95,
+            103
+         ]
+      ],
+      "first_line" : "sub is_temp    { $_[0]->()->{temp} ? 1 : 0 }",
+      "lines" : [
+         [
+            118,
+            118
+         ]
+      ],
+      "name" : "is_temp"
+   },
+   {
+      "doc_lines" : [
+         [
+            95,
+            103
+         ]
+      ],
+      "first_line" : "sub is_view    { $_[0]->()->{view} ? 1 : 0 }",
+      "lines" : [
+         [
+            119,
+            119
+         ]
+      ],
+      "name" : "is_view"
+   },
+   {
+      "doc_lines" : [
+         [
+            125,
+            129
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            130,
+            137
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            138,
+            145
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            146,
+            155
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

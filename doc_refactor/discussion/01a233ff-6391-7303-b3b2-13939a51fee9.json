@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done (uncommitted yet): 'Or from the handle:' with $orm->handle('posts')->where({status => 'published'})->temp_view(pk => ['id']).",
+   "parent" : "01a233f5-b2b5-76e7-856f-a213185737d9",
+   "time" : 1796168704
+}

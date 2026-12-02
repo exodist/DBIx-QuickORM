@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done. It is the bool overload, not an autoload: a truth test calls a Perl sub. Map::Table's SYNOPSIS shows 'my $have = ref($users) ? 1 : 0;    # a fast check: ref(), not a truth test' and note 3 says a truth test calls the bool overload, so it is much slower than if (ref($t)), and per-row code should use ref(). The Optimizations manual's READING FIELDS gains note 5: in a row class of your own, test the qorm_table() object with ref(). The fetch fix (797ee11b) already made the ORM's own field() path use ref().",
+   "parent" : "01a237cb-fc6c-7831-8502-b886ff327983",
+   "time" : 1796232638
+}

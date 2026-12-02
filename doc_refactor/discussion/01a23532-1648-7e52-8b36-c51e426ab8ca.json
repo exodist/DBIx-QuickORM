@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Renamed on the work branch to 'DATABASES WITHOUT ASYNC SUPPORT'. Yes, a pattern: a heading clipped like a sentence fragment, its object dropped (pattern 4 applied to headings). Two more found and renamed: ForeignKeys 'SINGLE AND MULTI' -> 'SINGLE-ROW AND MULTI-ROW HANDLES' and Values 'WHICH ONE' -> 'WHICH MARKER TO USE'. I will add headings to pattern 4 in the shared file when we fold (name a heading's topic as a noun phrase).",
+   "parent" : "01a23530-d7e8-7c67-b4b8-3e69034a0f6f",
+   "time" : 1796188804
+}

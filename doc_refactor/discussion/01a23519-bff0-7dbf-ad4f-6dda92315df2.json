@@ -1,0 +1,20 @@
+{
+   "anchor" : {
+      "blob" : "97ba370d631fa45ab35af025b02170489bce4a62",
+      "lines" : [
+         [
+            864,
+            864
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM/DSL.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796187308
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Bad breakout here? Rendering funny., I am not sure what `=item setting $name => $value` is connected to.",
+   "kind" : "comment",
+   "time" : 1796187209
+}

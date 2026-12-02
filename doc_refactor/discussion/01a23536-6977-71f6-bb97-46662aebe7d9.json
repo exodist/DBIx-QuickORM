@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Clarified on the work branch. The section now opens: 'A long list of rows does not fit in one statement, so insert_many() splits it into several. If any of those statements fails, none of the rows go in, not even the rows of the statements that already ran. In this example the last row repeats an email, so the second statement fails and the first one is undone too.' The example ends with a line showing the result: my $count = $orm->handle('users')->count;    # the same as before the call.",
+   "parent" : "01a23535-2e46-77cb-875e-553241b5227b",
+   "time" : 1796189088
+}

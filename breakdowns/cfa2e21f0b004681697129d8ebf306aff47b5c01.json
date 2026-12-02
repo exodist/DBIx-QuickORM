@@ -1,0 +1,142 @@
+[
+   {
+      "first_line" : "sub inflate     { $_[1] }",
+      "lines" : [
+         [
+            14,
+            14
+         ]
+      ],
+      "name" : "My::Test::Tilde->inflate"
+   },
+   {
+      "first_line" : "sub deflate     { \"$_[1]~\" }",
+      "lines" : [
+         [
+            15,
+            15
+         ]
+      ],
+      "name" : "My::Test::Tilde->deflate"
+   },
+   {
+      "first_line" : "sub is_inflated { 1 }",
+      "lines" : [
+         [
+            16,
+            16
+         ]
+      ],
+      "name" : "My::Test::Tilde->is_inflated"
+   },
+   {
+      "first_line" : "sub inflate            { $_[1] }",
+      "lines" : [
+         [
+            23,
+            23
+         ]
+      ],
+      "name" : "My::Test::Bang->inflate"
+   },
+   {
+      "first_line" : "sub deflate            { \"$_[1]!\" }",
+      "lines" : [
+         [
+            24,
+            24
+         ]
+      ],
+      "name" : "My::Test::Bang->deflate"
+   },
+   {
+      "first_line" : "sub is_inflated        { $_[1] =~ m/!\\z/ ? 0 : 1 }",
+      "lines" : [
+         [
+            25,
+            25
+         ]
+      ],
+      "name" : "My::Test::Bang->is_inflated"
+   },
+   {
+      "first_line" : "sub deflate_in_queries { 1 }",
+      "lines" : [
+         [
+            26,
+            26
+         ]
+      ],
+      "name" : "My::Test::Bang->deflate_in_queries"
+   },
+   {
+      "first_line" : "sub dt { DateTime->new(year => 2024, month => $_[0], day => 1, hour => 10) }",
+      "lines" : [
+         [
+            44,
+            44
+         ]
+      ],
+      "name" : "My::Test::Bang->dt"
+   },
+   {
+      "first_line" : "subtest uuid => sub {",
+      "lines" : [
+         [
+            101,
+            134
+         ]
+      ],
+      "name" : "uuid"
+   },
+   {
+      "first_line" : "subtest datetime => sub {",
+      "lines" : [
+         [
+            136,
+            151
+         ]
+      ],
+      "name" : "datetime"
+   },
+   {
+      "first_line" : "subtest having => sub {",
+      "lines" : [
+         [
+            153,
+            156
+         ]
+      ],
+      "name" : "having"
+   },
+   {
+      "first_line" : "subtest custom_types => sub {",
+      "lines" : [
+         [
+            158,
+            167
+         ]
+      ],
+      "name" : "custom_types"
+   },
+   {
+      "first_line" : "subtest json => sub {",
+      "lines" : [
+         [
+            169,
+            172
+         ]
+      ],
+      "name" : "json"
+   },
+   {
+      "first_line" : "subtest handle_update => sub {",
+      "lines" : [
+         [
+            174,
+            179
+         ]
+      ],
+      "name" : "handle_update"
+   }
+]

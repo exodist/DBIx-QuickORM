@@ -1,0 +1,155 @@
+[
+   {
+      "doc_lines" : [
+         [
+            11,
+            18
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            19,
+            27
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            28,
+            77
+         ]
+      ],
+      "name" : "IF SOMETHING FEELS SLOW"
+   },
+   {
+      "doc_lines" : [
+         [
+            78,
+            103
+         ]
+      ],
+      "name" : "THE NUMBERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            104,
+            178
+         ]
+      ],
+      "name" : "READING MANY ROWS"
+   },
+   {
+      "doc_lines" : [
+         [
+            179,
+            233
+         ]
+      ],
+      "name" : "READING FIELDS"
+   },
+   {
+      "doc_lines" : [
+         [
+            234,
+            325
+         ]
+      ],
+      "name" : "LEAVING FIELDS OUT"
+   },
+   {
+      "doc_lines" : [
+         [
+            326,
+            357
+         ]
+      ],
+      "name" : "FINDING ROWS"
+   },
+   {
+      "doc_lines" : [
+         [
+            358,
+            398
+         ]
+      ],
+      "name" : "FOLLOWING KEYS AND JOINS"
+   },
+   {
+      "doc_lines" : [
+         [
+            399,
+            465
+         ]
+      ],
+      "name" : "WRITING"
+   },
+   {
+      "doc_lines" : [
+         [
+            466,
+            501
+         ]
+      ],
+      "name" : "DEBUG"
+   },
+   {
+      "doc_lines" : [
+         [
+            502,
+            580
+         ]
+      ],
+      "name" : "STARTUP"
+   },
+   {
+      "doc_lines" : [
+         [
+            581,
+            594
+         ]
+      ],
+      "name" : "SEE ALSO"
+   },
+   {
+      "doc_lines" : [
+         [
+            595,
+            599
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            600,
+            607
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            608,
+            615
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            616,
+            625
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

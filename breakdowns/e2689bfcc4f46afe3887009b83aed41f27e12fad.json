@@ -1,0 +1,72 @@
+[
+   {
+      "first_line" : "subtest data_only => sub {",
+      "lines" : [
+         [
+            29,
+            50
+         ]
+      ],
+      "name" : "data_only"
+   },
+   {
+      "first_line" : "subtest data_option => sub {",
+      "lines" : [
+         [
+            52,
+            94
+         ]
+      ],
+      "name" : "data_option"
+   },
+   {
+      "first_line" : "subtest canonical_needs_data => sub {",
+      "lines" : [
+         [
+            96,
+            106
+         ]
+      ],
+      "name" : "canonical_needs_data"
+   },
+   {
+      "first_line" : "subtest writes => sub {",
+      "lines" : [
+         [
+            108,
+            115
+         ]
+      ],
+      "name" : "writes"
+   },
+   {
+      "first_line" : "subtest bare => sub {",
+      "lines" : [
+         [
+            117,
+            122
+         ]
+      ],
+      "name" : "bare"
+   },
+   {
+      "first_line" : "subtest not_copied => sub {",
+      "lines" : [
+         [
+            124,
+            137
+         ]
+      ],
+      "name" : "not_copied"
+   },
+   {
+      "first_line" : "subtest $lookup => sub {",
+      "lines" : [
+         [
+            140,
+            149
+         ]
+      ],
+      "name" : "$lookup"
+   }
+]

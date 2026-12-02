@@ -1,0 +1,137 @@
+[
+   {
+      "doc_lines" : [
+         [
+            7,
+            14
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            15,
+            41
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            42,
+            249
+         ]
+      ],
+      "name" : "DEFINING TABLES"
+   },
+   {
+      "doc_lines" : [
+         [
+            250,
+            283
+         ]
+      ],
+      "name" : "ENUMS"
+   },
+   {
+      "doc_lines" : [
+         [
+            284,
+            326
+         ]
+      ],
+      "name" : "VIEWS"
+   },
+   {
+      "doc_lines" : [
+         [
+            327,
+            371
+         ]
+      ],
+      "name" : "THE ORM'S SCHEMA BLOCK"
+   },
+   {
+      "doc_lines" : [
+         [
+            372,
+            386
+         ]
+      ],
+      "name" : "CREATING THE SCHEMA"
+   },
+   {
+      "doc_lines" : [
+         [
+            387,
+            408
+         ]
+      ],
+      "name" : "GETTING THE SQL"
+   },
+   {
+      "doc_lines" : [
+         [
+            409,
+            427
+         ]
+      ],
+      "name" : "OFFLINE"
+   },
+   {
+      "doc_lines" : [
+         [
+            428,
+            434
+         ]
+      ],
+      "name" : "ORDER"
+   },
+   {
+      "doc_lines" : [
+         [
+            435,
+            552
+         ]
+      ],
+      "name" : "A COMPLETE EXAMPLE"
+   },
+   {
+      "doc_lines" : [
+         [
+            558,
+            562
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            563,
+            570
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            571,
+            578
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            579,
+            588
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

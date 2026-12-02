@@ -1,0 +1,234 @@
+[
+   {
+      "doc_lines" : [
+         [
+            13,
+            20
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            21,
+            32
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            33,
+            50
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            54,
+            57
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            58,
+            61
+         ]
+      ],
+      "first_line" : "sub base_types                      { 'uuid' }",
+      "lines" : [
+         [
+            70,
+            70
+         ]
+      ],
+      "name" : "base_types"
+   },
+   {
+      "doc_lines" : [
+         [
+            62,
+            68
+         ]
+      ],
+      "first_line" : "sub inflated_is_immutable_for_cache { 1 }",
+      "lines" : [
+         [
+            71,
+            71
+         ]
+      ],
+      "name" : "inflated_is_immutable_for_cache"
+   },
+   {
+      "doc_lines" : [
+         [
+            73,
+            84
+         ]
+      ],
+      "first_line" : "sub db_type_for {",
+      "lines" : [
+         [
+            86,
+            93
+         ]
+      ],
+      "name" : "db_type_for"
+   },
+   {
+      "doc_lines" : [
+         [
+            95,
+            105
+         ]
+      ],
+      "first_line" : "sub is_inflated {",
+      "lines" : [
+         [
+            107,
+            111
+         ]
+      ],
+      "name" : "is_inflated"
+   },
+   {
+      "doc_lines" : [
+         [
+            113,
+            127
+         ]
+      ],
+      "first_line" : "sub matches {",
+      "lines" : [
+         [
+            129,
+            139
+         ]
+      ],
+      "name" : "matches"
+   },
+   {
+      "doc_lines" : [
+         [
+            141,
+            155
+         ]
+      ],
+      "first_line" : "sub inflate {",
+      "lines" : [
+         [
+            157,
+            167
+         ]
+      ],
+      "name" : "inflate"
+   },
+   {
+      "doc_lines" : [
+         [
+            169,
+            179
+         ]
+      ],
+      "first_line" : "sub inflate_is_identity { ($_[1]->{affinity} // '') ne 'binary' ? 1 : 0 }",
+      "lines" : [
+         [
+            181,
+            181
+         ]
+      ],
+      "name" : "inflate_is_identity"
+   },
+   {
+      "doc_lines" : [
+         [
+            183,
+            205
+         ]
+      ],
+      "first_line" : "sub deflate {",
+      "lines" : [
+         [
+            207,
+            218
+         ]
+      ],
+      "name" : "deflate"
+   },
+   {
+      "doc_lines" : [
+         [
+            220,
+            230
+         ]
+      ],
+      "first_line" : "sub generate_key_value { UUID::uuid7() }",
+      "lines" : [
+         [
+            232,
+            232
+         ]
+      ],
+      "name" : "generate_key_value"
+   },
+   {
+      "doc_lines" : [
+         [
+            234,
+            256
+         ]
+      ],
+      "first_line" : "sub canonical_key_value {",
+      "lines" : [
+         [
+            258,
+            266
+         ]
+      ],
+      "name" : "canonical_key_value"
+   },
+   {
+      "doc_lines" : [
+         [
+            272,
+            276
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            277,
+            284
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            285,
+            292
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            293,
+            302
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

@@ -1,0 +1,15 @@
+{
+   "anchor" : {
+      "blob" : "7d0c0161f1280b801db65006a1caa6c34beae600",
+      "block" : "refresh_row",
+      "path" : "lib/DBIx/QuickORM.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796186174
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "\"reading the database when the cache cannot give it.\" better as \"reading the database when it is not in cache\" - pattern to add to our discouraged patterns?",
+   "kind" : "comment",
+   "time" : 1796185926
+}

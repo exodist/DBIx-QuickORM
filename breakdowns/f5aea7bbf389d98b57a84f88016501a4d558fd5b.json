@@ -1,0 +1,328 @@
+[
+   {
+      "doc_lines" : [
+         [
+            15,
+            22
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            23,
+            29
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            30,
+            72
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            73,
+            93
+         ],
+         [
+            100,
+            103
+         ],
+         [
+            109,
+            109
+         ],
+         [
+            125,
+            128
+         ],
+         [
+            139,
+            142
+         ],
+         [
+            149,
+            152
+         ],
+         [
+            160,
+            163
+         ],
+         [
+            185,
+            188
+         ],
+         [
+            198,
+            201
+         ],
+         [
+            207,
+            207
+         ],
+         [
+            224,
+            224
+         ],
+         [
+            231,
+            231
+         ],
+         [
+            247,
+            250
+         ],
+         [
+            279,
+            282
+         ],
+         [
+            289,
+            292
+         ],
+         [
+            307,
+            310
+         ],
+         [
+            317,
+            317
+         ],
+         [
+            350,
+            353
+         ]
+      ],
+      "name" : "ATTRIBUTES AND METHODS"
+   },
+   {
+      "first_line" : "sub init { $_[0]->{+LEVELS} = [] }",
+      "lines" : [
+         [
+            98,
+            98
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            110,
+            124
+         ]
+      ],
+      "first_line" : "sub mark_vivified { $STATE{$_[1]}->{vivified} = 1; return }",
+      "lines" : [
+         [
+            130,
+            130
+         ]
+      ],
+      "name" : "mark_vivified"
+   },
+   {
+      "doc_lines" : [
+         [
+            104,
+            108
+         ]
+      ],
+      "first_line" : "sub state {",
+      "lines" : [
+         [
+            132,
+            137
+         ]
+      ],
+      "name" : "state"
+   },
+   {
+      "doc_lines" : [
+         [
+            143,
+            148
+         ]
+      ],
+      "first_line" : "sub deleted_origin {",
+      "lines" : [
+         [
+            154,
+            158
+         ]
+      ],
+      "name" : "deleted_origin"
+   },
+   {
+      "doc_lines" : [
+         [
+            164,
+            184
+         ]
+      ],
+      "first_line" : "sub copy {",
+      "lines" : [
+         [
+            190,
+            196
+         ]
+      ],
+      "name" : "copy"
+   },
+   {
+      "doc_lines" : [
+         [
+            202,
+            206
+         ]
+      ],
+      "first_line" : "sub push_level { push @{$_[0]->{+LEVELS}} => undef; return }",
+      "lines" : [
+         [
+            252,
+            252
+         ]
+      ],
+      "name" : "push_level"
+   },
+   {
+      "doc_lines" : [
+         [
+            232,
+            246
+         ]
+      ],
+      "first_line" : "sub clear_levels { $_ = undef for @{$_[0]->{+LEVELS}}; return }",
+      "lines" : [
+         [
+            254,
+            254
+         ]
+      ],
+      "name" : "clear_levels"
+   },
+   {
+      "doc_lines" : [
+         [
+            208,
+            223
+         ]
+      ],
+      "first_line" : "sub commit_level {",
+      "lines" : [
+         [
+            256,
+            266
+         ]
+      ],
+      "name" : "commit_level"
+   },
+   {
+      "doc_lines" : [
+         [
+            225,
+            230
+         ]
+      ],
+      "first_line" : "sub rollback_level {",
+      "lines" : [
+         [
+            268,
+            277
+         ]
+      ],
+      "name" : "rollback_level"
+   },
+   {
+      "doc_lines" : [
+         [
+            283,
+            288
+         ]
+      ],
+      "first_line" : "sub mark_deleted {",
+      "lines" : [
+         [
+            294,
+            305
+         ]
+      ],
+      "name" : "mark_deleted"
+   },
+   {
+      "doc_lines" : [
+         [
+            311,
+            316
+         ]
+      ],
+      "first_line" : "sub mark_inserted {",
+      "lines" : [
+         [
+            355,
+            362
+         ]
+      ],
+      "name" : "mark_inserted"
+   },
+   {
+      "doc_lines" : [
+         [
+            318,
+            349
+         ]
+      ],
+      "first_line" : "sub carry_inserted {",
+      "lines" : [
+         [
+            364,
+            375
+         ]
+      ],
+      "name" : "carry_inserted"
+   },
+   {
+      "doc_lines" : [
+         [
+            381,
+            385
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            386,
+            393
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            394,
+            401
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            402,
+            411
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

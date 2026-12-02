@@ -1,0 +1,15 @@
+{
+   "anchor" : {
+      "blob" : "cc48a094dbb04ecabde9247b00354ccebd26348d",
+      "block" : "WHAT IT HOLDS",
+      "path" : "lib/DBIx/QuickORM/Manual/RowData.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796191173
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Some of the notes can probably be replaced with a \"B<how the hash is interpreted:>\" followed by a `=item *` bullet list with these entries: `If a field is missing from the hash that means it was not fetched`, `if a field is in the hash but set to undef, that means it was fetched and the value was null.` --- also look for patterns inthe old text that these suggestions fix to see if any make sense for discouraged patterns.",
+   "kind" : "comment",
+   "time" : 1796190956
+}

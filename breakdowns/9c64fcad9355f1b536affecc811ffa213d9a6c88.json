@@ -1,0 +1,119 @@
+[
+   {
+      "doc_lines" : [
+         [
+            7,
+            14
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            15,
+            22
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            23,
+            44
+         ]
+      ],
+      "name" : "SCHEMA"
+   },
+   {
+      "doc_lines" : [
+         [
+            45,
+            69
+         ]
+      ],
+      "name" : "CATCHING A DATABASE ERROR"
+   },
+   {
+      "doc_lines" : [
+         [
+            70,
+            91
+         ]
+      ],
+      "name" : "WHAT AN ERROR CARRIES"
+   },
+   {
+      "doc_lines" : [
+         [
+            92,
+            96
+         ]
+      ],
+      "name" : "THE ORM'S OWN ERRORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            97,
+            104
+         ]
+      ],
+      "name" : "UNKNOWN ERRORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            105,
+            133
+         ]
+      ],
+      "name" : "DEADLOCKS AND SERIALIZATION FAILURES"
+   },
+   {
+      "doc_lines" : [
+         [
+            134,
+            180
+         ]
+      ],
+      "name" : "AFTER AN ERROR IN A TRANSACTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            186,
+            190
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            191,
+            198
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            199,
+            206
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            207,
+            216
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

@@ -22,7 +22,7 @@ for my $path (@paths) {
 
     my $blocks;
     if    ($path =~ /\.md$/)                                    { $blocks = md_blocks(\@lines) }
-    elsif ($path =~ /\.(pm|t|pl)$/ || is_perl_script(\@lines)) { $blocks = perl_blocks(\@lines) }
+    elsif ($path =~ /\.(pm|pod|t|pl)$/ || is_perl_script(\@lines)) { $blocks = perl_blocks(\@lines) }
 
     unless ($blocks && @$blocks) { $stats{none}++; next }
 
@@ -97,6 +97,7 @@ sub perl_blocks {
     for my $h (0 .. $#heads) {
         my ($i, $cmd, $txt) = @{$heads[$h]};
         next unless $cmd eq 'item' || $cmd =~ /^head[234]$/;
+        next if $cmd eq 'item' && $txt =~ /^(?:\*|\d+\.)/;    # a bullet or numbered list item names no method
         my $name = doc_name($txt) // next;
         # chunk ends before the next item/head/back/cut that follows some body text
         # A nested =over ... =back (an argument list) belongs to the item.
@@ -139,6 +140,75 @@ sub perl_blocks {
         push @blocks, $b;
     }
 
+    # Inline POD (a =pod ... =cut stretch beside the code): a =head2 group
+    # heading and its intro go with the first item after it, and the wrapper
+    # lines (=over, =back, =cut, text between items) with the item before
+    # them. =head1 chapter text stays with its chapter.
+    {
+        my @owned;    # line number -> the block whose docs claim it
+        for my $b (@blocks) { for my $r (@{$b->{doc_lines} // []}) { $owned[$_] = $b for $r->[0] .. $r->[1] } }
+        my ($in, $start, @segs) = (0, 0);
+        for my $i (0 .. $#$lines) {
+            my $n = $i + 1;
+            if (!$in && $lines->[$i] =~ /^=[a-zA-Z]/) { $in = 1; $start = $n }
+            if ($in && $lines->[$i] =~ /^=cut\b/) { push @segs, [$start, $n]; $in = 0 }
+        }
+        push @segs, [$start, scalar @$lines] if $in;
+        for my $s (@segs) {
+            my ($from, $to) = @$s;
+            my @own = grep { $owned[$_] } $from .. $to;
+            next unless @own;
+            my %add;
+            my $first = $own[0];
+            for (my $k = $first - 1; $k >= $from; $k--) {
+                my $l = $lines->[$k - 1];
+                last if $l =~ /^=head1\b/;
+                if ($l =~ /^=head[2-4]\b/) { $add{$_} = $owned[$first] for $k .. $first - 1; last }
+            }
+            # the stretch's opening =pod/=over and blank lines, before the item or its group heading, go with it too
+            my ($lead) = sort { $a <=> $b } grep { $add{$_} } keys %add;
+            $lead //= $first;
+            if (!grep { $lines->[$_ - 1] !~ /^(?:\s*|=(?:pod|over|encoding)\b.*)$/ } $from .. $lead - 1) {
+                $add{$_} = $owned[$first] for $from .. $lead - 1;
+            }
+            my $cur;
+            for my $n ($first .. $to) {
+                if ($owned[$n]) { $cur = $owned[$n]; next }
+                next if $add{$n};
+                my $l = $lines->[$n - 1];
+                if ($l =~ /^=head1\b/) { $cur = undef; next }
+                if ($l =~ /^=head[2-4]\b/) {
+                    my ($next) = grep { $owned[$_] } $n .. $to;
+                    my $h1 = $next ? grep({ $lines->[$_ - 1] =~ /^=head1\b/ } $n .. $next) : 1;
+                    if ($next && !$h1) { $add{$_} //= $owned[$next] for $n .. $next - 1 }
+                    $cur = undef;
+                    next;
+                }
+                $add{$n} = $cur if $cur;
+            }
+            for my $n (keys %add) { push @{$add{$n}{doc_lines}}, [$n, $n]; $used{$n} = 1 }
+        }
+        for my $b (@blocks) { $b->{doc_lines} = merge($b->{doc_lines}) if $b->{doc_lines} }
+
+        # Stacked items (=item a, =item b, one body) document several subs: blocks whose docs overlap
+        # all get the union, so the page shows the shared docs once, the same for each.
+        my @docd = grep { @{$_->{doc_lines} // []} } @blocks;
+        my %group = map { $_ => $_ } 0 .. $#docd;
+        my $find; $find = sub { my $x = shift; $x = $group{$x} while $group{$x} != $x; $x };
+        for my $i (0 .. $#docd) {
+            for my $j ($i + 1 .. $#docd) {
+                my $hit = grep { my $r = $_; grep { $_->[0] <= $r->[1] && $r->[0] <= $_->[1] } @{$docd[$j]{doc_lines}} } @{$docd[$i]{doc_lines}};
+                $group{$find->($j)} = $find->($i) if $hit;
+            }
+        }
+        my %union;
+        push @{$union{$find->($_)}}, @{$docd[$_]{doc_lines}} for 0 .. $#docd;
+        for my $i (0 .. $#docd) {
+            my $u = $union{$find->($i)};
+            $docd[$i]{doc_lines} = merge([map { [@$_] } @$u]);
+        }
+    }
+
     # Free-standing docs sections: POD lines no sub's docs claim, one block
     # per =head1 chapter (NAME, DESCRIPTION, ...), named for the chapter.
     my (%section, @order);
@@ -152,6 +222,15 @@ sub perl_blocks {
             if ($cmd eq 'cut') { $cut = 1 }
             else {
                 $in_pod = 1;
+                if ($cmd eq 'pod') {
+                    # a =pod that opens a new chapter belongs to that chapter
+                    my $k = $i + 1;
+                    $k++ while $k <= $#$lines && $lines->[$k] !~ /\S/;
+                    if ($k <= $#$lines && $lines->[$k] =~ /^=head1\s+(.*)$/) {
+                        $head = trim($1);
+                        push @order, $head unless $section{$head};
+                    }
+                }
                 if ($cmd eq 'head1') {
                     $head = trim($txt);
                     push @order, $head unless $section{$head};
@@ -222,6 +301,7 @@ sub doc_name {
     return $1 if $t =~ /^(\w+)\s*\(/;
     return $1 if $t =~ /^(\w+)\s*$/;
     return $1 if $t =~ /^[\$\@%]\w+\s*=\s*(\w+)\s*\(/;
+    return $1 if $t =~ /^(\w+)\s+\S/;    # a DSL keyword form: "schema_sql dialect => $sql", "orm { ... }"; only a sub of that name claims it
     return undef;
 }
 

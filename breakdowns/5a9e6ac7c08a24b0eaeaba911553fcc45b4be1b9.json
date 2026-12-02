@@ -1,0 +1,128 @@
+[
+   {
+      "doc_lines" : [
+         [
+            7,
+            14
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            15,
+            22
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            23,
+            29
+         ]
+      ],
+      "name" : "COUNTING"
+   },
+   {
+      "doc_lines" : [
+         [
+            30,
+            83
+         ]
+      ],
+      "name" : "GROUPING"
+   },
+   {
+      "doc_lines" : [
+         [
+            84,
+            123
+         ]
+      ],
+      "name" : "HAVING"
+   },
+   {
+      "doc_lines" : [
+         [
+            124,
+            161
+         ]
+      ],
+      "name" : "FIELD SPECS"
+   },
+   {
+      "doc_lines" : [
+         [
+            162,
+            199
+         ]
+      ],
+      "name" : "TYPES"
+   },
+   {
+      "doc_lines" : [
+         [
+            200,
+            227
+         ]
+      ],
+      "name" : "LIKE_AGGREGATES"
+   },
+   {
+      "doc_lines" : [
+         [
+            228,
+            256
+         ]
+      ],
+      "name" : "OVER A JOIN"
+   },
+   {
+      "doc_lines" : [
+         [
+            257,
+            271
+         ]
+      ],
+      "name" : "HASHREFS"
+   },
+   {
+      "doc_lines" : [
+         [
+            277,
+            281
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            282,
+            289
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            290,
+            297
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            298,
+            307
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

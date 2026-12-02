@@ -1,0 +1,72 @@
+[
+   {
+      "first_line" : "sub posts { $_[0]->follow_fk('posts') }                 # a handle on this user's posts",
+      "lines" : [
+         [
+            22,
+            22
+         ]
+      ],
+      "name" : "My::User->posts"
+   },
+   {
+      "first_line" : "sub theme { ($_[0]->field('prefs') // {})->{theme} }    # from the inflated JSON",
+      "lines" : [
+         [
+            23,
+            23
+         ]
+      ],
+      "name" : "My::User->theme"
+   },
+   {
+      "first_line" : "sub change_email { $_[0]->update({email => $_[1]}) }",
+      "lines" : [
+         [
+            26,
+            26
+         ]
+      ],
+      "name" : "My::User->change_email"
+   },
+   {
+      "first_line" : "sub id { $_[0]->field('id') }    # every table here has one",
+      "lines" : [
+         [
+            57,
+            57
+         ]
+      ],
+      "name" : "My::Row->id"
+   },
+   {
+      "first_line" : "sub name { $_[0]->field('name') }",
+      "lines" : [
+         [
+            82,
+            82
+         ]
+      ],
+      "name" : "My::Rows::Users->name"
+   },
+   {
+      "first_line" : "sub field  { my $self = shift; $self->raw_field(@_) }",
+      "lines" : [
+         [
+            183,
+            183
+         ]
+      ],
+      "name" : "My::RawRow->field"
+   },
+   {
+      "first_line" : "sub fields { my $self = shift; $self->raw_fields(@_) }",
+      "lines" : [
+         [
+            184,
+            184
+         ]
+      ],
+      "name" : "My::RawRow->fields"
+   }
+]

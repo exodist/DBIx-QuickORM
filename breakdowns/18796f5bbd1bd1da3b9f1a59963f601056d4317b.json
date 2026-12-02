@@ -1,0 +1,102 @@
+[
+   {
+      "first_line" : "sub build_schema {",
+      "lines" : [
+         [
+            19,
+            26
+         ]
+      ],
+      "name" : "build_schema"
+   },
+   {
+      "first_line" : "subtest count => sub {",
+      "lines" : [
+         [
+            40,
+            51
+         ]
+      ],
+      "name" : "count"
+   },
+   {
+      "first_line" : "subtest no_rows => sub {",
+      "lines" : [
+         [
+            53,
+            62
+         ]
+      ],
+      "name" : "no_rows"
+   },
+   {
+      "first_line" : "subtest croaks => sub {",
+      "lines" : [
+         [
+            64,
+            74
+         ]
+      ],
+      "name" : "croaks"
+   },
+   {
+      "first_line" : "subtest rows => sub {",
+      "lines" : [
+         [
+            76,
+            105
+         ]
+      ],
+      "name" : "rows"
+   },
+   {
+      "first_line" : "subtest batches => sub {",
+      "lines" : [
+         [
+            107,
+            142
+         ]
+      ],
+      "name" : "batches"
+   },
+   {
+      "first_line" : "subtest savepoint => sub {",
+      "lines" : [
+         [
+            144,
+            153
+         ]
+      ],
+      "name" : "savepoint"
+   },
+   {
+      "first_line" : "subtest savepoint_over_several_statements => sub {",
+      "lines" : [
+         [
+            155,
+            177
+         ]
+      ],
+      "name" : "savepoint_over_several_statements"
+   },
+   {
+      "first_line" : "subtest row_objects => sub {",
+      "lines" : [
+         [
+            179,
+            193
+         ]
+      ],
+      "name" : "row_objects"
+   },
+   {
+      "first_line" : "subtest handle => sub {",
+      "lines" : [
+         [
+            195,
+            201
+         ]
+      ],
+      "name" : "handle"
+   }
+]

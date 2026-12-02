@@ -1,0 +1,255 @@
+[
+   {
+      "doc_lines" : [
+         [
+            19,
+            26
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            27,
+            33
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            34,
+            65
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            66,
+            98
+         ],
+         [
+            212,
+            217
+         ]
+      ],
+      "name" : "ATTRIBUTES AND METHODS"
+   },
+   {
+      "first_line" : "sub init {",
+      "lines" : [
+         [
+            100,
+            105
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            107,
+            119
+         ]
+      ],
+      "first_line" : "sub table        { undef }",
+      "lines" : [
+         [
+            130,
+            130
+         ]
+      ],
+      "name" : "table"
+   },
+   {
+      "doc_lines" : [
+         [
+            107,
+            119
+         ]
+      ],
+      "first_line" : "sub qorm_table   { undef }",
+      "lines" : [
+         [
+            131,
+            131
+         ]
+      ],
+      "name" : "qorm_table"
+   },
+   {
+      "doc_lines" : [
+         [
+            120,
+            128
+         ]
+      ],
+      "first_line" : "sub set_row_data { croak \"An aggregate row's data cannot be replaced\" }",
+      "lines" : [
+         [
+            132,
+            132
+         ]
+      ],
+      "name" : "set_row_data"
+   },
+   {
+      "doc_lines" : [
+         [
+            134,
+            171
+         ]
+      ],
+      "first_line" : "sub inflated_field { ($_[0]->inflated_fields($_[1]))[0] }",
+      "lines" : [
+         [
+            173,
+            173
+         ]
+      ],
+      "name" : "inflated_field"
+   },
+   {
+      "doc_lines" : [
+         [
+            175,
+            191
+         ]
+      ],
+      "first_line" : "sub field {",
+      "lines" : [
+         [
+            195,
+            204
+         ]
+      ],
+      "name" : "field"
+   },
+   {
+      "doc_lines" : [
+         [
+            134,
+            171
+         ]
+      ],
+      "first_line" : "sub inflated_fields {",
+      "lines" : [
+         [
+            206,
+            210
+         ]
+      ],
+      "name" : "inflated_fields"
+   },
+   {
+      "doc_lines" : [
+         [
+            218,
+            248
+         ]
+      ],
+      "first_line" : "sub raw_fields {",
+      "lines" : [
+         [
+            250,
+            255
+         ]
+      ],
+      "name" : "raw_fields"
+   },
+   {
+      "doc_lines" : [
+         [
+            257,
+            323
+         ]
+      ],
+      "first_line" : "sub follow_fk {",
+      "lines" : [
+         [
+            325,
+            362
+         ]
+      ],
+      "name" : "follow_fk"
+   },
+   {
+      "first_line" : "sub _direct_columns {",
+      "lines" : [
+         [
+            364,
+            367
+         ]
+      ],
+      "name" : "_direct_columns"
+   },
+   {
+      "first_line" : "sub _bless_ok {",
+      "lines" : [
+         [
+            369,
+            374
+         ]
+      ],
+      "name" : "_bless_ok"
+   },
+   {
+      "first_line" : "sub _column {",
+      "lines" : [
+         [
+            376,
+            380
+         ]
+      ],
+      "name" : "_column"
+   },
+   {
+      "doc_lines" : [
+         [
+            392,
+            421
+         ]
+      ],
+      "name" : "ROW METHODS NOT SUPPORTED"
+   },
+   {
+      "doc_lines" : [
+         [
+            422,
+            426
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            427,
+            434
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            435,
+            442
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            443,
+            452
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

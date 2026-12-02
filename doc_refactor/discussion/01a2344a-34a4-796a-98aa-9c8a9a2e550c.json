@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Rewritten in 535a4a0a as WHAT THE ORM KEEPS ABOUT A HASH: the ORM's own fieldhashes keyed by the row data hash, with examples of the deleted mark and of the Scoped lookup table's transaction tag (a hash read in a rolled back transaction cannot write).",
+   "parent" : "01a23429-ba86-74dd-b08f-7fa4f6ce89c9",
+   "time" : 1796173608
+}

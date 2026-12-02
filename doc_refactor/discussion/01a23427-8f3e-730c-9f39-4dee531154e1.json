@@ -1,0 +1,20 @@
+{
+   "anchor" : {
+      "blob" : "0d8c6a6c7737593be70eb998ecd17c49a6207ecb",
+      "lines" : [
+         [
+            621,
+            621
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796181365
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Add another example that shows as many of the options as possible in enough detail to use them, row classes or types referenced need not exist if we have none for the demonstration.",
+   "kind" : "comment",
+   "time" : 1796171337
+}

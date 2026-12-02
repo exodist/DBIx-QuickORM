@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "The POD was fine (a real blank line before every =item, podchecker clean). The review's breakdown was wrong: the drafter matched '=item * C<< $row->set_row_data >>' to the set_row_data sub, pulled that line out of the ROW METHODS NOT SUPPORTED block, and split the section around it. The drafter now skips bullet and numbered items when matching methods, and the three affected AggregateRow breakdowns are regenerated. Reload to see one unbroken block.",
+   "parent" : "01a2350d-e849-7316-960c-735d448c9615",
+   "time" : 1796186625
+}

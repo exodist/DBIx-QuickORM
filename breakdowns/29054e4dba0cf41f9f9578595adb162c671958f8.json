@@ -1,0 +1,101 @@
+[
+   {
+      "doc_lines" : [
+         [
+            7,
+            14
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            15,
+            24
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            25,
+            104
+         ]
+      ],
+      "name" : "A VALUE OBJECT"
+   },
+   {
+      "doc_lines" : [
+         [
+            105,
+            156
+         ]
+      ],
+      "name" : "A MUTABLE VALUE"
+   },
+   {
+      "doc_lines" : [
+         [
+            157,
+            220
+         ]
+      ],
+      "name" : "TYPES ON PRIMARY KEYS"
+   },
+   {
+      "doc_lines" : [
+         [
+            221,
+            280
+         ]
+      ],
+      "name" : "REGISTERING TYPES"
+   },
+   {
+      "doc_lines" : [
+         [
+            281,
+            305
+         ]
+      ],
+      "name" : "THE METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            311,
+            315
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            316,
+            323
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            324,
+            331
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            332,
+            341
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

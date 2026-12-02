@@ -1,0 +1,15 @@
+{
+   "anchor" : {
+      "blob" : "18af3269f437ae491750b944b3e8b5521595d6ba",
+      "block" : "WRITING A ROW READ BEFORE THE TRANSACTION",
+      "path" : "lib/DBIx/QuickORM/Manual/Transactions.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796191336
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "WRITING A ROW THAT YOU READ BEFORE THE TRANSACTION STARTED",
+   "kind" : "comment",
+   "time" : 1796191139
+}

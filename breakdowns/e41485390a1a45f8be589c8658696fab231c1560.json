@@ -1,0 +1,239 @@
+[
+   {
+      "doc_lines" : [
+         [
+            19,
+            26
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            27,
+            33
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            34,
+            65
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            66,
+            98
+         ],
+         [
+            211,
+            216
+         ]
+      ],
+      "name" : "ATTRIBUTES AND METHODS"
+   },
+   {
+      "first_line" : "sub init {",
+      "lines" : [
+         [
+            100,
+            105
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            107,
+            119
+         ]
+      ],
+      "first_line" : "sub table        { undef }",
+      "lines" : [
+         [
+            130,
+            130
+         ]
+      ],
+      "name" : "table"
+   },
+   {
+      "doc_lines" : [
+         [
+            120,
+            128
+         ]
+      ],
+      "first_line" : "sub set_row_data { croak \"An aggregate row's data cannot be replaced\" }",
+      "lines" : [
+         [
+            131,
+            131
+         ]
+      ],
+      "name" : "set_row_data"
+   },
+   {
+      "doc_lines" : [
+         [
+            133,
+            170
+         ]
+      ],
+      "first_line" : "sub inflated_field { ($_[0]->inflated_fields($_[1]))[0] }",
+      "lines" : [
+         [
+            172,
+            172
+         ]
+      ],
+      "name" : "inflated_field"
+   },
+   {
+      "doc_lines" : [
+         [
+            174,
+            190
+         ]
+      ],
+      "first_line" : "sub field {",
+      "lines" : [
+         [
+            194,
+            203
+         ]
+      ],
+      "name" : "field"
+   },
+   {
+      "doc_lines" : [
+         [
+            133,
+            170
+         ]
+      ],
+      "first_line" : "sub inflated_fields {",
+      "lines" : [
+         [
+            205,
+            209
+         ]
+      ],
+      "name" : "inflated_fields"
+   },
+   {
+      "doc_lines" : [
+         [
+            217,
+            247
+         ]
+      ],
+      "first_line" : "sub raw_fields {",
+      "lines" : [
+         [
+            249,
+            254
+         ]
+      ],
+      "name" : "raw_fields"
+   },
+   {
+      "doc_lines" : [
+         [
+            256,
+            322
+         ]
+      ],
+      "first_line" : "sub follow_fk {",
+      "lines" : [
+         [
+            324,
+            361
+         ]
+      ],
+      "name" : "follow_fk"
+   },
+   {
+      "first_line" : "sub _direct_columns {",
+      "lines" : [
+         [
+            363,
+            366
+         ]
+      ],
+      "name" : "_direct_columns"
+   },
+   {
+      "first_line" : "sub _bless_ok {",
+      "lines" : [
+         [
+            368,
+            373
+         ]
+      ],
+      "name" : "_bless_ok"
+   },
+   {
+      "first_line" : "sub _column {",
+      "lines" : [
+         [
+            375,
+            379
+         ]
+      ],
+      "name" : "_column"
+   },
+   {
+      "doc_lines" : [
+         [
+            391,
+            420
+         ]
+      ],
+      "name" : "ROW METHODS NOT SUPPORTED"
+   },
+   {
+      "doc_lines" : [
+         [
+            421,
+            425
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            426,
+            433
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            434,
+            441
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            442,
+            451
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

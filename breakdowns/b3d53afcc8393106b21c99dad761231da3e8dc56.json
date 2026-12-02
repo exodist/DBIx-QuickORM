@@ -1,0 +1,192 @@
+[
+   {
+      "first_line" : "subtest object_form => sub {",
+      "lines" : [
+         [
+            28,
+            44
+         ]
+      ],
+      "name" : "object_form"
+   },
+   {
+      "first_line" : "subtest block_form => sub {",
+      "lines" : [
+         [
+            46,
+            72
+         ]
+      ],
+      "name" : "block_form"
+   },
+   {
+      "first_line" : "subtest nested => sub {",
+      "lines" : [
+         [
+            74,
+            91
+         ]
+      ],
+      "name" : "nested"
+   },
+   {
+      "first_line" : "subtest savepoint_lookup => sub {",
+      "lines" : [
+         [
+            93,
+            119
+         ]
+      ],
+      "name" : "savepoint_lookup"
+   },
+   {
+      "first_line" : "subtest no_savepoints => sub {",
+      "lines" : [
+         [
+            121,
+            139
+         ]
+      ],
+      "name" : "no_savepoints"
+   },
+   {
+      "first_line" : "subtest innermost_only => sub {",
+      "lines" : [
+         [
+            141,
+            163
+         ]
+      ],
+      "name" : "innermost_only"
+   },
+   {
+      "first_line" : "subtest out_of_scope => sub {",
+      "lines" : [
+         [
+            165,
+            192
+         ]
+      ],
+      "name" : "out_of_scope"
+   },
+   {
+      "first_line" : "subtest forked_child => sub {",
+      "lines" : [
+         [
+            194,
+            217
+         ]
+      ],
+      "name" : "forked_child"
+   },
+   {
+      "first_line" : "subtest canon_boundary => sub {",
+      "lines" : [
+         [
+            219,
+            263
+         ]
+      ],
+      "name" : "canon_boundary"
+   },
+   {
+      "first_line" : "subtest root_rollback_of_an_update => sub {",
+      "lines" : [
+         [
+            265,
+            300
+         ]
+      ],
+      "name" : "root_rollback_of_an_update"
+   },
+   {
+      "first_line" : "subtest enforce_canon => sub {",
+      "lines" : [
+         [
+            302,
+            311
+         ]
+      ],
+      "name" : "enforce_canon"
+   },
+   {
+      "first_line" : "subtest enforce_canon_delete => sub {",
+      "lines" : [
+         [
+            313,
+            324
+         ]
+      ],
+      "name" : "enforce_canon_delete"
+   },
+   {
+      "first_line" : "subtest weak_and_retained => sub {",
+      "lines" : [
+         [
+            326,
+            341
+         ]
+      ],
+      "name" : "weak_and_retained"
+   },
+   {
+      "first_line" : "subtest isolation => sub {",
+      "lines" : [
+         [
+            343,
+            451
+         ]
+      ],
+      "name" : "isolation"
+   },
+   {
+      "first_line" : "subtest retry => sub {",
+      "lines" : [
+         [
+            453,
+            545
+         ]
+      ],
+      "name" : "retry"
+   },
+   {
+      "first_line" : "subtest retry_isolation => sub {",
+      "lines" : [
+         [
+            547,
+            565
+         ]
+      ],
+      "name" : "retry_isolation"
+   },
+   {
+      "first_line" : "subtest read_then_write_overwrites => sub {",
+      "lines" : [
+         [
+            567,
+            591
+         ]
+      ],
+      "name" : "read_then_write_overwrites"
+   },
+   {
+      "first_line" : "subtest failed_statement => sub {",
+      "lines" : [
+         [
+            593,
+            671
+         ]
+      ],
+      "name" : "failed_statement"
+   },
+   {
+      "first_line" : "subtest retry_real_conflict => sub {",
+      "lines" : [
+         [
+            673,
+            725
+         ]
+      ],
+      "name" : "retry_real_conflict"
+   }
+]

@@ -1,0 +1,15 @@
+{
+   "anchor" : {
+      "blob" : "6f74cc28261ee0861aabbbae6a7a0c0975fea877",
+      "block" : "MANUALS",
+      "path" : "lib/DBIx/QuickORM.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796181365
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Just link to the manual index, no need for the rest here",
+   "kind" : "comment",
+   "time" : 1796168209
+}

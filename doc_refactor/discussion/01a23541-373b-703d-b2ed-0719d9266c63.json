@@ -1,0 +1,15 @@
+{
+   "anchor" : {
+      "blob" : "ef1d85d7ad62d2922ce14898cc368180d849d50c",
+      "block" : "INFLATION",
+      "path" : "lib/DBIx/QuickORM/Manual/DBIC.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796189920
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Our inflation is a lot more capable than DBIc's, so we should probably add a note about differences. I think that DBIc has a lot of edge cases liek not being able to use inflated forms in queries (resultsets) sometimes not getting an inflated value where expected. Theirs was basically bolted on, ours is a first class capability.",
+   "kind" : "comment",
+   "time" : 1796189796
+}

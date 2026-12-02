@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done on the work branch: 'C<async()> currently works on PostgreSQL, MySQL, and MariaDB. Other dialects may add support later.' The same change for aside() here and for both in the main module's QUICKSTART. RULINGS now says dialect support is stated as current, while facts about a database itself stay plain.",
+   "parent" : "01a2352f-476e-7259-832a-96007c015384",
+   "time" : 1796188698
+}

@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Added on the work branch. INFLATION now says types are first-class and also apply to query values and computed fields, with an example: where({created => {'>' => inflated($since)}}) deflates the DateTime, and fields({newest => [max => 'created']}) still inflates to a DateTime. Four notes cover the differences: types come from the scan with nothing declared; inflated() values deflate in queries, while DBIx::Class needs you to format a DateTime for search() with datetime_parser(); min(), max(), and like_aggregates keep the type, while get_column() and +select values come back raw in DBIx::Class; every read inflates the same way (field(), fields(), joins, aggregate rows). I kept the DBIx::Class claims to ones I am confident of. Tell me if you want more of its edge cases listed.",
+   "parent" : "01a23541-373b-703d-b2ed-0719d9266c63",
+   "time" : 1796189920
+}

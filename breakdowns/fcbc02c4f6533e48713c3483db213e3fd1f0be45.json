@@ -1,0 +1,128 @@
+[
+   {
+      "doc_lines" : [
+         [
+            7,
+            14
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            15,
+            23
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            24,
+            32
+         ]
+      ],
+      "name" : "FOLLOWING A KEY"
+   },
+   {
+      "doc_lines" : [
+         [
+            33,
+            55
+         ]
+      ],
+      "name" : "SINGLE AND MULTI"
+   },
+   {
+      "doc_lines" : [
+         [
+            56,
+            79
+         ]
+      ],
+      "name" : "NARROWING AND JOINING"
+   },
+   {
+      "doc_lines" : [
+         [
+            80,
+            107
+         ]
+      ],
+      "name" : "DIRECTION WITH LINK"
+   },
+   {
+      "doc_lines" : [
+         [
+            108,
+            139
+         ]
+      ],
+      "name" : "KEYS THE DATABASE DOES NOT DECLARE"
+   },
+   {
+      "doc_lines" : [
+         [
+            140,
+            173
+         ]
+      ],
+      "name" : "INSERTING LINKED ROWS"
+   },
+   {
+      "doc_lines" : [
+         [
+            174,
+            190
+         ]
+      ],
+      "name" : "WITHOUT ROW OBJECTS"
+   },
+   {
+      "doc_lines" : [
+         [
+            191,
+            214
+         ]
+      ],
+      "name" : "FROM AGGREGATE AND JOIN ROWS"
+   },
+   {
+      "doc_lines" : [
+         [
+            220,
+            224
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            225,
+            232
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            233,
+            240
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            241,
+            250
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

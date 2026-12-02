@@ -1,0 +1,128 @@
+[
+   {
+      "doc_lines" : [
+         [
+            11,
+            18
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            19,
+            24
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            25,
+            70
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            71,
+            215
+         ]
+      ],
+      "name" : "TYPES"
+   },
+   {
+      "doc_lines" : [
+         [
+            216,
+            282
+         ]
+      ],
+      "name" : "TIME ZONES"
+   },
+   {
+      "doc_lines" : [
+         [
+            283,
+            343
+         ]
+      ],
+      "name" : "FIELDS SELECTED BY DEFAULT"
+   },
+   {
+      "doc_lines" : [
+         [
+            344,
+            386
+         ]
+      ],
+      "name" : "FOREIGN KEYS"
+   },
+   {
+      "doc_lines" : [
+         [
+            387,
+            428
+         ]
+      ],
+      "name" : "PRIMARY KEYS"
+   },
+   {
+      "doc_lines" : [
+         [
+            429,
+            499
+         ]
+      ],
+      "name" : "ROW CLASSES"
+   },
+   {
+      "doc_lines" : [
+         [
+            500,
+            533
+         ]
+      ],
+      "name" : "TABLES THAT MAY BE MISSING"
+   },
+   {
+      "doc_lines" : [
+         [
+            534,
+            538
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            539,
+            546
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            547,
+            554
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            555,
+            564
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

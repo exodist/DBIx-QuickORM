@@ -1,0 +1,122 @@
+[
+   {
+      "first_line" : "sub row_data { $_[0]->{data} }",
+      "lines" : [
+         [
+            17,
+            17
+         ]
+      ],
+      "name" : "Fake::Row->row_data"
+   },
+   {
+      "first_line" : "sub dbh { DBI->connect('dbi:SQLite::memory:', '', '', {RaiseError => 1, @_}) }",
+      "lines" : [
+         [
+            20,
+            20
+         ]
+      ],
+      "name" : "Fake::Row->dbh"
+   },
+   {
+      "first_line" : "subtest handle_checks => sub {",
+      "lines" : [
+         [
+            22,
+            40
+         ]
+      ],
+      "name" : "handle_checks"
+   },
+   {
+      "first_line" : "subtest scan => sub {",
+      "lines" : [
+         [
+            42,
+            57
+         ]
+      ],
+      "name" : "scan"
+   },
+   {
+      "first_line" : "subtest lookup => sub {",
+      "lines" : [
+         [
+            59,
+            91
+         ]
+      ],
+      "name" : "lookup"
+   },
+   {
+      "first_line" : "subtest fetch => sub {",
+      "lines" : [
+         [
+            93,
+            147
+         ]
+      ],
+      "name" : "fetch"
+   },
+   {
+      "first_line" : "subtest no_namespace => sub {",
+      "lines" : [
+         [
+            149,
+            152
+         ]
+      ],
+      "name" : "no_namespace"
+   },
+   {
+      "first_line" : "subtest release_in_child => sub {",
+      "lines" : [
+         [
+            154,
+            170
+         ]
+      ],
+      "name" : "release_in_child"
+   },
+   {
+      "first_line" : "subtest create_temp_needs_setup => sub {",
+      "lines" : [
+         [
+            172,
+            182
+         ]
+      ],
+      "name" : "create_temp_needs_setup"
+   },
+   {
+      "first_line" : "subtest no_types_without_orm => sub {",
+      "lines" : [
+         [
+            184,
+            202
+         ]
+      ],
+      "name" : "no_types_without_orm"
+   },
+   {
+      "first_line" : "subtest release_inherited => sub {",
+      "lines" : [
+         [
+            204,
+            222
+         ]
+      ],
+      "name" : "release_inherited"
+   },
+   {
+      "first_line" : "subtest txn_caller => sub {",
+      "lines" : [
+         [
+            224,
+            235
+         ]
+      ],
+      "name" : "txn_caller"
+   }
+]

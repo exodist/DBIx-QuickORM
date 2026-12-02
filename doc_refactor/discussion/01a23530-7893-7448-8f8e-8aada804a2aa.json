@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Added above the example: 'C<aside()> is an async query run on a second connection, which the ORM opens for it. The ORM's own connection stays free for other queries meanwhile, and the second connection closes once the rows are read.'",
+   "parent" : "01a2352f-a6a8-715a-951f-3e266a0ab953",
+   "time" : 1796188698
+}

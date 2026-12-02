@@ -1,0 +1,92 @@
+[
+   {
+      "doc_lines" : [
+         [
+            7,
+            14
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            15,
+            24
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            25,
+            41
+         ]
+      ],
+      "name" : "FOR NEWCOMERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            42,
+            93
+         ]
+      ],
+      "name" : "DATABASE FUNCTIONALITY"
+   },
+   {
+      "doc_lines" : [
+         [
+            94,
+            132
+         ]
+      ],
+      "name" : "ORM CONCEPTS"
+   },
+   {
+      "doc_lines" : [
+         [
+            133,
+            155
+         ]
+      ],
+      "name" : "CUSTOMIZING THE ORM"
+   },
+   {
+      "doc_lines" : [
+         [
+            161,
+            165
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            166,
+            173
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            174,
+            181
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            182,
+            191
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

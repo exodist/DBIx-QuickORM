@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "No. temp_table takes a block, a handle, \\[$select, @binds], or \\$create_sql. Only each column's options can be a hashref (column user_id => {...}), which is what the example shows. A temp_table({user_id => {...}, score => {...}}) form would be new. A hash has no order, so the columns would come out in hash order unless it takes an arrayref of pairs or sorts them. Want it added? If not, I will reword the lead-in to 'Or with each column's options as a hashref:'.",
+   "parent" : "01a23409-7bbf-7edf-9b3e-ee2de3437039",
+   "time" : 1796170023
+}

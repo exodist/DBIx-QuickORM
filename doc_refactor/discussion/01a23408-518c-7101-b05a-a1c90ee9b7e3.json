@@ -1,0 +1,20 @@
+{
+   "anchor" : {
+      "blob" : "97f2b7aef9828b2165fb4bf177b4c426bc92e12e",
+      "lines" : [
+         [
+            330,
+            330
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796181365
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "retry => 3, and the sub should be seperate lines, not grouped like this.",
+   "kind" : "comment",
+   "time" : 1796169290
+}

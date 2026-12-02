@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done on the work branch, here and everywhere it applies. The fields() spec list is =item * now. Following your rule (plain =item only for method, function, and keyword entries), 38 more lists became bullets: the manual index, the GenerateSQL command-line options, Caching's WHEN TO CARE, the DBIC concept map, Dialects' AT A GLANCE and its other term lists, and Optimizations. DSL keyword items (pk @fields, view_sql ...) stay plain. TEMPLATE.pod and RULINGS now say plain =item is only for method, function, and keyword entries.",
+   "parent" : "01a23522-4c8e-7fdb-9c64-ba5396486f6e",
+   "time" : 1796187882
+}

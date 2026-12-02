@@ -1,0 +1,15 @@
+{
+   "anchor" : {
+      "blob" : "a29a667b20a15bfc8c77e4db84c37d1beb51695a",
+      "block" : "NAME",
+      "path" : "lib/DBIx/QuickORM/Map/Table.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796232638
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "We need to add docs here explaining that a truth check on one of these objects is much slower than a ref check because of the autoload. Suggest if(ref($t)) instead of is($t) for code that needs to be performant. Maybe also note it in the Optimizations manual page.",
+   "kind" : "comment",
+   "time" : 1796232445
+}

@@ -1,0 +1,62 @@
+[
+   {
+      "first_line" : "subtest croak_at => sub {",
+      "lines" : [
+         [
+            8,
+            10
+         ]
+      ],
+      "name" : "croak_at"
+   },
+   {
+      "first_line" : "subtest rethrow_at => sub {",
+      "lines" : [
+         [
+            12,
+            18
+         ]
+      ],
+      "name" : "rethrow_at"
+   },
+   {
+      "first_line" : "subtest markers => sub {",
+      "lines" : [
+         [
+            20,
+            26
+         ]
+      ],
+      "name" : "markers"
+   },
+   {
+      "first_line" : "subtest load_class => sub {",
+      "lines" : [
+         [
+            28,
+            32
+         ]
+      ],
+      "name" : "load_class"
+   },
+   {
+      "first_line" : "subtest no_importer => sub {",
+      "lines" : [
+         [
+            34,
+            40
+         ]
+      ],
+      "name" : "no_importer"
+   },
+   {
+      "first_line" : "subtest exports => sub {",
+      "lines" : [
+         [
+            42,
+            45
+         ]
+      ],
+      "name" : "exports"
+   }
+]

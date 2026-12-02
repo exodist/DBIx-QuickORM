@@ -1,0 +1,137 @@
+[
+   {
+      "doc_lines" : [
+         [
+            7,
+            14
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            15,
+            20
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            21,
+            42
+         ]
+      ],
+      "name" : "SCHEMA"
+   },
+   {
+      "doc_lines" : [
+         [
+            43,
+            75
+         ]
+      ],
+      "name" : "ASYNC"
+   },
+   {
+      "doc_lines" : [
+         [
+            76,
+            86
+         ]
+      ],
+      "name" : "ASIDE"
+   },
+   {
+      "doc_lines" : [
+         [
+            87,
+            99
+         ]
+      ],
+      "name" : "FORKED"
+   },
+   {
+      "doc_lines" : [
+         [
+            100,
+            119
+         ]
+      ],
+      "name" : "ON THE HANDLE OR A NEW ITERATOR"
+   },
+   {
+      "doc_lines" : [
+         [
+            120,
+            162
+         ]
+      ],
+      "name" : "AND TRANSACTIONS"
+   },
+   {
+      "doc_lines" : [
+         [
+            163,
+            173
+         ]
+      ],
+      "name" : "ERRORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            174,
+            187
+         ]
+      ],
+      "name" : "FORKING YOUR OWN PROCESS"
+   },
+   {
+      "doc_lines" : [
+         [
+            188,
+            223
+         ]
+      ],
+      "name" : "BACKEND SUPPORT"
+   },
+   {
+      "doc_lines" : [
+         [
+            229,
+            233
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            234,
+            241
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            242,
+            249
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            250,
+            259
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

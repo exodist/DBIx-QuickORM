@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Added above the example: 'C<forked()> runs the query in a child process, on the child's own connection. The parent keeps working, and reading the rows waits for the child to send them. It needs no async support from the driver, so it works on more databases than C<async()> and C<aside()>.'",
+   "parent" : "01a2352f-d56a-75ba-afc7-7a6f9c8a672b",
+   "time" : 1796188698
+}

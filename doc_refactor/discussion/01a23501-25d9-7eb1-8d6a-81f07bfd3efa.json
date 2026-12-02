@@ -1,0 +1,15 @@
+{
+   "anchor" : {
+      "blob" : "5cdb058c6c1348e23d87ce1663768af953831d42",
+      "block" : "connection",
+      "path" : "lib/DBIx/QuickORM.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796186174
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "I think I need to expand on my rule for simple accessors. \"Simple getter for attribute connection.\" is not very useful. \"Returns the current L<DBIx::QuickORM::Connection>, making a new connection if there is no current one for this process.\"\n\nWe should follow this as a pattern specially for anything that returns anything complex like an object or data structure. Another example is $table->name() \"Returns the name of a table as a string\"",
+   "kind" : "comment",
+   "time" : 1796185597
+}

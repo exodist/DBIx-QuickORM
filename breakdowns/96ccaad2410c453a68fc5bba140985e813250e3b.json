@@ -1,0 +1,323 @@
+[
+   {
+      "doc_lines" : [
+         [
+            16,
+            23
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            24,
+            78
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            79,
+            98
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            99,
+            102
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            103,
+            107
+         ]
+      ],
+      "first_line" : "sub base_types                      { ('date', 'datetime', 'timestamp', 'timestamptz', 'timestamp without time zone', 'timestamp with time zone') }",
+      "lines" : [
+         [
+            128,
+            128
+         ]
+      ],
+      "name" : "base_types"
+   },
+   {
+      "doc_lines" : [
+         [
+            108,
+            112
+         ]
+      ],
+      "first_line" : "sub is_inflated                     { blessed($_[1]) && ($_[1]->isa('DateTime') || $_[1]->isa('DBIx::QuickORM::Type::DateTime::Lazy')) ? 1 : 0 }",
+      "lines" : [
+         [
+            129,
+            129
+         ]
+      ],
+      "name" : "is_inflated"
+   },
+   {
+      "doc_lines" : [
+         [
+            113,
+            116
+         ]
+      ],
+      "first_line" : "sub inflated_is_immutable_for_cache { 1 }",
+      "lines" : [
+         [
+            130,
+            130
+         ]
+      ],
+      "name" : "inflated_is_immutable_for_cache"
+   },
+   {
+      "doc_lines" : [
+         [
+            117,
+            124
+         ]
+      ],
+      "first_line" : "sub db_type_for                     { $DB_TYPE{$_[1]->name} }",
+      "lines" : [
+         [
+            131,
+            131
+         ]
+      ],
+      "name" : "db_type_for"
+   },
+   {
+      "doc_lines" : [
+         [
+            133,
+            143
+         ]
+      ],
+      "first_line" : "sub inflate {",
+      "lines" : [
+         [
+            145,
+            157
+         ]
+      ],
+      "name" : "inflate"
+   },
+   {
+      "doc_lines" : [
+         [
+            159,
+            171
+         ]
+      ],
+      "first_line" : "sub deflate {",
+      "lines" : [
+         [
+            173,
+            180
+         ]
+      ],
+      "name" : "deflate"
+   },
+   {
+      "doc_lines" : [
+         [
+            182,
+            237
+         ]
+      ],
+      "first_line" : "sub canonical_key_value {",
+      "lines" : [
+         [
+            239,
+            255
+         ]
+      ],
+      "name" : "canonical_key_value"
+   },
+   {
+      "doc_lines" : [
+         [
+            257,
+            260
+         ]
+      ],
+      "name" : "PRIVATE METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            261,
+            267
+         ]
+      ],
+      "first_line" : "sub _unwrap {",
+      "lines" : [
+         [
+            269,
+            273
+         ]
+      ],
+      "name" : "_unwrap"
+   },
+   {
+      "doc_lines" : [
+         [
+            275,
+            287
+         ]
+      ],
+      "first_line" : "sub _facts {",
+      "lines" : [
+         [
+            292,
+            303
+         ]
+      ],
+      "name" : "_facts"
+   },
+   {
+      "doc_lines" : [
+         [
+            305,
+            317
+         ]
+      ],
+      "first_line" : "sub _kind {",
+      "lines" : [
+         [
+            319,
+            326
+         ]
+      ],
+      "name" : "_kind"
+   },
+   {
+      "doc_lines" : [
+         [
+            328,
+            340
+         ]
+      ],
+      "first_line" : "sub _zone {",
+      "lines" : [
+         [
+            342,
+            346
+         ]
+      ],
+      "name" : "_zone"
+   },
+   {
+      "doc_lines" : [
+         [
+            348,
+            360
+         ]
+      ],
+      "first_line" : "sub _load_datetime {",
+      "lines" : [
+         [
+            362,
+            368
+         ]
+      ],
+      "name" : "_load_datetime"
+   },
+   {
+      "doc_lines" : [
+         [
+            370,
+            390
+         ]
+      ],
+      "first_line" : "sub _parse {",
+      "lines" : [
+         [
+            392,
+            417
+         ]
+      ],
+      "name" : "_parse"
+   },
+   {
+      "doc_lines" : [
+         [
+            419,
+            435
+         ]
+      ],
+      "first_line" : "sub _format {",
+      "lines" : [
+         [
+            437,
+            450
+         ]
+      ],
+      "name" : "_format"
+   },
+   {
+      "doc_lines" : [
+         [
+            452,
+            462
+         ]
+      ],
+      "first_line" : "sub _format_own {",
+      "lines" : [
+         [
+            464,
+            473
+         ]
+      ],
+      "name" : "_format_own"
+   },
+   {
+      "doc_lines" : [
+         [
+            479,
+            483
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            484,
+            491
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            492,
+            499
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            500,
+            509
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

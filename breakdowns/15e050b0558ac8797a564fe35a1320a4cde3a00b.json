@@ -1,0 +1,387 @@
+[
+   {
+      "doc_lines" : [
+         [
+            21,
+            28
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            29,
+            64
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            65,
+            84
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            85,
+            96
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            97,
+            130
+         ]
+      ],
+      "first_line" : "sub select {",
+      "lines" : [
+         [
+            206,
+            227
+         ]
+      ],
+      "name" : "select"
+   },
+   {
+      "doc_lines" : [
+         [
+            131,
+            144
+         ]
+      ],
+      "first_line" : "sub count {",
+      "lines" : [
+         [
+            229,
+            234
+         ]
+      ],
+      "name" : "count"
+   },
+   {
+      "doc_lines" : [
+         [
+            145,
+            166
+         ]
+      ],
+      "first_line" : "sub update {",
+      "lines" : [
+         [
+            236,
+            252
+         ]
+      ],
+      "name" : "update"
+   },
+   {
+      "doc_lines" : [
+         [
+            131,
+            144
+         ]
+      ],
+      "first_line" : "sub delete {",
+      "lines" : [
+         [
+            254,
+            259
+         ]
+      ],
+      "name" : "delete"
+   },
+   {
+      "doc_lines" : [
+         [
+            167,
+            197
+         ]
+      ],
+      "first_line" : "sub combine_where {",
+      "lines" : [
+         [
+            261,
+            274
+         ]
+      ],
+      "name" : "combine_where"
+   },
+   {
+      "doc_lines" : [
+         [
+            276,
+            286
+         ]
+      ],
+      "first_line" : "sub sqla {",
+      "lines" : [
+         [
+            288,
+            293
+         ]
+      ],
+      "name" : "sqla"
+   },
+   {
+      "doc_lines" : [
+         [
+            295,
+            325
+         ]
+      ],
+      "first_line" : "sub convert_where {",
+      "lines" : [
+         [
+            327,
+            342
+         ]
+      ],
+      "name" : "convert_where"
+   },
+   {
+      "doc_lines" : [
+         [
+            344,
+            347
+         ]
+      ],
+      "name" : "PRIVATE METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            348,
+            354
+         ]
+      ],
+      "first_line" : "sub _check {",
+      "lines" : [
+         [
+            356,
+            361
+         ]
+      ],
+      "name" : "_check"
+   },
+   {
+      "doc_lines" : [
+         [
+            363,
+            375
+         ]
+      ],
+      "first_line" : "sub _from {",
+      "lines" : [
+         [
+            377,
+            394
+         ]
+      ],
+      "name" : "_from"
+   },
+   {
+      "doc_lines" : [
+         [
+            396,
+            409
+         ]
+      ],
+      "first_line" : "sub _where_clause {",
+      "lines" : [
+         [
+            413,
+            425
+         ]
+      ],
+      "name" : "_where_clause"
+   },
+   {
+      "doc_lines" : [
+         [
+            427,
+            440
+         ]
+      ],
+      "first_line" : "sub _fields {",
+      "lines" : [
+         [
+            442,
+            457
+         ]
+      ],
+      "name" : "_fields"
+   },
+   {
+      "doc_lines" : [
+         [
+            459,
+            470
+         ]
+      ],
+      "first_line" : "sub _expr {",
+      "lines" : [
+         [
+            472,
+            478
+         ]
+      ],
+      "name" : "_expr"
+   },
+   {
+      "doc_lines" : [
+         [
+            480,
+            490
+         ]
+      ],
+      "first_line" : "sub _having_computed {",
+      "lines" : [
+         [
+            500,
+            512
+         ]
+      ],
+      "name" : "_having_computed"
+   },
+   {
+      "doc_lines" : [
+         [
+            491,
+            498
+         ]
+      ],
+      "first_line" : "sub _computed_sqla {",
+      "lines" : [
+         [
+            514,
+            534
+         ]
+      ],
+      "name" : "_computed_sqla"
+   },
+   {
+      "doc_lines" : [
+         [
+            536,
+            546
+         ]
+      ],
+      "first_line" : "sub _name {",
+      "lines" : [
+         [
+            548,
+            552
+         ]
+      ],
+      "name" : "_name"
+   },
+   {
+      "doc_lines" : [
+         [
+            554,
+            564
+         ]
+      ],
+      "first_line" : "sub _count_arg {",
+      "lines" : [
+         [
+            566,
+            572
+         ]
+      ],
+      "name" : "_count_arg"
+   },
+   {
+      "doc_lines" : [
+         [
+            574,
+            584
+         ]
+      ],
+      "first_line" : "sub _value {",
+      "lines" : [
+         [
+            586,
+            591
+         ]
+      ],
+      "name" : "_value"
+   },
+   {
+      "doc_lines" : [
+         [
+            593,
+            603
+         ]
+      ],
+      "first_line" : "sub _is_sql { blessed($_[1]) && $_[1]->isa('DBIx::QuickORM::Value') && $_[1]->kind eq 'sql' ? 1 : 0 }",
+      "lines" : [
+         [
+            605,
+            605
+         ]
+      ],
+      "name" : "_is_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            607,
+            619
+         ]
+      ],
+      "first_line" : "sub _group {",
+      "lines" : [
+         [
+            621,
+            629
+         ]
+      ],
+      "name" : "_group"
+   },
+   {
+      "doc_lines" : [
+         [
+            635,
+            639
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            640,
+            647
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            648,
+            655
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            656,
+            665
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

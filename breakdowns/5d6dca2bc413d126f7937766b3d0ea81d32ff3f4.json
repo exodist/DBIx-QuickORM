@@ -1,0 +1,142 @@
+[
+   {
+      "first_line" : "sub inflate { $_[1] }",
+      "lines" : [
+         [
+            37,
+            37
+         ]
+      ],
+      "name" : "inflate"
+   },
+   {
+      "first_line" : "sub deflate { $_[1] }",
+      "lines" : [
+         [
+            38,
+            38
+         ]
+      ],
+      "name" : "deflate"
+   },
+   {
+      "first_line" : "subtest off_by_default => sub {",
+      "lines" : [
+         [
+            58,
+            61
+         ]
+      ],
+      "name" : "off_by_default"
+   },
+   {
+      "first_line" : "subtest by_orm_type => sub {",
+      "lines" : [
+         [
+            63,
+            75
+         ]
+      ],
+      "name" : "by_orm_type"
+   },
+   {
+      "first_line" : "subtest omitted_field_queries => sub {",
+      "lines" : [
+         [
+            77,
+            95
+         ]
+      ],
+      "name" : "omitted_field_queries"
+   },
+   {
+      "first_line" : "subtest by_db_type => sub {",
+      "lines" : [
+         [
+            97,
+            105
+         ]
+      ],
+      "name" : "by_db_type"
+   },
+   {
+      "first_line" : "subtest keys => sub {",
+      "lines" : [
+         [
+            107,
+            111
+         ]
+      ],
+      "name" : "keys"
+   },
+   {
+      "first_line" : "subtest keyless => sub {",
+      "lines" : [
+         [
+            113,
+            115
+         ]
+      ],
+      "name" : "keyless"
+   },
+   {
+      "first_line" : "subtest overrides => sub {",
+      "lines" : [
+         [
+            117,
+            126
+         ]
+      ],
+      "name" : "overrides"
+   },
+   {
+      "first_line" : "subtest dsl => sub {",
+      "lines" : [
+         [
+            128,
+            134
+         ]
+      ],
+      "name" : "dsl"
+   },
+   {
+      "first_line" : "subtest bad_args => sub {",
+      "lines" : [
+         [
+            136,
+            140
+         ]
+      ],
+      "name" : "bad_args"
+   },
+   {
+      "first_line" : "subtest stale_copy => sub {",
+      "lines" : [
+         [
+            142,
+            156
+         ]
+      ],
+      "name" : "stale_copy"
+   },
+   {
+      "first_line" : "subtest writes => sub {",
+      "lines" : [
+         [
+            158,
+            193
+         ]
+      ],
+      "name" : "writes"
+   },
+   {
+      "first_line" : "subtest cas => sub {",
+      "lines" : [
+         [
+            195,
+            202
+         ]
+      ],
+      "name" : "cas"
+   }
+]

@@ -1,0 +1,82 @@
+[
+   {
+      "first_line" : "sub quote_char { '`' }",
+      "lines" : [
+         [
+            22,
+            22
+         ]
+      ],
+      "name" : "My::Dialect->quote_char"
+   },
+   {
+      "first_line" : "sub bind_limit { 65535 }",
+      "lines" : [
+         [
+            23,
+            23
+         ]
+      ],
+      "name" : "My::Dialect->bind_limit"
+   },
+   {
+      "first_line" : "sub datetime_format { ('DateTime::Format::MySQL', 'DateTime::Format::MySQL', {timestamp => 1}) }",
+      "lines" : [
+         [
+            36,
+            36
+         ]
+      ],
+      "name" : "My::Dialect->datetime_format"
+   },
+   {
+      "first_line" : "sub scan_cache_key {",
+      "lines" : [
+         [
+            48,
+            53
+         ]
+      ],
+      "name" : "My::Dialect->scan_cache_key"
+   },
+   {
+      "first_line" : "sub text_from_db { shift; utf8::decode($_) for grep { defined } @_; return }",
+      "lines" : [
+         [
+            64,
+            64
+         ]
+      ],
+      "name" : "My::Dialect->text_from_db"
+   },
+   {
+      "first_line" : "sub text_to_db   { shift; utf8::upgrade($_) for grep { defined } @_; return }",
+      "lines" : [
+         [
+            65,
+            65
+         ]
+      ],
+      "name" : "My::Dialect->text_to_db"
+   },
+   {
+      "first_line" : "sub native_error_kinds { \\%KIND }",
+      "lines" : [
+         [
+            87,
+            87
+         ]
+      ],
+      "name" : "My::Dialect->native_error_kinds"
+   },
+   {
+      "first_line" : "subtest postgresql => sub {",
+      "lines" : [
+         [
+            192,
+            817
+         ]
+      ],
+      "name" : "postgresql"
+   }
+]

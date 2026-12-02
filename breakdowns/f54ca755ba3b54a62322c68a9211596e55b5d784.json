@@ -1,0 +1,222 @@
+[
+   {
+      "first_line" : "sub dbh { DBI->connect('dbi:SQLite::memory:', '', '', {RaiseError => 1, @_}) }",
+      "lines" : [
+         [
+            16,
+            16
+         ]
+      ],
+      "name" : "main->dbh"
+   },
+   {
+      "first_line" : "subtest forms_and_defaults => sub {",
+      "lines" : [
+         [
+            18,
+            84
+         ]
+      ],
+      "name" : "forms_and_defaults"
+   },
+   {
+      "first_line" : "sub bind_limit { 10 }",
+      "lines" : [
+         [
+            88,
+            88
+         ]
+      ],
+      "name" : "My::Dialect::Tweaked->bind_limit"
+   },
+   {
+      "first_line" : "subtest custom_dialect => sub {",
+      "lines" : [
+         [
+            95,
+            107
+         ]
+      ],
+      "name" : "custom_dialect"
+   },
+   {
+      "first_line" : "subtest lookup_table => sub {",
+      "lines" : [
+         [
+            109,
+            169
+         ]
+      ],
+      "name" : "lookup_table"
+   },
+   {
+      "first_line" : "subtest settable_settings => sub {",
+      "lines" : [
+         [
+            171,
+            220
+         ]
+      ],
+      "name" : "settable_settings"
+   },
+   {
+      "first_line" : "subtest find => sub {",
+      "lines" : [
+         [
+            222,
+            253
+         ]
+      ],
+      "name" : "find"
+   },
+   {
+      "first_line" : "subtest table_row_class_everywhere => sub {",
+      "lines" : [
+         [
+            264,
+            279
+         ]
+      ],
+      "name" : "table_row_class_everywhere"
+   },
+   {
+      "first_line" : "subtest bare_row_class => sub {",
+      "lines" : [
+         [
+            281,
+            295
+         ]
+      ],
+      "name" : "bare_row_class"
+   },
+   {
+      "first_line" : "subtest fresh_lookup_after_fork => sub {",
+      "lines" : [
+         [
+            297,
+            315
+         ]
+      ],
+      "name" : "fresh_lookup_after_fork"
+   },
+   {
+      "first_line" : "subtest lookup => sub {",
+      "lines" : [
+         [
+            317,
+            352
+         ]
+      ],
+      "name" : "lookup"
+   },
+   {
+      "first_line" : "subtest debug => sub {",
+      "lines" : [
+         [
+            354,
+            382
+         ]
+      ],
+      "name" : "debug"
+   },
+   {
+      "first_line" : "subtest in_memory_fork => sub {",
+      "lines" : [
+         [
+            384,
+            394
+         ]
+      ],
+      "name" : "in_memory_fork"
+   },
+   {
+      "first_line" : "subtest field_read_after_fork => sub {",
+      "lines" : [
+         [
+            396,
+            410
+         ]
+      ],
+      "name" : "field_read_after_fork"
+   },
+   {
+      "first_line" : "subtest no_cycle => sub {",
+      "lines" : [
+         [
+            412,
+            422
+         ]
+      ],
+      "name" : "no_cycle"
+   },
+   {
+      "first_line" : "subtest dbh_form_connector => sub {",
+      "lines" : [
+         [
+            424,
+            429
+         ]
+      ],
+      "name" : "dbh_form_connector"
+   },
+   {
+      "first_line" : "subtest connection_forms => sub {",
+      "lines" : [
+         [
+            431,
+            453
+         ]
+      ],
+      "name" : "connection_forms"
+   },
+   {
+      "first_line" : "subtest sql_builder => sub {",
+      "lines" : [
+         [
+            455,
+            460
+         ]
+      ],
+      "name" : "sql_builder"
+   },
+   {
+      "first_line" : "subtest where_builders => sub {",
+      "lines" : [
+         [
+            462,
+            483
+         ]
+      ],
+      "name" : "where_builders"
+   },
+   {
+      "first_line" : "subtest argument_checks => sub {",
+      "lines" : [
+         [
+            485,
+            514
+         ]
+      ],
+      "name" : "argument_checks"
+   },
+   {
+      "first_line" : "subtest driver_rejection => sub {",
+      "lines" : [
+         [
+            516,
+            523
+         ]
+      ],
+      "name" : "driver_rejection"
+   },
+   {
+      "first_line" : "subtest loading => sub {",
+      "lines" : [
+         [
+            525,
+            547
+         ]
+      ],
+      "name" : "loading"
+   }
+]

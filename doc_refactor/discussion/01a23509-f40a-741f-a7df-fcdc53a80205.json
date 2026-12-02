@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done in all 239 Arguments lists: ordered arguments are =item 1. with the argument as its own paragraph, named ones are =item * on one line, as two lists with the ordered first (POD cannot mix numbers and bullets in one list). Recorded in TEMPLATE.pod, RULINGS, and the Agents template and DOCUMENTATION.md.",
+   "parent" : "01a23503-33ce-717e-af1c-ce82db170ee3",
+   "time" : 1796186174
+}

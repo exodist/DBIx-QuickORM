@@ -1,0 +1,15 @@
+{
+   "anchor" : {
+      "blob" : "1e9c4e1167e950bb6ac2e808dfb09516eb229106",
+      "block" : "HOW TO DEFINE THE SCHEMA IN CODE",
+      "path" : "lib/DBIx/QuickORM/Manual/DocSchema/Extended.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796191173
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Matching comments in here as from the agnostic so we know about the fk we added, etc.",
+   "kind" : "comment",
+   "time" : 1796190409
+}

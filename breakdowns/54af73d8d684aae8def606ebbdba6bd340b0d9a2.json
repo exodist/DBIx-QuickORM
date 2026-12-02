@@ -1,0 +1,62 @@
+[
+   {
+      "first_line" : "subtest where_markers => sub {",
+      "lines" : [
+         [
+            30,
+            46
+         ]
+      ],
+      "name" : "where_markers"
+   },
+   {
+      "first_line" : "subtest undef_markers => sub {",
+      "lines" : [
+         [
+            48,
+            58
+         ]
+      ],
+      "name" : "undef_markers"
+   },
+   {
+      "first_line" : "subtest json => sub {",
+      "lines" : [
+         [
+            60,
+            68
+         ]
+      ],
+      "name" : "json"
+   },
+   {
+      "first_line" : "subtest sql => sub {",
+      "lines" : [
+         [
+            70,
+            85
+         ]
+      ],
+      "name" : "sql"
+   },
+   {
+      "first_line" : "subtest sql_new_key => sub {",
+      "lines" : [
+         [
+            87,
+            97
+         ]
+      ],
+      "name" : "sql_new_key"
+   },
+   {
+      "first_line" : "subtest binary_on_text_not_reused => sub {",
+      "lines" : [
+         [
+            100,
+            130
+         ]
+      ],
+      "name" : "binary_on_text_not_reused"
+   }
+]

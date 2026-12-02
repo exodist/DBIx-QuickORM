@@ -1,0 +1,20 @@
+{
+   "anchor" : {
+      "blob" : "146a53e96660271f8ff6139208be7a97225d1396",
+      "lines" : [
+         [
+            44,
+            44
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM/Manual/Dialects.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796190257
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "bullet list using `=item *` might be better.",
+   "kind" : "comment",
+   "time" : 1796189903
+}

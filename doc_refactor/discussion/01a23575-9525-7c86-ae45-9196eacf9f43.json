@@ -1,0 +1,20 @@
+{
+   "anchor" : {
+      "blob" : "ac6f0c16d6d791ce4e009d218fa3811ce7d8fc71",
+      "lines" : [
+         [
+            412,
+            412
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM/Manual/Dialects.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796232638
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Should we make a boolean type?  converts 0 and 1, the strings \"true\" and \"false\", stringify to the string form, boolean is 0 or 1, we return the object, and we accept any of those inputs and turn them into boolean when sending to the DB, also accepting \\0, \\1, and the JSON::PP and cpanel json xs true and false values?",
+   "kind" : "comment",
+   "time" : 1796193228
+}

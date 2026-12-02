@@ -1,0 +1,202 @@
+[
+   {
+      "first_line" : "sub new { bless {}, shift }",
+      "lines" : [
+         [
+            14,
+            14
+         ]
+      ],
+      "name" : "My::User->new"
+   },
+   {
+      "first_line" : "sub new { bless {}, shift }",
+      "lines" : [
+         [
+            19,
+            19
+         ]
+      ],
+      "name" : "My::Log->new"
+   },
+   {
+      "first_line" : "sub dbh {",
+      "lines" : [
+         [
+            26,
+            36
+         ]
+      ],
+      "name" : "My::Log->dbh"
+   },
+   {
+      "first_line" : "sub orm    { DBIx::QuickORM->new(dbh => dbh(), @_) }",
+      "lines" : [
+         [
+            38,
+            38
+         ]
+      ],
+      "name" : "My::Log->orm"
+   },
+   {
+      "first_line" : "sub map_of { orm(@_)->db_map }",
+      "lines" : [
+         [
+            39,
+            39
+         ]
+      ],
+      "name" : "My::Log->map_of"
+   },
+   {
+      "first_line" : "sub types_of {",
+      "lines" : [
+         [
+            42,
+            51
+         ]
+      ],
+      "name" : "My::Log->types_of"
+   },
+   {
+      "first_line" : "sub croaks_like {",
+      "lines" : [
+         [
+            53,
+            56
+         ]
+      ],
+      "name" : "My::Log->croaks_like"
+   },
+   {
+      "first_line" : "subtest scan => sub {",
+      "lines" : [
+         [
+            58,
+            66
+         ]
+      ],
+      "name" : "scan"
+   },
+   {
+      "first_line" : "subtest autotype => sub {",
+      "lines" : [
+         [
+            68,
+            86
+         ]
+      ],
+      "name" : "autotype"
+   },
+   {
+      "first_line" : "subtest types => sub {",
+      "lines" : [
+         [
+            88,
+            100
+         ]
+      ],
+      "name" : "types"
+   },
+   {
+      "first_line" : "subtest field_hints => sub {",
+      "lines" : [
+         [
+            102,
+            140
+         ]
+      ],
+      "name" : "field_hints"
+   },
+   {
+      "first_line" : "subtest key_types => sub {",
+      "lines" : [
+         [
+            142,
+            161
+         ]
+      ],
+      "name" : "key_types"
+   },
+   {
+      "first_line" : "subtest fks => sub {",
+      "lines" : [
+         [
+            163,
+            175
+         ]
+      ],
+      "name" : "fks"
+   },
+   {
+      "first_line" : "subtest default_fields => sub {",
+      "lines" : [
+         [
+            177,
+            192
+         ]
+      ],
+      "name" : "default_fields"
+   },
+   {
+      "first_line" : "subtest row_classes => sub {",
+      "lines" : [
+         [
+            194,
+            210
+         ]
+      ],
+      "name" : "row_classes"
+   },
+   {
+      "first_line" : "subtest row_namespace => sub {",
+      "lines" : [
+         [
+            212,
+            236
+         ]
+      ],
+      "name" : "row_namespace"
+   },
+   {
+      "first_line" : "subtest row_class_name => sub {",
+      "lines" : [
+         [
+            238,
+            264
+         ]
+      ],
+      "name" : "row_class_name"
+   },
+   {
+      "first_line" : "subtest passthrough => sub {",
+      "lines" : [
+         [
+            266,
+            305
+         ]
+      ],
+      "name" : "passthrough"
+   },
+   {
+      "first_line" : "subtest elective => sub {",
+      "lines" : [
+         [
+            307,
+            321
+         ]
+      ],
+      "name" : "elective"
+   },
+   {
+      "first_line" : "subtest db_map => sub {",
+      "lines" : [
+         [
+            323,
+            355
+         ]
+      ],
+      "name" : "db_map"
+   }
+]

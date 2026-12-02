@@ -1,0 +1,32 @@
+[
+   {
+      "first_line" : "subtest single => sub {",
+      "lines" : [
+         [
+            29,
+            40
+         ]
+      ],
+      "name" : "single"
+   },
+   {
+      "first_line" : "subtest multi => sub {",
+      "lines" : [
+         [
+            42,
+            46
+         ]
+      ],
+      "name" : "multi"
+   },
+   {
+      "first_line" : "subtest pending => sub {",
+      "lines" : [
+         [
+            48,
+            145
+         ]
+      ],
+      "name" : "pending"
+   }
+]

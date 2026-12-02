@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Reworked in 109d8771: a new ROW DATA section shows row data with a NULL field and a field not fetched, with the details as notes there. The CRUD note is now 'Row data is a plain hashref, see ROW DATA'.",
+   "parent" : "01a2340d-ee2e-70bc-8b3e-0374ea441c50",
+   "time" : 1796170587
+}

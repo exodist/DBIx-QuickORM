@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Yes, a bad breakdown, not the POD. The drafter only matched method signatures ($obj->name(...)), so none of DSL.pm's keyword items (=item schema_sql dialect => $sql, =item setting $name => $value, =item orm { ... }) found their subs, and the whole EXPORTS chapter became one block interleaved with code. It now matches a keyword form too (a docs chunk still only attaches to a sub of that exact name). Five DSL.pm breakdowns and one Examples.pm breakdown are regenerated. setting, schema, schema_sql and the other keywords each have their own docs now. Reload to see it.",
+   "parent" : "01a23519-bff0-7dbf-ad4f-6dda92315df2",
+   "time" : 1796187308
+}

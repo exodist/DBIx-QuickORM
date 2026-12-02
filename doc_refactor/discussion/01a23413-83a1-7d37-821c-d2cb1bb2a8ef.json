@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Reworded: 'Row data is a plain hashref of field names to values. A field the query did not fetch has no key. A field that is NULL in the database has its key, with an undef value.' The same wording now replaces the matching note in Manual::RowClasses.",
+   "parent" : "01a2340d-ee2e-70bc-8b3e-0374ea441c50",
+   "time" : 1796170023
+}

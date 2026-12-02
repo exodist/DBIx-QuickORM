@@ -1,0 +1,227 @@
+[
+   {
+      "doc_lines" : [
+         [
+            17,
+            24
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            25,
+            28
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            29,
+            63
+         ],
+         [
+            73,
+            76
+         ],
+         [
+            82,
+            82
+         ],
+         [
+            94,
+            94
+         ],
+         [
+            98,
+            101
+         ],
+         [
+            108,
+            111
+         ],
+         [
+            137,
+            140
+         ],
+         [
+            148,
+            151
+         ],
+         [
+            155,
+            158
+         ],
+         [
+            165,
+            168
+         ],
+         [
+            186,
+            189
+         ]
+      ],
+      "name" : "ATTRIBUTES AND METHODS"
+   },
+   {
+      "first_line" : "sub init {",
+      "lines" : [
+         [
+            65,
+            71
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            77,
+            81
+         ]
+      ],
+      "first_line" : "sub table         { undef }",
+      "lines" : [
+         [
+            103,
+            103
+         ]
+      ],
+      "name" : "table"
+   },
+   {
+      "doc_lines" : [
+         [
+            79,
+            81
+         ]
+      ],
+      "first_line" : "sub pk            { undef }",
+      "lines" : [
+         [
+            104,
+            104
+         ]
+      ],
+      "name" : "pk"
+   },
+   {
+      "doc_lines" : [
+         [
+            83,
+            93
+         ]
+      ],
+      "first_line" : "sub select_fields { $_[1] }",
+      "lines" : [
+         [
+            105,
+            105
+         ]
+      ],
+      "name" : "select_fields"
+   },
+   {
+      "doc_lines" : [
+         [
+            95,
+            97
+         ]
+      ],
+      "first_line" : "sub field_records { +{} }",
+      "lines" : [
+         [
+            106,
+            106
+         ]
+      ],
+      "name" : "field_records"
+   },
+   {
+      "doc_lines" : [
+         [
+            112,
+            136
+         ]
+      ],
+      "first_line" : "sub from_sql {",
+      "lines" : [
+         [
+            142,
+            146
+         ]
+      ],
+      "name" : "from_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            152,
+            154
+         ]
+      ],
+      "first_line" : "sub query_sql {",
+      "lines" : [
+         [
+            160,
+            163
+         ]
+      ],
+      "name" : "query_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            169,
+            185
+         ]
+      ],
+      "first_line" : "sub results {",
+      "lines" : [
+         [
+            191,
+            195
+         ]
+      ],
+      "name" : "results"
+   },
+   {
+      "doc_lines" : [
+         [
+            201,
+            205
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            206,
+            213
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            214,
+            221
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            222,
+            231
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

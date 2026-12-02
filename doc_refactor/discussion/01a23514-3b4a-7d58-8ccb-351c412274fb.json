@@ -1,0 +1,20 @@
+{
+   "anchor" : {
+      "blob" : "0eb437221e82bc0814d88956030c8db81305279c",
+      "lines" : [
+         [
+            113,
+            113
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM/Connection.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796186974
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "use `=item *` for these so they are not bolded",
+   "kind" : "comment",
+   "time" : 1796186848
+}

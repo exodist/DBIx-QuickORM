@@ -1,0 +1,132 @@
+[
+   {
+      "first_line" : "sub is_draft { $_[0]->field('status') eq 'draft' }",
+      "lines" : [
+         [
+            46,
+            46
+         ]
+      ],
+      "name" : "My::ORM::Posts->is_draft"
+   },
+   {
+      "first_line" : "sub label { my $row = shift; $row->table . ' #' . $row->field('id') }",
+      "lines" : [
+         [
+            57,
+            79
+         ]
+      ],
+      "name" : "My::ORM::Row->label"
+   },
+   {
+      "first_line" : "sub loaded { [sort keys %{$_[0]->row_data}] }",
+      "lines" : [
+         [
+            93,
+            93
+         ]
+      ],
+      "name" : "My::ORM::Enums->loaded"
+   },
+   {
+      "first_line" : "sub matches                         { my ($class, $name) = @_; $name eq 'email' }",
+      "lines" : [
+         [
+            100,
+            100
+         ]
+      ],
+      "name" : "My::Type::Email->matches"
+   },
+   {
+      "first_line" : "sub inflate                         { $_[1] }",
+      "lines" : [
+         [
+            101,
+            101
+         ]
+      ],
+      "name" : "My::Type::Email->inflate"
+   },
+   {
+      "first_line" : "sub deflate                         { lc $_[1] }",
+      "lines" : [
+         [
+            102,
+            102
+         ]
+      ],
+      "name" : "My::Type::Email->deflate"
+   },
+   {
+      "first_line" : "sub canonical_key_value             { lc $_[1] }",
+      "lines" : [
+         [
+            103,
+            103
+         ]
+      ],
+      "name" : "My::Type::Email->canonical_key_value"
+   },
+   {
+      "first_line" : "sub is_inflated                     { 1 }",
+      "lines" : [
+         [
+            104,
+            104
+         ]
+      ],
+      "name" : "My::Type::Email->is_inflated"
+   },
+   {
+      "first_line" : "sub inflated_is_immutable_for_cache { 1 }",
+      "lines" : [
+         [
+            105,
+            105
+         ]
+      ],
+      "name" : "My::Type::Email->inflated_is_immutable_for_cache"
+   },
+   {
+      "first_line" : "sub audited { 1 }",
+      "lines" : [
+         [
+            110,
+            110
+         ]
+      ],
+      "name" : "My::Role::Audit->audited"
+   },
+   {
+      "first_line" : "sub type { $_[0]->field('name') }    # a row method named like a keyword",
+      "lines" : [
+         [
+            131,
+            131
+         ]
+      ],
+      "name" : "My::ORM::Users->type"
+   },
+   {
+      "first_line" : "sub titles {",
+      "lines" : [
+         [
+            481,
+            495
+         ]
+      ],
+      "name" : "My::Ex::Temp->titles"
+   },
+   {
+      "first_line" : "sub popular {",
+      "lines" : [
+         [
+            498,
+            510
+         ]
+      ],
+      "name" : "My::Ex::Temp->popular"
+   }
+]

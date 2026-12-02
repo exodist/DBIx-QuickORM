@@ -1,0 +1,261 @@
+[
+   {
+      "doc_lines" : [
+         [
+            14,
+            21
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            22,
+            25
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            26,
+            74
+         ],
+         [
+            81,
+            96
+         ],
+         [
+            110,
+            113
+         ],
+         [
+            120,
+            123
+         ],
+         [
+            137,
+            140
+         ],
+         [
+            147,
+            150
+         ],
+         [
+            180,
+            183
+         ],
+         [
+            200,
+            203
+         ],
+         [
+            219,
+            222
+         ],
+         [
+            237,
+            240
+         ],
+         [
+            252,
+            255
+         ],
+         [
+            264,
+            267
+         ],
+         [
+            299,
+            302
+         ]
+      ],
+      "name" : "ATTRIBUTES AND METHODS"
+   },
+   {
+      "first_line" : "sub init {",
+      "lines" : [
+         [
+            76,
+            79
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            97,
+            109
+         ]
+      ],
+      "first_line" : "sub clone {",
+      "lines" : [
+         [
+            115,
+            118
+         ]
+      ],
+      "name" : "clone"
+   },
+   {
+      "doc_lines" : [
+         [
+            124,
+            136
+         ]
+      ],
+      "first_line" : "sub shallow_copy {",
+      "lines" : [
+         [
+            142,
+            145
+         ]
+      ],
+      "name" : "shallow_copy"
+   },
+   {
+      "doc_lines" : [
+         [
+            151,
+            179
+         ]
+      ],
+      "first_line" : "sub add_table {",
+      "lines" : [
+         [
+            185,
+            191
+         ]
+      ],
+      "name" : "add_table"
+   },
+   {
+      "doc_lines" : [
+         [
+            153,
+            179
+         ]
+      ],
+      "first_line" : "sub remove_table {",
+      "lines" : [
+         [
+            193,
+            198
+         ]
+      ],
+      "name" : "remove_table"
+   },
+   {
+      "doc_lines" : [
+         [
+            204,
+            218
+         ]
+      ],
+      "first_line" : "sub table {",
+      "lines" : [
+         [
+            224,
+            228
+         ]
+      ],
+      "name" : "table"
+   },
+   {
+      "doc_lines" : [
+         [
+            206,
+            218
+         ]
+      ],
+      "first_line" : "sub field {",
+      "lines" : [
+         [
+            230,
+            235
+         ]
+      ],
+      "name" : "field"
+   },
+   {
+      "doc_lines" : [
+         [
+            241,
+            251
+         ]
+      ],
+      "first_line" : "sub pk {",
+      "lines" : [
+         [
+            257,
+            262
+         ]
+      ],
+      "name" : "pk"
+   },
+   {
+      "doc_lines" : [
+         [
+            268,
+            298
+         ]
+      ],
+      "first_line" : "sub normalize_pk {",
+      "lines" : [
+         [
+            304,
+            333
+         ]
+      ],
+      "name" : "normalize_pk"
+   },
+   {
+      "first_line" : "sub _copy {",
+      "lines" : [
+         [
+            335,
+            344
+         ]
+      ],
+      "name" : "_copy"
+   },
+   {
+      "doc_lines" : [
+         [
+            350,
+            354
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            355,
+            362
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            363,
+            370
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            371,
+            380
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

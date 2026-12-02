@@ -1,0 +1,20 @@
+{
+   "anchor" : {
+      "blob" : "6f74cc28261ee0861aabbbae6a7a0c0975fea877",
+      "lines" : [
+         [
+            336,
+            336
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796181365
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Would be goot to allows txn to take the codeblock as first OR last item, so shift if first item is a codeblock, if it is not then pop the last if it is a codeclock, then whatever is leftover becoes named opts, then change this example to put codeblock after named args.",
+   "kind" : "comment",
+   "time" : 1796167982
+}

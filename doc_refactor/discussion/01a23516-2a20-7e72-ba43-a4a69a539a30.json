@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done on the work branch, here and in every list like it: 28 lists (153 items) whose items are sentences or short entries now use =item *. Lists of terms with an explanation paragraph under each (Dialects' 'Drivers', 'UUID', and so on) keep plain =item terms, since there the bold marks the term. MAINTAINERS and AUTHORS are unchanged. TEMPLATE.pod and RULINGS record the rule.",
+   "parent" : "01a23514-3b4a-7d58-8ccb-351c412274fb",
+   "time" : 1796186974
+}

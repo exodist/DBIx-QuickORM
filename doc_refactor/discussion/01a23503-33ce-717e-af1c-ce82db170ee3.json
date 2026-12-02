@@ -1,0 +1,20 @@
+{
+   "anchor" : {
+      "blob" : "5cdb058c6c1348e23d87ce1663768af953831d42",
+      "lines" : [
+         [
+            1206,
+            1206
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796186174
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "I think arguments lists like these should use `=item 1. ...` for ordered arguments, and `=item * ...` for named arguments, giving ordered a number, and making none of them bold when the docs are rendered, similar to how we made notes not bold.",
+   "kind" : "comment",
+   "time" : 1796185732
+}

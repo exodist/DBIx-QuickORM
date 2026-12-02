@@ -1,0 +1,15 @@
+{
+   "anchor" : {
+      "blob" : "ad9f5466a00d2c0cce42acf5e8a9d7e1bf8ba2be",
+      "block" : "DESCRIPTION",
+      "path" : "lib/DBIx/QuickORM/AggregateRow.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796185913
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "reword: \"Each column carries what its spec gave it: a type to inflate through, and foreign keys to follow.\" to \"Has all the metadata needed for fields and foreign keys to work\"",
+   "kind" : "comment",
+   "time" : 1796181960
+}

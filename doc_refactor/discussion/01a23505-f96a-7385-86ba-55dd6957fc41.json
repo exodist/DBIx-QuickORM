@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done: the primary key and field-reads notes are gone (the plain-bless sentence was already gone). ROW METHODS NOT SUPPORTED lists the 11 methods that croak on an aggregate row, each checked against a real one, after your sentence 'These methods do not work on aggregate rows.'",
+   "parent" : "01a234cb-073a-7e47-8e05-c9beb879e791",
+   "time" : 1796185913
+}

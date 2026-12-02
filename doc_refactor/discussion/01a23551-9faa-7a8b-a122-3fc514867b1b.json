@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done on the work branch, as agreed. Manual::Classes is now Manual::OrmClasses (all links, the index, the example test, and a Changes line, since the page is on master). Its A ROW CLASS FOR EVERY TABLE section moved to RowClasses as A ROW BLOCK, with a usage example. AN ORM CLASS gains note 6 pointing there for My::App::Row. RowClasses no longer says Classes shows the same as row blocks.",
+   "parent" : "01a2353f-b2be-79af-9c06-2476c7748468",
+   "time" : 1796190871
+}

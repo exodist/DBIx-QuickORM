@@ -1,0 +1,163 @@
+[
+   {
+      "doc_lines" : [
+         [
+            16,
+            23
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            24,
+            53
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            54,
+            60
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            61,
+            64
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            65,
+            111
+         ]
+      ],
+      "first_line" : "sub new {",
+      "lines" : [
+         [
+            113,
+            125
+         ]
+      ],
+      "name" : "new"
+   },
+   {
+      "doc_lines" : [
+         [
+            127,
+            134
+         ]
+      ],
+      "first_line" : "sub datetime     { $_[0]->()->clone }",
+      "lines" : [
+         [
+            144,
+            144
+         ]
+      ],
+      "name" : "datetime"
+   },
+   {
+      "doc_lines" : [
+         [
+            135,
+            142
+         ]
+      ],
+      "first_line" : "sub datetime_ref { $_[0]->() }",
+      "lines" : [
+         [
+            145,
+            145
+         ]
+      ],
+      "name" : "datetime_ref"
+   },
+   {
+      "doc_lines" : [
+         [
+            147,
+            196
+         ]
+      ],
+      "first_line" : "sub string {",
+      "lines" : [
+         [
+            198,
+            208
+         ]
+      ],
+      "name" : "string"
+   },
+   {
+      "doc_lines" : [
+         [
+            210,
+            215
+         ]
+      ],
+      "name" : "PRIVATE METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            216,
+            223
+         ]
+      ],
+      "first_line" : "sub _compare {",
+      "lines" : [
+         [
+            225,
+            230
+         ]
+      ],
+      "name" : "_compare"
+   },
+   {
+      "doc_lines" : [
+         [
+            236,
+            240
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            241,
+            248
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            249,
+            256
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            257,
+            266
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

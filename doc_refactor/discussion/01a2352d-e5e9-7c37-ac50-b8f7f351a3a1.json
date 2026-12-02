@@ -1,0 +1,15 @@
+{
+   "anchor" : {
+      "blob" : "5a9e6ac7c08a24b0eaeaba911553fcc45b4be1b9",
+      "block" : "LIKE_AGGREGATES",
+      "path" : "lib/DBIx/QuickORM/Manual/Aggregates.pm"
+   },
+   "archived" : {
+      "by" : "Chad Granum <exodist7@gmail.com>",
+      "time" : 1796188594
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "this could an explanation of what like_aggregates does, it does not make it clear that it makes the ORM treat what we give it as an aggregate function the way it does max, min, etc.",
+   "kind" : "comment",
+   "time" : 1796188530
+}

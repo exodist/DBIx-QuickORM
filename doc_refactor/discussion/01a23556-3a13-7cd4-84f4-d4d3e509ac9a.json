@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done with the same change: each special part in the code has a # comment matching the SQL one (the comments.user_id one reads '# no references: a key the database does not know', and the view's '# a view: pk names the key, which the database does not know').",
+   "parent" : "01a2354a-950d-73de-a4f6-2409fba82ab2",
+   "time" : 1796191173
+}

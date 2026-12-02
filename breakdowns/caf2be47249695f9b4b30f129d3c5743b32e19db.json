@@ -1,0 +1,304 @@
+[
+   {
+      "doc_lines" : [
+         [
+            15,
+            22
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            23,
+            54
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            55,
+            77
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            78,
+            92
+         ]
+      ],
+      "name" : "ATTRIBUTES"
+   },
+   {
+      "first_line" : "sub init {",
+      "lines" : [
+         [
+            121,
+            141
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            93,
+            101
+         ]
+      ],
+      "first_line" : "sub rows  { $_[0]->{+QUERY}->{rows} }",
+      "lines" : [
+         [
+            143,
+            143
+         ]
+      ],
+      "name" : "rows"
+   },
+   {
+      "doc_lines" : [
+         [
+            93,
+            101
+         ]
+      ],
+      "first_line" : "sub build { $_[0]->{+QUERY}->{build} }",
+      "lines" : [
+         [
+            144,
+            144
+         ]
+      ],
+      "name" : "build"
+   },
+   {
+      "doc_lines" : [
+         [
+            146,
+            149
+         ]
+      ],
+      "name" : "PUBLIC METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            150,
+            161
+         ]
+      ],
+      "first_line" : "sub ready {",
+      "lines" : [
+         [
+            163,
+            170
+         ]
+      ],
+      "name" : "ready"
+   },
+   {
+      "doc_lines" : [
+         [
+            172,
+            183
+         ]
+      ],
+      "first_line" : "sub reset { $_[0]->{+INDEX} = 0; return }",
+      "lines" : [
+         [
+            185,
+            185
+         ]
+      ],
+      "name" : "reset"
+   },
+   {
+      "doc_lines" : [
+         [
+            187,
+            197
+         ]
+      ],
+      "first_line" : "sub next {",
+      "lines" : [
+         [
+            199,
+            206
+         ]
+      ],
+      "name" : "next"
+   },
+   {
+      "doc_lines" : [
+         [
+            208,
+            221
+         ]
+      ],
+      "first_line" : "sub first {",
+      "lines" : [
+         [
+            223,
+            227
+         ]
+      ],
+      "name" : "first"
+   },
+   {
+      "doc_lines" : [
+         [
+            208,
+            221
+         ]
+      ],
+      "first_line" : "sub last {",
+      "lines" : [
+         [
+            229,
+            234
+         ]
+      ],
+      "name" : "last"
+   },
+   {
+      "doc_lines" : [
+         [
+            236,
+            246
+         ]
+      ],
+      "first_line" : "sub all {",
+      "lines" : [
+         [
+            248,
+            257
+         ]
+      ],
+      "name" : "all"
+   },
+   {
+      "doc_lines" : [
+         [
+            259,
+            270
+         ]
+      ],
+      "first_line" : "sub only {",
+      "lines" : [
+         [
+            272,
+            278
+         ]
+      ],
+      "name" : "only"
+   },
+   {
+      "doc_lines" : [
+         [
+            280,
+            283
+         ]
+      ],
+      "name" : "PRIVATE METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            284,
+            293
+         ]
+      ],
+      "first_line" : "sub _collect {",
+      "lines" : [
+         [
+            295,
+            308
+         ]
+      ],
+      "name" : "_collect"
+   },
+   {
+      "doc_lines" : [
+         [
+            310,
+            321
+         ]
+      ],
+      "first_line" : "sub _check_pid {",
+      "lines" : [
+         [
+            323,
+            330
+         ]
+      ],
+      "name" : "_check_pid"
+   },
+   {
+      "doc_lines" : [
+         [
+            332,
+            343
+         ]
+      ],
+      "first_line" : "sub _row {",
+      "lines" : [
+         [
+            345,
+            354
+         ]
+      ],
+      "name" : "_row"
+   },
+   {
+      "first_line" : "sub DESTROY {",
+      "lines" : [
+         [
+            356,
+            367
+         ]
+      ],
+      "name" : "DESTROY"
+   },
+   {
+      "doc_lines" : [
+         [
+            373,
+            377
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            378,
+            385
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            386,
+            393
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            394,
+            403
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

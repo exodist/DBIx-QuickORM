@@ -1,0 +1,6 @@
+{
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "You can add a =head1 section: \"ROW METHODS NOT SUPPORTED\" and list the ones a normal row would be able to do that this can't. No need to explain why or word them, just a `=item * ...` list of `$row->bad_method`  and a single sentance before the list saying \"These methods do not work on aggregate rows\"",
+   "parent" : "01a234cb-073a-7e47-8e05-c9beb879e791",
+   "time" : 1796182171
+}
