@@ -2,7 +2,7 @@ package DBIx::QuickORM;
 use strict;
 use warnings;
 
-our $VERSION = '0.000034';
+our $VERSION = '0.000035';
 
 use Carp qw/carp croak/;
 use List::Util qw/first/;
