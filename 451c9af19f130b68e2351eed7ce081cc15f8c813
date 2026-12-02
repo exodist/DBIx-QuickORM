@@ -1,0 +1,352 @@
+package DBIx::QuickORM::Manual::Caching;
+use strict;
+use warnings;
+
+our $VERSION = '0.000034';
+
+=pod
+
+=encoding UTF-8
+
+=head1 NAME
+
+DBIx::QuickORM::Manual::Caching - The ORM's one canonical copy of each row, by example.
+
+=head1 DESCRIPTION
+
+The ORM caches one copy of each row's data, by table and primary key. That
+copy is the I<canonical> copy, and every read of the row shares it.
+
+See L<DBIx::QuickORM::Manual::DocSchema> for the schema this project's
+documentation uses.
+
+=head1 ONE COPY PER ROW
+
+=for highlighter language=perl
+
+    my $one = $orm->find(users => $id);
+    my $two = $orm->handle('users')->where({id => $id})->only;
+
+    my $shared = $one->row_data == $two->row_data;    # true: one copy
+
+    $one->update({name => 'Ann B'});
+    my $stale = $two->is_canon;         # false: $one's write replaced the canonical copy
+    my $name  = $two->field('name');    # 'Ann': the data $two read
+
+    my $ok = eval { $two->update({email => 'b@example.com'}); 1 };    # croaks: $two is stale
+
+    $two->refresh;                                # canonical again
+    $two->update({email => 'b@example.com'});
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+A row object can write only while it holds the canonical copy, so a write never acts on stale data.
+
+=item 2.
+
+Canonical means the row holds the cached copy, not that it matches the database.
+
+=item 3.
+
+The ORM refuses the write even if it changes a different field. A write decided on stale data is the bug this check catches.
+
+=item 4.
+
+C<cas_update()> writes a stale row safely, by comparing with the database (L<DBIx::QuickORM::Manual::Transactions>).
+
+=back
+
+=head1 ENFORCE_CANON
+
+    $two->update({email => 'c@example.com'}, enforce_canon => 0);    # by primary key alone
+
+    my $lax = DBIx::QuickORM->new(
+        credentials   => \%credentials,
+        enforce_canon => 0,    # for every write outside a transaction
+    );
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+Inside a transaction, every C<update()> and C<delete()> checks that the row is canonical, unless the call itself passes C<< enforce_canon => 0 >>.
+
+=back
+
+=head1 READS
+
+    my $ann   = $orm->find(users => $id);
+    my $again = $orm->find(users => $id);                # no query: the canonical copy answers
+    my $fresh = $orm->find(users => $id, cache => 0);    # reads the database
+
+After another process changes the row:
+
+    my $changed = $orm->find(users => $id, cache => 0);    # new data: the new canonical copy
+    my $old     = $ann->is_canon;                          # false
+    $ann->refresh;                                         # true again
+
+Skipping the row cache:
+
+    my $apart = $orm->handle('users')->no_cache;
+    my @rows  = $apart->all;    # not canonical, and the cache does not change
+
+    my $read = $apart->find($id, cache => 0);    # find reads the cache first, cache => 0 skips it
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+C<find()> and C<refresh_row()> answer from the canonical copy when it holds every field asked for.
+
+=item 2.
+
+If a query reads data that matches the canonical copy, its rows keep that copy. Otherwise the query's data replaces it.
+
+=item 3.
+
+C<< $row->refresh >> always reads the database.
+
+=item 4.
+
+C<bare()> works like C<no_cache()>, but returns hashrefs instead of rows. Calling C<cache()> on the handle undoes either one.
+
+=back
+
+=head1 FIELDS LEFT OUT OF A SELECT
+
+    my $full = $orm->find(users => $id);                                             # every field
+    my $slim = $orm->handle('users')->fields(['name'])->where({id => $id})->only;    # fewer fields
+
+    my $canon = $full->is_canon;    # false: $slim's read replaced the canonical copy
+
+    my $refused = !eval { $full->update({name => 'Ann F'}); 1 };    # true: the row is stale
+
+    $full->refresh;                     # canonical again, prefs included
+    $full->update({name => 'Ann F'});
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+If a read lacks a field that the canonical copy holds, it cannot vouch for that field, so its data replaces the copy.
+
+=item 2.
+
+This is common with C<omit>, C<default_fields>, or C<auto_omit>. If a row has read an omitted field, it goes stale when a listing reads the row again.
+
+=item 3.
+
+To avoid that, refresh the row, write it with C<cas_update()>, or call C<fields()> on the listing's handle with every field the row holds.
+
+=item 4.
+
+The first time a row reads a field it lacks, it fetches that field with one query.
+
+=item 5.
+
+C<cas_update()> croaks if you pass it a field the row does not hold.
+
+=back
+
+=head1 WHY A ROW IS NOT CANONICAL
+
+    my $orm = DBIx::QuickORM->new(
+        credentials => \%credentials,
+        debug       => 1,    # record which call makes a row stale
+    );
+
+    my $full = $orm->find(users => $id);
+    my $slim = $orm->handle('users')->fields(['name'])->where({id => $id})->only;
+
+    my $why = $full->canon_status;
+    # {cause => 'replaced', by => ['main', 'app.pl', 7, 'DBIx::QuickORM::Handle::only']}
+
+    eval { $full->update({name => 'Ann F'}) };
+    # $@: The row data for 'users' is no longer canonical: ... Last replaced by
+    # DBIx::QuickORM::Handle::only call in app.pl at line 7. Refresh the row ...
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+C<canon_status()> returns undef for a canonical row. The causes are listed in L<DBIx::QuickORM/canon_status>.
+
+=item 2.
+
+Without C<debug>, C<canon_status()> gives only the cause, and the croak message says to turn C<debug> on.
+
+=item 3.
+
+The call named is the outermost public method. For example, it names C<refresh()> on the row, not the C<refresh_row()> call inside it.
+
+=item 4.
+
+C<debug> costs about 1 to 5 µs per single-row write and 1 µs per C<find()> call. That is 3% to 12% of the time a loop of small writes takes. Use it while chasing a stale row, or in development and tests.
+
+=back
+
+=head1 HOW LONG ROWS ARE HELD
+
+    my $tmp_id = $orm->insert(users => {name => 'Tmp'})->field('id');    # the row object is gone at once
+    my $held   = $orm->refresh_row(users => {id => $tmp_id}, db => 0);    # undef: nothing holds it
+
+    my $keeper = DBIx::QuickORM->new(
+        credentials  => \%credentials,
+        retain_cache => 1,
+    );
+
+    my $kept_id = $keeper->insert(users => {name => 'Kept'})->field('id');
+    my $kept    = $keeper->refresh_row(users => {id => $kept_id}, db => 0);    # held until you call clear_cache
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+By default a copy is held only while your code holds a row object or its data.
+
+=item 2.
+
+Inside a transaction, every copy is held until the transaction ends.
+
+=item 3.
+
+With C<< db => 0 >>, C<refresh_row()> asks only the cache.
+
+=back
+
+=head1 CLEAR_CACHE
+
+    $orm->clear_cache(users => $id);    # one row, with the key in any form find takes
+    $orm->clear_cache('users');         # one table
+    $orm->clear_cache;                  # everything
+
+    my $current = $ann->is_canon;    # false until refreshed
+
+    my $post = $orm->find(posts => $post_id);
+    $orm->handle('posts')->where({views => 0})->update({views => 1});    # a bulk write drops the table's copies
+    my $dropped = $post->is_canon;                                       # false
+
+    my $temp = $orm->insert(posts => {user_id => $ann->field('id'), title => 'Temp'});
+    $orm->handle('posts')->where({title => 'Temp'})->delete(mark_deleted => 1);
+    my $deleted = $temp->was_deleted;    # true: mark_deleted marks the held rows it deleted
+
+=head1 TRANSACTIONS
+
+If you read a row before a transaction, it is not canonical inside the
+transaction until you read it again.
+A commit keeps what the transaction held, and a rollback forgets it. See
+L<DBIx::QuickORM::Manual::Transactions/"THE ROWS YOU HOLD">.
+
+=head1 LOOKUP TABLES
+
+    my $plain = DBIx::QuickORM->new(credentials => \%credentials, lookup => 'Scoped');
+
+    my $one  = $plain->find(users => $id);
+    my $two  = $plain->find(users => $id);           # new row data: nothing is cached
+    my $both = $one->is_canon && $two->is_canon;     # true outside a transaction
+
+=over 4
+
+=item * C<Identity> (the default)
+
+One canonical copy per row, as this page describes.
+
+=item * C<Scoped>
+
+The ORM keeps no cache, and every copy is canonical, as in L<DBIx::Class>. Row data from
+outside a transaction cannot write in it, and row data from a rolled back
+one cannot write anywhere (L<DBIx::QuickORM::LookupTable::Scoped>).
+
+=item * C<Unchecked>
+
+The ORM keeps no cache and makes no checks (L<DBIx::QuickORM::LookupTable::Unchecked>).
+
+=back
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+Without a cache, the C<cache> option always misses, and C<retain_cache> croaks.
+
+=item 2.
+
+L<DBIx::QuickORM::Role::LookupTable> says how to write your own.
+
+=back
+
+=head1 WHEN TO CARE
+
+=over 4
+
+=item * Read a row, use it, drop it
+
+The cache needs no thought.
+
+=item * Hold a row while other code writes it, or across a transaction
+
+Call C<refresh()> before writing the row, or use C<cas_update()>.
+
+=item * Several processes
+
+Each process has its own copies. Use C<cas_update()> with C<< cas => [...] >> for writes that depend on what was read (L<DBIx::QuickORM::Manual::Transactions/ISOLATION>).
+
+=item * Many rows you only read
+
+Skip the cache with C<no_cache()> or C<bare()> (L<DBIx::QuickORM::Manual::Optimizations/"READING MANY ROWS">).
+
+=back
+
+=cut
+
+1;
+
+__END__
+
+=head1 SOURCE
+
+The source code repository for DBIx-QuickORM can be found at
+L<https://github.com/exodist/DBIx-QuickORM>.
+
+=head1 MAINTAINERS
+
+=over 4
+
+=item Chad Granum E<lt>exodist7@gmail.comE<gt>
+
+=back
+
+=head1 AUTHORS
+
+=over 4
+
+=item Chad Granum E<lt>exodist7@gmail.comE<gt>
+
+=back
+
+=head1 COPYRIGHT
+
+Copyright Chad Granum E<lt>exodist7@gmail.comE<gt>.
+
+This program is free software; you can redistribute it and/or
+modify it under the same terms as Perl itself.
+
+See L<https://dev.perl.org/licenses/>
+
+=cut

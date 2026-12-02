@@ -1,0 +1,153 @@
+package DBIx::QuickORM::Manual::RowData;
+use strict;
+use warnings;
+
+our $VERSION = '0.000034';
+
+1;
+
+__END__
+
+=pod
+
+=encoding UTF-8
+
+=head1 NAME
+
+DBIx::QuickORM::Manual::RowData - The plain hashref behind every row.
+
+=head1 DESCRIPTION
+
+Row data is the hashref of field names to values that the ORM keeps for each
+row. It is not a class. Row objects hold it, the cache shares it, and most
+C<$orm> methods take it in place of a row.
+
+See L<DBIx::QuickORM::Manual::DocSchema> for the schema this project's
+documentation uses.
+
+=head1 WHAT IT HOLDS
+
+=for highlighter language=perl
+
+    my $id = $orm->insert(users => {name => 'Ann'})->field('id');    # no email
+
+    my $all  = $orm->handle('users')->data_only->where({id => $id})->only;
+    my $some = $orm->handle('users')->data_only->fields(['id', 'name'])->where({id => $id})->only;
+
+    # $all:  {id => 1, uuid => '...', name => 'Ann', email => undef, prefs => undef, created => '...'}
+    # $some: {id => 1, name => 'Ann'}
+
+B<NOTES:>
+
+=over 4
+
+=item A field the query did not fetch has no key, like C<email> in C<$some>.
+
+=item A field that is NULL has its key, with an undef value, like C<email> in C<$all>.
+
+=item Values are as the database sent them, not inflated.
+
+=item The primary key is always fetched, whatever C<fields> names.
+
+=item C<< data => 1 >>, C<data_only>, and an undef C<row_class> all return row data instead of rows.
+
+=back
+
+=head1 IN A ROW OBJECT
+
+    my $user = $orm->find(users => $id);
+    my $data = $user->row_data;
+
+    my $same = $orm->find(users => $id, data => 1) == $data;    # true: the cached copy
+
+    $user->update({name => 'Ann B'});
+    my $new = $user->row_data;    # a new hash: $data still says 'Ann'
+
+B<NOTES:>
+
+=over 4
+
+=item Treat row data as read-only. Change a row with C<update>.
+
+=item A write replaces the hash instead of changing it. Rows still holding the old one are no longer canonical.
+
+=item The cache keeps one hash per table and primary key, so rows read from the same database row share it.
+
+=back
+
+For more details see L<DBIx::QuickORM::Manual::Caching>.
+
+=head1 KEEPING DATA ABOUT A ROW
+
+    use Hash::Util::FieldHash qw/fieldhash/;
+
+    fieldhash my %seen;
+
+    $seen{$user->row_data} = time;    # beside the hash, never in it
+
+B<NOTES:>
+
+=over 4
+
+=item A fieldhash keyed by the row data keeps its entry only while the hash lives. When the hash is freed, the entry goes.
+
+=item The ORM keeps its own marks the same way: whether a row was deleted or not inserted yet, and debug notes.
+
+=item A write gives the row a new hash, so the new hash has no entry yet.
+
+=back
+
+=head1 IN PLACE OF ROWS
+
+    my $data = $orm->find(users => $id, data => 1);
+
+    my $ok    = $orm->is_canon(users => $data);
+    my @posts = $orm->follow_fk(users => $data, 'posts')->all;
+    my $post  = $orm->insert_fk(users => $data, posts => {title => 'Hi'});
+    my $row   = $orm->update_row(users => $data, {name => 'Ann C'});    # a row, with new data
+
+    $orm->delete_row(posts => $post->row_data);
+
+B<NOTES:>
+
+=over 4
+
+=item Every C<$orm> method that takes C<$row_or_data> takes either one.
+
+=item Those methods return rows unless asked for data with C<< data => 1 >>, whichever was given.
+
+=item No row object is needed, so code holding only hashes can still update, delete, and follow keys.
+
+=back
+
+=head1 SOURCE
+
+The source code repository for DBIx-QuickORM can be found at
+L<https://github.com/exodist/DBIx-QuickORM>.
+
+=head1 MAINTAINERS
+
+=over 4
+
+=item Chad Granum E<lt>exodist7@gmail.comE<gt>
+
+=back
+
+=head1 AUTHORS
+
+=over 4
+
+=item Chad Granum E<lt>exodist7@gmail.comE<gt>
+
+=back
+
+=head1 COPYRIGHT
+
+Copyright Chad Granum E<lt>exodist7@gmail.comE<gt>.
+
+This program is free software; you can redistribute it and/or
+modify it under the same terms as Perl itself.
+
+See L<https://dev.perl.org/licenses/>
+
+=cut

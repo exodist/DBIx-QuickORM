@@ -1,0 +1,164 @@
+package DBIx::QuickORM::Util;
+use strict;
+use warnings;
+
+our $VERSION = '0.000034';
+
+use Exporter qw/import/;
+our @EXPORT_OK = qw/croak_at rethrow_at/;
+
+=pod
+
+=encoding UTF-8
+
+=head1 NAME
+
+DBIx::QuickORM::Util - Error helpers that report the line of the user's call.
+
+=head1 DESCRIPTION
+
+Functions the distribution's modules share for errors that should name the
+line of the user's code, not a line inside the ORM. This module is internal to
+the distribution.
+
+=head1 SYNOPSIS
+
+=for highlighter language=perl
+
+    use DBIx::QuickORM::Util qw/croak_at rethrow_at/;
+
+    sub find_thing {
+        my @frame = caller();    # the user's call
+
+        croak_at(\@frame, "find_thing() needs a name") unless @_;
+
+        my $thing = eval { lookup(@_) };
+        rethrow_at(\@frame, 'find_thing()', $@) unless $thing;
+        return $thing;
+    }
+
+=head1 EXPORTS
+
+Each function is exported on request.
+
+=over 4
+
+=item croak_at(\@frame, $message)
+
+Dies with C<$message>, ending in the file and line of C<\@frame>.
+
+B<Arguments:>
+
+=over 4
+
+=item 1.
+
+\@frame - Required: A frame as C<caller()> returns it. Its file and line are used.
+
+=item 2.
+
+$message - Required: The error, without a trailing newline.
+
+=back
+
+    my @frame = ('main', 'app.pl', 12);
+    my $err   = eval { croak_at(\@frame, "Bad value"); 1 } ? '' : $@;    # "Bad value at app.pl line 12.\n"
+
+=item rethrow_at(\@frame, $what, $error)
+
+Dies again with C<$error>, adding a line that names the call and where it was
+made.
+
+B<Arguments:>
+
+=over 4
+
+=item 1.
+
+\@frame - Required: A frame as C<caller()> returns it.
+
+=item 2.
+
+$what - Required: The call to name, such as C<'temp_table()'>.
+
+=item 3.
+
+$error - Required: The error caught, usually C<$@>.
+
+=back
+
+    my @frame = ('main', 'app.pl', 12);
+    my $err   = eval { rethrow_at(\@frame, 'temp_table()', "No columns at Lib.pm line 40.\n"); 1 } ? '' : $@;
+    # "No columns at Lib.pm line 40.\n    (from temp_table() at app.pl line 12)\n"
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+An exception object is rethrown as it is.
+
+=item 2.
+
+An error that already ends in the frame's location is rethrown as it is, so
+nested calls do not repeat the same line.
+
+=back
+
+=back
+
+=cut
+
+sub croak_at {
+    my ($frame, $msg) = @_;
+    die "$msg at $frame->[1] line $frame->[2].\n";
+}
+
+sub rethrow_at {
+    my ($frame, $what, $err) = @_;
+
+    die $err if ref $err;
+
+    my $at = " at $frame->[1] line $frame->[2].\n";
+    die $err if substr($err, -length($at)) eq $at;
+
+    chomp($err);
+    die "$err\n    (from $what at $frame->[1] line $frame->[2])\n";
+}
+
+1;
+
+__END__
+
+=head1 SOURCE
+
+The source code repository for DBIx-QuickORM can be found at
+L<https://github.com/exodist/DBIx-QuickORM>.
+
+=head1 MAINTAINERS
+
+=over 4
+
+=item Chad Granum E<lt>exodist7@gmail.comE<gt>
+
+=back
+
+=head1 AUTHORS
+
+=over 4
+
+=item Chad Granum E<lt>exodist7@gmail.comE<gt>
+
+=back
+
+=head1 COPYRIGHT
+
+Copyright Chad Granum E<lt>exodist7@gmail.comE<gt>.
+
+This program is free software; you can redistribute it and/or
+modify it under the same terms as Perl itself.
+
+See L<https://dev.perl.org/licenses/>
+
+=cut

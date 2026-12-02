@@ -1,0 +1,266 @@
+package DBIx::QuickORM::Manual::Background;
+use strict;
+use warnings;
+
+our $VERSION = '0.000034';
+
+=pod
+
+=encoding UTF-8
+
+=head1 NAME
+
+DBIx::QuickORM::Manual::Background - Queries that run while your code goes on: async, aside, and forked.
+
+=head1 DESCRIPTION
+
+C<async()>, C<aside()>, and C<forked()> make a handle's query run in the
+background.
+
+See L<DBIx::QuickORM::Manual::DocSchema> for the schema this project's
+documentation uses.
+
+=head1 ASYNC
+
+=for highlighter language=perl
+
+    my $it = $orm->handle('posts')->order_by('id')->async->iter;    # starts the query, returns at once
+
+    do_something_else() until $it->ready;    # polls
+
+    my @posts = $it->all;
+
+    my $pending = $orm->handle('posts')->async->iter;
+
+    my $count = eval { $orm->handle('users')->count };    # croaks because the connection is busy
+
+    my @rows = $pending->all;    # once the rows are collected, the connection is free again
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+In all three modes the first read starts the query, and reading the rows waits for them.
+
+=item 2.
+
+An C<async()> query runs on the ORM's own connection. Until you collect its rows, any other query on that connection croaks.
+
+=item 3.
+
+While the query is pending, C<find()> still works if the row is in the row cache (L<DBIx::QuickORM::Manual::Caching>).
+
+=item 4.
+
+C<async()> works on PostgreSQL, MySQL, and MariaDB only.
+
+=item 5.
+
+If you drop the handle and its iterators before collecting the rows, the ORM gives the query up. PostgreSQL cancels it, and MySQL and MariaDB wait for it and discard the rows. On PostgreSQL, giving the query up aborts an open transaction.
+
+=back
+
+=head1 ASIDE
+
+    my $aside = $orm->handle('posts')->aside->iter;    # on a second connection
+    my $count = $orm->handle('users')->count;          # the ORM's connection is free meanwhile
+    my @posts = $aside->all;                           # the second connection closes
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+C<aside()> works on PostgreSQL, MySQL, and MariaDB only.
+
+=item 2.
+
+An C<aside()> query cannot start, or be read, inside a transaction (L</TRANSACTIONS>).
+
+=back
+
+=head1 FORKED
+
+    my $forked = $orm->handle('posts')->forked->iter;    # in a child process, on its own connection
+    my $count  = $orm->handle('users')->count;
+    my @posts  = $forked->all;                           # the child sent the rows and exited
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+C<forked()> works on any database a second connection can reach. That leaves out DuckDB and in-memory SQLite databases.
+
+=item 2.
+
+A C<forked()> query cannot start, or be read, inside a transaction (L</TRANSACTIONS>).
+
+=item 3.
+
+If the child fails, reading the rows throws its error as C<The forked query failed: ...>.
+
+=back
+
+=head1 ONE QUERY PER HANDLE
+
+    my $h = $orm->handle('users')->async;
+    do_something_else() until $h->ready;    # the first read starts the query
+    my @users = $h->all;                    # that query's rows
+
+    my $it = $h->iter;    # a new iterator over the same query
+    $h->clear;            # the next read starts a new query
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+A handle sends its query once. Its reads and iterators share the result, each iterator with its own position.
+
+=item 2.
+
+On an C<async()> handle, any call that starts a second query while one is pending croaks.
+
+=back
+
+=head1 TRANSACTIONS
+
+    # start aside and forked queries before the transaction, and read them after it
+    my $posts = $orm->handle('posts')->aside->iter;
+
+    $orm->txn(sub {
+        $orm->insert(users => {name => 'Zoe'});
+
+        # async runs on the transaction's connection, and sees its writes
+        my @mine = $orm->handle('posts')->async->iter->all;
+    });
+
+    my @later = $posts->all;
+
+    # aside croaks inside a transaction
+    my $ok = eval {
+        $orm->txn(sub { $orm->handle('posts')->aside->iter });
+        1;
+    };
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+If the transaction changed the rows, the ones you read after it may be stale.
+
+=item 2.
+
+Calling C<rollback()> croaks while an async query is pending. If the transaction unwinds by itself, the ORM gives the query up, and later reads croak.
+
+=back
+
+=head1 ERRORS
+
+    my $bad = $orm->handle(\'SELECT * FROM no_such_table')->async->iter;
+
+    my $rows = eval { [$bad->all] };    # the database error is thrown here, and on every later read
+
+L<DBIx::QuickORM::Manual::Errors> covers database errors.
+
+=head1 FORKING YOUR OWN PROCESS
+
+    my $pid = fork // die "Could not fork: $!";
+    unless ($pid) {
+        my $count = $orm->handle('users')->count;    # the child reconnects by itself
+        exit($count ? 0 : 1);
+    }
+    waitpid($pid, 0);
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+Rows the child inherited from the parent are not canonical in the child. Call C<refresh()> on one before writing it.
+
+=item 2.
+
+A pending iterator from the parent cannot be read in the child.
+
+=item 3.
+
+The child cannot reconnect, and croaks, if the ORM was given a C<dbh>, or if the database is DuckDB or an in-memory SQLite database.
+
+=back
+
+=head1 WHERE THE DATABASE CANNOT
+
+    my $it = $orm->handle('posts')->order_by('id')->maybe_async->iter;    # async if the database supports it, an ordinary query if not
+
+    do_something_else() until $it->ready;    # the same API either way
+    my @rows = $it->all;
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+C<maybe_async()>, C<maybe_aside()>, and C<maybe_forked()> leave the handle as it was if the database cannot run that mode.
+
+=item 2.
+
+C<can_async()>, C<can_aside()>, and C<can_forked()> tell you first whether the mode can run.
+
+=item 3.
+
+If the ORM was given a C<dbh>, it cannot open a second connection, so C<aside()> and C<forked()> croak.
+
+=item 4.
+
+L<DBIx::QuickORM::Manual::Dialects> lists what each database supports.
+
+=back
+
+=cut
+
+1;
+
+__END__
+
+=head1 SOURCE
+
+The source code repository for DBIx-QuickORM can be found at
+L<https://github.com/exodist/DBIx-QuickORM>.
+
+=head1 MAINTAINERS
+
+=over 4
+
+=item Chad Granum E<lt>exodist7@gmail.comE<gt>
+
+=back
+
+=head1 AUTHORS
+
+=over 4
+
+=item Chad Granum E<lt>exodist7@gmail.comE<gt>
+
+=back
+
+=head1 COPYRIGHT
+
+Copyright Chad Granum E<lt>exodist7@gmail.comE<gt>.
+
+This program is free software; you can redistribute it and/or
+modify it under the same terms as Perl itself.
+
+See L<https://dev.perl.org/licenses/>
+
+=cut

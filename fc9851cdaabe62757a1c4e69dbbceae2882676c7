@@ -1,0 +1,425 @@
+package DBIx::QuickORM::AggregateRow;
+use strict;
+use warnings;
+
+our $VERSION = '0.000034';
+
+use Carp qw/croak/;
+
+use Object::HashBase qw{
+    <orm
+    <source
+    <columns
+    <row_data
+};
+
+use Role::Tiny::With qw/with/;
+with 'DBIx::QuickORM::Role::Row';
+
+=pod
+
+=encoding UTF-8
+
+=head1 NAME
+
+DBIx::QuickORM::AggregateRow - A computed row that knows its columns' types and foreign keys.
+
+=head1 DESCRIPTION
+
+The row a grouped or computed handle hands out, unless the handle's
+C<row_class> (or C<data_only> or C<bare>) asks for another. It holds computed
+columns, which belong to no table.
+
+=head1 SYNOPSIS
+
+See L<DBIx::QuickORM::Manual::DocSchema> for the schema this project's
+documentation uses.
+
+=for highlighter language=perl
+
+    use DBIx::QuickORM::Value qw/sql/;
+
+    my $stat = $orm->handle('posts')
+        ->group_by('user_id')
+        ->fields({
+            user_id => 'user_id',
+            posts   => [count => '*'],
+            top     => [max => 'views'],
+        })
+        ->first;
+
+    my $count  = $stat->field('posts');
+    my $author = $stat->follow_fk('users')->only;    # user_id keeps its foreign key
+
+    my $signups = $orm->handle('users')
+        ->fields({
+            total  => sql('COUNT(*)'),
+            newest => [max => 'created'],
+        })
+        ->only;
+
+    my $year = $signups->field('newest')->datetime_ref->year;    # MAX keeps the field's type
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+Each column inflates through its type and follows its foreign keys, as its spec in the handle's C<fields> gave them.
+
+=item 2.
+
+It has no primary key: C<update>, C<delete>, C<refresh>, and C<is_canon> croak.
+
+=item 3.
+
+It holds every column it will ever have, so reading a field never runs a query.
+
+=back
+
+For more details see L<DBIx::QuickORM::Manual::Aggregates>.
+
+=head1 ATTRIBUTES AND METHODS
+
+=over 4
+
+=item $orm = $row->orm
+
+Simple getter for attribute C<orm>.
+
+=item $source = $row->source
+
+Simple getter for attribute C<source>.
+
+=item \%columns = $row->columns
+
+Simple getter for attribute C<columns>.
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+Each column name maps to its facts: C<orm_type>, C<db_type>, C<type>, C<size>, C<affinity>, and C<fk>, each when known.
+
+=back
+
+=item \%data = $row->row_data
+
+Simple getter for attribute C<row_data>.
+
+=back
+
+=cut
+
+sub init {
+    my $self = shift;
+    croak "An 'orm' is required"         unless $self->{+ORM};
+    croak "'columns' must be a hashref"  unless ref($self->{+COLUMNS}) eq 'HASH';
+    croak "'row_data' must be a hashref" unless ref($self->{+ROW_DATA}) eq 'HASH';
+}
+
+=pod
+
+=over 4
+
+=item $table = $row->table
+
+Always undef: the row belongs to no table.
+
+    my $table = $stat->table;    # undef
+
+=item $row->set_row_data(\%data)
+
+Always croaks: an aggregate row's data is never replaced.
+
+    my $ok = eval { $stat->set_row_data({}); 1 };    # false
+
+=back
+
+=cut
+
+sub table        { undef }
+sub set_row_data { croak "An aggregate row's data cannot be replaced" }
+
+=pod
+
+=over 4
+
+=item $value = $row->inflated_field($name)
+
+=item @values = $row->inflated_fields(@names)
+
+=item @values = $row->inflated_fields(\@names)
+
+Column values, inflated through each column's type.
+
+B<Arguments:>
+
+=over 4
+
+=item $name - Required: A column name, as the handle's C<fields> gave it.
+
+=back
+
+    my $newest = $signups->inflated_field('newest');    # through the DateTime type
+    my ($total, $latest) = $signups->inflated_fields('total', 'newest');
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+Croaks for a name that is not a column.
+
+=back
+
+=back
+
+=cut
+
+sub inflated_field { ($_[0]->inflated_fields($_[1]))[0] }
+
+=pod
+
+=over 4
+
+=item $value = $row->field($name)
+
+=item @values = $row->fields(@names)
+
+The same as C<inflated_field> and C<inflated_fields>, unless a subclass
+overrides them.
+
+    my $count = $stat->field('posts');
+    my ($posts, $top) = $stat->fields('posts', 'top');
+
+=back
+
+=cut
+
+my (%DIRECT, %ORIG);
+
+sub field {
+    my $self = shift;
+    return $self->inflated_field(@_) if ref($_[0]) || !($DIRECT{ref $self} // $self->_direct_columns);
+
+    my ($name) = @_;
+    local $_ = $name;    # as the map in inflated_fields set it, so nothing this calls can change the caller's $_
+    my $column = $self->{+COLUMNS}->{$name} // croak "The aggregate row has no column '" . ($name // 'undef') . "'";
+    return $self->{+ROW_DATA}->{$name} unless $column->{orm_type};
+    return ($self->_inflated_value($name, $column))[0];
+}
+
+sub inflated_fields {
+    my $self  = shift;
+    my @names = ref($_[0]) eq 'ARRAY' ? @{$_[0]} : @_;
+    return map { $self->_inflated_value($_, $self->_column($_)) } @names;
+}
+
+=pod
+
+=over 4
+
+=item $raw = $row->raw_field($name)
+
+=item @raw = $row->raw_fields(@names)
+
+=item @raw = $row->raw_fields(\@names)
+
+Column values as the database returned them, never inflated.
+
+B<Arguments:>
+
+=over 4
+
+=item $name - Required: A column name, as the handle's C<fields> gave it.
+
+=back
+
+    my ($count, $when) = $signups->raw_fields('total', 'newest');    # $when is the timestamp text
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+Croaks for a name that is not a column.
+
+=back
+
+=back
+
+=cut
+
+sub raw_fields {
+    my $self  = shift;
+    my @names = ref($_[0]) eq 'ARRAY' ? @{$_[0]} : @_;
+    $self->_column($_) for @names;
+    return @{$self->{+ROW_DATA}}{@names};
+}
+
+=pod
+
+=over 4
+
+=item $h = $row->follow_fk($other_table)
+
+=item $h = $row->follow_fk($other_table, link => {$column => $field})
+
+=item $h = $row->follow_fk($other_table, via => {$column => $field})
+
+A handle on the rows of C<$other_table> that a column's foreign key reaches.
+
+B<Arguments:>
+
+=over 4
+
+=item $other_table - Required: The table to follow to.
+
+=item link => {$column => $field} - Optional: Which column's key to follow, when several reach C<$other_table>.
+
+=item via => {$column => $field} - Optional: Follow a column no key comes with, such as one made by C<sql()>.
+
+=back
+
+    use DBIx::QuickORM::Value qw/sql/;
+
+    my $span = $orm->handle('posts')
+        ->group_by('title')
+        ->order_by('title')
+        ->fields({
+            title  => 'title',
+            first  => [min => 'user_id'],     # MIN and MAX keep user_id's foreign key
+            last   => [max => 'user_id'],
+            oldest => sql('MIN(user_id)'),    # SQL comes with no key
+        })
+        ->first;
+
+    my $last   = $span->follow_fk('users', link => {last => 'id'})->only;    # first and last both reach users
+    my $oldest = $span->follow_fk('users', via => {oldest => 'id'})->only;   # oldest has no key
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+Without C<link> or C<via> exactly one column must have a key to C<$other_table>.
+
+=item 2.
+
+A NULL value matches no rows.
+
+=item 3.
+
+Croaks when no key matches, and when given both C<link> and C<via>.
+
+=back
+
+=back
+
+=cut
+
+sub follow_fk {
+    my $self = shift;
+    my ($other, %params) = @_;
+
+    my @unknown = sort grep { $_ ne 'link' && $_ ne 'via' } keys %params;
+    croak "Unknown argument(s) to follow_fk(): " . join(', ' => @unknown) if @unknown;
+    croak "follow_fk() needs the table to follow to" unless defined($other) && length($other);
+    croak "Give 'link' or 'via', not both" if defined($params{link}) && defined($params{via});
+
+    my $columns = $self->{+COLUMNS};
+    if (defined(my $via = $params{via})) {
+        croak "'via' must be one {column => target_field}" unless ref($via) eq 'HASH' && keys(%$via) == 1;
+        my ($column, $field) = %$via;
+        croak "'via' names '$column', which is not a column of the aggregate row"           unless $columns->{$column};
+        croak "The table '$other' is not in the database map"                               unless $self->{+ORM}->db_map->table_ref($other);
+        croak "'via' names '" . ($field // 'undef') . "', which is not a field of '$other'" unless defined($field) && $self->{+ORM}->db_map->field($other, $field);
+        return $self->{+ORM}->_fk_handle($other, {$field => $self->{+ROW_DATA}->{$column}});
+    }
+
+    my @links = map {
+        my $column = $_;
+        map { [$column, values %$_] } @{(($columns->{$column}->{fk} // {})->{$other}) // []};
+    } sort keys %$columns;
+
+    my $link = $params{link};
+    if (defined $link) {
+        croak "'link' must be one {column => target_field}" unless ref($link) eq 'HASH' && keys(%$link) == 1;
+        my ($column, $field) = %$link;
+        @links = grep { $_->[0] eq $column && $_->[1] eq $field } @links;
+        croak "The link ($column => $field) matches no foreign key from a column to '$other'" unless @links;
+    }
+
+    croak "No column of the aggregate row has a foreign key to '$other'" unless @links;
+    croak "More than one column of the aggregate row has a foreign key to '$other'; choose one with 'link'" if @links > 1;
+
+    my ($column, $field) = @{$links[0]};
+    return $self->{+ORM}->_fk_handle($other, {$field => $self->{+ROW_DATA}->{$column}});
+}
+
+sub _direct_columns {
+    my $class = ref($_[0]) || $_[0];
+    return $DIRECT{$class} //= (grep { ($class->can($_) // 0) != $ORIG{$_} } qw/inflated_field inflated_fields _column row_data _inflated_value/) ? 0 : 1;
+}
+
+sub _bless_ok {
+    my $class = shift;
+    return 0 if ($class->can('new') // 0) != $ORIG{new} || ($class->can('init') // 0) != $ORIG{init};
+    my @hooks = ($class->_pre_init, $class->_post_init);
+    return @hooks ? 0 : 1;
+}
+
+sub _column {
+    my $self = shift;
+    my ($name) = @_;
+    return $self->{+COLUMNS}->{$name} // croak "The aggregate row has no column '" . ($name // 'undef') . "'";
+}
+
+# The read and construction methods as loaded, for _direct_columns and _bless_ok.
+%ORIG = (
+    (map { $_ => __PACKAGE__->can($_) } qw/inflated_field inflated_fields _column row_data new init/),
+    _inflated_value => DBIx::QuickORM::Role::Row->can('_inflated_value'),
+);
+
+1;
+
+__END__
+
+=head1 SOURCE
+
+The source code repository for DBIx-QuickORM can be found at
+L<https://github.com/exodist/DBIx-QuickORM>.
+
+=head1 MAINTAINERS
+
+=over 4
+
+=item Chad Granum E<lt>exodist7@gmail.comE<gt>
+
+=back
+
+=head1 AUTHORS
+
+=over 4
+
+=item Chad Granum E<lt>exodist7@gmail.comE<gt>
+
+=back
+
+=head1 COPYRIGHT
+
+Copyright Chad Granum E<lt>exodist7@gmail.comE<gt>.
+
+This program is free software; you can redistribute it and/or
+modify it under the same terms as Perl itself.
+
+See L<https://dev.perl.org/licenses/>
+
+=cut
