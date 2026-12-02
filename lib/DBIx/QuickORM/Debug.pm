@@ -4,6 +4,7 @@ use warnings;
 
 our $VERSION = '0.000034';
 
+use Carp qw/croak/;
 use Hash::Util::FieldHash qw/fieldhash/;
 
 use Object::HashBase qw{
@@ -72,12 +73,37 @@ B<NOTES:>
 
 =item 1.
 
-A public API that may change canonical row data sets it with C<local>, unless it is already set, so the outermost call wins:
-
-    my $debug = $orm->debug;
-    local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};
+Each public method that may change canonical row data sets it while it runs, unless it is already set, so the outermost call is the one recorded. See C<with_caller()>.
 
 =back
+
+=item @ret = $debug->with_caller(\@frame, sub { ... })
+
+Runs the code with C<caller> set to C<\@frame>, unless it is already set, and
+returns what the code returns, in the caller's context.
+
+B<Arguments:>
+
+=over 4
+
+=item 1.
+
+\@frame - Required: C<[$package, $file, $line, $method]>, as C<< (caller(0))[0 .. 3] >> gives.
+
+=item 2.
+
+sub { ... } - Required: The work that may change canonical row data.
+
+=back
+
+    my $debug = $orm->debug;
+    $debug->with_caller([(caller(0))[0 .. 3]], sub { $orm->clear_cache('users') });
+    my $who = $debug->last_clear('users');    # names this frame
+
+The faster, less safe form sets the slot with C<local>, as the distribution's
+own hot paths do. It skips a sub call, but reaches into the object's hash:
+
+    local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};
 
 =back
 
@@ -88,6 +114,14 @@ sub init {
     fieldhash my %notes;
     $self->{+NOTES}  = \%notes;
     $self->{+CLEARS} = {};
+}
+
+sub with_caller {
+    my $self = shift;
+    my ($frame, $code) = @_;
+    croak "with_caller() takes a frame arrayref and a code reference" unless ref($frame) eq 'ARRAY' && ref($code) eq 'CODE';
+    local $self->{+CALLER} = $frame                                   unless $self->{+CALLER};
+    return $code->();
 }
 
 =pod

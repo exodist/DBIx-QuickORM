@@ -27,6 +27,16 @@ do_for_pg {
     is($seen->[0],          'main', "the slot holds the caller's frame");
     is($orm->debug->caller, undef,  "and clears on return");
 
+    # with_caller
+    {
+        my $debug = $orm->debug;
+        $debug->with_caller([(caller(0))[0 .. 3]], sub { $orm->clear_cache('users') });
+        my $who = $debug->last_clear('users');    # names this frame
+
+        ok($who, "the clear is noted with the frame given");
+        is($debug->caller, undef, "and the slot clears on return");
+    }
+
     # SYNOPSIS
     {
         my $orm   = DBIx::QuickORM->new(credentials => \%credentials, debug => 1);

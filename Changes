@@ -1,4 +1,5 @@
 {{$NEXT}}
+    - New Debug with_caller(\@frame, sub { ... }) runs code with the debug caller frame set, the safe form of localizing it.
     - New dialect argument to new() and build_schema(), and build_sql(), offline(), enum_sql(), and db_map_from_schema() take a dialect class or object, so a dialect of your own replaces the driver's everywhere.
     - The Dialect base croaks naming any method a dialect lacks.
     - Rows keep their table's map record (qorm_table_record), so rows of a dropped or reused temporary table still read their fields. $map->table now gives a Map::Table, table_ref the record.
