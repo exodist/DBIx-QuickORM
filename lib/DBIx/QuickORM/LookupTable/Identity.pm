@@ -717,51 +717,61 @@ sub ingest_many {
 
     my $field  = $pk->[0];
     my $retain = $self->{+RETAIN};
+    my $stack  = $self->{+STACK};
 
+    # The table's entries are looked up again only after a replacement, which may clear the cache or open a
+    # transaction (a hook). Once a transaction is open, the rest go through ingest().
+    # Made on the first store, so a batch that croaks on its first row leaves no trace in the levels.
+    my $entries = $stack->[0]->{$table};
     my @out;
-    ROW: for my $row (@$rows) {
+    ROW: for my $i (0 .. $#$rows) {
         # A copy of the element, not of the hash: reading the key of an undef row would otherwise autovivify a
-        # hash into the caller's array. A replacement may open a transaction (a hook), so each row checks.
-        my $data = $row;
-        if (@{$self->{+STACK}} > 1) {
-            push @out => $self->ingest($table, $data);
-            next ROW;
-        }
-
-        my $v = $data->{$field} // confess "The primary key field '$field' of the table '$table' is missing or undefined";
+        # hash into the caller's array.
+        my $data = $rows->[$i];
+        my $v    = $data->{$field} // confess "The primary key field '$field' of the table '$table' is missing or undefined";
         confess "The primary key field '$field' of the table '$table' has no type, so its value cannot be a reference" if ref $v;
-        my $key = "$v";
-        # Looked up for each row, since a replacement may clear the cache.
-        my $entries = $self->{+STACK}->[0]->{$table} //= {};
-        my $canon   = $entries->{$key};
+        my $canon = $entries && $entries->{$v};
 
         unless ($canon) {
-            $entries->{$key} = $data;
-            weaken($entries->{$key}) unless $retain;
+            $entries //= ($stack->[0]->{$table} //= {});
+            if ($retain) { $entries->{$v} = $data }
+            else         { weaken($entries->{$v} = $data) }
             push @out => $data;
             next ROW;
         }
 
         # As ingest, with differ inlined: NULL equals only NULL, otherwise compare as strings.
+        my $same = 1;
         my @new;
         for my $f (keys %$data) {
             if (exists $canon->{$f}) {
                 my ($x, $y) = ($canon->{$f}, $data->{$f});
                 next if defined($x) ? (defined($y) && $x eq $y) : !defined($y);
-                push @out => $self->_replace($table, $canon, $data, $key);
-                next ROW;
+                $same = 0;
+                last;
             }
             push @new => $f;
         }
+        if ($same) {
+            for my $f (keys %$canon) {
+                next if exists $data->{$f};
+                $same = 0;
+                last;
+            }
+        }
 
-        for my $f (keys %$canon) {
-            next if exists $data->{$f};
-            push @out => $self->_replace($table, $canon, $data, $key);
+        if ($same) {
+            $canon->{$_} = $data->{$_} for @new;
+            push @out => $canon;
             next ROW;
         }
 
-        $canon->{$_} = $data->{$_} for @new;
-        push @out => $canon;
+        push @out => $self->_replace($table, $canon, $data, "$v");
+        if (@$stack > 1) {
+            push @out => map { $self->ingest($table, $_) } @{$rows}[$i + 1 .. $#$rows];
+            last ROW;
+        }
+        $entries = $stack->[0]->{$table};
     }
 
     return \@out;
