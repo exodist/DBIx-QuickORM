@@ -476,7 +476,7 @@ do_for_pg {
         # or get only the SQL
         my $sql = My::ORM->build_sql(dialect => 'postgresql', pretty => 1);
 
-        ok($orm->db_map->table('posts'), "deploy created the tables, and the ORM scanned them");
+        ok($orm->db_map->table_ref('posts'), "deploy created the tables, and the ORM scanned them");
         like($sql, qr/CREATE TABLE "users"/, "build_sql gives the SQL");
 
     }

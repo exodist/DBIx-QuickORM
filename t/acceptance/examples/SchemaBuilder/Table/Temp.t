@@ -37,8 +37,8 @@ do_for_pg {
 
         $scores->handle->insert({user_id => 999, score => 1});    # no user 999 is needed
 
-        is([$scores->handle->all],                   [{user_id => 999, score => 1}], "a key no user has is stored");
-        is($orm->db_map->table($scores->name)->{fk}, {users => [{user_id => 'id'}]}, "the map links the temp table to users");
+        is([$scores->handle->all],                       [{user_id => 999, score => 1}], "a key no user has is stored");
+        is($orm->db_map->table_ref($scores->name)->{fk}, {users => [{user_id => 'id'}]}, "the map links the temp table to users");
     }
 };
 

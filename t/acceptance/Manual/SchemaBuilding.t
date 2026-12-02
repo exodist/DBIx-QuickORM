@@ -131,7 +131,7 @@ like(dies { My::Blog->build_sql(dialect => 'sqlite') }, qr/The SQLite dialect ha
 }
 
 like(scalar(Frag::Tables->build_sql(dialect => 'postgresql')),     qr/(?=.*CREATE TABLE "users" )(?=.*CREATE TABLE "audit_log" \("action" text NOT NULL\))/s, "Both table forms in the orm block");
-like(scalar(Frag::TableClass->build_sql(dialect => 'postgresql')), qr/CREATE TABLE "users" \("id" integer/,                                         "and in a table class");
+like(scalar(Frag::TableClass->build_sql(dialect => 'postgresql')), qr/CREATE TABLE "users" \("id" integer/,                                                   "and in a table class");
 
 # Columns, and the builder
 {
@@ -455,8 +455,8 @@ SH
     my $orm = My::ORM->offline(dialect => 'postgresql', version => '17');
     my $map = My::ORM->db_map_from_schema(dialect => 'sqlite');
 
-    is($orm->db_map->table('posts')->{fk}, {users => [{user_id => 'id'}]}, "The offline map holds the foreign keys");
-    is($map->pk('users'),                  ['id'],                         "and the keys");
+    is($orm->db_map->table_ref('posts')->{fk}, {users => [{user_id => 'id'}]}, "The offline map holds the foreign keys");
+    is($map->pk('users'),                      ['id'],                         "and the keys");
     like(dies { $orm->handle('users')->all }, qr/offline/i, "A query croaks");
 }
 

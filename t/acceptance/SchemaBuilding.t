@@ -170,7 +170,7 @@ do_for_all_dbs {
     my $map = $orm->db_map;
 
     subtest built => sub {
-        ok($map->table($_), "The table '$_' was built and scanned") for qw/orgs users tags notes/;
+        ok($map->table_ref($_), "The table '$_' was built and scanned") for qw/orgs users tags notes/;
         is($map->pk('tags'), ['user', 'tag'], "with a compound primary key");
         is($map->pk('orgs'), ['id'],          "and a single one");
 
@@ -192,14 +192,14 @@ do_for_all_dbs {
         like(dies { $orm->handle('users')->insert({id => 8, org => $org->field('id'), size => 'huge'}) }, qr/./, "and the one-off enum refuses other values");
         $orm->handle('users')->where({id => 7})->delete;
         my $mine = {PostgreSQL => 'before_pg', SQLite => 'before_sqlite'}->{$FAMILY};
-        ok($map->table($mine),                                                            "Per-database SQL runs on its database") if $mine;
-        ok(!grep({ $map->table($_) && $_ ne ($mine // '') } qw/before_pg before_sqlite/), "and nowhere else");
+        ok($map->table_ref($mine),                                                            "Per-database SQL runs on its database") if $mine;
+        ok(!grep({ $map->table_ref($_) && $_ ne ($mine // '') } qw/before_pg before_sqlite/), "and nowhere else");
         $orm->handle('tags')->insert({user => 1, tag => 'x'});
         $orm->handle('notes')->insert({id => 1, tag_user => 1, body => 'raw'});
         is($orm->handle('notes')->where({id => 1})->only->field('body'), 'raw', "The raw SQL table works");
 
         $orm->handle('users')->insert({id => 4, org => $org->field('id'), level => 9});
-        ok($orm->db_map->table('active')->{view}, "The view was built and scanned");
+        ok($orm->db_map->table_ref('active')->{view}, "The view was built and scanned");
         is($orm->handle('active')->find(4)->field('level'),       9,   "and reads through, its declared key working");
         is([map { $_->field('id') } $orm->handle('senior')->all], [4], "A view over a view, built after it");
         is([map { $_->field('id') } $orm->handle('busy')->all],   [4], "A view built from a handle, its binds written in");
@@ -216,26 +216,26 @@ do_for_all_dbs {
         my $off  = SBT::ORM->offline(dialect => lc($FAMILY));
         my $omap = $off->db_map;
         for my $t (qw/orgs users tags/) {
-            is($omap->pk($t),                                                      $map->pk($t),                                                      "$t: the offline primary key matches the scan");
-            is([sort map { join ',' => @$_ } @{$omap->table($t)->{unique} // []}], [sort map { join ',' => @$_ } @{$map->table($t)->{unique} // []}], "$t: and the unique keys");
-            is($omap->table($t)->{fk},                                             $map->table($t)->{fk} // {},                                       "$t: and the foreign keys");
-            for my $f (sort keys %{$map->table($t)->{fields}}) {
+            is($omap->pk($t),                                                          $map->pk($t),                                                          "$t: the offline primary key matches the scan");
+            is([sort map { join ',' => @$_ } @{$omap->table_ref($t)->{unique} // []}], [sort map { join ',' => @$_ } @{$map->table_ref($t)->{unique} // []}], "$t: and the unique keys");
+            is($omap->table_ref($t)->{fk},                                             $map->table_ref($t)->{fk} // {},                                       "$t: and the foreign keys");
+            for my $f (sort keys %{$map->table_ref($t)->{fields}}) {
                 my ($o, $s) = ($omap->field($t, $f), $map->field($t, $f));
                 is([map { $o->{$_} ? 1 : 0 } qw/db_fills db_refuses_value/], [map { $s->{$_} ? 1 : 0 } qw/db_fills db_refuses_value/], "$t.$f: and the fill facts");
                 is($o->{affinity},                                           $s->{affinity},                                           "$t.$f: and the affinity") unless $f eq 'mood' || $f eq 'size';    # an enum column's affinity varies
             }
         }
-        is([sort keys %{$omap->table('busy')->{fields}}], [qw/double id level nick/], "The handle view is in the offline map, with its computed column");
-        is($omap->pk('busy'),                             ['id'],                     "with its declared key");
-        ok(!$omap->table($_), "'$_', given as SQL, is not") for qw/notes active senior/;
+        is([sort keys %{$omap->table_ref('busy')->{fields}}], [qw/double id level nick/], "The handle view is in the offline map, with its computed column");
+        is($omap->pk('busy'),                                 ['id'],                     "with its declared key");
+        ok(!$omap->table_ref($_), "'$_', given as SQL, is not") for qw/notes active senior/;
         like(dies { $off->handle('notes') },      qr/the schema gives it as SQL, which an offline ORM cannot map/, "A handle on it says why");
         like(dies { $off->handle('users')->all }, qr/An offline ORM has no database, so it cannot/,                "Queries croak offline");
     };
 
     subtest skipped_on_a_dialect => sub {
         like(dies { $orm->handle('pg_only') }, qr/it is elective, and this database does not have it/, "A handle on an absent elective table says so") unless $FAMILY eq 'PostgreSQL';
-        ok(!$map->table('pg_only'), "A table given as undef for this dialect is not built") unless $FAMILY eq 'PostgreSQL';
-        ok($map->table('pg_only'), "and built where given") if $FAMILY eq 'PostgreSQL';
+        ok(!$map->table_ref('pg_only'), "A table given as undef for this dialect is not built") unless $FAMILY eq 'PostgreSQL';
+        ok($map->table_ref('pg_only'), "and built where given") if $FAMILY eq 'PostgreSQL';
     };
 
     subtest quoting => sub {
@@ -302,8 +302,8 @@ do_for_all_dbs {
         }
         SBT::Cycle->build_schema(dbh => $db->connect);
         my $cycle = SBT::Cycle->new(dbh => $db->connect);
-        ok($cycle->db_map->table($_), "The table '$_' exists") for qw/cycle_a cycle_b/;
-        is([sort keys %{$cycle->db_map->table($_)->{fk}}], [$_ eq 'cycle_a' ? 'cycle_b' : 'cycle_a'], "and '$_' has its key") for qw/cycle_a cycle_b/;
+        ok($cycle->db_map->table_ref($_), "The table '$_' exists") for qw/cycle_a cycle_b/;
+        is([sort keys %{$cycle->db_map->table_ref($_)->{fk}}], [$_ eq 'cycle_a' ? 'cycle_b' : 'cycle_a'], "and '$_' has its key") for qw/cycle_a cycle_b/;
     };
 
     subtest indexes => sub {

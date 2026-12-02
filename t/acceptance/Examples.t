@@ -36,6 +36,7 @@ my @COVERED = qw{
     DBIx::QuickORM::JoinRow
     DBIx::QuickORM::Iterator
     DBIx::QuickORM::Txn
+    DBIx::QuickORM::Map::Table
     DBIx::QuickORM::SchemaBuilder::Table
     DBIx::QuickORM::SchemaBuilder::Table::Temp
     DBIx::QuickORM::SchemaBuilder::View

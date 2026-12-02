@@ -83,7 +83,7 @@ do_for_pg {
         for my $o ($orm, $app) {
             is($o->time_zone,                                   'America/New_York', "the time zone is set");
             is($o->db_map->field(users => 'prefs')->{orm_type}, undef,              "prefs has no type");
-            ok(!grep({ $_ eq 'prefs' } @{$o->db_map->table('users')->{default_fields}}), "prefs is omitted");
+            ok(!grep({ $_ eq 'prefs' } @{$o->db_map->table_ref('users')->{default_fields}}), "prefs is omitted");
         }
     }
 
@@ -239,9 +239,9 @@ do_for_pg {
             },
         );
 
-        is($prefs,                                          {a => 1},                 "an omitted field is fetched when read");
-        is($orm->db_map->table('posts')->{default_fields},  [qw/id title/],           "default_fields adds the primary key");
-        is($lean->db_map->table('users')->{default_fields}, [qw/email id name uuid/], "auto_omit leaves out by type and db_type");
+        is($prefs,                                              {a => 1},                 "an omitted field is fetched when read");
+        is($orm->db_map->table_ref('posts')->{default_fields},  [qw/id title/],           "default_fields adds the primary key");
+        is($lean->db_map->table_ref('users')->{default_fields}, [qw/email id name uuid/], "auto_omit leaves out by type and db_type");
 
         my ($one, $two) = map { $_->new(credentials => \%credentials) } orm_classes(<<'        EOT');
     orm {
@@ -259,9 +259,9 @@ do_for_pg {
     };
         EOT
 
-        is($one->db_map->table('users')->{default_fields}, [qw/created email id name uuid/],       "omit beats auto_omit for its table");
-        is($one->db_map->table('posts')->{default_fields}, [qw/id title/],                         "default_fields keyword");
-        is($two->db_map->table('users')->{default_fields}, [qw/created email id name prefs uuid/], "a bare omit selects every field");
+        is($one->db_map->table_ref('users')->{default_fields}, [qw/created email id name uuid/],       "omit beats auto_omit for its table");
+        is($one->db_map->table_ref('posts')->{default_fields}, [qw/id title/],                         "default_fields keyword");
+        is($two->db_map->table_ref('users')->{default_fields}, [qw/created email id name prefs uuid/], "a bare omit selects every field");
     }
 
     # TABLES THAT MAY BE MISSING
@@ -273,7 +273,7 @@ do_for_pg {
             omit        => {audit_log => ['action']},    # ignored instead of croaking
         );
 
-        my $has_log = $orm->db_map->table('audit_log') ? 1 : 0;    # 0
+        my $has_log = $orm->db_map->table_ref('audit_log') ? 1 : 0;    # 0
 
         # croaks: audit_log is elective and absent
         my $ok = eval { $orm->handle('audit_log')->all; 1 };

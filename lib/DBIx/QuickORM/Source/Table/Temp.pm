@@ -100,7 +100,7 @@ sub init {
     croak "'kind' must be 'table' or 'view'" unless ($self->{+KIND} // '') =~ m/^(?:table|view)\z/;
     $self->SUPER::init();
 
-    my $record = $self->{+DB_MAP}->table($self->{+TABLE});
+    my $record = $self->{+DB_MAP}->table_ref($self->{+TABLE});
     croak "The table '$self->{+TABLE}' is not a temporary table or view" unless $record->{temp};
     $self->{+RECORD} = $record;
 
@@ -182,7 +182,7 @@ sub is_live {
     my $self = shift;
     my $conn = $self->{+CONNECTION} or return 0;
     return 0 unless $self->{+ORM}->connection == $conn;
-    my $now = $self->{+DB_MAP}->table($self->{+TABLE});
+    my $now = $self->{+DB_MAP}->table_ref($self->{+TABLE});
     return $now && $now == $self->{+RECORD} ? 1 : 0;
 }
 
@@ -252,7 +252,7 @@ sub _check {
     my $conn = $self->{+CONNECTION};
     croak "The temporary $kind '$name' belonged to a connection the ORM has since replaced (after a fork or reconnect), which took it along" unless $conn && $self->{+ORM}->connection == $conn;
 
-    my $now = $self->{+DB_MAP}->table($name);
+    my $now = $self->{+DB_MAP}->table_ref($name);
     return $conn if $now && $now == $self->{+RECORD};
 
     my $reason = $now                  ? "it was replaced by another temporary table or view of the same name"                                : $conn->temp_gone($name) // 'dropped';

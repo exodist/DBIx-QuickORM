@@ -398,7 +398,7 @@ do_for_pg {
             retain_cache => 1,
         );
 
-        ok(!grep({ $_ eq 'prefs' } @{$orm->db_map->table('users')->{default_fields}}), "prefs is omitted");
+        ok(!grep({ $_ eq 'prefs' } @{$orm->db_map->table_ref('users')->{default_fields}}), "prefs is omitted");
         is(ref($orm->find(posts => $post->field('id'))), 'HASH', "posts are hashrefs");
         is($orm->retain_cache,                           1,      "retain_cache");
     }

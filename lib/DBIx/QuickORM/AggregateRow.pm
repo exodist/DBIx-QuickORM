@@ -128,6 +128,7 @@ Always croaks, because an aggregate row's data is never replaced.
 =cut
 
 sub table        { undef }
+sub qorm_table   { undef }
 sub set_row_data { croak "An aggregate row's data cannot be replaced" }
 
 =pod
@@ -335,7 +336,7 @@ sub follow_fk {
         croak "'via' must be one {column => target_field}" unless ref($via) eq 'HASH' && keys(%$via) == 1;
         my ($column, $field) = %$via;
         croak "'via' names '$column', which is not a column of the aggregate row"           unless $columns->{$column};
-        croak "The table '$other' is not in the database map"                               unless $self->{+ORM}->db_map->table($other);
+        croak "The table '$other' is not in the database map"                               unless $self->{+ORM}->db_map->table_ref($other);
         croak "'via' names '" . ($field // 'undef') . "', which is not a field of '$other'" unless defined($field) && $self->{+ORM}->db_map->field($other, $field);
         return $self->{+ORM}->_fk_handle($other, {$field => $self->{+ROW_DATA}->{$column}});
     }

@@ -25,7 +25,7 @@ is($users->select_fields(['name', 'id']), ['name', 'id'],        "or the given f
 is($users->select_fields(['name']),       ['name', 'id'],        "with the primary key added");
 is($users->select_fields({n => 'name'}),  {n => 'name'},         "and computed fields as they are");
 like(dies { $users->select_fields(['name', 'nope']) }, qr/^The table 'users' has no field 'nope'/, "An unknown field croaks, naming the table and field");
-my $fields = $map->table('users')->{fields};
+my $fields = $map->table_ref('users')->{fields};
 is($users->field_records, {%$fields, map { ("users.$_" => $fields->{$_}) } keys %$fields}, "field_records are the table's fields, by name and qualified");
 is([$users->query_sql],   [],                                                              "A table is not a query");
 ref_is($users->field_records, $users->field_records, "field_records is built once and shared");

@@ -44,7 +44,7 @@ do_for_pg {
     {
 
         package My::Row;
-        use Object::HashBase qw{<orm <table row_data};
+        use Object::HashBase qw{<orm <table row_data <qorm_table};
         use Role::Tiny::With qw/with/;
         with 'DBIx::QuickORM::Role::Row';
 
@@ -74,6 +74,18 @@ do_for_pg {
 
     my $user = $orm->insert(users => {name => 'Ann', email => 'ann2@example.com', prefs => {theme => 'dark'}});
     my $id   = $user->field('id');
+
+    # qorm_table_record
+    {
+        my $post = $user->insert_fk('posts', {title => 'Meta'});
+
+        my $pk     = $post->qorm_table_record->{pk};                                      # ['id']
+        my $fields = $post->qorm_table_record->{fields};                                  # name to field record
+
+        is($pk, ['id'], "the table's key");
+        ok($fields->{title}, "and its field records");
+        $post->delete;
+    }
 
     # field / fields
     {

@@ -250,7 +250,7 @@ do_for_pg {
         );
 
         is($record->{pk}, ['id'], "setup adjusted the record");
-        ok($conn->db_map->table('popular'), "the view is in the map");
+        ok($conn->db_map->table_ref('popular'), "the view is in the map");
 
         my @names = $conn->temp_names;              # ('popular')
         my $kind  = $conn->temp_kind('popular');    # 'view', or undef

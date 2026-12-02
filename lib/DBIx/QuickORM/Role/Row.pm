@@ -11,7 +11,7 @@ use DBIx::QuickORM::RowState();
 
 use Role::Tiny;
 
-requires qw/orm table row_data set_row_data/;
+requires qw/orm table row_data set_row_data qorm_table/;
 
 =pod
 
@@ -51,7 +51,7 @@ documentation uses.
 A row class of your own consumes the role:
 
     package My::Row;
-    use Object::HashBase qw{<orm <table row_data};
+    use Object::HashBase qw{<orm <table row_data <qorm_table};
     use Role::Tiny::With qw/with/;
     with 'DBIx::QuickORM::Role::Row';
 
@@ -100,61 +100,8 @@ For more details see L<DBIx::QuickORM::Manual::RowClasses>.
 
 =head1 ATTRIBUTES AND METHODS
 
-=over 4
-
-=item $orm = $row->orm
-
-Simple getter for attribute C<orm>.
-
-B<NOTES:>
-
-=over 4
-
-=item 1.
-
-Required: the consuming class provides it.
-
-=back
-
-=item $table = $row->table
-
-Simple getter for attribute C<table>.
-
-B<NOTES:>
-
-=over 4
-
-=item 1.
-
-Required: the consuming class provides it.
-
-=item 2.
-
-Undef for a row with no table.
-
-=back
-
-=item \%data = $row->row_data
-
-=item $row->set_row_data(\%data)
-
-Simple accessor for attribute C<row_data>.
-
-B<NOTES:>
-
-=over 4
-
-=item 1.
-
-Required: the consuming class provides both.
-
-=item 2.
-
-The role calls C<set_row_data> whenever the ORM returns new row data for the row.
-
-=back
-
-=back
+The role provides the methods below. The methods a row class must provide are
+under L</"REQUIRED METHODS">.
 
 =cut
 
@@ -171,14 +118,16 @@ fieldhash my %CACHE;
 
 =item @values = $row->fields(\@names)
 
-Field values, inflated through each field's type. These call
-C<inflated_field> and C<inflated_fields> unless a row class overrides them.
+Returns field values, inflated through each field's type. These call
+C<inflated_field()> and C<inflated_fields()> unless a row class overrides them.
 
 B<Arguments:>
 
 =over 4
 
-=item $name - Required: A field of the row's table.
+=item 1.
+
+$name - Required: A field of the row's table.
 
 =back
 
@@ -195,17 +144,58 @@ B<NOTES:>
 
 =item 1.
 
-A field the row did not fetch is fetched on first read, every missing field asked for in one query.
+If the row did not fetch a field, the first read fetches it. One query fetches every missing field asked for.
 
 =item 2.
 
-Croaks for a field the table does not have.
+Croaks if the table does not have the field.
 
 =back
 
 =back
 
 =cut
+
+=pod
+
+=over 4
+
+=item \%record = $row->qorm_table_record
+
+Returns the map record of the row's table, as it was when the row was built.
+Returns undef if the row has no table.
+
+    my $pk     = $post->qorm_table_record->{pk};        # ['id']
+    my $fields = $post->qorm_table_record->{fields};    # name to field record
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+If the row comes from a temporary table, it keeps its record after the table is dropped or its name is reused.
+
+=item 2.
+
+It reads the record through C<qorm_table()>, which the row class provides.
+
+=back
+
+=back
+
+=cut
+
+sub qorm_table_record {
+    my $t = $_[0]->qorm_table or return undef;
+    return $t->();
+}
+
+# The field records the row reads through: its own table's, or the map's for a row built without one.
+sub _qorm_fields {
+    my $t = $_[0]->qorm_table;
+    return $t ? $t->()->{fields} : $_[0]->orm->_table_fields($_[1]);
+}
 
 # Classes whose field() may skip inflated_field: they keep the role's inflated_field and _inflated_value.
 my %DIRECT;
@@ -225,7 +215,7 @@ sub field {
     my $table  = $self->table;
     my $data   = $self->row_data;
     return $self->inflated_field($name) unless defined $table && exists $data->{$name};
-    my $field = $self->orm->_table_fields($table)->{$name} or return $self->inflated_field($name);
+    my $field = $self->_qorm_fields($table)->{$name} or return $self->inflated_field($name);
 
     return $data->{$name} unless $field->{orm_type};
     return $self->_inflated_value($name, $field);
@@ -291,7 +281,7 @@ sub inflated_field {
     my $table = $self->table;
     return $self->row_data->{$name} unless defined $table;
 
-    my $field = $self->orm->_table_fields($table)->{$name};
+    my $field = $self->_qorm_fields($table)->{$name};
     $self->_fetch_missing($name) unless $field && exists $self->row_data->{$name};
     return $self->_inflated_value($name, $field);
 }
@@ -303,7 +293,7 @@ sub inflated_fields {
     my $table = $self->table;
     return @{$self->row_data}{@names} unless defined $table;
 
-    my $fields = $self->orm->_table_fields($table);
+    my $fields = $self->_qorm_fields($table);
     my $data   = $self->row_data;
     $self->_fetch_missing(@names) if grep { !$fields->{$_} || !exists $data->{$_} } @names;
     return map                            { $self->_inflated_value($_, $fields->{$_}) } @names;
@@ -361,7 +351,7 @@ sub raw_fields {
 
     my $table = $self->table;
     if (defined $table) {
-        my $fields = $self->orm->_table_fields($table);
+        my $fields = $self->_qorm_fields($table);
         my $data   = $self->row_data;
         $self->_fetch_missing(@names) if grep { !$fields->{$_} || !exists $data->{$_} } @names;
     }
@@ -395,7 +385,8 @@ Returns undef if the row has no table, or its table has no primary key.
 sub pk {
     my $self  = shift;
     my $table = $self->table // return undef;
-    my $pk    = $self->orm->db_map->pk($table) or return undef;
+    my $t     = $self->qorm_table;
+    my $pk    = ($t ? $t->()->{pk} : $self->orm->db_map->pk($table)) or return undef;
     my $data  = $self->row_data;
     return {map { $_ => $data->{$_} } @$pk};
 }
@@ -1093,7 +1084,7 @@ sub _fetch_missing {
     my (@names) = @_;
 
     my $table  = $self->table;
-    my $fields = $self->orm->_table_fields($table);
+    my $fields = $self->_qorm_fields($table);
     for my $name (@names) {
         croak "The table '$table' has no field '$name'" unless $fields->{$name};
     }
@@ -1162,6 +1153,49 @@ sub _inflated_value {
     $cache->{$name} = $type->inflate($raw, $field, $self->orm->connection) unless exists $cache->{$name};
     return $immutable ? $cache->{$name} : $type->clone_inflated($cache->{$name});
 }
+
+=pod
+
+=head2 REQUIRED METHODS
+
+A row class built with L<Object::HashBase> gets these from
+C<< use Object::HashBase qw{<orm <table row_data <qorm_table} >>.
+
+=over 4
+
+=item $orm = $row->orm
+
+=item $table = $row->table
+
+Returns the L<DBIx::QuickORM> object that built the row, and the name of the row's table as a string. C<table()> returns undef if the row has no table.
+
+=item \%data = $row->row_data
+
+=item $row->set_row_data(\%data)
+
+Returns the row's data as a hashref of field names to the values in database form. Given a hashref, C<set_row_data()> replaces it.
+
+=item $table_obj = $row->qorm_table
+
+Returns the L<DBIx::QuickORM::Map::Table> the row was built with, or undef if the row has no table.
+
+=back
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+The ORM builds rows with C<< new(row_data => ..., orm => ..., table => ..., qorm_table => ...) >>, or with a plain bless when C<fast_bless()> on the class returns true.
+
+=item 2.
+
+The role calls C<set_row_data()> whenever the ORM returns new row data for the row.
+
+=back
+
+=cut
 
 1;
 

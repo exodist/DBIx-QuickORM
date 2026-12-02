@@ -76,7 +76,7 @@ do_for_all_dbs {
 
     subtest autotype => sub {
         my $auto  = DBIx::QuickORM->new(dbh => $dbh, row_class => undef)->db_map;
-        my %types = map { $_ => $auto->field(things => $_)->{orm_type} } keys %{$auto->table('things')->{fields}};
+        my %types = map { $_ => $auto->field(things => $_)->{orm_type} } keys %{$auto->table_ref('things')->{fields}};
         is(
             \%types,
             {

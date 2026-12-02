@@ -303,7 +303,7 @@ A rollback undoes the deletes and inserts made inside it (L<DBIx::QuickORM::Manu
 =head1 THE ROLE
 
     package My::RawRow;
-    use Object::HashBase qw{<orm <table row_data};
+    use Object::HashBase qw{<orm <table row_data <qorm_table};
     use Role::Tiny::With qw/with/;
     with 'DBIx::QuickORM::Role::Row';
 
@@ -338,7 +338,7 @@ B<NOTES:>
 
 =item 1.
 
-Rows are built with C<< $class->new(row_data => \%data, orm => $orm, table => $table) >>. C<$table> is undef for a query's rows.
+Rows are built with C<< $class->new(row_data => \%data, orm => $orm, table => $table, qorm_table => $table_obj) >>. C<$table> and C<$table_obj> are undef for a query's rows. C<$table_obj> is the table's L<DBIx::QuickORM::Map::Table>, which L<DBIx::QuickORM::Role::Row> reads fields through.
 
 =item 2.
 

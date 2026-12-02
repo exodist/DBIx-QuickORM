@@ -6,6 +6,7 @@ our $VERSION = '0.000034';
 
 use Carp qw/croak confess/;
 use Scalar::Util qw/blessed/;
+use DBIx::QuickORM::Map::Table();
 
 use Object::HashBase qw{
     <tables
@@ -17,11 +18,11 @@ use Object::HashBase qw{
 
 =head1 NAME
 
-DBIx::QuickORM::Map - The database map: tables, fields, and keys as plain data.
+DBIx::QuickORM::Map - The database map: tables, fields, and keys.
 
 =head1 DESCRIPTION
 
-Internal to this distribution: the tables, fields, and keys the ORM knows, as plain data the ORM builds in its constructor.
+Internal to this distribution. It holds the tables, fields, and keys the ORM knows, with each table a L<DBIx::QuickORM::Map::Table> over its record.
 
 =head1 ATTRIBUTES AND METHODS
 
@@ -29,7 +30,12 @@ Internal to this distribution: the tables, fields, and keys the ORM knows, as pl
 
 =item \%tables = $map->tables
 
-Simple getter for attribute C<tables>.
+Returns the hashref of table names to L<DBIx::QuickORM::Map::Table> objects that the map itself uses, not a copy.
+
+=item \%records = $map->dump
+
+Returns a hash of table names to table records, with each table object's
+closure called. Use it to read or dump the whole map.
 
 B<NOTES:>
 
@@ -37,15 +43,15 @@ B<NOTES:>
 
 =item 1.
 
-Required. Table names to table records, read-only once the ORM is built.
+Records are read-only once the ORM is built.
 
 =item 2.
 
-Plain data only: strings, hashes, arrays, and a field's C<format> code reference.
+Records hold plain data only: strings, hashes, arrays, and a field's C<format> code reference.
 
 =item 3.
 
-A table record holds C<fields> (name to field record), C<pk> (an arrayref, or undef), C<unique> (arrayrefs, each sorted, the primary key not repeated), and C<fk> (table name to a list of C<< {from_field => field} >> links).
+A table record holds its C<name>, C<fields> (name to field record), C<pk> (an arrayref, or undef), C<unique> (arrayrefs, each sorted, the primary key not repeated), and C<fk> (table name to a list of C<< {from_field => field} >> links).
 
 =item 4.
 
@@ -76,6 +82,8 @@ Names are exact and case-sensitive. A foreign key may name a table not in the ma
 sub init {
     my $self = shift;
     croak "'tables' must be a hashref" unless ref($self->{+TABLES}) eq 'HASH';
+    my $given = $self->{+TABLES};
+    $self->{+TABLES} = {map { ($_ => $self->_wrap($_, $given->{$_})) } keys %$given};
 }
 
 =pod
@@ -84,13 +92,16 @@ sub init {
 
 =item $map = DBIx::QuickORM::Map->new(tables => \%tables)
 
-A map over C<\%tables>, not copied.
+Builds a map over C<\%tables>, which maps table names to records (as C<dump()>
+returns them) or to L<DBIx::QuickORM::Map::Table> objects. Records are wrapped,
+not copied, and a record without a C<name> gains one in place. Use C<clone()>
+for a map that shares nothing with the given hashes.
 
 B<Arguments:>
 
 =over 4
 
-=item tables => \%tables - Required: The data, as C<tables> describes.
+=item * tables => \%tables - Required: Records or table objects by name.
 
 =back
 
@@ -114,7 +125,7 @@ Code references are kept as they are. Croaks if the data holds any other referen
 
 sub clone {
     my $self = shift;
-    return ref($self)->new(tables => $self->_copy($self->{+TABLES}));
+    return ref($self)->new(tables => $self->_copy($self->dump));
 }
 
 =pod
@@ -131,7 +142,7 @@ B<NOTES:>
 
 =item 1.
 
-The table records are shared. Adding or removing a table touches one map only, but nothing may change a shared record.
+The table objects are shared. Adding or removing a table touches one map only, but nothing may change a shared record.
 
 =back
 
@@ -164,7 +175,7 @@ $name - Required: The table name.
 
 =item 2.
 
-=item \%record - Required: Its table record.
+\%record - Required: Its table record, or a L<DBIx::QuickORM::Map::Table>.
 
 =back
 
@@ -190,7 +201,7 @@ sub add_table {
     my $self = shift;
     my ($name, $record) = @_;
     croak "The table '$name' is already in the database map" if $self->{+TABLES}->{$name};
-    $self->{+TABLES}->{$name} = $record;
+    $self->{+TABLES}->{$name} = $self->_wrap($name, $record);
     return;
 }
 
@@ -205,11 +216,15 @@ sub remove_table {
 
 =over 4
 
-=item \%table = $map->table($name)
+=item $table = $map->table($name)
+
+Returns the table's L<DBIx::QuickORM::Map::Table> object, or undef if there is no such table.
+
+=item \%record = $map->table_ref($name)
 
 =item \%field = $map->field($table, $name)
 
-The record, or undef when there is none.
+Returns the table or field record, or undef if there is none.
 
 B<Arguments:>
 
@@ -229,17 +244,24 @@ $name - Required: The table or field name.
 
 =cut
 
-sub table {
-    my $self = shift;
-    my ($name) = @_;
-    return $self->{+TABLES}->{$name};
+sub table { $_[0]->{+TABLES}->{$_[1]} }
+
+sub table_ref {
+    my $t = $_[0]->{+TABLES}->{$_[1]} or return undef;
+    return $t->();
+}
+
+sub dump {
+    my $self   = shift;
+    my $tables = $self->{+TABLES};
+    return {map { ($_ => $tables->{$_}->()) } keys %$tables};
 }
 
 sub field {
     my $self = shift;
     my ($table, $name) = @_;
     my $t = $self->{+TABLES}->{$table} or return undef;
-    return $t->{fields}->{$name};
+    return $t->()->{fields}->{$name};
 }
 
 =pod
@@ -268,7 +290,7 @@ sub pk {
     my $self    = shift;
     my ($table) = @_;
     my $t       = $self->{+TABLES}->{$table} or croak "The table '$table' is not in the database map";
-    return $t->{pk};
+    return $t->()->{pk};
 }
 
 =pod
@@ -344,6 +366,16 @@ sub normalize_pk {
     }
 
     return \@values;
+}
+
+# A record given as plain data becomes a table object, its name filled in.
+sub _wrap {
+    my $self = shift;
+    my ($name, $record) = @_;
+    return $record if blessed($record) && $record->isa('DBIx::QuickORM::Map::Table');
+    croak "The database map's table '$name' must be a hashref" unless ref($record) eq 'HASH';
+    $record->{name} //= $name;    # in place: whoever built the record keeps adding to it, as temp tables do
+    return DBIx::QuickORM::Map::Table->new($record);
 }
 
 sub _copy {

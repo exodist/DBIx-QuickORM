@@ -205,7 +205,7 @@ PERL
 
     # THE ROLE
     package My::RawRow;
-    use Object::HashBase qw{<orm <table row_data};
+    use Object::HashBase qw{<orm <table row_data <qorm_table};
     use Role::Tiny::With qw/with/;
     with 'DBIx::QuickORM::Role::Row';
 

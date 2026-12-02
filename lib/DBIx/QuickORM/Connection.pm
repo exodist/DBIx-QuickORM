@@ -1139,7 +1139,7 @@ sub _find_key {
     my $keys = $self->{+FIND_KEYS} //= {};
     return $keys->{$table} if exists $keys->{$table};
 
-    my $t = $self->_map->table($table) or return undef;       # so does an unknown table
+    my $t = $self->_map->table_ref($table) or return undef;    # so does an unknown table
 
     my $pk     = $t->{pk} // [];
     my $fields = $t->{fields};
@@ -1681,7 +1681,7 @@ sub create_temp {
     croak "create_temp() needs a setup code reference, even one that changes nothing" unless ref($setup) eq 'CODE';
 
     my $map = $self->{+DB_MAP};
-    croak "'$name' is already a table or view in the database map"                                                                                         if $map->table($name);
+    croak "'$name' is already a table or view in the database map"                                                                                         if $map->table_ref($name);
     croak "The temporary $self->{+TEMPS}->{$name}->{kind} '$name' was dropped in a transaction still open, so the name cannot be used again until it ends" if $self->{+TEMPS}->{$name};
 
     $self->_create_statement($_) for @$create;
@@ -1717,7 +1717,7 @@ sub drop_temp {
 
     # Hidden, not ended: a rollback of this level brings it back.
     $entry->{dropped} = $depth;
-    $entry->{record}  = $self->{+DB_MAP}->table($name);
+    $entry->{record}  = $self->{+DB_MAP}->table($name);    # the object, so a rollback restores the same one
     $self->{+DB_MAP}->remove_table($name);
     return;
 }
@@ -2117,13 +2117,13 @@ sub _table {
     my $self = shift;
     my ($table) = @_;
     confess "A table name is required" unless defined($table) && length($table);
-    return $self->_map->table($table) // confess "The table '$table' is not in the database map" . $self->_gone_note($table);
+    return $self->_map->table_ref($table) // confess "The table '$table' is not in the database map" . $self->_gone_note($table);
 }
 
 sub _check_fields {
     my $self = shift;
     my ($table, @fields) = @_;
-    my $known = $self->_map->table($table)->{fields};
+    my $known = $self->_map->table_ref($table)->{fields};
     for my $field (@fields) {
         confess "The table '$table' has no field '$field'" unless $known->{$field};
     }
@@ -2209,7 +2209,7 @@ sub _default_field_set { ($_[0]->{+DEFAULTS}->{$_[1]} // $_[0]->_defaults($_[1])
 sub _defaults {
     my $self    = shift;
     my ($table) = @_;
-    my $t       = $self->_map->table($table);
+    my $t       = $self->_map->table_ref($table);
     my $list    = $t->{default_fields} // [sort keys %{$t->{fields}}];
     return $self->{+DEFAULTS}->{$table} = [$list, {map { $_ => 1 } @$list}];
 }

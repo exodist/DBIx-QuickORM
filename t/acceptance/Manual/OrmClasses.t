@@ -124,8 +124,8 @@ do_for_pg {
     isa_ok($ann,  ['My::App::Users', 'My::App::Row', 'DBIx::QuickORM::Row'], "users rows");
     isa_ok($post, ['My::App::Row'],                                          "posts rows");
     ok(!$post->isa('My::App::Users'), "posts rows are not users rows");
-    is($orm->db_map->table('posts')->{default_fields}, [qw/id status title/],            "the inline table's default_fields apply");
-    is($orm->db_map->table('users')->{default_fields}, [qw/created email id name uuid/], "the table class's omit applies");
+    is($orm->db_map->table_ref('posts')->{default_fields}, [qw/id status title/],            "the inline table's default_fields apply");
+    is($orm->db_map->table_ref('users')->{default_fields}, [qw/created email id name uuid/], "the table class's omit applies");
     ok(!ref($ann->field('created')), "type undef leaves created untyped");
 
     # PRECEDENCE
@@ -134,13 +134,13 @@ do_for_pg {
         omit        => {users => ['prefs', 'email']},    # replaces My::App::Users' omit, for this ORM only
     );
 
-    is($other->db_map->table('users')->{default_fields}, [qw/created id name uuid/], "new's omit replaces the table class's");
-    is($other->db_map->table('posts')->{default_fields}, [qw/id status title/],      "and other tables keep theirs");
+    is($other->db_map->table_ref('users')->{default_fields}, [qw/created id name uuid/], "new's omit replaces the table class's");
+    is($other->db_map->table_ref('posts')->{default_fields}, [qw/id status title/],      "and other tables keep theirs");
 
     # NAMING THE TABLE CLASSES
     my $listed = My::Listed->new(credentials => \%credentials);
-    is($listed->db_map->table('users')->{default_fields}, [qw/created email id name uuid/], "the listed class applies");
-    is($listed->db_map->table('posts')->{default_fields}, undef,                            "nothing else does");
+    is($listed->db_map->table_ref('users')->{default_fields}, [qw/created email id name uuid/], "the listed class applies");
+    is($listed->db_map->table_ref('posts')->{default_fields}, undef,                            "nothing else does");
 };
 
 done_testing;

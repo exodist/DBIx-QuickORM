@@ -91,7 +91,7 @@ sub init {
     my (%seen, %labels, %label_of, %records);
     for my $i (0 .. $#$components) {
         my ($as, $table, $from) = @{$components->[$i]}{qw/as table from/};
-        my $t = $map->table($table) or confess "The table '$table' is not in the database map";
+        my $t = $map->table_ref($table) or confess "The table '$table' is not in the database map";
         push @{$self->{+TEMP_RECORDS}} => [$table, $t] if $t->{temp};
         confess "The join has no component named '$from'"      if $i && !$seen{$from};
         confess "The join already has a component named '$as'" if $seen{$as}++;
@@ -291,7 +291,7 @@ sub select_fields {
     my $map = $self->{+DB_MAP};
     my @names;
     for my $c (@{$self->{+COMPONENTS}}) {
-        my $t = $map->table($c->{table});
+        my $t = $map->table_ref($c->{table});
         push @names => map { "$c->{as}.$_" } @{$given ? [] : $t->{default_fields} // [sort keys %{$t->{fields}}]}, @{$t->{pk} // []};
     }
 
@@ -460,7 +460,7 @@ sub _check_temps {
     my $map  = $self->{+DB_MAP};
     for my $temp (@{$self->{+TEMP_RECORDS}}) {
         my ($table, $was) = @$temp;
-        my $now = $map->table($table);
+        my $now = $map->table_ref($table);
         next if $now && $now == $was;
         confess "The temporary table or view '$table' this join was made for " . ($now ? "was replaced by another of the same name" : "no longer exists (dropped, rolled back, or its connection replaced)");
     }

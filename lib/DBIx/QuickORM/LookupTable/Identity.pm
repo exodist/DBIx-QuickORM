@@ -711,7 +711,7 @@ sub ingest_many {
 
     # pk() croaks for a table not in the map.
     my $map = $self->{+DB_MAP};
-    my $t   = $map->table($table) || $map->pk($table);
+    my $t   = $map->table_ref($table) || $map->pk($table);
     my $pk  = $t->{pk};
     return [map { $self->ingest($table, $_) } @$rows] unless $pk && @$pk == 1 && !$t->{pk_types};
 
@@ -1325,7 +1325,7 @@ sub _key {
     my ($table, $pk) = @_;
 
     my $map    = $self->{+DB_MAP};
-    my $t      = $map->table($table) || $map->pk($table);    # pk() croaks for a table not in the map
+    my $t      = $map->table_ref($table) || $map->pk($table);    # pk() croaks for a table not in the map
     my $fields = $t->{pk};
     confess "The table '$table' has no primary key" unless $fields && @$fields;
     my $types = $t->{pk_types};

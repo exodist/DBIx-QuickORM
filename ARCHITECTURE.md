@@ -118,7 +118,8 @@ Keep the set small. Add a module only when a real need appears.
 | `DBIx::QuickORM::Debug` | What `debug => 1` records: the caller slot, why hashes stopped being canon, the last clears (section 6.8). |
 | `DBIx::QuickORM::RowState` | Whether a row hash is stored (deleted, vivified), and the per-transaction undo of those marks (section 6.7). |
 | `DBIx::QuickORM::Txn` | A transaction or savepoint: commit, rollback. |
-| `DBIx::QuickORM::Map` | The database map: one object over plain data. |
+| `DBIx::QuickORM::Map` | The database map: one object over plain data, each table behind a `Map::Table`. |
+| `DBIx::QuickORM::Map::Table` | One table of the map: a blessed closure over its record, which rows keep. |
 | `DBIx::QuickORM::SchemaBuilder::Table` | A table's description as plain data: fields, indexes, primary key, constraints, foreign keys, row class, `fill`. The base for every table builder, and what a `schema` block builds. |
 | `DBIx::QuickORM::SchemaBuilder::Table::Temp` | The table builder `temp_table` hands out. `build` creates the table as temporary. |
 | `DBIx::QuickORM::SchemaBuilder::ORM` | What the `orm` block's `schema` block describes: settings, extensions, and the header and footer SQL around the tables. |
@@ -219,8 +220,15 @@ Run once on every new handle, whatever form produced it:
   `AutoInactiveDestroy` on. `HandleError` is set to raise classified errors
   (section 9).
 - The driver name is looked up in one table of supported drivers. Anything
-  absent croaks naming them. No DSN parsing.
-- The dialect is chosen in the same step. For the MySQL family it comes from
+  absent croaks naming them. No DSN parsing. `new(dialect => $class_or_object)`
+  skips that lookup: the given dialect (a class loaded when missing, or an
+  object whose settings are copied) is built for each handle, the ORM's first
+  and every later connection (`_connect_like`), and for schema building with
+  `new(deploy => 1)`. The Dialect base
+  croaks, naming the method, when a dialect lacks one every dialect needs.
+- Without one, the dialect is chosen in the same step, for the first
+  connection. Later connections (`_connect_like`) copy the first one's
+  dialect. For the MySQL family it comes from
   the server version, never the driver: MySQL versus MariaDB is a server fact.
   Percona and MySQL Community are not split.
 - The dialect is an object, one per Connection, holding the server's version
@@ -293,7 +301,14 @@ settings live only on the Connection.
 
 One object over plain nested data: strings, hashes, and arrays only, plus a
 field's `format` code reference (section 7.4). If anything blessed ever needs
-to go in, flag it first. Code references cannot be dumped, so a map written
+to go in, flag it first. Each table's record sits behind a
+`DBIx::QuickORM::Map::Table`, a blessed closure returning it (RULINGS
+2026-12-01): `$map->table($name)` gives the object, `table_ref($name)` the
+record, `tables` the objects by name, and `dump` the records by name. Every
+row keeps its table's object (`qorm_table_record`), so it reads its own
+table's fields without the ORM, and a dropped or reused temporary table does
+not change them. A closure keeps a dumped row or map short. The record gains
+its table's `name`. Code references cannot be dumped, so a map written
 out as data (post-MVP) leaves them out, and loading it reattaches them from
 the ORM's arguments (`types`, `type_options`).
 

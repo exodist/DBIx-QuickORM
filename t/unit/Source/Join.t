@@ -36,8 +36,8 @@ subtest source => sub {
     );
 
     my $records = $two->field_records;
-    ref_is($records->{'boss.name'}, $map->table('people')->{fields}->{name}, "field_records by component.field");
-    ref_is($records->{qorm_1_2},    $records->{'boss.name'},                 "and by label");
+    ref_is($records->{'boss.name'}, $map->table_ref('people')->{fields}->{name}, "field_records by component.field");
+    ref_is($records->{qorm_1_2},    $records->{'boss.name'},                     "and by label");
 };
 
 subtest select_fields => sub {

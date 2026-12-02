@@ -170,7 +170,7 @@ sub new {
     my $self = $class->SUPER::new($class->_merge({%orm, %$override}, $from_tables, \%args), caller => [caller]);
 
     for my $table (sort keys %$claimed) {
-        my $record = $self->db_map->table($table);
+        my $record = $self->db_map->table_ref($table);
         unless ($record) {
             next if $elective{$table};
             croak "$claimed->{$table} names the table '$table', which is not in the database map";

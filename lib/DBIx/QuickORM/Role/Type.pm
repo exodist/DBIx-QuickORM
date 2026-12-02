@@ -86,66 +86,6 @@ For more details see L<DBIx::QuickORM::Manual::Types>.
 
 =over 4
 
-=item $value = $type->inflate($raw, \%field, $conn)
-
-Required. Returns the inflated value for a raw value the database returned.
-
-B<Arguments:>
-
-=over 4
-
-=item $raw - Required: The stored value, never undef.
-
-=item \%field - Required: The field's record (see the notes).
-
-=item $conn - Required: The L<DBIx::QuickORM::Connection>, for C<< $conn->dialect >> and C<< $conn->time_zone >>.
-
-=back
-
-    sub inflate { my ($class, $raw, $field, $conn) = @_; [split /,/ => $raw] }
-
-B<NOTES:>
-
-=over 4
-
-=item 1.
-
-The field record may hold C<table>, C<name>, C<affinity>, C<db_type>, C<type>, C<size>, C<orm_type>, the hints C<format> and C<generate>, and the scan facts C<db_fills> and C<db_refuses_value>.
-
-=item 2.
-
-Any key may be missing.
-
-=back
-
-=item $raw = $type->deflate($value, \%field, $conn)
-
-Required. Returns the raw value to send to the database for an inflated value.
-
-B<Arguments:>
-
-=over 4
-
-=item $value - Required: The inflated value, never undef.
-
-=item \%field - Required: The field's record.
-
-=item $conn - Required: The L<DBIx::QuickORM::Connection>.
-
-=back
-
-    sub deflate { my ($class, $value, $field, $conn) = @_; join ',' => @$value }
-
-B<NOTES:>
-
-=over 4
-
-=item 1.
-
-A field's C<format> hint then rewrites the text sent, see L<DBIx::QuickORM::Manual::Types/"REGISTERING TYPES">.
-
-=back
-
 =item @types = $type->base_types
 
 Optional, and the role does not provide it. Returns the database types this
@@ -585,6 +525,88 @@ sub _for_field {
     return '' unless $field && defined $field->{name};
     return ' for ' . join('.' => grep { defined } $field->{table}, $field->{name});
 }
+
+=pod
+
+=head2 REQUIRED METHODS
+
+=over 4
+
+=item $value = $type->inflate($raw, \%field, $conn)
+
+Returns the inflated value for a raw value the database returned.
+
+B<Arguments:>
+
+=over 4
+
+=item 1.
+
+$raw - Required: The stored value, never undef.
+
+=item 2.
+
+\%field - Required: The field's record (see the notes).
+
+=item 3.
+
+$conn - Required: The L<DBIx::QuickORM::Connection>, for C<< $conn->dialect >> and C<< $conn->time_zone >>.
+
+=back
+
+    sub inflate { my ($class, $raw, $field, $conn) = @_; [split /,/ => $raw] }
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+The field record may hold C<table>, C<name>, C<affinity>, C<db_type>, C<type>, C<size>, C<orm_type>, the hints C<format> and C<generate>, and the scan facts C<db_fills> and C<db_refuses_value>.
+
+=item 2.
+
+Any key may be missing.
+
+=back
+
+=item $raw = $type->deflate($value, \%field, $conn)
+
+Returns the raw value to send to the database for an inflated value.
+
+B<Arguments:>
+
+=over 4
+
+=item 1.
+
+$value - Required: The inflated value, never undef.
+
+=item 2.
+
+\%field - Required: The field's record.
+
+=item 3.
+
+$conn - Required: The L<DBIx::QuickORM::Connection>.
+
+=back
+
+    sub deflate { my ($class, $value, $field, $conn) = @_; join ',' => @$value }
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+If the field has a C<format> hint, the hint then rewrites the text sent. See L<DBIx::QuickORM::Manual::Types/"REGISTERING TYPES">.
+
+=back
+
+=back
+
+=cut
 
 1;
 

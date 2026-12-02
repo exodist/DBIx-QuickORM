@@ -37,7 +37,7 @@ is($null->where, {'b.id' => object { call kind => 'sql'; call value => 'IS NULL 
 is($null->state, 'single',                                                                     "and keeps the link's state");
 is([$null->all], [],                                                                           "so it matches nothing");
 
-my $data = $orm->db_map->tables;
+my $data = $orm->db_map->dump;
 $data->{a}->{fk}->{ghost} = [{b1 => 'id'}];
 my $ghostly = DBIx::QuickORM->new(dbh => $dbh, db_map => $data);
 like(dies { $ghostly->follow_fk(a => {id => 1}, 'ghost') }, qr/^'a' has a foreign key to 'ghost', which is not in the database map/, "A key to a table outside the map croaks");

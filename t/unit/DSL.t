@@ -123,7 +123,7 @@ subtest row => sub {
         "A parent that cannot be loaded croaks",
     );
 
-    load('package DSLT::Role; use Object::HashBase qw/<orm <table row_data/; use DBIx::QuickORM::DSL qw/:row/; row { with_role };');
+    load('package DSLT::Role; use Object::HashBase qw/<orm <table row_data <qorm_table/; use DBIx::QuickORM::DSL qw/:row/; row { with_role };');
     ok(DSLT::Role->DOES('DBIx::QuickORM::Role::Row'), "with_role defaults to DBIx::QuickORM::Role::Row");
     can_ok('DSLT::Role', [qw/field update follow_fk/], "and applies it");
 };

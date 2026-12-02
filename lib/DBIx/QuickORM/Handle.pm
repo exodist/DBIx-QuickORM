@@ -204,7 +204,7 @@ On a handle of an SQL query, the query becomes a subquery.
 
 =cut
 
-sub where    { shift->_modify(where    => WHERE(),    @_) }
+sub where { shift->_modify(where => WHERE(), @_) }
 
 =pod
 
@@ -317,8 +317,8 @@ $n - Required: A count.
 
 =cut
 
-sub limit    { shift->_modify(limit    => LIMIT(),    @_) }
-sub offset   { shift->_modify(offset   => OFFSET(),   @_) }
+sub limit  { shift->_modify(limit  => LIMIT(),  @_) }
+sub offset { shift->_modify(offset => OFFSET(), @_) }
 
 =pod
 
@@ -461,7 +461,7 @@ For more details see L<DBIx::QuickORM::Manual::Aggregates>.
 
 =cut
 
-sub fields   { shift->_modify(fields   => FIELDS(),   @_) }
+sub fields { shift->_modify(fields => FIELDS(), @_) }
 
 =pod
 
@@ -531,7 +531,7 @@ sub group_by {
     croak "group_by() takes field names" if grep { !defined($_) || ref($_) || !length($_) } @_;
     return $self->_modify(group_by => GROUP_BY(), [@_]);
 }
-sub having   { shift->_modify(having   => HAVING(),   @_) }
+sub having { shift->_modify(having => HAVING(), @_) }
 
 =pod
 
@@ -925,7 +925,7 @@ Returns every row.
 
 =cut
 
-sub all   { $_[0]->_read('all') }
+sub all { $_[0]->_read('all') }
 
 =pod
 
@@ -951,7 +951,7 @@ Croaks when there is more than one row.
 
 =cut
 
-sub only  { $_[0]->_read('only') }
+sub only { $_[0]->_read('only') }
 
 =pod
 
@@ -2014,7 +2014,7 @@ sub _temp_source {
     my $map    = $self->{+ORM}->db_map;
     my @tables = $source->isa('DBIx::QuickORM::Source::Join') ? $source->tables : ($source->table);
     for my $table (grep { defined } @tables) {
-        my $t = $map->table($table);
+        my $t = $map->table_ref($table);
         return $table if $t && $t->{temp};
     }
     return undef;
@@ -2228,8 +2228,8 @@ sub _field_facts {
     my $record = $records->{$field} or croak "Column '$name' names '$field', which is not a field of the handle's source";
 
     my ($alias, $short) = $field =~ m/^(?:(.+)\.)?([^.]+)\z/;
-    my $table = $source->table                             // $source->component_table($alias);
-    my $fks   = $self->{+ORM}->db_map->table($table)->{fk} // {};
+    my $table = $source->table                                 // $source->component_table($alias);
+    my $fks   = $self->{+ORM}->db_map->table_ref($table)->{fk} // {};
 
     my %fk;
     for my $other (keys %$fks) {
@@ -2250,7 +2250,7 @@ sub _column_fk {
     croak "'fk' in column '$name' must be a table, [table, field], or {table => field}" unless $ok && !grep { !$self->_is_name($_) } @parts;
 
     my ($table, $field) = @parts;
-    my $t = $self->{+ORM}->db_map->table($table) or croak "'fk' in column '$name' names the table '$table', which is not in the database map";
+    my $t = $self->{+ORM}->db_map->table_ref($table) or croak "'fk' in column '$name' names the table '$table', which is not in the database map";
     unless (defined $field) {
         my $pk = $t->{pk};
         croak "'fk' in column '$name' names the table '$table', whose primary key is not a single field" unless $pk && @$pk == 1;

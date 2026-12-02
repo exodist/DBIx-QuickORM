@@ -705,7 +705,7 @@ A row class that does not inherit from L<DBIx::QuickORM::Row> gets the row
 methods this way.
 
     package My::RawRow;
-    use Object::HashBase qw{<orm <table row_data};
+    use Object::HashBase qw{<orm <table row_data <qorm_table};
     use DBIx::QuickORM::DSL ':row';
 
     row {

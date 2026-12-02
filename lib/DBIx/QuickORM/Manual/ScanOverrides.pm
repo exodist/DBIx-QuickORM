@@ -506,7 +506,7 @@ L<DBIx::QuickORM::Manual::RowClasses> covers writing row classes.
         omit        => {audit_log => ['action']},    # ignored instead of croaking
     );
 
-    my $has_log = $orm->db_map->table('audit_log') ? 1 : 0;    # 0
+    my $has_log = $orm->db_map->table_ref('audit_log') ? 1 : 0;    # 0
 
     # croaks: audit_log is elective and absent
     my $ok = eval { $orm->handle('audit_log')->all; 1 };

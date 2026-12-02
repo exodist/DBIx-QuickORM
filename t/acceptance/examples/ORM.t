@@ -95,7 +95,7 @@ do_for_pg {
             deploy => 1,
         );
 
-        ok($orm->db_map->table('posts'), "deploy creates the schema, then scans it");
+        ok($orm->db_map->table_ref('posts'), "deploy creates the schema, then scans it");
     }
 
     # SYNOPSIS
@@ -147,7 +147,7 @@ do_for_pg {
             pass => $pass,
         },
     );
-    ok($orm->db_map->table('users'), "build_schema creates the schema");
+    ok($orm->db_map->table_ref('users'), "build_schema creates the schema");
 };
 
 done_testing;

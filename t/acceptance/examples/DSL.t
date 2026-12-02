@@ -292,7 +292,7 @@ package My::Role::Audit {
 
     # with_role
     package My::RawRow;
-    use Object::HashBase qw{<orm <table row_data};
+    use Object::HashBase qw{<orm <table row_data <qorm_table};
     use DBIx::QuickORM::DSL ':row';
 
     row {
@@ -729,8 +729,8 @@ do_for_pg {
     $db->connect->do($EXTENDED_SCHEMA);
     my $dbh = $db->connect;
 
-    is(My::Ex::Fk->new(dbh => $dbh)->db_map->table('comments')->{fk}->{users}, [{user_id => 'id'}], "fk adds a key");
-    is(My::Ex::Pk->new(dbh => $dbh)->db_map->pk('popular_posts'),              ['id'],              "pk gives a view's key");
+    is(My::Ex::Fk->new(dbh => $dbh)->db_map->table_ref('comments')->{fk}->{users}, [{user_id => 'id'}], "fk adds a key");
+    is(My::Ex::Pk->new(dbh => $dbh)->db_map->pk('popular_posts'),                  ['id'],              "pk gives a view's key");
     is(My::Ex::View->new(dbh => $dbh)->db_map->pk('popular_posts'), ['id'], "a view class");
 };
 

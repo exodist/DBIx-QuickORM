@@ -47,7 +47,6 @@ use Object::HashBase qw{
     <like_aggregates
     <type_options
     +table_sources
-    +table_fields
     <where_builders
     +fast_bless
     +finished_map
@@ -1877,7 +1876,7 @@ sub handle {
         : $type eq 'SCALAR'                        ? DBIx::QuickORM::Source::Query->new(sql => $$what)
         : $type eq 'REF' && ref($$what) eq 'ARRAY' ? DBIx::QuickORM::Source::Query->new(sql => $$what->[0], binds => [@{$$what}[1 .. $#$$what]])
         : $type || !defined($what)                 ? croak "handle() takes a table name, \\\$sql, \\[\$sql, \@binds], or a source"
-        : $self->db_map->table($what)              ? $self->_table_source($what)
+        : $self->db_map->table_ref($what)          ? $self->_table_source($what)
         :                                            croak "The table '$what' is not in the database map" . $self->_absent_note($what);
 
     return DBIx::QuickORM::Handle->new(orm => $self, source => $source);
@@ -2368,10 +2367,12 @@ sub _row_builder {
     my $class = exists $opts{row_class} ? $opts{row_class} : $self->_row_class($table);
     return undef unless defined $class;
 
-    my $fast = $self->{+FAST_BLESS}->{$class} //= $class->can('fast_bless') && $class->fast_bless ? 1 : 0;
-    return sub { bless({orm => $self, table => $table, row_data => $_[0]}, $class) }
+    # Each row keeps its table's map object, so a dropped or reused temporary table does not change what it reads.
+    my $record = defined($table) ? $self->db_map->table($table) : undef;
+    my $fast   = $self->{+FAST_BLESS}->{$class} //= $class->can('fast_bless') && $class->fast_bless ? 1 : 0;
+    return sub { bless({orm => $self, table => $table, row_data => $_[0], qorm_table => $record}, $class) }
         if $fast;
-    return sub { $class->new(row_data => $_[0], orm => $self, table => $table) };
+    return sub { $class->new(row_data => $_[0], orm => $self, table => $table, qorm_table => $record) };
 }
 
 sub _row_class_opt {
@@ -2388,7 +2389,7 @@ sub _row_class_opt {
 sub _row_class {
     my $self    = shift;
     my ($table) = @_;
-    my $t       = defined($table) ? $self->db_map->table($table) : undef;
+    my $t       = defined($table) ? $self->db_map->table_ref($table) : undef;
     return $t->{row_class} if $t && exists $t->{row_class};
     return $self->{+ROW_CLASS};
 }
@@ -2487,7 +2488,7 @@ sub _follow_fk {
 
     my $conn = $self->connection;
     my $map  = $conn->db_map;
-    _croak_at($frame, "The table '$table' is not in the database map") unless defined($table) && $map->table($table);
+    _croak_at($frame, "The table '$table' is not in the database map") unless defined($table) && $map->table_ref($table);
     _croak_at($frame, "follow_fk() needs the table to follow to")      unless defined($other) && length($other);
 
     my $link = $self->_link_for($frame, $map, $table, $other, \%params);
@@ -2527,7 +2528,7 @@ sub _insert_fk {
     my $map   = $conn->db_map;
     my $debug = $self->{+DEBUG};
     local $debug->{caller} = $frame if $debug && !$debug->{caller};    # the reads and the inserts below can replace row data
-    _croak_at($frame, "The table '$table' is not in the database map") unless defined($table) && $map->table($table);
+    _croak_at($frame, "The table '$table' is not in the database map") unless defined($table) && $map->table_ref($table);
     _croak_at($frame, "$name() needs the table to insert into")        unless defined($other) && length($other);
     my $link = $self->_link_for($frame, $map, $table, $other, {map { ($_ => delete $opts{$_}) } grep { exists $opts{$_} } qw/link via/}, $name);
 
@@ -2565,7 +2566,7 @@ sub _via_link {
 
     _croak_at($frame, "'via' must be a hashref of field => field") unless ref($via) eq 'HASH' && %$via;
     for my $t ($table, $other) {
-        _croak_at($frame, "The table '$t' is not in the database map") unless $map->table($t);
+        _croak_at($frame, "The table '$t' is not in the database map") unless $map->table_ref($t);
     }
     for my $ours (sort keys %$via) {
         my $theirs = $via->{$ours};
@@ -2580,10 +2581,10 @@ sub _fk_link {
     my $self = shift;
     my ($frame, $map, $table, $other, $given, $insert_method) = @_;
 
-    my $forward = ($map->table($table)->{fk} // {})->{$other} // [];
-    _croak_at($frame, "'$table' has a foreign key to '$other', which is not in the database map") if @$forward && !$map->table($other);
-    _croak_at($frame, "The table '$other' is not in the database map") unless $map->table($other);
-    my @back  = map { +{reverse %$_} } @{($map->table($other)->{fk} // {})->{$table} // []};
+    my $forward = ($map->table_ref($table)->{fk} // {})->{$other} // [];
+    _croak_at($frame, "'$table' has a foreign key to '$other', which is not in the database map") if @$forward && !$map->table_ref($other);
+    _croak_at($frame, "The table '$other' is not in the database map") unless $map->table_ref($other);
+    my @back  = map { +{reverse %$_} } @{($map->table_ref($other)->{fk} // {})->{$table} // []};
     my @links = $insert_method ? @back : (@$forward, @back);
 
     my $key = sub {
@@ -2762,7 +2763,7 @@ sub _setup_temp {
     push @links => map { ["The foreign key on (" . join(', ' => @{$_->{columns}}) . ")", $_->{table}, $_->{columns}, $_->{their_columns}] } @{$spec->{foreign_keys} // []};
     for my $link (@links) {
         my ($what, $other, $ours, $theirs) = @$link;
-        my $target = $other eq $name ? $record : $self->db_map->table($other);
+        my $target = $other eq $name ? $record : $self->db_map->table_ref($other);
         croak "$what references the table '$other', which is not in the database map" unless $target;
         $target->{fields}->{$_} or croak "$what references the column '$_' of '$other', which it does not have" for @$theirs;
         my %link;
@@ -2793,21 +2794,16 @@ sub _table_source {
     my $sources = $self->{+TABLE_SOURCES} //= {};
     return $sources->{$table // ''} if $sources->{$table // ''};
     my $map = $self->db_map;
-    my $t   = defined($table) ? $map->table($table) : undef;
+    my $t   = defined($table) ? $map->table_ref($table) : undef;
     return DBIx::QuickORM::Source::Table::Temp->new(orm => $self, table => $table, db_map => $map, kind => $t->{view} ? 'view' : 'table') if $t && $t->{temp};
     return $sources->{$table} = DBIx::QuickORM::Source::Table->new(table => $table, db_map => $map);
 }
 
 sub _table_fields {
-    my $self = shift;
+    my $self    = shift;
     my ($table) = @_;
-
-    $self->connection unless $self->{+CONNECTION}->pid == $$;
-    my $cached = $self->{+TABLE_FIELDS}->{$table};
-    return $cached if $cached;
-    my $t = $self->db_map->table($table);
-    return $t->{fields} if $t->{temp};    # a temporary name can be reused for another table
-    return $self->{+TABLE_FIELDS}->{$table} = $t->{fields};
+    my $t       = $self->db_map->table_ref($table) or return undef;
+    return $t->{fields};
 }
 
 sub _with_held {
@@ -2822,7 +2818,7 @@ sub _fk_handle {
     my ($other, $values) = @_;
 
     my $map = $self->db_map;
-    my $t   = $map->table($other) or croak "The table '$other' is not in the database map";
+    my $t   = $map->table_ref($other) or croak "The table '$other' is not in the database map";
 
     my $theirs = join "\0" => sort keys %$values;
     my $single = grep { join("\0" => sort @$_) eq $theirs } grep { $_ && @$_ } $t->{pk}, @{$t->{unique} // []};
@@ -2939,15 +2935,18 @@ sub _copy_map {
     my ($given) = @_;
     return undef unless defined $given;
 
-    my $data = blessed($given) && $given->isa('DBIx::QuickORM::Map') ? $given->tables : $given;
+    my $data = blessed($given) && $given->isa('DBIx::QuickORM::Map') ? $given->dump : $given;
     croak "'db_map' must be a DBIx::QuickORM::Map or a hashref of map data" unless ref($data) eq 'HASH';
-    return DBIx::QuickORM::Map->new(tables => $data)->clone;
+
+    # Copy before wrapping: the map names each record in place, and the caller's hashes stay as given.
+    my %records = map { my $r = $data->{$_}; ($_ => blessed($r) && $r->isa('DBIx::QuickORM::Map::Table') ? $r->() : $r) } keys %$data;
+    return DBIx::QuickORM::Map->new(tables => DBIx::QuickORM::Map->_copy(\%records));
 }
 
 sub _drop_absent_elective {
     my $self   = shift;
     my ($map)  = @_;
-    my @absent = grep { !$map->table($_) } @{$self->{+ELECTIVE} // []} or return;
+    my @absent = grep { !$map->table_ref($_) } @{$self->{+ELECTIVE} // []} or return;
     my %absent = map  { $_ => 1 } @absent;
 
     for my $arg (TYPES(), OMIT(), DEFAULT_FIELDS(), PKS(), ROW_CLASSES()) {
@@ -3006,7 +3005,7 @@ sub _autotype {
     );
 
     my $dialect = $self->{+CONNECTION}->dialect;
-    for my $table (values %{$map->tables}) {
+    for my $table (values %{$map->dump}) {
         for my $name (keys %{$table->{fields}}) {
             my $field = $table->{fields}->{$name};
             delete $field->{orm_type};
@@ -3066,7 +3065,7 @@ sub _apply_types {
     }
 
     for my $table (sort keys %{$map->tables}) {
-        my $fields = $map->table($table)->{fields};
+        my $fields = $map->table_ref($table)->{fields};
         for my $name (sort keys %$fields) {
             my $field = $fields->{$name};
             for my $h (sort keys %hints) {
@@ -3090,7 +3089,7 @@ sub _apply_fks {
 
     for my $table (sort keys %$fks) {
         for my $other (sort keys %{$fks->{$table}}) {
-            croak "'fks' names the table '$other', which is not in the database map" unless $map->table($other);
+            croak "'fks' names the table '$other', which is not in the database map" unless $map->table_ref($other);
 
             for my $link (@{$fks->{$table}->{$other}}) {
                 $self->_check_fields($map, FKS(), $table, sort keys %$link);
@@ -3106,12 +3105,12 @@ sub _apply_pks {
     my ($map) = @_;
     my $pks   = $self->_table_arg($map, PKS(), 'a hashref of table or view => [fields]', $STR_LIST);
     for my $name (sort keys %$pks) {
-        my $record = $map->table($name);
+        my $record = $map->table_ref($name);
         croak "'pks' gives '$name' no fields" unless @{$pks->{$name}};
         croak "'pks' names the table '$name', which has a primary key (" . join(', ' => @{$record->{pk}}) . "), so 'pk' cannot declare one"
             if !$record->{view} && $record->{pk} && @{$record->{pk}};
         $self->_check_fields($map, PKS(), $name, @{$pks->{$name}});
-        $map->table($name)->{pk} = [@{$pks->{$name}}];
+        $map->table_ref($name)->{pk} = [@{$pks->{$name}}];
     }
 }
 
@@ -3132,7 +3131,7 @@ sub _apply_default_fields {
         my @pk   = grep { $omit{$_} } @{$map->pk($table) // []};
         croak "'omit' names primary key field(s) of the table '$table': " . join(', ' => @pk) if @pk;
 
-        $self->_set_default_fields($map, OMIT(), $table, grep { !$omit{$_} } keys %{$map->table($table)->{fields}});
+        $self->_set_default_fields($map, OMIT(), $table, grep { !$omit{$_} } keys %{$map->table_ref($table)->{fields}});
     }
 
     for my $table (sort keys %$fields) {
@@ -3146,7 +3145,7 @@ sub _apply_default_fields {
     my %db      = map { (($dialect->_base_type($_))[0] => 1) } @{$auto->{db_types} // []};
 
     for my $table (sort grep { !exists($omit->{$_}) && !exists($fields->{$_}) } keys %{$map->tables}) {
-        my $t = $map->table($table);
+        my $t = $map->table_ref($table);
         next if $t->{default_fields};     # a given db_map's own
         next unless @{$t->{pk} // []};    # a field left out could never be fetched for a row without a key
 
@@ -3172,19 +3171,19 @@ sub _apply_row_classes {
     my ($map) = @_;
 
     my $classes = $self->_table_arg($map, ROW_CLASSES(), 'a hashref of table => class name or undef', $OPT_STR);
-    $map->table($_)->{row_class} = $classes->{$_} for keys %$classes;
+    $map->table_ref($_)->{row_class} = $classes->{$_} for keys %$classes;
 
     if (defined(my $ns = $self->{+ROW_NAMESPACE})) {
-        for my $name (grep { !exists $map->table($_)->{row_class} } sort keys %{$map->tables}) {
+        for my $name (grep { !exists $map->table_ref($_)->{row_class} } sort keys %{$map->tables}) {
             my $class = $self->_namespace_class($ns, $name) or next;
             my $what  = "'row_namespace' gives the table '$name' the row class '$class', which";
             next unless $class->can('new') || $self->load_class($what, $class, 1);
             $class->DOES('DBIx::QuickORM::Role::Row') or croak "$what does not do DBIx::QuickORM::Role::Row";
-            $map->table($name)->{row_class} = $class;
+            $map->table_ref($name)->{row_class} = $class;
         }
     }
 
-    $self->load_row_class($_) for grep { defined } $self->{+ROW_CLASS}, map { $_->{row_class} } values %{$map->tables};
+    $self->load_row_class($_) for grep { defined } $self->{+ROW_CLASS}, map { $_->{row_class} } values %{$map->dump};
 }
 
 my $DEFAULT_ROW_CLASS_NAME = sub {
@@ -3206,7 +3205,7 @@ sub _apply_key_types {
     my ($map) = @_;
 
     for my $name (keys %{$map->tables}) {
-        my $table = $map->table($name);
+        my $table = $map->table_ref($name);
         delete $table->{pk_types};
         my @types = map { $table->{fields}->{$_}->{orm_type} } @{$table->{pk} // []};
         next unless grep { defined } @types;
@@ -3227,7 +3226,7 @@ sub _apply_passthrough {
     my $self = shift;
     my ($map) = @_;
 
-    for my $table (values %{$map->tables}) {
+    for my $table (values %{$map->dump}) {
         for my $field (values %{$table->{fields}}) {
             delete $field->{passthrough};
             my $type = $field->{orm_type} or next;
@@ -3246,7 +3245,7 @@ sub _table_arg {
     croak "'$arg' must be $want" unless $HASH_OF->($check)->($value);
 
     for my $table (sort keys %$value) {
-        croak "'$arg' names the table '$table', which is not in the database map" unless $map->table($table);
+        croak "'$arg' names the table '$table', which is not in the database map" unless $map->table_ref($table);
     }
 
     return $value;
@@ -3282,7 +3281,7 @@ sub _require_map_types {
     my $self = shift;
     my ($map) = @_;
 
-    for my $table (values %{$map->tables}) {
+    for my $table (values %{$map->dump}) {
         $self->require_type("+$_->{orm_type}", 'db_map') for grep { defined $_->{orm_type} } values %{$table->{fields}};
     }
 }
@@ -3305,7 +3304,7 @@ sub _add_fk {
     my ($map, $table, $other, $link) = @_;
 
     my $ours  = join "\0" => sort keys %$link;
-    my $known = $map->table($table)->{fk}->{$other} //= [];
+    my $known = $map->table_ref($table)->{fk}->{$other} //= [];
 
     for my $have (@$known) {
         next   unless join("\0" => sort keys %$have) eq $ours;
@@ -3324,7 +3323,7 @@ sub _set_default_fields {
     @fields = sort grep { !$seen{$_}++ } @fields;
     croak "'$arg' leaves no fields to select from the table '$table'" unless @fields;
 
-    $map->table($table)->{default_fields} = \@fields;
+    $map->table_ref($table)->{default_fields} = \@fields;
 }
 
 1;

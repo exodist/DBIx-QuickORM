@@ -69,7 +69,7 @@ sub init {
     my ($table, $map) = @{$self}{+TABLE, +DB_MAP};
     croak "A 'db_map' is required"                        unless $map;
     croak "A 'table' is required"                         unless defined($table) && length($table);
-    croak "The table '$table' is not in the database map" unless $map->table($table);
+    croak "The table '$table' is not in the database map" unless $map->table_ref($table);
 }
 
 =pod
@@ -117,7 +117,7 @@ sub field_records {
     my $self = shift;
     return $self->{+FIELD_RECORDS} //= do {
         my $table  = $self->{+TABLE};
-        my $fields = $self->{+DB_MAP}->table($table)->{fields};
+        my $fields = $self->{+DB_MAP}->table_ref($table)->{fields};
         +{%$fields, map { ("$table.$_" => $fields->{$_}) } keys %$fields};
     };
 }
@@ -160,7 +160,7 @@ sub select_fields {
 
     return $given if ref($given) eq 'HASH';
 
-    my $t = $self->{+DB_MAP}->table($self->{+TABLE});
+    my $t = $self->{+DB_MAP}->table_ref($self->{+TABLE});
     if ($given) {
         $t->{fields}->{$_} or croak "The table '$self->{+TABLE}' has no field '$_'" for @$given;
         my %seen;

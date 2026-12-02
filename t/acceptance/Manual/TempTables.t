@@ -44,7 +44,7 @@ do_for_pg {
             $t->add_field('rank', {db_type => 'integer'});    # the same as add_column()
         });
 
-        is([sort keys %{$orm->db_map->table($ranks->name)->{fields}}], ['rank', 'user_id'], "add_column and add_field both add a column");
+        is([sort keys %{$orm->db_map->table_ref($ranks->name)->{fields}}], ['rank', 'user_id'], "add_column and add_field both add a column");
         $ranks->drop;
     }
 

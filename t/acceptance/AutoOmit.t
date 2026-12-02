@@ -57,11 +57,11 @@ do_for_all_dbs {
 
     subtest off_by_default => sub {
         my $plain = DBIx::QuickORM->new(dbh => $dbh, types => \%types);
-        is($plain->db_map->table('docs')->{default_fields}, undef, "Without auto_omit every field is selected");
+        is($plain->db_map->table_ref('docs')->{default_fields}, undef, "Without auto_omit every field is selected");
     };
 
     subtest by_orm_type => sub {
-        is($map->table('docs')->{default_fields}, [qw/id title/], "A field of a named ORM type is left out of the default fields");
+        is($map->table_ref('docs')->{default_fields}, [qw/id title/], "A field of a named ORM type is left out of the default fields");
 
         my $doc = $orm->find(docs => 1);
         ok(!exists $doc->row_data->{body}, "so a find does not fetch it");
@@ -71,7 +71,7 @@ do_for_all_dbs {
         my ($asked) = $orm->handle('docs')->fields([qw/id body/])->data_only->all;
         like($asked->{body}, qr/^\{"n": ?1\}\z/, "a handle's fields asks for it up front");
 
-        is($map->table('tagged')->{default_fields}, [qw/id note owner_id uniq/], "A subclass of a named type matches too");
+        is($map->table_ref('tagged')->{default_fields}, [qw/id note owner_id uniq/], "A subclass of a named type matches too");
     };
 
     subtest omitted_field_queries => sub {
@@ -97,40 +97,40 @@ do_for_all_dbs {
     subtest by_db_type => sub {
         my $body = $orm->db_map->field(docs => 'body');
         my $by   = DBIx::QuickORM->new(dbh => $dbh, auto_omit => {db_types => [$body->{type}]});
-        is($by->db_map->table('docs')->{default_fields}, [qw/id title/], "A field of a named database type is left out");
+        is($by->db_map->table_ref('docs')->{default_fields}, [qw/id title/], "A field of a named database type is left out");
 
         my $title = $by->db_map->field(docs => 'title');
         my $upper = DBIx::QuickORM->new(dbh => $dbh, auto_omit => {db_types => [uc $title->{db_type}]});
-        is($upper->db_map->table('docs')->{default_fields}, [qw/body id/], "matched by base type, in any case, sizes ignored");
+        is($upper->db_map->table_ref('docs')->{default_fields}, [qw/body id/], "matched by base type, in any case, sizes ignored");
     };
 
     subtest keys => sub {
         my $only = DBIx::QuickORM->new(dbh => $dbh, types => \%types, auto_omit => {types => ['+My::Test::AutoText']});
-        is($only->db_map->table('tagged')->{default_fields}, [qw/id note owner_id uniq/], "A unique or foreign key field stays");
-        is($only->db_map->table('docs')->{default_fields},   undef,                       "and other types are not matched");
+        is($only->db_map->table_ref('tagged')->{default_fields}, [qw/id note owner_id uniq/], "A unique or foreign key field stays");
+        is($only->db_map->table_ref('docs')->{default_fields},   undef,                       "and other types are not matched");
     };
 
     subtest keyless => sub {
-        is($map->table('keyless')->{default_fields}, undef, "A table without a primary key keeps every field, since a left out one could not be fetched later");
+        is($map->table_ref('keyless')->{default_fields}, undef, "A table without a primary key keeps every field, since a left out one could not be fetched later");
     };
 
     subtest overrides => sub {
         my $all = DBIx::QuickORM->new(dbh => $dbh, types => \%types, auto_omit => {types => ['JSON']}, omit => {docs => []});
-        is($all->db_map->table('docs')->{default_fields}, [qw/body id title/], "omit => {table => []} selects every field again");
+        is($all->db_map->table_ref('docs')->{default_fields}, [qw/body id title/], "omit => {table => []} selects every field again");
 
         my $listed = DBIx::QuickORM->new(dbh => $dbh, types => \%types, auto_omit => {types => ['JSON']}, default_fields => {docs => [qw/body/]});
-        is($listed->db_map->table('docs')->{default_fields}, [qw/body id/], "default_fields chooses the fields itself");
+        is($listed->db_map->table_ref('docs')->{default_fields}, [qw/body id/], "default_fields chooses the fields itself");
 
         my $reused = DBIx::QuickORM->new(dbh => $dbh, db_map => $map);
-        is($reused->db_map->table('docs')->{default_fields}, [qw/id title/], "A given db_map keeps the default fields auto_omit set");
+        is($reused->db_map->table_ref('docs')->{default_fields}, [qw/id title/], "A given db_map keeps the default fields auto_omit set");
     };
 
     subtest dsl => sub {
         require My::AutoORM;
-        is(My::AutoORM->new(dbh => $dbh)->db_map->table('docs')->{default_fields}, [qw/id title/], "The orm block's auto_omit leaves the field out");
+        is(My::AutoORM->new(dbh => $dbh)->db_map->table_ref('docs')->{default_fields}, [qw/id title/], "The orm block's auto_omit leaves the field out");
 
         require My::AutoAllORM;
-        is(My::AutoAllORM->new(dbh => $dbh)->db_map->table('docs')->{default_fields}, [qw/body id title/], "and a table class's bare omit selects every field again");
+        is(My::AutoAllORM->new(dbh => $dbh)->db_map->table_ref('docs')->{default_fields}, [qw/body id title/], "and a table class's bare omit selects every field again");
     };
 
     subtest bad_args => sub {

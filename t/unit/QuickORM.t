@@ -283,7 +283,7 @@ subtest fresh_lookup_after_fork => sub {
 
     unless ($pid) {
         my $new = $orm->connection;
-        my $ok  = $new != $conn && $new->lookup != $lookup && $new->db_map != $map && $map->table('users') && $new->db_map->table('users') == $map->table('users');
+        my $ok  = $new != $conn && $new->lookup != $lookup && $new->db_map != $map && $map->table_ref('users') && $new->db_map->table_ref('users') == $map->table_ref('users');
         $ok &&= $new->time_zone eq 'Europe/Paris' && $new->retain_cache && !$new->enforce_canon && $new->isolation eq 'server' && @{$new->datetime_parsers} == 1;
         POSIX::_exit($ok ? 0 : 1);
     }
@@ -379,11 +379,11 @@ subtest field_read_after_fork => sub {
     $row->field('id');
     my $pid = fork // die "Could not fork: $!";
     unless ($pid) {
-        my $err = (dies { $row->field('id') }) // '';
-        POSIX::_exit($err =~ m/^This ORM's database cannot be opened by a second connection/ ? 0 : 1);
+        my $id = eval { $row->field('id') } // -1;
+        POSIX::_exit($id == 1 ? 0 : 1);
     }
     waitpid($pid, 0);
-    is($?, 0, "A forked child's first field read goes through the connection, though the parent read the field before forking");
+    is($?, 0, "A forked child reads a row's fields from the row's own table record, needing no connection");
 };
 
 subtest no_cycle => sub {
@@ -514,8 +514,8 @@ subtest loading => sub {
     like(dies { $orm->load_row_class('DBIx::QuickORM::Test::RowNSBroken::Users') }, qr/^The row class 'DBIx::QuickORM::Test::RowNSBroken::Users' could not be loaded/, "A class that fails to load croaks");
 
     is(DBIx::QuickORM->load_class('The JSON type', 'DBIx::QuickORM::Type::JSON'), 1, "load_class returns true for a class it loads");
-    like(dies { DBIx::QuickORM->load_class('My plugin', 'No::Such::Plugin') },    qr/^My plugin could not be loaded: /, "and croaks for a missing module, naming what it loads");
-    is(DBIx::QuickORM->load_class('My plugin', 'No::Such::Plugin', 1),             0,                                    "unless missing_ok, which returns false");
+    like(dies { DBIx::QuickORM->load_class('My plugin', 'No::Such::Plugin') }, qr/^My plugin could not be loaded: /, "and croaks for a missing module, naming what it loads");
+    is(DBIx::QuickORM->load_class('My plugin', 'No::Such::Plugin', 1), 0, "unless missing_ok, which returns false");
     like(
         dies { DBIx::QuickORM->load_class('A row class', 'DBIx::QuickORM::Test::RowNSNested::Users', 1) },
         qr{^A row class could not be loaded: Can't locate DBIx/QuickORM/Test/NoSuchDependency\.pm},
