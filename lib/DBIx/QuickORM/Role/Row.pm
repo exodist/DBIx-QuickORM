@@ -187,14 +187,15 @@ It reads the record through C<qorm_table()>, which the row class provides.
 =cut
 
 sub qorm_table_record {
-    my $t = $_[0]->qorm_table or return undef;
-    return $t->();
+    my $t = $_[0]->qorm_table;
+    return ref($t) ? $t->() : undef;
 }
 
-# The field records the row reads through: its own table's, or the map's for a row built without one.
+# The field records the row reads through: its own table's, or the map's for a row built without one. ref(), not
+# truth: a map table's bool overload is a sub call.
 sub _qorm_fields {
     my $t = $_[0]->qorm_table;
-    return $t ? $t->()->{fields} : $_[0]->orm->_table_fields($_[1]);
+    return ref($t) ? $t->()->{fields} : $_[0]->orm->_table_fields($_[1]);
 }
 
 # Classes whose field() may skip inflated_field: they keep the role's inflated_field and _inflated_value.
@@ -212,10 +213,12 @@ sub field {
     return $self->inflated_field(@_) unless $DIRECT{ref $self} // $self->_direct_field;
 
     my ($name) = @_;
-    my $table  = $self->table;
-    my $data   = $self->row_data;
-    return $self->inflated_field($name) unless defined $table && exists $data->{$name};
-    my $field = $self->_qorm_fields($table)->{$name} or return $self->inflated_field($name);
+    my $data = $self->row_data;
+
+    # Inlined _qorm_fields: a row built with its table's map record (so with a table) reads the record directly.
+    my $t     = $self->qorm_table;
+    my $field = ref($t) ? $t->()->{fields}->{$name} : do { my $table = $self->table; defined($table) ? $self->orm->_table_fields($table)->{$name} : undef };
+    return $self->inflated_field($name) unless $field && exists $data->{$name};
 
     return $data->{$name} unless $field->{orm_type};
     return $self->_inflated_value($name, $field);
@@ -386,7 +389,7 @@ sub pk {
     my $self  = shift;
     my $table = $self->table // return undef;
     my $t     = $self->qorm_table;
-    my $pk    = ($t ? $t->()->{pk} : $self->orm->db_map->pk($table)) or return undef;
+    my $pk    = (ref($t) ? $t->()->{pk} : $self->orm->db_map->pk($table)) or return undef;
     my $data  = $self->row_data;
     return {map { $_ => $data->{$_} } @$pk};
 }
