@@ -503,7 +503,7 @@ B<NOTES:>
 =item 1.
 
 QuickORM gives a field its type from the database scan, so timestamp, JSON,
-and UUID fields inflate with nothing declared. DBIx::Class needs a component
+UUID, and boolean fields inflate with nothing declared. DBIx::Class needs a component
 and column information in each result class.
 
 =item 2.

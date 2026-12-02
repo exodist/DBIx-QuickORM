@@ -226,7 +226,7 @@ C<generate_key_value()> makes a value for a key that an insert leaves out (L<DBI
             user => $user,
             pass => $pass,
         },
-        append_autotype => ['+My::Type::Email', '+My::Type::Tag'],    # asked after UUID, JSON, and DateTime
+        append_autotype => ['+My::Type::Email', '+My::Type::Tag'],    # asked after UUID, JSON, DateTime, and Boolean
         types           => {users => {prefs => '+My::Type::Prefs'}},   # this field, whatever claims it
         type_options    => {'+My::Type::Email' => {format => sub { $_[0] =~ s/\s+//gr }}},    # strips spaces from every Email field
     );
@@ -288,7 +288,7 @@ In a DSL ORM use C<type>, C<autotype>, and C<append_autotype> (L<DBIx::QuickORM:
 
 =item * C<is_inflated> - Whether a plain value must be deflated. The default is undef, so plain values are sent as given.
 
-=item * C<deflate_in_queries> - True to deflate values given to C<where()> as writes deflate them, as UUID and DateTime do. The default is false, so they are sent as given.
+=item * C<deflate_in_queries> - True to deflate values given to C<where()> as writes deflate them, as UUID, DateTime, and Boolean do. The default is false, so they are sent as given.
 
 =item * C<inflated_is_immutable_for_cache> - True when nothing can change an inflated value, so rows can share one. The default is false.
 

@@ -18,6 +18,40 @@ See `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-12-01 — A Boolean type
+
+**Ruling: `DBIx::QuickORM::Type::Boolean` reads a boolean as
+`JSON::PP::true` or `JSON::PP::false` and writes 1 or 0. It is in the
+default `autotype` list, claiming `boolean` and `bool` fields everywhere
+and `tinyint(1)` fields on MySQL and MariaDB. `Boolean::Strict` claims only
+`boolean` and `bool`, and is the opt-out for `tinyint(1)`. Boolean
+deflates query values (see "Types can deflate plain values in queries").**
+
+- Inflated form: the owner chose `JSON::PP` booleans ("D1: A").
+- `''` is false: "if duckdb can return '' as false, then we should accept
+  it as false too". DuckDB returns `''` for false.
+- `tinyint(1)`: "D2: 1". The owner asked for "an option to the type
+  somehow, on by default (for scan) but can be disabled if not wanted".
+  A user lists `Boolean::Strict` in `autotype` in place of `Boolean`, or
+  removes one field's type with `types => {t => {col => undef}}`.
+
+Deflate accepts 1/0, `'true'`/`'false'` and `'t'`/`'f'` in any case, `''`,
+`\1`/`\0`, and `JSON::PP::Boolean` objects (Cpanel::JSON::XS booleans are
+those). Perl's own booleans are `1` and `''`, so they need no special case.
+Anything else croaks, naming the field. `is_inflated()` is false only for
+exactly 1 and 0, so those pass cheaply and are not deflated twice by a
+handle's `update()`.
+
+For `where({flag => \0})` to work, the SQL::Abstract where builder turns a
+field's direct `\1` or `\0` value into 1 or 0. SQL::Abstract would write
+it as literal SQL (`flag 0`, invalid). Under an operator
+(`{n => {'>' => \'1'}}`) a scalar ref stays literal SQL, as existing code
+relies on.
+
+Revisit if: users want a different inflated form (Perl's own booleans once
+the floor allows), or `tinyint(1)` fields used as small numbers get
+claimed by mistake often enough to flip the default.
+
 ## 2026-12-01 — Types can deflate plain values in queries
 
 **Ruling: a type may return true from `deflate_in_queries()`. Values given

@@ -185,7 +185,7 @@ The type still decides how to deflate. On a JSON field, for example, a plain val
 
 =item 2.
 
-In a C<where()>, use it on a field whose type does not deflate query values. UUID and DateTime deflate query values without it.
+In a C<where()>, use it on a field whose type does not deflate query values. UUID, DateTime, and Boolean deflate query values without it.
 
 =item 3.
 

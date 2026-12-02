@@ -240,7 +240,7 @@ B<NOTES:>
 
 =item 1.
 
-The scan gives JSON, UUID, and date and time fields their types.
+The scan gives JSON, UUID, boolean, and date and time fields their types.
 
 =item 2.
 
@@ -260,7 +260,7 @@ C<raw()> from L<DBIx::QuickORM::Value> sends a value as given, without deflating
 
 =item 6.
 
-A UUID string or a DateTime given to C<where()> is deflated as an insert deflates it.
+A UUID string, a DateTime, or a boolean such as C<'true'> given to C<where()> is deflated as an insert deflates it.
 
 =back
 
@@ -310,7 +310,7 @@ B<NOTES:>
 
 =item 1.
 
-The default list is C<UUID>, C<JSON>, then C<DateTime>. When several types claim a field, the first one is used.
+The default list is C<UUID>, C<JSON>, C<DateTime>, then C<Boolean>. When several types claim a field, the first one is used.
 
 =item 2.
 
@@ -738,7 +738,7 @@ This example uses most of the options. The C<My::...> classes are your own:
         },
         rescan           => 1,                                                        # scan again, even if this process did
         dialect          => 'DBIx::QuickORM::Dialect::PostgreSQL',                    # or a subclass of your own
-        autotype         => ['JSON', 'UUID', 'DateTime'],                             # the types tried on each field
+        autotype         => ['JSON', 'UUID', 'DateTime', 'Boolean'],                  # the types tried on each field
         append_autotype  => ['+My::Type::Trimmed'],                                   # tried after those
         types            => {users => {prefs => undef}},                              # prefs stays JSON text
         type_options     => {DateTime => {format => sub { $_[0] =~ s/\.\d+//r }}},    # no fractional seconds
@@ -3038,7 +3038,7 @@ sub _connect_like {
     return $self->_connect(db_map => $self->{+FINISHED_MAP}, dialect => $conn->dialect, map { $_ => $conn->$_ } qw/retain_cache enforce_canon debug isolation time_zone datetime_parsers lookup_class/);
 }
 
-my @DEFAULT_AUTOTYPE = qw/UUID JSON DateTime/;
+my @DEFAULT_AUTOTYPE = qw/UUID JSON DateTime Boolean/;
 
 sub _copy_map {
     my $self = shift;

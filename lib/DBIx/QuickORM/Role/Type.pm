@@ -324,7 +324,7 @@ When it returns true, the ORM deflates a reference, and deflates a plain value o
 
 =item 2.
 
-UUID and DateTime return true. JSON returns false, since JSON values do not belong in a C<where()>.
+UUID, DateTime, and Boolean return true. JSON returns false, since JSON values do not belong in a C<where()>.
 
 =item 3.
 

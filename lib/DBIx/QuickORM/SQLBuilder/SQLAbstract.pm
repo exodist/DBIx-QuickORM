@@ -480,6 +480,10 @@ B<NOTES:>
 
 If a marker holds undef, it becomes undef, so it gives C<IS NULL> as a plain undef does.
 
+=item 2.
+
+If a field's value is C<\1> or C<\0>, it becomes 1 or 0, a boolean, where L<SQL::Abstract> would write it as SQL. Under an operator, as in C<< {n => {'>' => \'2'}} >>, it stays literal SQL.
+
 =back
 
 =back
@@ -487,9 +491,16 @@ If a marker holds undef, it becomes undef, so it gives C<IS NULL> as a plain und
 =cut
 
 sub convert_where {
-    my $self    = shift;
+    my $self = shift;
     my ($where) = @_;
-    my $type    = ref($where) or return $where;
+    return $self->_convert_where($where, 0);
+}
+
+# $ops is true for the operator hash under a field, and what is inside it.
+sub _convert_where {
+    my $self = shift;
+    my ($where, $ops) = @_;
+    my $type = ref($where) or return $where;
 
     if (blessed($where)) {
         return $where             unless is_marker($where);
@@ -498,9 +509,24 @@ sub convert_where {
         return \[$where->value, map { [undef, $_] } @{$where->binds}];
     }
 
-    return {map { ($_ => $self->convert_where($where->{$_})) } keys %$where} if $type eq 'HASH';
-    return [map { $self->convert_where($_) } @$where]                        if $type eq 'ARRAY';
-    return $where;
+    return [map { $self->_convert_where($_, $ops) } @$where] if $type eq 'ARRAY';
+    return $where unless $type eq 'HASH';
+
+    my %out;
+    for my $key (keys %$where) {
+        my $value = $where->{$key};
+        if ($ops || $key =~ m/^-/) {
+            $out{$key} = $self->_convert_where($value, $ops);
+        }
+        # {field => \1} is a boolean. SQL::Abstract would write the invalid SQL "field 1".
+        elsif (ref($value) eq 'SCALAR' && defined($$value) && $$value =~ m/^[01]\z/) {
+            $out{$key} = $$value;
+        }
+        else {
+            $out{$key} = $self->_convert_where($value, 1);
+        }
+    }
+    return \%out;
 }
 
 sub _check {

@@ -1,5 +1,6 @@
 {{$NEXT}}
     - DBIx::QuickORM->load_class() is now load_class() in DBIx::QuickORM::Util, exported on request, beside croak_at(), rethrow_at(), is_marker(), and is_sql().
+    - New Boolean type, on by default, reads boolean and MySQL or MariaDB tinyint(1) fields as JSON::PP::true or false, and takes 'true', \1, and the like. Boolean::Strict skips tinyint(1).
     - Types can deflate where() values with deflate_in_queries(). UUID and DateTime do, so a UUID string matches a binary(16) column and a DateTime needs no inflated().
     - data_only() and data => 1 return shallow copies of cached row data you may change. Pass canonical => 1 for the row cache's own hash, which writes need.
     - MySQL JSON values, from a column or a JSON function, come back as characters instead of UTF-8 bytes, so raw_field(), untyped fields, and row data all get text.

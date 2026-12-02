@@ -180,7 +180,7 @@ do_for_pg {
             user => $user,
             pass => $pass,
         },
-        append_autotype => ['+My::Type::Email', '+My::Type::Tag'],                            # asked after UUID, JSON, and DateTime
+        append_autotype => ['+My::Type::Email', '+My::Type::Tag'],                            # asked after UUID, JSON, DateTime, and Boolean
         types           => {users              => {prefs  => '+My::Type::Prefs'}},            # this field, whatever claims it
         type_options    => {'+My::Type::Email' => {format => sub { $_[0] =~ s/\s+//gr }}},    # strips spaces from every Email field
     );

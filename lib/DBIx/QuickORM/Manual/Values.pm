@@ -60,7 +60,7 @@ The ORM treats a plain value on a JSON field as JSON text already. To store a Pe
 
 =item 5.
 
-Values given to C<where()> are sent as given, unless the field's type deflates query values. UUID and DateTime do, so a UUID string or a DateTime works there as it does in an insert. See L</INFLATED>.
+Values given to C<where()> are sent as given, unless the field's type deflates query values. UUID, DateTime, and Boolean do, so a UUID string, a DateTime, or C<'true'> works there as it does in an insert. See L</INFLATED>.
 
 =back
 
@@ -194,7 +194,7 @@ C<inflated()> deflates a value even under C<< raw => 1 >>, and in a C<where()> o
 
 =item 2.
 
-DateTime and UUID deflate query values themselves, so C<$cutoff> alone works the same here.
+DateTime, UUID, and Boolean deflate query values themselves, so C<$cutoff> alone works the same here.
 
 =item 3.
 

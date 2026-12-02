@@ -409,11 +409,15 @@ C<timestamptz> on PostgreSQL and DuckDB (an instant). C<datetime(6)> on MySQL
 and MariaDB, C<datetime> on SQLite (wall clocks with no zone). For an instant
 there, give C<db_type> (C<timestamp> on MySQL and MariaDB).
 
-=item * Booleans
+=item * Boolean
 
-The ORM does not convert booleans. True reads back as 1, false as 0, except on DuckDB, which gives
-an empty string. MySQL and MariaDB store C<tinyint(1)>, so the scan sees a
-number.
+C<boolean>, or C<tinyint(1)> on MySQL and MariaDB, which store a C<BOOLEAN>
+that way. The databases return 1 for true and 0 for false, except DuckDB,
+which returns an empty string for false. The Boolean type reads each as
+C<JSON::PP::true> or C<JSON::PP::false>, and writes 1 or 0.
+
+The type also claims C<tinyint(1)> fields on MySQL and MariaDB. To leave
+those numbers, use L<DBIx::QuickORM::Type::Boolean::Strict>.
 
 =back
 

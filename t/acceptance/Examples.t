@@ -50,6 +50,8 @@ my @COVERED = qw{
     DBIx::QuickORM::Type::UUID
     DBIx::QuickORM::Type::DateTime
     DBIx::QuickORM::Type::DateTime::Lazy
+    DBIx::QuickORM::Type::Boolean
+    DBIx::QuickORM::Type::Boolean::Strict
     DBIx::QuickORM::Role::Row
     DBIx::QuickORM::Role::Type
     DBIx::QuickORM::Connection

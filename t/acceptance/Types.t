@@ -341,23 +341,6 @@ do_for_all_dbs {
         is($scan->field(json_scan => 'prefs_json')->{orm_type}, $JSON,                                "$family: autotype types a JSON column named for JSON as JSON");
         is($scan->field(json_scan => 'prefs')->{orm_type},      $family eq 'MariaDB' ? undef : $JSON, "$family: " . ($family eq 'MariaDB' ? "by its name alone: longtext is not claimed by type" : "and by its type alone"));
     };
-
-    subtest booleans => sub {
-        # Booleans are not converted: each driver's value comes through as it is.
-        $dbh->do("CREATE TABLE flags (id INTEGER NOT NULL PRIMARY KEY, v BOOLEAN)");
-        $dbh->do("INSERT INTO flags (id, v) VALUES (1, TRUE), (2, FALSE)");
-        my $orm = DBIx::QuickORM->new(dbh => $dbh, rescan => 1);
-
-        is(
-            [map { $_->field('v') } $orm->handle('flags')->order_by('id')->all],
-            [1, $family eq 'DuckDB' ? '' : 0],
-            "$family: a BOOLEAN reads back as 1 when true, and " . ($family eq 'DuckDB' ? 'an empty string' : '0') . " when false"
-        );
-        my $false = $family eq 'DuckDB' ? '' : 0;
-        $orm->handle('flags')->insert({id => 3, v => 0});
-        is($orm->handle('flags')->find(3, cache => 0)->field('v'), $false, "$family: a Perl false value written reads back as the database's false");
-        is($orm->handle('flags')->where({v => 1})->count,          1,      "$family: a Perl true or false value is written and matched as given");
-    };
 };
 
 done_testing;

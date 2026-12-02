@@ -432,7 +432,7 @@ do_for_pg {
             },
             rescan           => 1,                                                        # scan again, even if this process did
             dialect          => 'DBIx::QuickORM::Dialect::PostgreSQL',                    # or a subclass of your own
-            autotype         => ['JSON', 'UUID', 'DateTime'],                             # the types tried on each field
+            autotype         => ['JSON', 'UUID', 'DateTime', 'Boolean'],                  # the types tried on each field
             append_autotype  => ['+My::Type::Trimmed'],                                   # tried after those
             types            => {users => {prefs => undef}},                              # prefs stays JSON text
             type_options     => {DateTime => {format => sub { $_[0] =~ s/\.\d+//r }}},    # no fractional seconds

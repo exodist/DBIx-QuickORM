@@ -163,7 +163,7 @@ There is no DSL keyword for it. Use C<override(type_options =E<gt> {...})> inste
 
 The scan tries each type in the C<autotype> list on every field. When
 several types claim a field, the first one is used. The default list is
-C<UUID>, C<JSON>, and C<DateTime>.
+C<UUID>, C<JSON>, C<DateTime>, and C<Boolean>.
 
     # JSON only: created comes back as text, not a DateTime
     my $json_only = DBIx::QuickORM->new(
@@ -210,6 +210,10 @@ Array fields (C<integer[]> and the like) are never autotyped. Give them a type w
 =item 4.
 
 A type claims fields through C<base_types()> or C<matches()> (L<DBIx::QuickORM::Manual::Types>).
+
+=item 5.
+
+C<Boolean> also claims C<tinyint(1)> fields on MySQL and MariaDB. To leave those numbers, list C<Boolean::Strict> in its place (L<DBIx::QuickORM::Type::Boolean::Strict>).
 
 =back
 
