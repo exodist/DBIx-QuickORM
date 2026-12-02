@@ -9,7 +9,8 @@ use Carp qw/croak/;
 use Object::HashBase qw{
     +settings
     +extensions
-    +sql
+    +header
+    +footer
 };
 
 =pod
@@ -69,7 +70,8 @@ sub init {
     my $self = shift;
     $self->{+SETTINGS}   = [];
     $self->{+EXTENSIONS} = [];
-    $self->{+SQL}        = [];
+    $self->{+HEADER}     = [];
+    $self->{+FOOTER}     = [];
 }
 
 =head1 PUBLIC METHODS
@@ -133,12 +135,15 @@ sub extension {
     return $self;
 }
 
-sub schema_sql {
+sub schema_header { my $self = shift; push @{$self->{+HEADER}} => $self->_sql_pairs('schema_header()', @_); return $self }
+sub schema_footer { my $self = shift; push @{$self->{+FOOTER}} => $self->_sql_pairs('schema_footer()', @_); return $self }
+
+sub _sql_pairs {
     my $self = shift;
+    my ($what, @args) = @_;
     require DBIx::QuickORM::Dialect;
-    my ($sql, $opts) = DBIx::QuickORM::Dialect->dialect_pairs('schema_sql()', [@_], options => ['after']);
-    push @{$self->{+SQL}} => {sql => $sql, after => $opts->{after} ? 1 : 0};
-    return $self;
+    my ($sql) = DBIx::QuickORM::Dialect->dialect_pairs($what, \@args);
+    return $sql;
 }
 
 sub spec {
@@ -146,7 +151,8 @@ sub spec {
     return {
         settings   => [map { [@$_] } @{$self->{+SETTINGS}}],
         extensions => [@{$self->{+EXTENSIONS}}],
-        sql        => [map { +{%$_} } @{$self->{+SQL}}],
+        header     => [map { +{%$_} } @{$self->{+HEADER}}],
+        footer     => [map { +{%$_} } @{$self->{+FOOTER}}],
     };
 }
 

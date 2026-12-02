@@ -12,9 +12,9 @@ BEGIN {
     $LIB = tempdir(CLEANUP => 1);
     my %modules = (
         'My/AutoORM.pm'            => "package My::AutoORM;\nuse DBIx::QuickORM::DSL ':orm';\norm { tables 'My::AutoTables'; auto_omit types => ['JSON'] };\n1;\n",
-        'My/AutoTables/Docs.pm'    => "package My::AutoTables::Docs;\nuse DBIx::QuickORM::DSL ':table';\ntable { name 'docs'; type body => 'JSON' };\n1;\n",
+        'My/AutoTables/Docs.pm'    => "package My::AutoTables::Docs;\nuse DBIx::QuickORM::DSL ':table';\ntable docs => sub { type body => 'JSON' };\n1;\n",
         'My/AutoAllORM.pm'         => "package My::AutoAllORM;\nuse DBIx::QuickORM::DSL ':orm';\norm { tables 'My::AutoAllTables'; auto_omit types => ['JSON'] };\n1;\n",
-        'My/AutoAllTables/Docs.pm' => "package My::AutoAllTables::Docs;\nuse DBIx::QuickORM::DSL ':table';\ntable { name 'docs'; type body => 'JSON'; omit; };\n1;\n",
+        'My/AutoAllTables/Docs.pm' => "package My::AutoAllTables::Docs;\nuse DBIx::QuickORM::DSL ':table';\ntable docs => sub { type body => 'JSON'; omit; };\n1;\n",
     );
     for my $file (sort keys %modules) {
         make_path("$LIB/" . ($file =~ s{/[^/]+$}{}r));

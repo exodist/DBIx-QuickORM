@@ -45,8 +45,7 @@ do_for_all_dbs {
 
             package My::Test::TitledPosts;
             use DBIx::QuickORM::DSL ':view';
-            view {
-                name 'titled_posts';
+            view titled_posts => sub {
                 pk 'id';
                 fk users => {user_id => 'id'};
             };

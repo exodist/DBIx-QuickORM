@@ -264,14 +264,15 @@ sub _orm_statements {
         (map { $dialect->extension_sql($_) } @{$orm->{extensions} // []}),
         $self->_enum_sql,
     );
-    my @after;
-    for my $item (@{$orm->{sql} // []}) {
-        my ($found, $sql) = $dialect->pick_entry($item->{sql});
-        next unless defined $sql;    # SQL for other databases only
-        $sql = $$sql if ref $sql;
-        push @{$item->{after} ? \@after : \@before} => $sql =~ s/\s*;?\s*\z//r;
-    }
-    return (\@before, \@after);
+    # A dialect with no entry skips it: such SQL is for other databases only.
+    my $pick = sub {
+        map {
+            my (undef, $sql) = $dialect->pick_entry($_);
+            defined($sql) ? (ref($sql) ? $$sql : $sql) =~ s/\s*;?\s*\z//r : ();
+        } @_;
+    };
+    push @before => $pick->(@{$orm->{header} // []});
+    return (\@before, [$pick->(@{$orm->{footer} // []})]);
 }
 
 sub _view_statements {

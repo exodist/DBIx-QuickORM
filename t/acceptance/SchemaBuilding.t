@@ -9,9 +9,8 @@ our ($FAMILY, $IDENTITY);    # each database set runs in its own process, so the
 BEGIN { $INC{"SBT/$_.pm"} = 1 for qw/ORM Orgs Users Tags Notes Active Senior Busy PgOnly Cycle CycleA CycleB Ci CiUsers/ }
 
 package SBT::Orgs {
-    use DBIx::QuickORM::DSL qw/:table :schema/;
-    table { name 'orgs' };
-    schema {
+    use DBIx::QuickORM::DSL ':table';
+    table orgs => schema {
         column 'id' => sub {
             db_type 'integer';
             primary_key;
@@ -27,9 +26,8 @@ package SBT::Orgs {
 }
 
 package SBT::Users {
-    use DBIx::QuickORM::DSL qw/:table :schema/;
-    table { name 'users' };
-    schema {
+    use DBIx::QuickORM::DSL ':table';
+    table users => schema {
         my $b = shift;
         column 'id'  => {db_type => 'integer', primary_key => 1};
         column 'org' => sub {
@@ -54,9 +52,8 @@ package SBT::Users {
 }
 
 package SBT::Tags {
-    use DBIx::QuickORM::DSL qw/:table :schema/;
-    table { name 'tags' };
-    schema {
+    use DBIx::QuickORM::DSL ':table';
+    table tags => schema {
         column 'user' => {db_type => 'integer'};
         column 'org'  => {db_type => 'integer'};
         column 'tag'  => {db_type => 'varchar(20)'};
@@ -67,40 +64,47 @@ package SBT::Tags {
 }
 
 package SBT::Notes {
-    use DBIx::QuickORM::DSL qw/:table :schema/;
-    table { name 'notes' };
-    schema_sql any => 'CREATE TABLE notes (id integer PRIMARY KEY, tag_user integer, body varchar(100))', depends => ['tags'];
+    use DBIx::QuickORM::DSL ':table';
+    table notes => sub { schema_sql any => 'CREATE TABLE notes (id integer PRIMARY KEY, tag_user integer, body varchar(100))', depends => ['tags'] };
 }
 
 package SBT::Senior {
-    use DBIx::QuickORM::DSL qw/:view :schema/;
-    view { name 'senior'; pk 'id' };
-    schema { view_sql any => \'SELECT id, level FROM active WHERE level > 5;', depends => ['active'] };
+    use DBIx::QuickORM::DSL ':view';
+    view senior => sub {
+        pk 'id';
+        schema { view_sql any => \'SELECT id, level FROM active WHERE level > 5;', depends => ['active'] };
+    };
 }
 
 package SBT::Active {
-    use DBIx::QuickORM::DSL qw/:view :schema/;
-    view { name 'active'; pk 'id' };
-    schema {
-        view_sql postgresql => 'SELECT id, org, level FROM users WHERE level > 0', depends => ['users'];
-        view_sql any_mysql => 'SELECT id, org, level FROM users WHERE level > 0', any => 'SELECT id, org, level FROM users WHERE level > 0', depends => ['users'];
+    use DBIx::QuickORM::DSL ':view';
+    view active => sub {
+        pk 'id';
+        schema {
+            view_sql postgresql => 'SELECT id, org, level FROM users WHERE level > 0', depends => ['users'];
+            view_sql any_mysql => 'SELECT id, org, level FROM users WHERE level > 0', any => 'SELECT id, org, level FROM users WHERE level > 0', depends => ['users'];
+        };
     };
 }
 
 package SBT::Busy {
-    use DBIx::QuickORM::DSL qw/:view :schema/;
-    view { name 'busy'; pk 'id' };
-    schema {
-        view_sql any => sub { $_[0]->handle('users')->where({level => {'>' => 5}})->fields({id => 'id', level => 'level', nick => 'nick', double => \'level * 2'}) },
-            depends => ['users'], columns => {double => 'integer'};
+    use DBIx::QuickORM::DSL ':view';
+    view busy => sub {
+        pk 'id';
+        schema {
+            view_sql any => sub { $_[0]->handle('users')->where({level => {'>' => 5}})->fields({id => 'id', level => 'level', nick => 'nick', double => \'level * 2'}) },
+                depends => ['users'], columns => {double => 'integer'};
+        };
     };
 }
 
 package SBT::PgOnly {
-    use DBIx::QuickORM::DSL qw/:table :schema/;
-    table { name 'pg_only'; elective };
-    schema_sql postgresql => 'CREATE TABLE pg_only (id integer)';
-    schema_sql any        => undef;
+    use DBIx::QuickORM::DSL ':table';
+    table pg_only => sub {
+        elective;
+        schema_sql postgresql => 'CREATE TABLE pg_only (id integer)';
+        schema_sql any        => undef;
+    };
 }
 
 package SBT::ORM {
@@ -112,25 +116,23 @@ package SBT::ORM {
             # Settings differ per database. On SQLite this one makes the ORM's own handle enforce foreign keys.
             my %setting = (SQLite => [foreign_keys => 1], PostgreSQL => [client_min_messages => 'warning'], MySQL => [sql_mode => 'STRICT_ALL_TABLES'], MariaDB => [sql_mode => 'STRICT_ALL_TABLES'], DuckDB => [threads => 2]);
             setting @{$setting{$main::FAMILY}};
-            schema_sql postgresql => \'CREATE TABLE before_pg (id integer)', sqlite => 'CREATE TABLE before_sqlite (id integer)';
-            schema_sql any => 'CREATE INDEX users_mood ON users (mood)', after => 1;
+            schema_header postgresql => \'CREATE TABLE before_pg (id integer)', sqlite => 'CREATE TABLE before_sqlite (id integer)';
+            schema_footer any => 'CREATE INDEX users_mood ON users (mood)';
         };
     };
 }
 
 package SBT::CycleA {
-    use DBIx::QuickORM::DSL qw/:table :schema/;
-    table { name 'cycle_a' };
-    schema {
+    use DBIx::QuickORM::DSL ':table';
+    table cycle_a => schema {
         column 'id' => {db_type => 'integer', primary_key => 1};
         column 'b'  => {db_type => 'integer', references  => ['cycle_b', 'id']};
     };
 }
 
 package SBT::CycleB {
-    use DBIx::QuickORM::DSL qw/:table :schema/;
-    table { name 'cycle_b' };
-    schema {
+    use DBIx::QuickORM::DSL ':table';
+    table cycle_b => schema {
         column 'id' => {db_type => 'integer', primary_key => 1};
         column 'a'  => {db_type => 'integer', references  => ['cycle_a', 'id']};
     };
@@ -142,9 +144,8 @@ package SBT::Cycle {
 }
 
 package SBT::CiUsers {
-    use DBIx::QuickORM::DSL qw/:table :schema/;
-    table { name 'ci_users' };
-    schema {
+    use DBIx::QuickORM::DSL ':table';
+    table ci_users => schema {
         column 'id'    => {db_type => 'integer', primary_key => 1};
         column 'email' => sub { db_type 'citext'; unique };           # the extension's type
     };

@@ -225,7 +225,7 @@ sub new {
     }
     $args{elective} = [sort keys %elective] if %elective;
     if (delete $args{deploy}) {
-        my @classes = $class->_table_classes($tables);
+        my @classes = $class->_table_ids($tables);
         $args{_build_schema} = sub {
             my ($dbh) = @_;
             my $dialect = DBIx::QuickORM::Dialect->for_dbh($dbh);
@@ -242,7 +242,7 @@ sub new {
         }
         my $is = $record->{view} ? 'view' : 'table';
         next if $is eq $kind->{$table};
-        croak "$claimed->{$table} names '$table' with a '$kind->{$table}' block, but it is a $is: use a '$is' block (import :$is)";
+        croak "$claimed->{$table} declares '$table' with '$kind->{$table}', but it is a $is. Declare it with '$is'";
     }
 
     return $self;
@@ -384,12 +384,12 @@ sub _offline {
 
     my $spec    = DBIx::QuickORM::DSL->orm_spec($class) or croak "$class has no orm block";
     my $dialect = DBIx::QuickORM::Dialect->for_name($args{dialect}, $args{version});
-    my $build   = $class->_schema_process($dialect, [$class->_table_classes($spec->{tables})]);
+    my $build   = $class->_schema_process($dialect, [$class->_table_ids($spec->{tables})]);
     my $tables  = $build->map_tables;
 
     # What the map lacks: tables and views given as SQL, and tables with a table class but no schema.
     my %raw = map { $_->{name} => 'sql' } grep { !$tables->{$_->{name}} } @{$build->tables};
-    for my $table_class ($class->_table_classes($spec->{tables})) {
+    for my $table_class ($class->_table_ids($spec->{tables})) {
         my $name = DBIx::QuickORM::DSL->table_spec($table_class)->{name};
         $raw{$name} //= 'none' unless $tables->{$name};
     }
@@ -418,7 +418,7 @@ sub _build_sql {
 
     my $spec    = DBIx::QuickORM::DSL->orm_spec($class) or croak "$class has no orm block";
     my $dialect = DBIx::QuickORM::Dialect->for_name($args{dialect}, $args{version});
-    my $build   = $class->_schema_process($dialect, [$class->_table_classes($spec->{tables})], $args{tables}, pretty => $args{pretty});
+    my $build   = $class->_schema_process($dialect, [$class->_table_ids($spec->{tables})], $args{tables}, pretty => $args{pretty});
     my @groups  = $build->groups;
     return map { @$_ } @groups if $list;
     return join(
@@ -449,7 +449,7 @@ sub _enum_sql {
 
     my $spec    = DBIx::QuickORM::DSL->orm_spec($class) or croak "$class has no orm block";
     my $dialect = DBIx::QuickORM::Dialect->for_name($args{dialect}, $args{version});
-    my @sql     = $class->_schema_process($dialect, [$class->_table_classes($spec->{tables})])->enum_statements;
+    my @sql     = $class->_schema_process($dialect, [$class->_table_ids($spec->{tables})])->enum_statements;
     return @sql if $list;
     return join '' => map { "$_;\n" } @sql;
 }
@@ -472,7 +472,7 @@ sub _build_schema {
     my $spec        = DBIx::QuickORM::DSL->orm_spec($class) or croak "$class has no orm block";
     my ($connector) = $class->_connector_for({%args});
     my $dbh         = $connector->();
-    $class->_run_statements($dbh, $class->_build_statements(DBIx::QuickORM::Dialect->for_dbh($dbh), [$class->_table_classes($spec->{tables})]));
+    $class->_run_statements($dbh, $class->_build_statements(DBIx::QuickORM::Dialect->for_dbh($dbh), [$class->_table_ids($spec->{tables})]));
     return;
 }
 
@@ -495,7 +495,7 @@ sub _table_args {
     my ($tables) = @_;
 
     my (%args, %claimed, @elective, %kind);
-    for my $table_class ($class->_table_classes($tables)) {
+    for my $table_class ($class->_table_ids($tables)) {
         my $spec = DBIx::QuickORM::DSL->table_spec($table_class);
         my $name = $spec->{name};
 
@@ -516,6 +516,11 @@ sub _table_args {
 
 =over 4
 
+=item @ids = $class->_table_ids($tables)
+
+The tables and views the class defines: those its C<orm> block gives (as
+C<$class/$name>), then its table classes (see C<_table_classes>).
+
 =item @classes = $class->_table_classes($tables)
 
 The table classes: those listed, or those found under a namespace (the class's
@@ -525,6 +530,12 @@ own unless C<$tables> names another). Loads each class it looks at.
 
 =cut
 
+sub _table_ids {
+    my $class = shift;
+    my ($tables) = @_;
+    return (DBIx::QuickORM::DSL->orm_tables($class), $class->_table_classes($tables));
+}
+
 sub _table_classes {
     my $class = shift;
     my ($tables) = @_;
@@ -532,7 +543,7 @@ sub _table_classes {
     if (ref($tables) eq 'ARRAY') {
         for my $table_class (@$tables) {
             $class->load_class("'tables' lists $table_class, which", $table_class) unless DBIx::QuickORM::DSL->table_spec($table_class);
-            croak "'tables' lists $table_class, which has no 'table' block"        unless DBIx::QuickORM::DSL->table_spec($table_class);
+            croak "'tables' lists $table_class, which declares no table or view"   unless DBIx::QuickORM::DSL->table_spec($table_class);
         }
         return @$tables;
     }
@@ -616,15 +627,15 @@ sub _schema_process {
             my $e = $_;
             grep { !defined $e->{sql}->{$_} } keys %{$e->{sql}}
         } @$entries;
-        croak "$table_class gives " . join(', ' => map { "$_ => undef" } @skips) . ", which builds without its table there, so its table block must say 'elective'"
+        croak "$table_class gives " . join(', ' => map { "$_ => undef" } @skips) . ", which builds without its table there, so it must say 'elective'"
             if @skips && !DBIx::QuickORM::DSL->table_spec($table_class)->{elective};
         push @tables => $schema;
     }
     my $orm = DBIx::QuickORM::DSL->orm_schema($class);
-    croak "$class has no schema: no 'schema' block in its orm block, and no table class with a 'schema' block or 'schema_sql'" unless @tables || $orm;
+    croak "$class has no schema. Its orm block has no 'schema' block, and no table or view has a 'schema' block or 'schema_sql'" unless @tables || $orm;
     if ($only) {
         my %have = map { $_->{name} => 1 } @tables;
-        $have{$_} or croak "build_sql() lists the table '$_', which no table class of $class defines a schema for" for @$only;
+        $have{$_} or croak "build_sql() lists the table '$_', which $class defines no schema for" for @$only;
         my %want = map { $_ => 1 } @$only;
         @tables = grep { $want{$_->{name}} } @tables;
     }

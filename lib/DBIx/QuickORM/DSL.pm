@@ -7,7 +7,7 @@ our $VERSION = '0.000034';
 use Carp qw/croak/;
 use Importer();
 use Role::Tiny();
-use Scalar::Util qw/refaddr/;
+use Scalar::Util qw/refaddr blessed/;
 
 =pod
 
@@ -237,35 +237,49 @@ scan:
 
 =cut
 
-my @COLUMNS  = qw/column db_type type not_null primary_key identity unique default check collate generated references indexed enum foreign_key add_index/;
+my @COLUMNS = qw/column db_type type not_null primary_key identity unique default check collate generated references indexed enum foreign_key add_index/;
+my @TABLE   = qw/omit default_fields type fk pk row_class elective/;
+my @SCHEMA  = (qw/schema schema_sql view_sql/, @COLUMNS);
+# What each block's own keywords are.
 my %KEYWORDS = (
-    orm    => [qw/row_class autotype append_autotype auto_omit retain_cache tables override schema setting extension schema_sql/],
-    table  => [qw/name omit default_fields type fk pk row_class elective/],
-    view   => [qw/name omit default_fields type fk pk row_class elective/],
+    orm    => [qw/row_class autotype append_autotype auto_omit retain_cache tables override schema setting extension schema_header schema_footer table view/],
+    table  => [@TABLE],
+    view   => [@TABLE],
     row    => [qw/with_role parent/],
-    schema => [qw/schema_sql view_sql/, @COLUMNS],
+    schema => [qw/view_sql/, @COLUMNS],
 );
-my @TEMP = (@COLUMNS, qw/fill row_class/);    # the :temp tag, which has no block
+# What each tag imports: the orm tag's can define tables and views in its block.
+my %TAGS = do {
+    my %seen;
+    (
+        orm   => [grep { !$seen{$_}++ } 'orm', @{$KEYWORDS{orm}}, @TABLE, @SCHEMA],
+        table => ['table',  @TABLE, @SCHEMA],
+        view  => ['view',   @TABLE, @SCHEMA],
+        row   => ['row',    @{$KEYWORDS{row}}],
+        temp  => [@COLUMNS, qw/fill row_class/],    # no block
+    );
+};
 
-my %ORM_SPECS;                                # package => what its orm block collected
-my %TABLE_SPECS;                              # package => what its table block collected
-my %IMPORTED;                                 # package => {block => 1} for every block it imported
-my %RAN;                                      # package => {block => 1} for every block that ran
-my %GLOBS;                                    # package => {keyword => {name => \*glob}} for every name the DSL installed
-my %ORM_SCHEMAS;                              # package => {code => $sub} from the schema block inside its orm block, and {spec => ...} once run
-my %SCHEMA_SPECS;                             # package => {code => $sub} from its schema block, or {raw => [{sql => {...}, depends => [...]}, ...]} from schema_sql
-my %ENUMS;                                    # namespace => {name => {name, values, at, package}}
-my @PENDING;                                  # enum definitions whose namespace was not found yet
-our $BUILDING;                                # {block, package, spec} while a block runs, {block, package, builder} for a schema block or temp_table callback, with {column} in a column
+my %ORM_SPECS;       # package => what its orm block collected
+my %TABLE_SPECS;     # id => what its table or view collected: the package for a table class, '$orm/$name' for one in an orm block
+my %ORM_TABLES;      # package => [ids of the tables and views its orm block defines]
+my %IMPORTED;        # package => {block => 1} for every block it imported
+my %RAN;             # package => {block => 1} for every block that ran
+my %GLOBS;           # package => {keyword => {name => \*glob}} for every name the DSL installed
+my %ORM_SCHEMAS;     # package => {code => $sub} from the schema block inside its orm block, and {spec => ...} once run
+my %SCHEMA_SPECS;    # id (as above) => {code => $sub} from its schema block, or {raw => [{sql => {...}, depends => [...]}, ...]} from schema_sql
+my %ENUMS;           # namespace => {name => {name, values, at, package}}
+my @PENDING;         # enum definitions whose namespace was not found yet
+our $BUILDING;       # {block, package, spec} while a block runs, {block, package, builder} for a schema block or temp_table callback, with {column} in a column
 
-our %EXPORT_TAGS = ((map { ($_ => [$_, @{$KEYWORDS{$_}}]) } keys %KEYWORDS), temp => [@TEMP]);
+our %EXPORT_TAGS = %TAGS;
 our @EXPORT_OK   = do {
     my %seen;
     grep { !$seen{$_}++ } map { @$_ } values %EXPORT_TAGS;
 };
 
-my %OURS;                                     # keyword => our sub
-my %NAME_OF;                                  # refaddr of our sub => keyword
+my %OURS;            # keyword => our sub
+my %NAME_OF;         # refaddr of our sub => keyword
 
 =pod
 
@@ -521,9 +535,8 @@ Otherwise that block croaks.
 
 =cut
 
-sub table(&) { _run(table => scalar(caller), @_) }
+sub table { _define(table => scalar(caller), @_) }
 
-sub name           { _building('name')->{spec}->{name} = $_[0] }
 sub omit           { push @{_building('omit')->{spec}->{omit}}                     => @_ }
 sub default_fields { push @{_building('default_fields')->{spec}->{default_fields}} => @_ }
 
@@ -554,7 +567,7 @@ field hints (see L<DBIx::QuickORM::Role::Type/Field hints>):
 sub type {
     return _column_one(type => @_) if $BUILDING && $BUILDING->{column};
     my ($field, $type) = @_;
-    croak "'type' can only be used inside a 'table' or 'view' block, or a column" unless $BUILDING && ($BUILDING->{block} eq 'table' || $BUILDING->{block} eq 'view');
+    croak "'type' can only be used inside a 'table' or 'view' sub, or a column" unless $BUILDING && ($BUILDING->{block} eq 'table' || $BUILDING->{block} eq 'view');
     _building('type')->{spec}->{types}->{$field} = $type;
 }
 
@@ -646,7 +659,7 @@ package. It combines with C<:row> and C<:schema> as C<:table> does.
 
 =cut
 
-sub view(&) { _run(view => scalar(caller), @_) }
+sub view { _define(view => scalar(caller), @_) }
 
 =pod
 
@@ -1031,38 +1044,39 @@ With a namespace, it is for that ORM class, wherever the module is:
 
 sub schema(&) {
     my ($code) = @_;
-    my $package = caller;
-    if ($BUILDING && $BUILDING->{block} eq 'orm') {
+
+    # Used as a value (table NAME => schema {...}), the block goes to whoever takes it.
+    return bless {code => $code}, 'DBIx::QuickORM::DSL::Schema' if defined wantarray;
+
+    my $block = $BUILDING ? $BUILDING->{block} : '';
+    if ($block eq 'orm') {
+        my $package = $BUILDING->{package};
         croak "The orm block in $package gives 'schema' twice" if $ORM_SCHEMAS{$package};
         $ORM_SCHEMAS{$package} = {code => $code};
         return;
     }
-    _claim_schema(schema => $package);
-    $SCHEMA_SPECS{$package} = {code => $code};
+    croak "A 'schema' block goes in an orm block, in a 'table' or 'view' sub, or after a table or view's name" unless $block eq 'table' || $block eq 'view';
+    croak "The $block '$BUILDING->{spec}->{name}' gives 'schema' twice"                              if $BUILDING->{schema} && $BUILDING->{schema}->{code};
+    croak "The $block '$BUILDING->{spec}->{name}' gives 'schema_sql', so it takes no 'schema' block" if $BUILDING->{schema};
+    $BUILDING->{schema} = {code => $code};
     return;
 }
 
 sub schema_sql {
     my @args = @_;
-    if ($BUILDING && $BUILDING->{block} eq 'orm_schema') {
-        $BUILDING->{builder}->schema_sql(@args);
-        return;
-    }
-    my $package = caller;
-    croak "'schema_sql' can only be used at the top level of a table class, or inside the 'schema' block of an 'orm' block" if $BUILDING;
+    croak "'schema_sql' is for tables. Inside an orm block's 'schema' block, use 'schema_header' or 'schema_footer'" if $BUILDING && $BUILDING->{block} eq 'orm_schema';
+    croak "'schema_sql' is for tables. A view gives its query with 'view_sql' inside a 'schema' block"               if $BUILDING && $BUILDING->{block} eq 'view';
+    croak "'schema_sql' can only be used inside a 'table' sub" unless $BUILDING && $BUILDING->{block} eq 'table';
+    my $name = $BUILDING->{spec}->{name};
 
     require DBIx::QuickORM::Dialect;
     my ($sql, $opts) = DBIx::QuickORM::Dialect->dialect_pairs("'schema_sql'", \@args, options => ['depends']);
     croak "'schema_sql' takes 'depends' as an arrayref of table names" if exists($opts->{depends}) && ref($opts->{depends}) ne 'ARRAY';
 
-    my $schema = $SCHEMA_SPECS{$package};
-    croak "$package defines its table with a 'schema' block, so it takes no 'schema_sql'" if $schema && $schema->{code};
-    unless ($schema) {
-        _claim_schema(schema_sql => $package);
-        $schema = $SCHEMA_SPECS{$package} = {raw => []};
-    }
+    my $schema = $BUILDING->{schema} //= {raw => []};
+    croak "The $BUILDING->{block} '$name' gives a 'schema' block, so it takes no 'schema_sql'" if $schema->{code};
     for my $key (sort keys %$sql) {
-        croak "$package gives '$key' in two 'schema_sql' calls" if grep { exists $_->{sql}->{$key} } @{$schema->{raw}};
+        croak "The $BUILDING->{block} '$name' gives '$key' in two 'schema_sql' calls" if grep { exists $_->{sql}->{$key} } @{$schema->{raw}};
     }
     push @{$schema->{raw}} => {sql => $sql, depends => [@{$opts->{depends} // []}]};
     return;
@@ -1075,8 +1089,10 @@ sub _orm_schema_building {
     croak "'$keyword' can only be used inside the 'schema' block of an 'orm' block";
 }
 
-sub setting   { _orm_schema_building('setting')->setting(@_);     return }
-sub extension { _orm_schema_building('extension')->extension(@_); return }
+sub setting       { _orm_schema_building('setting')->setting(@_);             return }
+sub extension     { _orm_schema_building('extension')->extension(@_);         return }
+sub schema_header { _orm_schema_building('schema_header')->schema_header(@_); return }
+sub schema_footer { _orm_schema_building('schema_footer')->schema_footer(@_); return }
 
 sub view_sql {
     my $building = _building('view_sql');
@@ -1150,12 +1166,17 @@ sub add_index {
 sub enum {
     my @args = @_;
     if ($BUILDING && $BUILDING->{column}) {
-        croak "Define enums outside any block: enum NAME => \\\@values, then use one with enum NAME" if ref($args[-1]) eq 'ARRAY' && @args > 1;
+        croak "Define enums in the orm block or outside any block: enum NAME => \\\@values, then use one with enum NAME" if ref($args[-1]) eq 'ARRAY' && @args > 1;
         return _set_column(enum => $args[0])                                  if @args == 1 && defined($args[0]);
         return _set_column(enum => {namespace => $args[0], name => $args[1]}) if @args == 2 && !grep { !defined($_) || ref($_) } @args;
         croak "'enum' in a column takes an enum's name, a namespace and a name, or an arrayref of values";
     }
-    croak "'enum' can only be used inside a column, or outside any block to define an enum" if $BUILDING;
+    if ($BUILDING && $BUILDING->{block} eq 'orm') {
+        croak "Inside an orm block, 'enum' defines with a name and an arrayref of values, as enum mood => [...]" unless @args == 2 && ref($args[1]) eq 'ARRAY';
+        _define_enum([caller], $BUILDING->{package}, @args);
+        return;
+    }
+    croak "'enum' can only be used inside a column, in an orm block, or outside any block to define an enum" if $BUILDING;
     _define_enum([caller], @args);
     return;
 }
@@ -1275,6 +1296,7 @@ nothing: load the class first.
 
 sub orm_spec   { $ORM_SPECS{$_[1]} }
 sub table_spec { $TABLE_SPECS{$_[1]} }
+sub orm_tables { @{$ORM_TABLES{$_[1]} // []} }
 
 =pod
 
@@ -1349,10 +1371,9 @@ sub table_schema {
     my $class     = shift;
     my ($package) = @_;
     my $schema    = $SCHEMA_SPECS{$package} or return undef;
-    my $table     = $TABLE_SPECS{$package}  or croak "$package defines a schema but has no 'table' or 'view' block naming it";
-    my $is_view   = ($table->{kind} // 'table') eq 'view';
-    croak "$package is a view class, so it gives its query with view_sql inside a 'schema' block, not with schema_sql" if $is_view && !$schema->{code};
-    my $name = $table->{name};
+    my $table     = $TABLE_SPECS{$package};
+    my $is_view   = $table->{kind} eq 'view';
+    my $name      = $table->{name};
     return {name => $name, raw => [map { +{sql => {%{$_->{sql}}}, depends => [@{$_->{depends}}]} } @{$schema->{raw}}]} unless $schema->{code};
 
     $schema->{built} //= do {
@@ -1362,10 +1383,10 @@ sub table_schema {
         local $BUILDING = {block => 'schema', package => $package, builder => $builder};
         $schema->{code}->($builder);
         my $spec = $builder->spec;
-        croak "The 'schema' block in $package calls fill(), which is for temporary tables only" if $builder->_fill;
-        croak "The 'schema' block in $package calls row_class(), which is for temporary tables only: set the row class in its 'table' block" if exists $spec->{row_class};
-        croak "$package gives 'view_sql', so it names a view: use a 'view' block (import :view) in place of its 'table' block" if $BUILDING->{view} && !$is_view;
-        croak "$package is a view class, so its 'schema' block gives its query with 'view_sql'"                                if $is_view          && !$BUILDING->{view};
+        croak "The 'schema' block in $package calls fill(), which is for temporary tables only"                                                         if $builder->_fill;
+        croak "The 'schema' block in $package calls row_class(), which is for temporary tables only. Set the row class with row_class() in its table sub" if exists $spec->{row_class};
+        croak "$package gives 'view_sql', so it names a view. Declare it with 'view' in place of 'table'"                                               if $BUILDING->{view} && !$is_view;
+        croak "$package is a view, so its 'schema' block gives its query with 'view_sql'"                                                               if $is_view          && !$BUILDING->{view};
 
         if (my $view = $BUILDING->{view}) {
             my $empty = !@{$spec->{columns}} && !@{$spec->{indexes}} && !@{$spec->{checks}} && !@{$spec->{uniques}} && !@{$spec->{foreign_keys}} && !$spec->{pk};
@@ -1419,7 +1440,7 @@ sub enum_values {
 
     _place_pending() if @PENDING;
     my ($ns, $name) = ref($enum) eq 'HASH' ? @{$enum}{qw/namespace name/} : ($namespace, $enum);
-    croak "$what uses the enum '$name', but this ORM is no ORM class, so it has no enums" unless defined $ns;
+    croak "$what uses the enum '$name', but this ORM is no ORM class, so it has no named enums. Give the values instead: enum => [...]" unless defined $ns;
     my $def = ($ENUMS{$ns} // {})->{$name} or croak "$what uses the enum '$name', which nothing defines for $ns";
     return ($name, [@{$def->{values}}]);
 }
@@ -1429,7 +1450,7 @@ sub import {
     my @caller  = caller;
     my $package = $caller[0];
 
-    croak "Name the tags or keywords to import, such as :orm, :table, :view, :row, :schema, or :temp" unless @args;
+    croak "Name the tags or keywords to import, such as :orm, :table, :view, :row, or :temp" unless @args;
     if (grep { $_ eq ':temp' } @args) {
         croak "Import :temp in a 'use' of its own, after this package's blocks" if @args > 1;
         _remove($package, sort keys %OURS);
@@ -1442,17 +1463,12 @@ sub import {
     my %renamed = map { ($_->[1] => 1) } grep { $_->[0] ne $_->[1] } @symbols;
     @symbols = grep { $_->[0] ne $_->[1] || !$renamed{$_->[1]} } @symbols;
 
-    my %got    = map  { ($_->[1] => 1) } @symbols;
-    my @blocks = grep { $got{$_} } sort keys %KEYWORDS;
-    # 'schema' is a block and also a keyword of 'orm', which shares 'schema_sql' with it too: a block named by
-    # another block's keyword counts only with a keyword no other block has.
-    @blocks = grep {
-        my $b     = $_;
-        my %other = map { ($_ => 1) } map { @{$KEYWORDS{$_}} } grep { $_ ne $b } @blocks;
-        !$other{$b} || grep { $got{$_} && !$other{$_} } @{$KEYWORDS{$b}};
-    } @blocks;
-
-    my $imported = {%{$IMPORTED{$package} // {}}, map { $_ => 1 } @blocks};
+    # What the package is, from the tags and block keywords named: :orm also brings 'table' and 'view'.
+    my %tags     = map { (s/^://r => 1) } grep { !ref($_) && m/^:/ } @args;
+    my %words    = map { ($_      => 1) } grep { !ref($_) && !m/^:/ } @args;
+    my $orm      = $tags{orm} || $words{orm} || ($IMPORTED{$package} // {})->{orm};
+    my @kinds    = grep { $tags{$_} || ($words{$_} && !($orm && ($_ eq 'table' || $_ eq 'view'))) } qw/orm table view row/;
+    my $imported = {%{$IMPORTED{$package} // {}}, map { $_ => 1 } @kinds};
     croak "$package cannot be both an ORM class and a table, view, or row class"           if $imported->{orm}   && ($imported->{table} || $imported->{view} || $imported->{row});
     croak "$package cannot be both a table class and a view class; import :table or :view" if $imported->{table} && $imported->{view};
     $IMPORTED{$package} = $imported;
@@ -1476,7 +1492,7 @@ sub unimport {
     my $package = caller;
 
     my @bad = grep { !($EXPORT_TAGS{s/^://r} && m/^:/ || $OURS{$_}) } @tags;
-    croak "Unknown tag(s) or keyword(s): " . join(', ' => @bad) . ", give :orm, :table, :view, :row, :schema, :temp, or keywords" if @bad;
+    croak "Unknown tag(s) or keyword(s): " . join(', ' => @bad) . ". Give :orm, :table, :view, :row, :temp, or keywords" if @bad;
 
     _remove($package, @tags ? (map { m/^:(\w+)\z/ ? @{$EXPORT_TAGS{$1}} : $_ } @tags) : sort keys %OURS);
 }
@@ -1504,7 +1520,7 @@ sub _building {
         my $blk = $_;
         grep { $_ eq $keyword } @{$KEYWORDS{$blk}}
     } sort keys %KEYWORDS;
-    croak "'$keyword' can only be used inside " . join(' or ' => @blocks) . " block";
+    croak "'$keyword' can only be used inside " . join(' or ' => @blocks);
 }
 
 =pod
@@ -1667,10 +1683,17 @@ sub _place_pending {
 
 =item _run($block, $package, \&code)
 
-Runs a block: checks its keywords are still the DSL's, runs the code with the
-block being built, records the spec, and removes the block and its keywords.
-Croaks inside another block, when the block was not imported, and when it
-already ran.
+Runs an C<orm> or C<row> block: checks its keywords are still the DSL's, runs
+the code with the block being built, records the spec, and removes the tag's
+keywords. Croaks inside another block, when the block was not imported, and
+when it already ran.
+
+=item _define($kind, $package, $name, $how)
+
+C<table> or C<view>: in an C<orm> block, records one of the ORM's tables or
+views, otherwise the package's own, as C<_run> does for a block. C<$how> is a
+sub, run at once, or the value of a C<schema> block, stashed for schema
+building.
 
 =back
 
@@ -1679,33 +1702,84 @@ already ran.
 sub _run {
     my ($block, $package, $code) = @_;
 
-    croak "A '$block' block cannot run inside another block" if $BUILDING;
-    croak "The '$block' block is not imported into $package" unless $IMPORTED{$package}->{$block};
-    croak "The '$block' block in $package already ran; each block runs once per package" if $RAN{$package}->{$block};
-
-    # The block's code calls its keywords through the globs they were installed in, even after 'no'
-    # deleted the names. A same-named sub compiled before that 'no' replaced the sub in the glob.
-    for my $keyword (@{$KEYWORDS{$block}}) {
-        my $globs = $GLOBS{$package}->{$keyword};
-        for my $name (sort keys %$globs) {
-            my $code = *{$globs->{$name}}{CODE};
-            next if $code && $code == $OURS{$keyword};
-            croak "The DSL keyword '$keyword' in $package, installed as '$name', was replaced or removed before its '$block' block ran; " . "rename the keyword (e.g. $keyword => {-as => 'my_$keyword'}), move any sub named '$name' to another package, " . "or put 'no DBIx::QuickORM::DSL' before that sub";
-        }
-    }
+    _start($block, $package);
 
     my $spec = {};
     {
         local $BUILDING = {block => $block, package => $package, spec => $spec};
-        $code->();
+        $code->();    # in void context, so a schema block last in it attaches here
     }
 
     _finish_orm($package, $spec)                   if $block eq 'orm';
-    _finish_table($package, $spec, $block)         if $block eq 'table' || $block eq 'view';
     _claim_table($package, $TABLE_SPECS{$package}) if $block eq 'row' && $TABLE_SPECS{$package};
 
     $RAN{$package}->{$block} = 1;
-    _remove($package, $block, @{$KEYWORDS{$block}});
+    _remove($package, @{$TAGS{$block}});
+
+    return;
+}
+
+sub _define {
+    my ($kind, $package, $name, @how) = @_;
+    my ($how)     = @how;
+    my $is_schema = blessed($how) && $how->isa('DBIx::QuickORM::DSL::Schema');
+    croak "'$kind' takes a name, then optionally a sub or a schema block" unless defined($name) && !ref($name) && length($name) && @how <= 1 && (!@how || $is_schema || ref($how) eq 'CODE');
+
+    my $inline = $BUILDING && $BUILDING->{block} eq 'orm';
+    $package = $BUILDING->{package} if $inline;    # the ORM, even when a helper in another package calls this
+    my $id = $inline ? "$package/$name" : $package;
+    if ($inline) {
+        croak "The orm block in $package defines '$name' twice" if $TABLE_SPECS{$id};
+    }
+    else {
+        _start($kind, $package);
+    }
+
+    my $spec = {name => $name, kind => $kind};
+    my $schema;
+    if ($is_schema) {
+        $schema = {code => $how->{code}};
+    }
+    elsif ($how) {
+        local $BUILDING = {block => $kind, package => $package, spec => $spec};
+        $how->();    # in void context, so a schema block last in it attaches here
+        $schema = $BUILDING->{schema};
+    }
+    croak "The $kind '$name' in $package gives both 'omit' and 'default_fields'" if $spec->{omit} && $spec->{default_fields};
+
+    $TABLE_SPECS{$id}  = $spec;
+    $SCHEMA_SPECS{$id} = $schema if $schema;
+
+    if ($inline) {
+        push @{$ORM_TABLES{$package}} => $id;
+        return;
+    }
+
+    _claim_table($package, $spec) if $RAN{$package}->{row};
+    $RAN{$package}->{$kind} = 1;
+    _remove($package, @{$TAGS{$kind}});
+    return;
+}
+
+# Checks a block may run in the package, and that its keywords are still the DSL's.
+sub _start {
+    my ($block, $package) = @_;
+
+    croak "A '$block' cannot be given inside another block"                                 if $BUILDING;
+    croak "$package is an ORM class, so it gives its tables and views inside its orm block" if ($block eq 'table' || $block eq 'view') && $IMPORTED{$package}->{orm};
+    croak "'$block' is not imported into $package" unless $IMPORTED{$package}->{$block};
+    croak "$package already gave its '$block'. Each package gives one" if $RAN{$package}->{$block};
+
+    # The block's code calls its keywords through the globs they were installed in, even after 'no'
+    # deleted the names. A same-named sub compiled before that 'no' replaced the sub in the glob.
+    for my $keyword (@{$TAGS{$block}}) {
+        my $globs = $GLOBS{$package}->{$keyword};
+        for my $name (sort keys %$globs) {
+            my $code = *{$globs->{$name}}{CODE};
+            next if $code && $code == $OURS{$keyword};
+            croak "The DSL keyword '$keyword' in $package, installed as '$name', was replaced or removed before its '$block' ran. " . "Rename the keyword (e.g. $keyword => {-as => 'my_$keyword'}), move any sub named '$name' to another package, " . "or put 'no DBIx::QuickORM::DSL' before that sub";
+        }
+    }
 
     return;
 }
@@ -1736,31 +1810,6 @@ sub _finish_orm {
 
 =over 4
 
-=item _finish_table($package, \%spec, $block)
-
-Checks and records a C<table> or C<view> spec (C<kind> says which), naming
-the package as the row class when its C<row> block already ran.
-
-=back
-
-=cut
-
-sub _finish_table {
-    my ($package, $spec, $block) = @_;
-
-    croak "The '$block' block in $package needs a 'name'" unless defined($spec->{name}) && length($spec->{name});
-    croak "The '$block' block in $package gives both 'omit' and 'default_fields'" if $spec->{omit} && $spec->{default_fields};
-    $spec->{kind} = $block;
-
-    _claim_table($package, $spec) if $RAN{$package}->{row};
-
-    $TABLE_SPECS{$package} = $spec;
-}
-
-=pod
-
-=over 4
-
 =item _claim_table($package, \%spec)
 
 Names the package as the row class in its table spec, once both its C<table>
@@ -1770,17 +1819,6 @@ table block's C<row_class> names another class.
 =back
 
 =cut
-
-sub _claim_schema {
-    my ($what, $package) = @_;
-    croak "'$what' cannot be used inside a block" if $BUILDING;
-    croak "The ':schema' tag is not imported into $package" unless $IMPORTED{$package}->{schema};
-    croak "$package already defines its table's schema; give one 'schema' block, or 'schema_sql' calls" if $SCHEMA_SPECS{$package};
-    $RAN{$package}->{schema} = 1;
-    # The block's code keeps calling the keywords it was compiled with, so they can go now.
-    _remove($package, 'schema', @{$KEYWORDS{schema}});
-    return;
-}
 
 sub _claim_table {
     my ($package, $spec) = @_;

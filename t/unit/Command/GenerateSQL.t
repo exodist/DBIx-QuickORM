@@ -6,17 +6,15 @@ use DBIx::QuickORM::Command::GenerateSQL;
 {
 
     package GenSQL::Things;
-    use DBIx::QuickORM::DSL qw/:table :schema/;
-    table { name 'things' };
-    schema {
+    use DBIx::QuickORM::DSL ':table';
+    table things => schema {
         column 'id'     => sub { db_type 'integer'; primary_key };
         column 'flavor' => sub { enum 'flavor' };
     };
 
     package GenSQL::Other;
-    use DBIx::QuickORM::DSL qw/:table :schema/;
-    table { name 'other' };
-    schema { column 'n' => {db_type => {any_mysql => 'int', any => 'integer'}} };
+    use DBIx::QuickORM::DSL ':table';
+    table other => schema { column 'n' => {db_type => {any_mysql => 'int', any => 'integer'}} };
 
     package GenSQL;
     use DBIx::QuickORM::DSL qw/:orm enum/;
@@ -24,9 +22,10 @@ use DBIx::QuickORM::Command::GenerateSQL;
     orm { tables [qw/GenSQL::Things GenSQL::Other/] };
 
     package GenSQL::Docs;
-    use DBIx::QuickORM::DSL qw/:table :schema/;
-    table { name 'docs' };
-    schema { column 'body' => sub { type 'JSON' } };
+    use DBIx::QuickORM::DSL ':table';
+    table docs => schema {
+        column 'body' => sub { type 'JSON' }
+    };
 
     package GenSQLDocs;
     use DBIx::QuickORM::DSL qw/:orm/;
