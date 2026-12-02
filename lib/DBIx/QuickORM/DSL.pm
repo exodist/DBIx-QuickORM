@@ -1791,7 +1791,13 @@ sub import {
     }
 
     my @symbols;    # [name, keyword]
-    Importer->import_into($class, \@caller, @args, sub { push @symbols => [$_[0], $NAME_OF{refaddr($_[1])}] });
+    if (grep { ref($_) || !(m/^:(\w+)\z/ ? $EXPORT_TAGS{$1} : $OURS{$_}) } @args) {
+        Importer->import_into($class, \@caller, @args, sub { push @symbols => [$_[0], $NAME_OF{refaddr($_[1])}] });
+    }
+    else {    # only known tags and keywords: what Importer would give, without building its menu
+        my %seen;
+        @symbols = map { [$_, $_] } grep { !$seen{$_}++ } map { m/^:(\w+)\z/ ? @{$EXPORT_TAGS{$1}} : $_ } @args;
+    }
 
     # A keyword renamed explicitly is installed only under its new name, not also under the tag's.
     my %renamed = map { ($_->[1] => 1) } grep { $_->[0] ne $_->[1] } @symbols;
@@ -1807,17 +1813,21 @@ sub import {
     croak "$package cannot be both a table class and a view class. Import :table or :view" if $imported->{table} && $imported->{view};
     $IMPORTED{$package} = $imported;
 
+    no strict 'refs';
+    my $stash = \%{"$package\::"};
     for my $symbol (@symbols) {
         my ($name, $keyword) = @$symbol;
+        next unless exists $stash->{$name};
         my $code = _code($package, $name);
         croak "$package already has a sub named '$name', which the DSL would replace" if $code && $code != $OURS{$keyword};
     }
 
-    no strict 'refs';
+    my $globs = $GLOBS{$package} //= {};
     for my $symbol (@symbols) {
         my ($name, $keyword) = @$symbol;
-        *{"$package\::$name"} = $OURS{$keyword};
-        $GLOBS{$package}->{$keyword}->{$name} = \*{"$package\::$name"};
+        my $glob = \*{"$package\::$name"};
+        *$glob = $OURS{$keyword};
+        $globs->{$keyword}->{$name} = $glob;
     }
 }
 
@@ -2024,7 +2034,9 @@ sub _start {
     # deleted the names. A same-named sub compiled before that 'no' replaced the sub in the glob.
     for my $keyword (@{$TAGS{$block}}) {
         my $globs = $GLOBS{$package}->{$keyword};
-        for my $name (sort keys %$globs) {
+        my @names = keys %$globs;
+        @names = sort @names if @names > 1;
+        for my $name (@names) {
             my $code = *{$globs->{$name}}{CODE};
             next if $code && $code == $OURS{$keyword};
             croak "The DSL keyword '$keyword' in $package, installed as '$name', was replaced or removed before its '$block' ran. " . "Rename the keyword (e.g. $keyword => {-as => 'my_$keyword'}), move any sub named '$name' to another package, " . "or put 'no DBIx::QuickORM::DSL' before that sub";

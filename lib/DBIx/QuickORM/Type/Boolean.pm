@@ -152,8 +152,8 @@ To leave one field a number, give it no type with C<< types => {$table => {$fiel
 sub matches {
     my $class = shift;
     my ($name, $field, $dialect) = @_;
-    return 0 unless $dialect && $dialect->name =~ m/^(?:MySQL|MariaDB)\z/;
-    return ($field->{db_type} // '') =~ m/^tinyint\(1\)(?:\s|\z)/i ? 1 : 0;
+    return 0 unless ($field->{db_type} // '') =~ m/^tinyint\(1\)(?:\s|\z)/i;
+    return $dialect && $dialect->name =~ m/^(?:MySQL|MariaDB)\z/ ? 1 : 0;
 }
 
 =pod
