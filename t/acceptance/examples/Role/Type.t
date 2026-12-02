@@ -232,6 +232,41 @@ do_for_pg {
         ok(!My::Type::Compact->is_inflated('20240203'),  "a stored one is not");
     }
 
+    # deflate_in_queries
+    {
+
+        package My::Type::Queried;
+        use Role::Tiny::With qw/with/;
+        with 'DBIx::QuickORM::Role::Type';
+        sub inflate { $_[1] }
+        sub deflate { $_[1] }
+
+        # as UUID does: a UUID string in a where() matches a binary(16) column too
+        sub deflate_in_queries { 1 }
+
+        package main;
+
+        is(My::Type::Queried->deflate_in_queries, 1, "deflate_in_queries");
+
+        require DateTime;
+        $orm->insert(
+            users => {
+                name    => 'Uma',
+                uuid    => '0190a6e8-1d2c-7c3b-9f00-123456789abc',
+                created => DateTime->new(year => 2024, month => 1, day => 2),
+            },
+        );
+
+        my $uuid   = '0190a6e8-1d2c-7c3b-9f00-123456789abc';
+        my $cutoff = DateTime->new(year => 2024, month => 6, day => 1);
+
+        my $ann    = $orm->handle('users')->where({uuid => $uuid})->first;
+        my @before = $orm->handle('users')->where({created => {'<' => $cutoff}})->all;
+
+        is($ann->field('name'),                 'Uma',   "a UUID string finds the row");
+        is([map { $_->field('name') } @before], ['Uma'], "a DateTime is deflated in the where");
+    }
+
     # inflate_is_identity
     {
 

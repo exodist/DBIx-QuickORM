@@ -60,7 +60,7 @@ The ORM treats a plain value on a JSON field as JSON text already. To store a Pe
 
 =item 5.
 
-Values given to C<where()> are sent as given, not deflated. See L</INFLATED>.
+Values given to C<where()> are sent as given, unless the field's type deflates query values. UUID and DateTime do, so a UUID string or a DateTime works there as it does in an insert. See L</INFLATED>.
 
 =back
 
@@ -182,7 +182,25 @@ C<update()> on a row takes no C<raw> option. Mark each value with C<raw()> inste
     );
 
     my $cutoff = DateTime->new(year => 2024, month => 6, day => 1);
-    my @before = $orm->handle('users')->where({created => {'<' => inflated($cutoff)}})->order_by('id')->all;    # inflated() makes the where value deflate
+    my @before = $orm->handle('users')->where({created => {'<' => inflated($cutoff)}})->order_by('id')->all;    # deflated whatever the type does in queries
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+C<inflated()> deflates a value even under C<< raw => 1 >>, and in a C<where()> on a field whose type does not deflate query values.
+
+=item 2.
+
+DateTime and UUID deflate query values themselves, so C<$cutoff> alone works the same here.
+
+=item 3.
+
+If a value has no field, as in a query over raw SQL, the ORM has no type to deflate it with, so deflate it yourself.
+
+=back
 
 =head1 BINARY
 
@@ -204,7 +222,7 @@ This example uses the L<Extended|DBIx::QuickORM::Manual::DocSchema::Extended> do
 
 =item * A reference on an untyped field, or a value its type must not touch - C<raw()>.
 
-=item * Inflated data under C<< raw => 1 >>, or in a C<where()> - C<inflated()>.
+=item * Inflated data under C<< raw => 1 >>, or in a C<where()> on a field whose type does not deflate query values - C<inflated()>.
 
 =item * Bytes in a query over raw SQL - C<binary()>.
 

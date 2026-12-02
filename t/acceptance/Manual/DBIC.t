@@ -289,15 +289,13 @@ do_for_pg {
             types       => {users => {prefs => undef}},                     # prefs stays text
         );
 
-            use DBIx::QuickORM::Value qw/inflated/;
-
             my $since  = DateTime->now->subtract(days => 7);
-            my @recent = $orm->handle('users')->where({created => {'>' => inflated($since)}})->all;    # deflated to the column's format
+            my @recent = $orm->handle('users')->where({created => {'>' => $since}})->all;    # deflated to the column's format
 
             my $newest = $orm->handle('users')->fields({newest => [max => 'created']})->first;
             my $when   = $newest->field('newest')->datetime_ref;    # max() keeps the field's type
 
-        ok(scalar(@recent), "an inflated() value works in where()");
+        ok(scalar(@recent), "a DateTime works in where()");
         isa_ok($when, ['DateTime'], "max() keeps the timestamp type");
 
         like($year, qr/^\d{4}$/, "created inflates to a DateTime");

@@ -42,6 +42,14 @@ do_for_pg {
         is("$when", '2024-02-03T00:00:00+00:00', "add leaves the value alone");
     }
 
+    # deflate_in_queries
+    {
+        my $cutoff = DateTime->new(year => 2024, month => 6, day => 1);
+        my @before = $orm->handle('users')->where({created => {'<' => $cutoff}})->all;
+
+        is([map { $_->field('name') } @before], ['Ann'], "a DateTime is deflated in a where");
+    }
+
     # db_type_for
     {
         my $db_type = DBIx::QuickORM::Type::DateTime->db_type_for($orm->connection->dialect);    # 'timestamptz'

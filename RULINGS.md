@@ -18,6 +18,35 @@ See `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-12-01 — Types can deflate plain values in queries
+
+**Ruling: a type may return true from `deflate_in_queries()`. Values given
+to `where()` (and any other bind tied to a field) are then deflated by the
+same rule as inserts: a reference is deflated, and a plain value is deflated
+when `is_inflated()` says so, otherwise sent as given. The role default is
+false, so the value is sent as given. UUID and DateTime opt in. JSON does
+not.**
+
+The owner: "can we do it more generically so other types can do similar,
+like being able to use string uuids when the db uses bin(16)? and passing in
+datetime objects in the query". On JSON: "Obviously having json in a where
+is a bad idea, so it would not do it."
+
+It is opt-in per type, so custom types (like the documentation's Email
+type, which lower-cases on write) keep sending plain query values as given.
+`inflated()` still forces deflation for a field whose type does not opt in.
+A bind with no field (raw SQL, `sql()` binds) has no type and is sent as
+given. A handle's `update()` hands the SQL builder deflated values, as the
+builder contract says, and their binds then pass through the query path
+again. So a type that opts in must return false from `is_inflated()` for
+what `deflate()` returns (the built-in types do). Wrapping those values in
+`raw()` was tried and rejected: it breaks the builder contract that values
+arrive deflated and unwrapped.
+
+Revisit if: a built-in type's query deflation surprises users (a plain
+value that `is_inflated()` misreads), or the per-bind check shows up in
+profiles.
+
 ## 2026-12-01 — data_only and data => 1 hand out copies
 
 **Ruling: `data_only()`, `data => 1`, and `row_class => undef` (on a call

@@ -77,7 +77,7 @@ This type gives an email address as a read-only object:
 
     use DBIx::QuickORM::Value qw/inflated/;
 
-    my $none  = $orm->handle('users')->where({email => 'Ann@Example.com'})->count;              # 0: sent as given
+    my $none  = $orm->handle('users')->where({email => 'Ann@Example.com'})->count;              # 0: sent as given, Email does not deflate query values
     my $found = $orm->handle('users')->where({email => inflated('Ann@Example.com')})->count;    # 1: deflated first
 
 B<NOTES:>
@@ -98,7 +98,7 @@ The ORM always deflates a reference. It deflates a plain value only when C<is_in
 
 =item 4.
 
-Values given to C<where()> are sent as given. Mark one with C<inflated()> to deflate it.
+Values given to C<where()> are sent as given, unless C<deflate_in_queries()> returns true. Mark one with C<inflated()> to deflate it anyway.
 
 =back
 
@@ -287,6 +287,8 @@ In a DSL ORM use C<type>, C<autotype>, and C<append_autotype> (L<DBIx::QuickORM:
 =item * C<base_types>, C<matches> - Say which fields C<autotype> lets the type claim. C<base_types()> lists base database types. C<matches()> tests the field's name, record, and dialect.
 
 =item * C<is_inflated> - Whether a plain value must be deflated. The default is undef, so plain values are sent as given.
+
+=item * C<deflate_in_queries> - True to deflate values given to C<where()> as writes deflate them, as UUID and DateTime do. The default is false, so they are sent as given.
 
 =item * C<inflated_is_immutable_for_cache> - True when nothing can change an inflated value, so rows can share one. The default is false.
 

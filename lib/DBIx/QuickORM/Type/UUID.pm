@@ -77,11 +77,29 @@ Returns true. A UUID inflates to a plain string, so readers share it.
 
     my $shared = DBIx::QuickORM::Type::UUID->inflated_is_immutable_for_cache;    # 1
 
+=item $bool = $type->deflate_in_queries
+
+Returns true, so a UUID string given to C<where()> matches a binary field's 16
+bytes.
+
+    my $ann = $orm->handle('users')->where({uuid => '0190a6e8-1d2c-7c3b-9f00-123456789abc'})->first;
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+A value that is not a UUID string, such as the 16 bytes themselves, is sent as given.
+
+=back
+
 =back
 
 =cut
 
 sub base_types                      { 'uuid' }
+sub deflate_in_queries              { 1 }
 sub inflated_is_immutable_for_cache { 1 }
 
 =pod

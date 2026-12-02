@@ -59,16 +59,18 @@ do_for_pg {
 
     # inflated
     {
-        $orm->insert(users => {name => 'Long ago', created => '2000-01-01 00:00:00'});
-
         use DateTime;
 
-        # a where value is sent as given, so mark one to deflate it
-        my $cutoff = DateTime->now->subtract(days => 30);
-        my @recent = $orm->handle('users')->where({created => {'>=' => inflated($cutoff)}})->all;
+        # raw => 1 sends the name as given, and inflated() still deflates the DateTime
+        my $cal = $orm->insert(
+            users => {
+                name    => 'Cal',
+                created => inflated(DateTime->new(year => 2024, month => 1, day => 2)),
+            },
+            raw => 1,
+        );
 
-        ok(!(grep { $_->field('name') eq 'Long ago' } @recent), "the old row is left out");
-        ok(scalar(@recent),                                     "the recent ones are found");
+        is($cal->field('created')->datetime_ref->ymd, '2024-01-02', "the DateTime is deflated under raw => 1");
     }
 
     # binary

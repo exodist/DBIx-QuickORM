@@ -490,10 +490,8 @@ DBIx::QuickORM:
 Types are a first-class part of QuickORM. They also apply to query values and
 computed fields:
 
-    use DBIx::QuickORM::Value qw/inflated/;
-
     my $since  = DateTime->now->subtract(days => 7);
-    my @recent = $orm->handle('users')->where({created => {'>' => inflated($since)}})->all;    # deflated to the column's format
+    my @recent = $orm->handle('users')->where({created => {'>' => $since}})->all;    # deflated to the column's format
 
     my $newest = $orm->handle('users')->fields({newest => [max => 'created']})->first;
     my $when   = $newest->field('newest')->datetime_ref;    # max() keeps the field's type
@@ -510,8 +508,8 @@ and column information in each result class.
 
 =item 2.
 
-A value marked with C<inflated()> is deflated before it goes into a query.
-DBIx::Class does not deflate a DateTime given to C<search()>, so you format it
+A DateTime or a UUID string given to C<where()> is deflated as an insert
+deflates it. DBIx::Class does not deflate a DateTime given to C<search()>, so you format it
 yourself with the storage's C<datetime_parser()>.
 
 =item 3.

@@ -1620,7 +1620,7 @@ The temporary table or view follows the transactions. If a transaction that roll
 
 =item 2.
 
-Bind values are sent as given. Wrap one in C<inflated()> to deflate it by its field.
+Bind values are deflated as C<where()> values are: by their field's type when it deflates query values, or when wrapped in C<inflated()>.
 
 =item 3.
 
@@ -2108,7 +2108,23 @@ sub _resolve_binds {
 
     my $table  = $source->table // '';
     my $fields = $source->field_records;
-    return [map { my ($name, $value) = @$_; [$name, $self->_deflate_value($table, $name // '', defined($name) ? $fields->{$name} : undef, $value, 1)] } @{$binds // []}];
+    return [
+        map {
+            my ($name, $value) = @$_;
+            my $field = defined($name) ? $fields->{$name} : undef;
+            [$name, $self->_deflate_value($table, $name // '', $field, $value, _query_raw($field))]
+        } @{$binds // []}
+    ];
+}
+
+# Keyed by type class: whether its deflate_in_queries() is true.
+my %DEFLATES_IN_QUERIES;
+
+sub _query_raw {
+    my ($field) = @_;
+    my $type = $field ? $field->{orm_type} : undef;
+    return 1 unless $type;
+    return ($DEFLATES_IN_QUERIES{$type} //= $type->can('deflate_in_queries') && $type->deflate_in_queries ? 1 : 0) ? 0 : 1;
 }
 
 sub _check_params {

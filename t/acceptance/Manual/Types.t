@@ -65,7 +65,7 @@ do_for_pg {
 
     use DBIx::QuickORM::Value qw/inflated/;
 
-    my $none  = $orm->handle('users')->where({email => 'Ann@Example.com'})->count;              # 0: sent as given
+    my $none  = $orm->handle('users')->where({email => 'Ann@Example.com'})->count;              # 0: sent as given, Email does not deflate query values
     my $found = $orm->handle('users')->where({email => inflated('Ann@Example.com')})->count;    # 1: deflated first
 
     is($orm->db_map->field(users => 'email')->{orm_type}, 'My::Type::Email',            "matches claims the email column");

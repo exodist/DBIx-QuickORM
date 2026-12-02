@@ -29,6 +29,12 @@ do_for_pg {
 
     is($same, $uuid, "a native uuid column gives the string");
 
+    # deflate_in_queries
+    {
+        my $ann = $orm->handle('users')->where({uuid => '0190a6e8-1d2c-7c3b-9f00-123456789abc'})->first;
+        is($ann->field('name'), 'Ann', "a UUID string finds the row");
+    }
+
     # db_type_for
     {
         my $db_type = DBIx::QuickORM::Type::UUID->db_type_for($orm->connection->dialect);    # 'uuid'

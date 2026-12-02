@@ -91,7 +91,7 @@ C<time> and C<interval> fields are left alone.
 
 =item 9.
 
-The type deflates only a DateTime, lazy or not. A plain string is sent as given.
+The type deflates only a DateTime, lazy or not, in writes and in C<where()> alike. A plain string is sent as given.
 
 =item 10.
 
@@ -139,6 +139,14 @@ $value - Required: A value about to be sent.
     my $dt   = DBIx::QuickORM::Type::DateTime->is_inflated(DateTime->now);    # 1
     my $text = DBIx::QuickORM::Type::DateTime->is_inflated('2024-02-03');     # 0
 
+=item $bool = $type->deflate_in_queries
+
+Returns true, so a DateTime given to C<where()> is written in the column's
+format and zone.
+
+    my $cutoff = DateTime->new(year => 2024, month => 6, day => 1);
+    my @before = $orm->handle('users')->where({created => {'<' => $cutoff}})->all;
+
 =item $bool = $type->inflated_is_immutable_for_cache
 
 Returns true. Readers share one lazy value, and C<datetime()> on it returns a
@@ -180,6 +188,7 @@ my %DB_TYPE = (PostgreSQL => 'timestamptz', DuckDB => 'timestamptz', MySQL => 'd
 
 sub base_types                      { ('date', 'datetime', 'timestamp', 'timestamptz', 'timestamp without time zone', 'timestamp with time zone') }
 sub is_inflated                     { blessed($_[1]) && ($_[1]->isa('DateTime') || $_[1]->isa('DBIx::QuickORM::Type::DateTime::Lazy')) ? 1 : 0 }
+sub deflate_in_queries              { 1 }
 sub inflated_is_immutable_for_cache { 1 }
 sub db_type_for                     { $DB_TYPE{$_[1]->name} }
 

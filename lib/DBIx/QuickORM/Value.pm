@@ -166,9 +166,14 @@ $value - Required: The inflated value.
 
     use DateTime;
 
-    # a where value is sent as given, so mark one to deflate it
-    my $cutoff = DateTime->now->subtract(days => 30);
-    my @recent = $orm->handle('users')->where({created => {'>=' => inflated($cutoff)}})->all;
+    # raw => 1 sends the name as given, and inflated() still deflates the DateTime
+    my $cal = $orm->insert(
+        users => {
+            name    => 'Cal',
+            created => inflated(DateTime->new(year => 2024, month => 1, day => 2)),
+        },
+        raw => 1,
+    );
 
 B<NOTES:>
 
@@ -179,6 +184,10 @@ B<NOTES:>
 The type still decides how to deflate. On a JSON field, for example, a plain value is JSON text and is sent as is.
 
 =item 2.
+
+In a C<where()>, use it on a field whose type does not deflate query values. UUID and DateTime deflate query values without it.
+
+=item 3.
 
 Croaks unless given exactly one value.
 

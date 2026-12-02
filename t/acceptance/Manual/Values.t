@@ -90,7 +90,7 @@ do_for_pg {
     );
 
     my $cutoff = DateTime->new(year => 2024, month => 6, day => 1);
-    my @before = $orm->handle('users')->where({created => {'<' => inflated($cutoff)}})->order_by('id')->all;    # inflated() makes the where value deflate
+    my @before = $orm->handle('users')->where({created => {'<' => inflated($cutoff)}})->order_by('id')->all;    # deflated whatever the type does in queries
 
     is($fay->field('prefs'),                {theme => 'dark'},     "inflated() is deflated under raw => 1");
     is([map { $_->field('name') } @before], ['Ann', 'Eve', 'Fay'], "inflated() in a where is deflated through the field's type");

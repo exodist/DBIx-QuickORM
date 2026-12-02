@@ -297,6 +297,59 @@ sub is_inflated { undef }
 
 =over 4
 
+=item $bool = $type->deflate_in_queries
+
+Returns true when values given to C<where()> for a field of this type are
+deflated the way an insert deflates them. The default returns false, so those
+values are sent as given.
+
+    # as UUID does: a UUID string in a where() matches a binary(16) column too
+    sub deflate_in_queries { 1 }
+
+With the built-in types, query values need no marker:
+
+    my $uuid   = '0190a6e8-1d2c-7c3b-9f00-123456789abc';
+    my $cutoff = DateTime->new(year => 2024, month => 6, day => 1);
+
+    my $ann    = $orm->handle('users')->where({uuid => $uuid})->first;
+    my @before = $orm->handle('users')->where({created => {'<' => $cutoff}})->all;
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+When it returns true, the ORM deflates a reference, and deflates a plain value only when C<is_inflated()> returns true for it.
+
+=item 2.
+
+UUID and DateTime return true. JSON returns false, since JSON values do not belong in a C<where()>.
+
+=item 3.
+
+When it returns false, a value is deflated only if it is wrapped in C<inflated()> (L<DBIx::QuickORM::Value>).
+
+=item 4.
+
+If a value has no field, such as a bind in raw SQL or in C<sql()>, it is sent as given, since no type can deflate it.
+
+=item 5.
+
+C<update()> on a handle sends values it already deflated through the same path. When C<deflate_in_queries()> returns true, C<is_inflated()> must return false for what C<deflate()> returns, or those values are deflated twice.
+
+=back
+
+=back
+
+=cut
+
+sub deflate_in_queries { 0 }
+
+=pod
+
+=over 4
+
 =item $db_type = $type->db_type_for($dialect)
 
 Returns the column type that a temporary table or schema building declares for

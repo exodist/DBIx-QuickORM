@@ -944,16 +944,16 @@ MySQL, and MariaDB before 10.7, have no C<uuid> type.
 =item * QuickORM
 
 The UUID type stores 16 bytes in a C<binary> column and hands back the
-lower-case 36-character string. Other columns store and return the string as
-given.
+lower-case 36-character string. A UUID string given to C<where()> is sent as
+the 16 bytes too. Other columns store and return the string as given.
 
 =item * Still different
 
 The row cache keys UUIDs in lower case, but a query binds the spelling given.
 A native C<uuid> column matches any case, while a text column matches only
 the stored case.
-For a text UUID key, a C<format> hint can fix the case
-(L<DBIx::QuickORM::Role::Type>).
+For a text UUID key, a C<format> hint can fix the case in writes and queries
+alike (L<DBIx::QuickORM::Role::Type>).
 
 =back
 

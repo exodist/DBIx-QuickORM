@@ -258,6 +258,10 @@ If a UUID is stored as 16 bytes (MySQL's C<binary(16)>), it still comes back as 
 
 C<raw()> from L<DBIx::QuickORM::Value> sends a value as given, without deflating it.
 
+=item 6.
+
+A UUID string or a DateTime given to C<where()> is deflated as an insert deflates it.
+
 =back
 
 For more details see L<DBIx::QuickORM::Manual::Values>.
