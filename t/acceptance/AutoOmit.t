@@ -196,7 +196,7 @@ do_for_all_dbs {
         my $doc = $orm->handle('docs')->no_cache->where({id => 1})->only;
         like(
             dies { $doc->cas_update({body => {n => 9}}) },
-            qr/^The 'cas' field 'body' is not in the row data: read it first \(\$row->field\('body'\)\), or select it with fields/,
+            qr/^The 'cas' field 'body' is not in the row data\. Read it first \(\$row->field\('body'\)\), or select it with fields\(\)/,
             "A cas_update on a field the row has not read says to read it first",
         );
     };

@@ -51,9 +51,9 @@ subtest forms_and_defaults => sub {
     $orm = DBIx::QuickORM->new(credentials => {dsn => 'dbi:SQLite::memory:', attrs => {RaiseError => 0}});
     ok($orm->connection->dbh->{RaiseError}, "credentials force RaiseError on");
     ok($orm->connection->dbh->{AutoCommit}, "and AutoCommit on");
-    like(dies { DBIx::QuickORM->new(credentials => {dsn => 'dbi:SQLite::memory:', attrs => {AutoCommit => 0}}) }, qr/^Do not turn AutoCommit off in 'credentials' attrs; the ORM manages transactions/, "credentials with AutoCommit off croak");
+    like(dies { DBIx::QuickORM->new(credentials => {dsn => 'dbi:SQLite::memory:', attrs => {AutoCommit => 0}}) }, qr/^Do not turn AutoCommit off in 'credentials' attrs\. The ORM manages transactions/, "credentials with AutoCommit off croak");
 
-    like(dies { DBIx::QuickORM->new(dbh => dbh(AutoCommit => 0)) }, qr/^The database handle must have AutoCommit on and no transaction open; the ORM manages transactions/, "A dbh with AutoCommit off croaks");
+    like(dies { DBIx::QuickORM->new(dbh => dbh(AutoCommit => 0)) }, qr/^The database handle must have AutoCommit on and no transaction open\. The ORM manages transactions/, "A dbh with AutoCommit off croaks");
 
     my $file     = __FILE__;
     my $new_line = __LINE__ + 1;
@@ -142,7 +142,7 @@ subtest lookup_table => sub {
     ok(!$orm->is_canon(users => $bob), "and an arrayref of the key values");
     like(dies { $orm->clear_cache(users => [1, 2]) }, qr/^The table 'users' has 1 primary key field\(s\) \(id\), but the arrayref holds 2/, "an arrayref of the wrong length croaks");
 
-    like(dies { $orm->clear_cache(users => \1) },                              qr/^Primary key must be a value, an arrayref, a hashref, or a row; got SCALAR/, "an unblessed reference croaks");
+    like(dies { $orm->clear_cache(users => \1) },                              qr/^Primary key must be a value, an arrayref, a hashref, or a row, but got SCALAR/, "an unblessed reference croaks");
     like(dies { $orm->clear_cache(users => bless({id => 1}, 'Some::Thing')) }, qr/^The field 'id' of 'users' has no type to deflate a reference with/,         "any other object is a value, deflated like find's");
     $lookup->ingest(users => $bob);
     $orm->clear_cache(users => inflated(1));
@@ -212,7 +212,7 @@ subtest settable_settings => sub {
 
     my $line = __LINE__ + 1;
     like(dies { $orm->set_datetime_parsers(['No::Such::Parser']) },    qr/^'datetime_parsers' names the class 'No::Such::Parser', which could not be loaded.*\(from set_datetime_parsers\(\) at \Q$file\E line $line\)/s, "A class that cannot be loaded croaks, naming the caller's line");
-    like(dies { $orm->set_datetime_parsers(['DBIx::QuickORM::Row']) }, qr/^'datetime_parsers' names the class 'DBIx::QuickORM::Row', which has no parse_datetime/,                                                        "A class without parse_datetime croaks");
+    like(dies { $orm->set_datetime_parsers(['DBIx::QuickORM::Row']) }, qr/^'datetime_parsers' names the class 'DBIx::QuickORM::Row', which has no parse_datetime\(\) method/,                                                        "A class without parse_datetime croaks");
     like(dies { $orm->set_datetime_parsers({}) },                      qr/^'datetime_parsers' must be an arrayref of parsers/,                                                                                            "A non-arrayref croaks");
     is(@{$orm->datetime_parsers}, 2, "and a rejected list leaves the parsers as they were");
 
@@ -513,7 +513,7 @@ subtest argument_checks => sub {
         [sql_builder      => 'DBIx::QuickORM::Row',   qr/'sql_builder' must compose DBIx::QuickORM::Role::SQLBuilder/],
         [datetime_parsers => sub { },                 qr/'datetime_parsers' must be an arrayref of parsers/],
         [datetime_parsers => ['No::Such::Parser'],    qr/'datetime_parsers' names the class 'No::Such::Parser', which could not be loaded/],
-        [datetime_parsers => ['DBIx::QuickORM::Row'], qr/'datetime_parsers' names the class 'DBIx::QuickORM::Row', which has no parse_datetime/],
+        [datetime_parsers => ['DBIx::QuickORM::Row'], qr/'datetime_parsers' names the class 'DBIx::QuickORM::Row', which has no parse_datetime\(\) method/],
         [datetime_parsers => ['not a class'],         qr/'datetime_parsers' must be an arrayref of parsers/],
         [datetime_parsers => [{}],                    qr/'datetime_parsers' must be an arrayref of parsers/],
     );
@@ -567,7 +567,7 @@ subtest driver_rejection => sub {
     my $dbh = DBI->connect('dbi:NullP:', '', '', {RaiseError => 1});
     like(
         dies { DBIx::QuickORM->new(dbh => $dbh) },
-        qr/^Unsupported database driver 'DBD::NullP', supported drivers are: DBD::DuckDB, DBD::MariaDB, DBD::Pg, DBD::SQLite/,
+        qr/^Unsupported database driver 'DBD::NullP'\. Supported drivers are: DBD::DuckDB, DBD::MariaDB, DBD::Pg, DBD::SQLite/,
         "A driver missing from the table croaks, naming the supported ones",
     );
 };

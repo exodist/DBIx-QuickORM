@@ -198,7 +198,7 @@ sub DESTROY {
     my $where = $self->opened_at;
     local $@;
     my $ok = eval { $conn->_unwind($self); 1 };
-    return warn "The transaction opened at $where went out of scope without commit() or rollback(); it was rolled back\n" if $ok;
+    return warn "The transaction opened at $where went out of scope without commit() or rollback(), so it was rolled back\n" if $ok;
 
     # Nothing can close it once this object is gone, so it leaves the stack either way.
     my $err = $@;

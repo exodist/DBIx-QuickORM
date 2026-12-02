@@ -1620,7 +1620,7 @@ The temporary table or view follows the transactions. If a transaction that roll
 
 =item 2.
 
-Bind values are deflated as C<where()> values are: by their field's type when it deflates query values, or when wrapped in C<inflated()>.
+Bind values are sent as given. Wrap one in C<inflated()> to deflate it by its field.
 
 =item 3.
 
@@ -2108,23 +2108,7 @@ sub _resolve_binds {
 
     my $table  = $source->table // '';
     my $fields = $source->field_records;
-    return [
-        map {
-            my ($name, $value) = @$_;
-            my $field = defined($name) ? $fields->{$name} : undef;
-            [$name, $self->_deflate_value($table, $name // '', $field, $value, _query_raw($field))]
-        } @{$binds // []}
-    ];
-}
-
-# Keyed by type class: whether its deflate_in_queries() is true.
-my %DEFLATES_IN_QUERIES;
-
-sub _query_raw {
-    my ($field) = @_;
-    my $type = $field ? $field->{orm_type} : undef;
-    return 1 unless $type;
-    return ($DEFLATES_IN_QUERIES{$type} //= $type->can('deflate_in_queries') && $type->deflate_in_queries ? 1 : 0) ? 0 : 1;
+    return [map { my ($name, $value) = @$_; [$name, $self->_deflate_value($table, $name // '', defined($name) ? $fields->{$name} : undef, $value, 1)] } @{$binds // []}];
 }
 
 sub _check_params {
@@ -2357,36 +2341,25 @@ sub _fetch {
     my @names = @{$sth->{NAME}};
     $dialect->text_from_db(@names);
 
-    my @text = $dialect->text_columns($sth, $fields);
+    # Most dialects keep the base text_from_db, which does nothing, so their rows skip the call.
+    my $decodes = $dialect->can('text_from_db') != \&DBIx::QuickORM::Dialect::text_from_db;
+    my @text    = $decodes ? grep { (($fields->{$names[$_]} // {})->{affinity} // '') ne 'binary' } 0 .. $#names : ();
 
-    # One fetchall_arrayref (a single XS call) beats a fetchrow_arrayref method call per row. Each fetched array is
-    # replaced by its row's hash in place. A handle of another class, or with callbacks, is fetched a row at a time
-    # through its own methods.
-    my $rows;
-    if (ref($sth) eq 'DBI::st' && !$sth->{Callbacks}) {
-        $rows = $sth->fetchall_arrayref // [];
-    }
-    else {
-        $rows = [];
-        while (my $row = $sth->fetchrow_arrayref) { push @$rows => [@$row] }
-    }
-    if (@text) {
-        for my $row (@$rows) {
-            $dialect->text_from_db(@{$row}[@text]);
-            my %row;
-            @row{@names} = @$row;
-            $row = \%row;
+    my @rows;
+    while (my $row = $sth->fetchrow_arrayref) {
+        my %row;
+        if (@text) {
+            my @values = @$row;
+            $dialect->text_from_db(@values[@text]);
+            @row{@names} = @values;
         }
-    }
-    else {
-        for my $row (@$rows) {
-            my %row;
+        else {
             @row{@names} = @$row;
-            $row = \%row;
         }
+        push @rows => \%row;
     }
 
-    return $rows;
+    return \@rows;
 }
 
 sub _isolation {

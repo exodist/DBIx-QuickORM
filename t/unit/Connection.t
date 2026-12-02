@@ -148,7 +148,7 @@ subtest fetch => sub {
 
 subtest no_namespace => sub {
     my $mock = mock 'DBIx::QuickORM::Dialect::SQLite' => (override => [namespace => sub { undef }]);
-    like(dies { DBIx::QuickORM::Connection->new(dbh => dbh(), time_zone => 'UTC') }, qr/^The connection has no current schema or database; select one in the DSN/, "No namespace croaks");
+    like(dies { DBIx::QuickORM::Connection->new(dbh => dbh(), time_zone => 'UTC') }, qr/^The connection has no current schema or database\. Select one in the DSN/, "No namespace croaks");
 };
 
 subtest release_in_child => sub {

@@ -1718,7 +1718,7 @@ sub table_schema {
 
         if (my $view = $BUILDING->{view}) {
             my $empty = !@{$spec->{columns}} && !@{$spec->{indexes}} && !@{$spec->{checks}} && !@{$spec->{uniques}} && !@{$spec->{foreign_keys}} && !$spec->{pk};
-            croak "The 'schema' block in $package gives 'view_sql' and also describes a table; give one or the other" unless $empty;
+            croak "The 'schema' block in $package gives 'view_sql' and also describes a table. Give one or the other" unless $empty;
             +{view => $view->spec};
         }
         else {
@@ -1804,7 +1804,7 @@ sub import {
     my @kinds    = grep { $tags{$_} || ($words{$_} && !($orm && ($_ eq 'table' || $_ eq 'view'))) } qw/orm table view row/;
     my $imported = {%{$IMPORTED{$package} // {}}, map { $_ => 1 } @kinds};
     croak "$package cannot be both an ORM class and a table, view, or row class"           if $imported->{orm}   && ($imported->{table} || $imported->{view} || $imported->{row});
-    croak "$package cannot be both a table class and a view class; import :table or :view" if $imported->{table} && $imported->{view};
+    croak "$package cannot be both a table class and a view class. Import :table or :view" if $imported->{table} && $imported->{view};
     $IMPORTED{$package} = $imported;
 
     for my $symbol (@symbols) {
@@ -1934,7 +1934,7 @@ sub _place_pending {
     @PENDING = @left;
     return unless @left;
     my $def = $left[0];
-    croak "The enum '$def->{name}' at $def->{at} belongs to no ORM class: no package in $def->{package}'s name is one, so give the namespace, as enum 'My::ORM', $def->{name} => [...]";
+    croak "The enum '$def->{name}' at $def->{at} belongs to no ORM class, because no package in $def->{package}'s name is one. Give the namespace, as in enum 'My::ORM', $def->{name} => [...]";
 }
 
 # Runs a keyword's work. A string error keeps its own location and gains the

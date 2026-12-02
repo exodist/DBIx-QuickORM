@@ -26,7 +26,6 @@ use Object::HashBase qw{
     +offset
     +fields
     +row_class
-    +canonical
     +iterator
     +group_by
     +having
@@ -543,7 +542,7 @@ sub having { shift->_modify(having => HAVING(), @_) }
 
 =item $h2 = $h->row_class(undef)
 
-Sets the class this handle builds rows with. With undef, the handle hands out row data, which is plain hashrefs copied as C<data_only()> copies them.
+Sets the class this handle builds rows with. With undef, the handle hands out row data, which is plain hashrefs.
 
 B<Arguments:>
 
@@ -599,28 +598,10 @@ sub row_class {
 
 =item $h2 = $h->data_only
 
-=item $h2 = $h->data_only(canonical => 1)
-
-The same as C<row_class(undef)>: rows come back as plain hashrefs. Each
-hashref is a shallow copy of the row cache's hash, so you may change it.
-
-B<Arguments:>
-
-=over 4
-
-=item * canonical => $bool - Optional: Return the row cache's own hashes instead of copies.
-
-=back
+The same as C<row_class(undef)>: rows come back as plain hashrefs.
 
     my @data = $orm->handle('users')->data_only->all;
     my $name = $data[0]->{name};
-    $data[0]->{name} = 'Changed';    # changes nothing the ORM holds
-
-With C<< canonical => 1 >> you get the hashes the row cache holds, which the
-write methods accept:
-
-    my $canon = $orm->handle('users')->data_only(canonical => 1)->find($id);
-    $orm->update_row(users => $canon, {email => 'alice@example.org'});
 
 B<NOTES:>
 
@@ -628,31 +609,7 @@ B<NOTES:>
 
 =item 1.
 
-The rows still go through the row cache. Only the hashrefs handed to you are copies.
-
-=item 2.
-
-A copy is not canonical. If you pass one to C<update_row()> or C<delete_row()>, the call croaks under C<enforce_canon>, as it does for a C<bare()> hashref.
-
-=item 3.
-
-With C<< canonical => 1 >>, the hashrefs are the row cache's own. Never change them.
-
-=item 4.
-
-The copy is shallow. A value that is a reference, such as a PostgreSQL array, is shared with the row cache's hash.
-
-=item 5.
-
-A copy does not keep the row in the row cache. Hold a row object or the canonical hash for that.
-
-=item 6.
-
-C<bare()> also gives hashrefs you may change, and is faster, since it skips the row cache.
-
-=item 7.
-
-If the table has no primary key, or the lookup table caches nothing (C<Scoped>, C<Unchecked>), every read gives new hashrefs. Nothing is copied, and C<< canonical => 1 >> changes nothing.
+The hashrefs of a table with a primary key are the row cache's own copies. Never change them. Use C<bare()> for hashrefs of your own.
 
 =back
 
@@ -662,9 +619,8 @@ If the table has no primary key, or the lookup table caches nothing (C<Scoped>, 
 
 sub data_only {
     my $self = shift;
-    croak "data_only() takes only 'canonical => \$bool'" if @_ && !(@_ == 2 && $_[0] eq 'canonical');
-    my %opts = @_;
-    return $self->_modify(data_only => ROW_CLASS(), undef)->_modify(data_only => CANONICAL(), $opts{canonical} ? 1 : undef);
+    croak "data_only() takes no arguments" if @_;
+    return $self->_modify(data_only => ROW_CLASS(), undef);
 }
 
 =pod
@@ -1964,7 +1920,6 @@ sub _modify {
 
     my %clone = (%$self, $key => $value);
     delete @clone{+ITERATOR, +TEMP_TABLE, +TEMP_VIEW};
-    delete $clone{+CANONICAL} if $key eq ROW_CLASS();
     delete $clone{+STATE} if $key eq WHERE() || $key eq SOURCE();
     delete $clone{+COLUMNS} if $key eq FIELDS() || $key eq SOURCE() || $key eq GROUP_BY();
 
@@ -2323,11 +2278,7 @@ sub _column_fk {
 
 sub _is_name { defined($_[1]) && !ref($_[1])                         && length($_[1])        ? 1 : 0 }
 
-sub _row_class_arg {
-    my $self = shift;
-    return () unless exists $self->{+ROW_CLASS};
-    return (row_class => $self->{+ROW_CLASS}, $self->{+CANONICAL} ? (canonical => 1) : ());
-}
+sub _row_class_arg { exists($_[0]->{+ROW_CLASS}) ? (row_class => $_[0]->{+ROW_CLASS}) : () }
 
 sub _row {
     my $self = shift;

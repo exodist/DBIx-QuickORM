@@ -198,7 +198,7 @@ sub field {
 
     my ($name) = @_;
     local $_ = $name;    # as the map in inflated_fields set it, so nothing this calls can change the caller's $_
-    my $column = $self->{+COLUMNS}->{$name} // croak "The aggregate row has no column '" . ($name // 'undef') . "'";
+    my $column = $self->{+COLUMNS}->{$name} // croak "The aggregate row has no field '" . ($name // 'undef') . "'";
     return $self->{+ROW_DATA}->{$name} unless $column->{orm_type};
     return ($self->_inflated_value($name, $column))[0];
 }
@@ -333,9 +333,9 @@ sub follow_fk {
 
     my $columns = $self->{+COLUMNS};
     if (defined(my $via = $params{via})) {
-        croak "'via' must be one {column => target_field}" unless ref($via) eq 'HASH' && keys(%$via) == 1;
+        croak "'via' must be one {field => target_field}" unless ref($via) eq 'HASH' && keys(%$via) == 1;
         my ($column, $field) = %$via;
-        croak "'via' names '$column', which is not a column of the aggregate row"           unless $columns->{$column};
+        croak "'via' names '$column', which is not a field of the aggregate row"           unless $columns->{$column};
         croak "The table '$other' is not in the database map"                               unless $self->{+ORM}->db_map->table_ref($other);
         croak "'via' names '" . ($field // 'undef') . "', which is not a field of '$other'" unless defined($field) && $self->{+ORM}->db_map->field($other, $field);
         return $self->{+ORM}->_fk_handle($other, {$field => $self->{+ROW_DATA}->{$column}});
@@ -348,14 +348,14 @@ sub follow_fk {
 
     my $link = $params{link};
     if (defined $link) {
-        croak "'link' must be one {column => target_field}" unless ref($link) eq 'HASH' && keys(%$link) == 1;
+        croak "'link' must be one {field => target_field}" unless ref($link) eq 'HASH' && keys(%$link) == 1;
         my ($column, $field) = %$link;
         @links = grep { $_->[0] eq $column && $_->[1] eq $field } @links;
-        croak "The link ($column => $field) matches no foreign key from a column to '$other'" unless @links;
+        croak "The link ($column => $field) matches no foreign key from a field to '$other'" unless @links;
     }
 
-    croak "No column of the aggregate row has a foreign key to '$other'" unless @links;
-    croak "More than one column of the aggregate row has a foreign key to '$other'; choose one with 'link'" if @links > 1;
+    croak "No field of the aggregate row has a foreign key to '$other'" unless @links;
+    croak "More than one field of the aggregate row has a foreign key to '$other'. Choose one with 'link'" if @links > 1;
 
     my ($column, $field) = @{$links[0]};
     return $self->{+ORM}->_fk_handle($other, {$field => $self->{+ROW_DATA}->{$column}});
@@ -376,7 +376,7 @@ sub _bless_ok {
 sub _column {
     my $self = shift;
     my ($name) = @_;
-    return $self->{+COLUMNS}->{$name} // croak "The aggregate row has no column '" . ($name // 'undef') . "'";
+    return $self->{+COLUMNS}->{$name} // croak "The aggregate row has no field '" . ($name // 'undef') . "'";
 }
 
 # The read and construction methods as loaded, for _direct_columns and _bless_ok.

@@ -458,7 +458,7 @@ sub update {
     my $self = shift;
     my ($changes, %params) = @_;
     croak "update() needs a hashref of changes" unless ref($changes) eq 'HASH';
-    croak "update() always returns the row; use the ORM's update_row() for row data" if exists $params{data};
+    croak "update() always returns the row. Call update_row() on the ORM for row data" if exists $params{data};
     croak "update() always returns the row itself, so it takes no row_class"         if exists $params{row_class};
 
     $self->_require_in_db('update');
@@ -856,7 +856,7 @@ sub modify {
     my ($changes) = @_;
     croak "modify() needs a hashref of changes" unless ref($changes) eq 'HASH';
     my $table = $self->_require_table('modify');
-    croak "Cannot modify a row that is in the database; use update()" if $self->is_in_db;
+    croak "Cannot modify a row that is in the database. Use update()" if $self->is_in_db;
 
     my $old = $self->row_data;
     my $new = {%$old, %{$self->orm->connection->deflate($table, $changes)}};
@@ -1068,7 +1068,7 @@ sub _require_pk {
 sub _require_in_db {
     my $self = shift;
     my ($action) = @_;
-    croak "Cannot $action a row that is not in the database; insert it first" unless $self->is_in_db;
+    croak "Cannot $action a row that is not in the database. Insert it first" unless $self->is_in_db;
 }
 
 sub _require_table {

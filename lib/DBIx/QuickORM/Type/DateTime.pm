@@ -447,7 +447,7 @@ sub _parse {
         return $dt;
     }
 
-    croak "Cannot parse '$raw' as a $kind" . $class->_for_field($field) . ": add a parser that reads it to the ORM's datetime_parsers, or leave the field untyped with types => {\$table => {\$field => undef}}";
+    croak "Cannot parse '$raw' as a $kind" . $class->_for_field($field) . ". Add a parser that reads it to 'datetime_parsers', or leave the field untyped with types => {\$table => {\$field => undef}}";
 }
 
 sub _format {

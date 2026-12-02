@@ -62,8 +62,8 @@ sub _gone_note {
     my $self   = shift;
     my ($name) = @_;
     my $why    = defined($name) && $self->{+RAW_TABLES}->{$name};
-    return " (the schema gives it as SQL, which an offline ORM cannot map; define it with a 'schema' block to use it offline)" if $why && $why eq 'sql';
-    return " (its table class has no schema; give it a 'schema' block to use it offline)" if $why;
+    return " (the schema gives it as SQL, which an offline ORM cannot map. Define it with a 'schema' block to use it offline)" if $why && $why eq 'sql';
+    return " (its table class has no schema. Give it a 'schema' block to use it offline)" if $why;
     return $self->SUPER::_gone_note(@_);
 }
 

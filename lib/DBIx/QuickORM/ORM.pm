@@ -145,7 +145,7 @@ sub new {
     my $class = shift;
     my %args  = @_ == 1 && ref($_[0]) eq 'HASH' ? %{$_[0]} : @_;
 
-    my $spec = DBIx::QuickORM::DSL->orm_spec($class) or croak "$class has no orm block; DBIx::QuickORM::ORM specs are not inherited";
+    my $spec = DBIx::QuickORM::DSL->orm_spec($class) or croak "$class has no orm block. DBIx::QuickORM::ORM specs are not inherited";
 
     my %orm      = %$spec;
     my $tables   = delete $orm{tables};

@@ -385,14 +385,14 @@ subtest primitives => sub {
     ref_is($calls[-1]->[0], $row, "after passing itself to the ORM's refresh_row");
 
     like(dies { $row->update('x') },                       qr/^update\(\) needs a hashref of changes/,                                        "Changes must be a hashref");
-    like(dies { $row->update({v => 'box:x'}, data => 1) }, qr/^update\(\) always returns the row; use the ORM's update_row\(\) for row data/, "update takes no data option");
+    like(dies { $row->update({v => 'box:x'}, data => 1) }, qr/^update\(\) always returns the row\. Call update_row\(\) on the ORM for row data/, "update takes no data option");
     like(dies { $row->refresh(data => 1) },                qr/^refresh\(\) takes no arguments/,                                               "refresh takes no arguments");
     like(dies { $row->update({v => [1]}) },                qr/^The field .v. of .t. has no type to deflate a reference with/,                 "A reference on a field without a type croaks");
     like(dies { $row->update({nope => [1]}) },             qr/^The table 't' has no field 'nope'/,                                            "An unknown field is reported before anything is deflated");
 
     is($row->delete, 1, "delete calls the Connection's delete_row");
     ok($row->was_deleted && !$row->is_in_db, "and the row is marked deleted");
-    like(dies { $row->update({v => 'box:x'}) }, qr/^Cannot update a row that is not in the database; insert it first/, "so it can no longer be updated");
+    like(dies { $row->update({v => 'box:x'}) }, qr/^Cannot update a row that is not in the database\. Insert it first/, "so it can no longer be updated");
 };
 
 subtest update_compare_and_swap => sub {

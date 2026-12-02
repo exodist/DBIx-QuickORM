@@ -748,7 +748,7 @@ subtest enums => sub {
 
     # Defined before any ORM class in its name exists: it waits.
     load('package DSLE::Later::Enums; use DBIx::QuickORM::DSL "enum"; enum phase => [qw/new old/];');
-    like(dies { $DSL->enum_values('DSLE::ORM', 'mood', 'x') }, qr/^The enum 'phase' at \(eval \d+\) line \d+ belongs to no ORM class: no package in DSLE::Later::Enums's name is one, so give the namespace, as enum 'My::ORM', phase => \[\.\.\.\]/, "A waiting definition with no ORM class croaks when an enum is looked up");
+    like(dies { $DSL->enum_values('DSLE::ORM', 'mood', 'x') }, qr/^The enum 'phase' at \(eval \d+\) line \d+ belongs to no ORM class, because no package in DSLE::Later::Enums's name is one\. Give the namespace, as in enum 'My::ORM', phase => \[\.\.\.\]/, "A waiting definition with no ORM class croaks when an enum is looked up");
     is([$DSL->enum_values('DSLE::ORM', [qw/a/], 'x')], [undef, ['a']], "but not for a one-off");
     load('package DSLE::Later; use DBIx::QuickORM::DSL qw/:orm/; orm { };');
     is([$DSL->enum_values('DSLE::Later', 'phase', 'x')], ['phase', [qw/new old/]],   "Once its ORM class exists, it is placed there");

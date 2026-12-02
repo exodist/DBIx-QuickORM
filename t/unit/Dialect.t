@@ -18,7 +18,7 @@ subtest for_dbh => sub {
     is($D->for_dbh($dbh)->quote_char, '"',                                          "Each call gives a new object, which answers like the class");
     like(
         dies { $D->for_dbh(DBI->connect('dbi:NullP:', '', '', {RaiseError => 1})) },
-        qr/^Unsupported database driver 'DBD::NullP', supported drivers are: DBD::DuckDB, DBD::MariaDB, DBD::Pg, DBD::SQLite at /,
+        qr/^Unsupported database driver 'DBD::NullP'\. Supported drivers are: DBD::DuckDB, DBD::MariaDB, DBD::Pg, DBD::SQLite at /,
         "An unsupported driver croaks, naming the supported ones",
     );
 };

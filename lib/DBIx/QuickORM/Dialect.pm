@@ -183,7 +183,7 @@ sub for_dbh {
     return $class->_given_dialect($dbh, $given) if defined $given;
 
     my $driver = $dbh->{Driver}->{Name};
-    my $name   = $DRIVERS{$driver} or croak "Unsupported database driver 'DBD::$driver', supported drivers are: " . join(', ' => map { "DBD::$_" } sort keys %DRIVERS);
+    my $name   = $DRIVERS{$driver} or croak "Unsupported database driver 'DBD::$driver'. Supported drivers are: " . join(', ' => map { "DBD::$_" } sort keys %DRIVERS);
 
     require "DBIx/QuickORM/Dialect/$name.pm";
     my $dialect = "DBIx::QuickORM::Dialect::$name"->dialect_for_dbh($dbh);
@@ -300,7 +300,7 @@ sub for_name {
         return $dialect->new((blessed($key) ? %$key : ()), server_version => $number);
     }
 
-    my $name = $NAMES{lc($key // '')} or croak "Unknown dialect '" . ($key // 'undef') . "', one of: " . join(', ' => sort keys %NAMES);
+    my $name = $NAMES{lc($key // '')} or croak "Unknown dialect '" . ($key // 'undef') . "'. Use one of: " . join(', ' => sort keys %NAMES);
     require "DBIx/QuickORM/Dialect/$name.pm";
     my $dialect = "DBIx::QuickORM::Dialect::$name";
     return $dialect->new(server_version => NEWEST_VERSION) unless defined $version;
@@ -1305,7 +1305,7 @@ sub create_table_sql {
     my ($name, $spec, %opts) = @_;
     my $temp = $opts{temp} ? 1 : 0;
     my $fks  = $opts{foreign_keys} // [];
-    croak "A temporary table writes no foreign keys; its references are links in the map only" if $temp && @$fks;
+    croak "A temporary table writes no foreign keys. Its references are links in the map only" if $temp && @$fks;
 
     my $q      = $self->quote_identifier($name);
     my %inline = map { $_ => 1 } $self->_inline_pk($spec);
@@ -1765,7 +1765,7 @@ sub fk_action_sql {
     my $self     = shift;
     my ($action) = @_;
     my $want     = lc($action // '');
-    croak "'$want' is not a foreign key action, use one of: " . join(', ' => map { "'$_'" } sort keys %FK_ACTION) unless $FK_ACTION{$want};
+    croak "'$want' is not a foreign key action. Use one of: " . join(', ' => map { "'$_'" } sort keys %FK_ACTION) unless $FK_ACTION{$want};
     return uc $want;
 }
 
@@ -1809,7 +1809,7 @@ sub column_type {
     my $type    = $field->{type};
     my $db_type = $type ? $type->db_type_for($self) : undef;
     return $db_type if defined $db_type;
-    croak "The column '$field->{name}' has no type for " . $self->name . ": give it a 'db_type'" . ($type ? " ($type names none)" : '');
+    croak "The column '$field->{name}' has no type for " . $self->name . ($type ? " ($type names none)" : '') . ". Give it a 'db_type'";
 }
 
 sub pick_value {
@@ -2740,7 +2740,7 @@ sub _dialect_indexes {
         return $base unless $found;
         return       unless defined $value;
         return {%$base, %$value}                                                                                                           if ref($value) eq 'HASH';
-        croak "$what gives the " . $self->name . " dialect the index's SQL, which a temporary table cannot take: give it options or undef" if $temp;
+        croak "$what gives the " . $self->name . " dialect the index's SQL, which a temporary table cannot take. Give it options or undef" if $temp;
         return {sql => $$value =~ s/;\s*\z//r};
     };
 

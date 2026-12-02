@@ -285,7 +285,7 @@ sub select_fields {
 
     my $label_of = $self->{+LABEL_OF};
     my @bad      = grep { !ref($_) && !$label_of->{$_} } ref($given) eq 'HASH' ? values %$given : @{$given // []};
-    confess "A join names fields as component.field; '$bad[0]' is not a field of a component" if @bad;
+    confess "A join names fields as component.field, and '$bad[0]' is not a field of a component" if @bad;
     return $given                                                                             if ref($given) eq 'HASH';
 
     my $map = $self->{+DB_MAP};
@@ -406,7 +406,7 @@ Croaks if C<row_class> is anything other than undef.
 sub results {
     my $self = shift;
     my ($orm, $raw, $ingest, %opts) = @_;
-    confess "A join handle's row_class can only be undef (for each row's raw data); its components use their tables' row classes" if defined $opts{row_class};
+    confess "A join handle's row_class can only be undef (for each row's raw data). Its components use their tables' row classes" if defined $opts{row_class};
 
     my $components = $self->{+COMPONENTS};
     my $labels     = $self->{+LABELS};

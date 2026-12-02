@@ -214,7 +214,7 @@ sub add_column {
         next                                                                              unless ref($value);
         croak "column '$name': '$opt' must be a string or a hashref of database => value" unless ref($value) eq 'HASH';
         my @keys = sort grep { !$DB_TYPE{$_} } keys %$value;
-        croak "column '$name': '$opt' names unknown database(s): " . join(', ' => @keys) . ", known: " . join(', ' => sort keys %DB_TYPE) if @keys;
+        croak "column '$name': '$opt' names unknown database(s): " . join(', ' => @keys) . ". The known ones are: " . join(', ' => sort keys %DB_TYPE) if @keys;
     }
     $opts{enum} = $self->_check_enum($name, $opts{enum})                                       if exists $opts{enum};
     croak "column '$name': 'enum' gives the column's type, so it takes no 'db_type' or 'type'" if exists($opts{enum}) && (exists($opts{db_type}) || exists($opts{type}));
@@ -402,7 +402,7 @@ sub add_check {
     croak "add_check() takes \\\$sql or an sql() marker, then an optional hashref of options" unless (ref($sql) eq 'SCALAR' || is_sql($sql)) && @_ <= 2;
     $opts = $self->_options(add_check => $opts);
     my @bad = sort grep { $_ ne 'name' } keys %$opts;
-    croak "add_check() got unknown option(s): " . join(', ' => @bad) . ", it takes 'name'" if @bad;
+    croak "add_check() got unknown option(s): " . join(', ' => @bad) . ". It takes 'name'" if @bad;
     push @{$self->{+CHECKS}} => {%$opts, sql => $sql};
     return $self;
 }
@@ -444,7 +444,7 @@ sub add_unique {
     $self->_check_open('add_unique');
     my ($columns, $opts) = $self->_target(add_unique => @_);
     my @bad = sort grep { $_ ne 'name' } keys %$opts;
-    croak "add_unique() got unknown option(s): " . join(', ' => @bad) . ", it takes 'name'" if @bad;
+    croak "add_unique() got unknown option(s): " . join(', ' => @bad) . ". It takes 'name'" if @bad;
     push @{$self->{+UNIQUES}} => {%$opts, columns => $columns};
     return $self;
 }
@@ -500,7 +500,7 @@ sub add_foreign_key {
     $self->_check_open('add_foreign_key');
     my ($columns, $opts) = $self->_target(add_foreign_key => @_);
     my @bad = sort grep { !$FK_OPTS{$_} } keys %$opts;
-    croak "add_foreign_key() got unknown option(s): " . join(', ' => @bad) . ", it takes 'table', 'columns', 'name', 'on_delete', and 'on_update'" if @bad;
+    croak "add_foreign_key() got unknown option(s): " . join(', ' => @bad) . ". It takes 'table', 'columns', 'name', 'on_delete', and 'on_update'" if @bad;
     my %fk    = %$opts;
     my $table = delete $fk{table};
     croak "add_foreign_key() needs the other table: {table => \$name}" unless defined($table) && !ref($table) && length($table);
@@ -664,7 +664,7 @@ sub _check_references {
     my ($table, $their, @extra) = @args;
     croak "column '$column': 'references' takes a table, then optionally its column and a hashref of 'on_delete' and 'on_update'" if @extra || !(defined($table) && !ref($table) && length($table)) || (defined($their) && (ref($their) || !length($their)));
     my @bad = sort grep { $_ ne 'on_delete' && $_ ne 'on_update' } keys %$opts;
-    croak "column '$column': 'references' got unknown option(s): " . join(', ' => @bad) . ", it takes 'on_delete' and 'on_update'" if @bad;
+    croak "column '$column': 'references' got unknown option(s): " . join(', ' => @bad) . ". It takes 'on_delete' and 'on_update'" if @bad;
     return {%$opts, table => $table, column => $their // $column};
 }
 
@@ -680,13 +680,13 @@ sub _check_index_dialects {
     my ($what, $by) = @_;
     croak "$what must be 1, or a hashref of dialect => index options, undef, or a reference to the index's SQL" unless ref($by) eq 'HASH';
     my @keys = sort grep { !$DB_TYPE{$_} } keys %$by;
-    croak "$what names unknown dialect(s): " . join(', ' => @keys) . ", known: " . join(', ' => sort keys %DB_TYPE) if @keys;
+    croak "$what names unknown dialect(s): " . join(', ' => @keys) . ". The known ones are: " . join(', ' => sort keys %DB_TYPE) if @keys;
     for my $key (sort keys %$by) {
         my $entry = $by->{$key};
         next if !defined($entry) || ref($entry) eq 'SCALAR';
         croak "$what: the '$key' entry must be an options hash, undef, or a reference to the index's SQL" unless ref($entry) eq 'HASH';
         my @bad = sort grep { !$ENTRY_OPTS{$_} } keys %$entry;
-        croak "$what: the '$key' entry got unknown option(s): " . join(', ' => @bad) . ", it takes 'name', 'unique', and 'using'" if @bad;
+        croak "$what: the '$key' entry got unknown option(s): " . join(', ' => @bad) . ". It takes 'name', 'unique', and 'using'" if @bad;
         $self->_check_using("$what: the '$key' entry", $entry->{using})                                                           if exists $entry->{using};
     }
     return;

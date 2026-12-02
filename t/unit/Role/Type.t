@@ -66,7 +66,7 @@ subtest db_type_for => sub {
     is($D{mariadb}->column_type({name => 'code', type => 'My::Type::Short', db_type => 'char(8)'}), 'char(8)', "A db_type of the column's own wins");
     like(
         dies { $D{postgresql}->column_type({name => 'code', type => 'My::Type'}) },
-        qr/^The column 'code' has no type for PostgreSQL: give it a 'db_type' \(My::Type names none\)/,
+        qr/^The column 'code' has no type for PostgreSQL \(My::Type names none\)\. Give it a 'db_type'/,
         "A type whose db_type_for gives none croaks, naming the type",
     );
 };

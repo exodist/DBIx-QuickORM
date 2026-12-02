@@ -466,7 +466,7 @@ do_for_all_dbs {
         for my $case ([read_only => $ro], [aggregate => $agg]) {
             my ($name, $row) = @$case;
             my $data = $row->row_data;
-            my $want = qr/^A row object passed to update_row\(\) must take new data with set_row_data; pass its row_data instead/;
+            my $want = qr/^A row object passed to update_row\(\) must take new data with set_row_data\(\)\. Pass \$row->row_data instead/;
 
             like(dies { my $x = $orm->update_row(plain => $row, {val => 'gone'}, enforce_canon => 0) }, $want,                                       "$name: update_row croaks in scalar context");
             like(dies { $orm->update_row(plain => $row, {val => 'gone'}, enforce_canon => 0) },         $want,                                       "$name: and in void context");

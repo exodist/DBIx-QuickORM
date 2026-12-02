@@ -145,7 +145,7 @@ subtest key_types => sub {
     is($map->table_ref('pairs')->{pk_types}, ['DBIx::QuickORM::Type::UUID', undef], "in key order, undef for an untyped field");
     ok(!exists $map->table_ref('users')->{pk_types}, "Nothing is recorded when no key field has a type");
 
-    croaks_like([types => {orgs => {id => 'JSON'}}], qr/^The primary key field 'id' of the table 'orgs' has the type 'DBIx::QuickORM::Type::JSON', which has no canonical_key_value\(\); pass types => \{'orgs' => \{'id' => undef\}\} to key it by its plain value/, "A key type without canonical_key_value croaks, naming the fix");
+    croaks_like([types => {orgs => {id => 'JSON'}}], qr/^The primary key field 'id' of the table 'orgs' has the type 'DBIx::QuickORM::Type::JSON', which has no canonical_key_value\(\)\. Pass types => \{'orgs' => \{'id' => undef\}\} to key it by its plain value/, "A key type without canonical_key_value croaks, naming the fix");
     my $dbh = DBI->connect('dbi:SQLite::memory:', '', '', {RaiseError => 1});
     $dbh->do("CREATE TABLE docs (data JSON PRIMARY KEY)");
     like(dies { DBIx::QuickORM->new(dbh => $dbh) }, qr/^The primary key field 'data' of the table 'docs' has the type 'DBIx::QuickORM::Type::JSON'/, "Autotyped keys are checked too");
@@ -153,7 +153,7 @@ subtest key_types => sub {
 
     my $refusing = map_of();
     $refusing->field(orgs => 'id')->{db_refuses_value} = 1;
-    my $croak = qr/^The primary key field 'id' of the table 'orgs' has generate => 'prefer_orm', but the database refuses values for it \(such as GENERATED ALWAYS AS IDENTITY\); give it generate => 'prefer_db'/;
+    my $croak = qr/^The primary key field 'id' of the table 'orgs' has generate => 'prefer_orm', but the database refuses values for it \(such as GENERATED ALWAYS AS IDENTITY\)\. Give it generate => 'prefer_db'/;
     croaks_like([db_map => $refusing, types => {orgs => {id => {class => 'UUID', generate => 'prefer_orm'}}}], $croak, "prefer_orm on a key the database refuses values for croaks, naming the fix");
     croaks_like([db_map => $refusing, types => {orgs => {id => 'UUID'}}, type_options => {UUID => {generate => 'prefer_orm'}}], $croak, "from type_options too");
     ok(orm(db_map => $refusing, types => {orgs => {id => {class => 'UUID',     generate => 'prefer_db'}}}),  "prefer_db leaves it to the database");

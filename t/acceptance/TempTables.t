@@ -428,7 +428,7 @@ do_for_all_dbs {
         my $rc = $orm->temp_table($orm->handle('users')->row_class('DBIx::QuickORM::Row'));
         isa_ok($rc->handle->first, ['DBIx::QuickORM::Row'], "A row class the handle set becomes the table's");
 
-        like(dies { $orm->temp_table($orm->handle('users')->forked) }, qr/cannot use a handle with the forked mode; call ->sync/, "A background mode croaks")
+        like(dies { $orm->temp_table($orm->handle('users')->forked) }, qr/cannot use a handle with the forked mode\. Call sync\(\) on it/, "A background mode croaks")
             if $orm->handle('users')->can_forked;
         ok(lives { $orm->temp_table($orm->handle('users')->maybe_async->sync)->drop }, "sync clears it");
         is($orm->handle('users')->async->sync->mode, undef, "sync gives a handle with no background mode") if $orm->handle('users')->can_async;

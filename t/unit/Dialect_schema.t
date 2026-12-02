@@ -17,7 +17,7 @@ subtest for_name => sub {
     is(DBIx::QuickORM::Dialect->for_name('postgresql', '9.6.3')->server_version,  90603,      "including before 10");
     is(DBIx::QuickORM::Dialect->for_name('mariadb',    '10')->server_version,     10_000_000, "Missing parts are 0");
 
-    like(dies { DBIx::QuickORM::Dialect->for_name('oracle') },                                                                                                               qr/Unknown dialect 'oracle', one of: duckdb, mariadb, mysql, postgresql, sqlite/, "An unknown name croaks");
+    like(dies { DBIx::QuickORM::Dialect->for_name('oracle') },                                                                                                               qr/Unknown dialect 'oracle'\. Use one of: duckdb, mariadb, mysql, postgresql, sqlite/, "An unknown name croaks");
     like(dies { DBIx::QuickORM::Dialect->for_name('mysql', 'new') },                                                                                                         qr/Cannot read the version 'new'/,                                                "as does an unreadable version");
     like(dies { DBIx::QuickORM::Dialect::PostgreSQL->new(server_version => DBIx::QuickORM::Dialect->for_name('postgresql', '9.6')->server_version)->identity_sql('t', {}) }, qr/Identity columns need PostgreSQL 10/,                                          "Versions gate features offline too");
 };
@@ -96,7 +96,7 @@ subtest create_table => sub {
         qr/^CREATE TABLE `t` \(`id` integer, `name` text COLLATE C NOT NULL/,
         "MySQL writes the collation as a bare name",
     );
-    like(dies { $D{sqlite}->create_table_sql('t', $spec, foreign_keys => [{%{$fks->[0]}, on_delete => 'explode'}]) }, qr/'explode' is not a foreign key action, use one of: 'cascade', 'no action', 'restrict', 'set default', 'set null'/, "An unknown action croaks");
+    like(dies { $D{sqlite}->create_table_sql('t', $spec, foreign_keys => [{%{$fks->[0]}, on_delete => 'explode'}]) }, qr/'explode' is not a foreign key action\. Use one of: 'cascade', 'no action', 'restrict', 'set default', 'set null'/, "An unknown action croaks");
 };
 
 subtest duckdb => sub {
@@ -232,7 +232,7 @@ subtest orm_level => sub {
 
 subtest column_type => sub {
     is($D{sqlite}->column_type({name => 'n', db_type => {postgresql => 'text', any => 'blob'}}), 'blob', "A column's db_type, picked for the dialect");
-    like(dies { $D{sqlite}->column_type({name => 'n', db_type => {postgresql => 'text'}}) }, qr/The column 'n' has no type for SQLite: give it a 'db_type'/, "croaks when none fits and no type gives one");
+    like(dies { $D{sqlite}->column_type({name => 'n', db_type => {postgresql => 'text'}}) }, qr/The column 'n' has no type for SQLite\. Give it a 'db_type'/, "croaks when none fits and no type gives one");
 };
 
 subtest rowid_alias => sub {

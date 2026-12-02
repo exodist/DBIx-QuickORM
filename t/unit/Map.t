@@ -55,18 +55,18 @@ subtest normalize_pk => sub {
     ref_is($pairs->normalize_pk(users => {id => $obj})->[0], $obj, "and inside a hashref");
 
     like(dies { $pairs->normalize_pk(logs  => 1) },        qr/^The table 'logs' has no primary key/,                                               "No primary key croaks");
-    like(dies { $pairs->normalize_pk(pairs => 1) },        qr/^The table 'pairs' has a compound primary key \(a, b\); give a hashref/,             "A single value for a compound key croaks");
+    like(dies { $pairs->normalize_pk(pairs => 1) },        qr/^The table 'pairs' has a compound primary key \(a, b\)\. Give a hashref/,             "A single value for a compound key croaks");
     like(dies { $pairs->normalize_pk(pairs => $obj) },     qr/^The table 'pairs' has a compound primary key/,                                      "so does an object");
     like(dies { $pairs->normalize_pk(pairs => [1]) },      qr/^The table 'pairs' has 2 primary key field\(s\) \(a, b\), but the arrayref holds 1/, "A short arrayref croaks");
     like(dies { $pairs->normalize_pk(users => [1, 2]) },   qr/^The table 'users' has 1 primary key field\(s\) \(id\), but the arrayref holds 2/,   "A long arrayref croaks");
     like(dies { $pairs->normalize_pk(pairs => {a => 1}) }, qr/^The primary key field 'b' of the table 'pairs' is missing or undefined/,            "A missing key field croaks");
     like(dies { $pairs->normalize_pk(users => undef) },    qr/^The primary key field 'id' of the table 'users' is missing or undefined/,           "An undef value croaks");
-    like(dies { $pairs->normalize_pk(users => \1) },       qr/^Primary key must be a value, an arrayref, a hashref, or a row; got SCALAR/,         "An unblessed scalar ref croaks");
+    like(dies { $pairs->normalize_pk(users => \1) },       qr/^Primary key must be a value, an arrayref, a hashref, or a row, but got SCALAR/,         "An unblessed scalar ref croaks");
     like(
         dies {
             $pairs->normalize_pk(users => sub { 1 })
         },
-        qr/^Primary key must be a value, an arrayref, a hashref, or a row; got CODE/,
+        qr/^Primary key must be a value, an arrayref, a hashref, or a row, but got CODE/,
         "and so does a code ref"
     );
 };
@@ -88,7 +88,7 @@ subtest clone => sub {
 
     like(
         dies { DBIx::QuickORM::Map->new(tables => {t => {fields => {f => bless({}, 'Foo')}}})->clone },
-        qr/^The database map holds only strings, hashes, arrays, and code references, found a 'Foo' reference/,
+        qr/^The database map holds only strings, hashes, arrays, and code references, but found a 'Foo' reference/,
         "Anything blessed croaks"
     );
     my $format = sub { uc $_[0] };

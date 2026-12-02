@@ -356,8 +356,8 @@ sub normalize_pk {
         @values = @$pk;
     }
     else {
-        confess "Primary key must be a value, an arrayref, a hashref, or a row; got $pk"                                                          if ref($pk) && !blessed($pk);
-        confess "The table '$table' has a compound primary key ($names); give a hashref of its fields or an arrayref of its values in that order" if @$fields > 1;
+        confess "Primary key must be a value, an arrayref, a hashref, or a row, but got $pk"                                                          if ref($pk) && !blessed($pk);
+        confess "The table '$table' has a compound primary key ($names). Give a hashref of its fields or an arrayref of its values in that order" if @$fields > 1;
         @values = ($pk);
     }
 
@@ -386,7 +386,7 @@ sub _copy {
     return $data                                                 if $type eq 'CODE';    # a field's format, which nothing changes
     return {map { $_ => $self->_copy($data->{$_}) } keys %$data} if $type eq 'HASH';
     return [map { $self->_copy($_) } @$data]                     if $type eq 'ARRAY';
-    croak "The database map holds only strings, hashes, arrays, and code references, found a '$type' reference";
+    croak "The database map holds only strings, hashes, arrays, and code references, but found a '$type' reference";
 }
 
 1;

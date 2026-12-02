@@ -379,7 +379,7 @@ sub _collect {
 sub _check_pid {
     my $self = shift;
     my $pid  = $self->{+QUERY}->{pid};
-    croak "This iterator's query was started in process $pid; it cannot be read in process $$" unless $pid == $$;
+    croak "This iterator's query was started in process $pid, so it cannot be read in process $$" unless $pid == $$;
     my $blocked = $self->{+QUERY}->{pending}->{blocked} or return;
     my $why     = $blocked->()                          or return;
     croak $why;

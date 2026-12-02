@@ -413,7 +413,7 @@ subtest enums => sub {
         enum gone => [qw/a/];
     EOT
     load('package SBN::Late; use DBIx::QuickORM::DSL qw/:orm/; orm { tables ["SBN::Late::T"] };');
-    like(dies { SBN::Late->build_sql(dialect => 'postgresql') }, qr/^The enum 'gone' at \(eval \d+\) line \d+ belongs to no ORM class: no package in SBN::Lost::Enums's name is one/, "A waiting enum with no ORM class croaks at build");
+    like(dies { SBN::Late->build_sql(dialect => 'postgresql') }, qr/^The enum 'gone' at \(eval \d+\) line \d+ belongs to no ORM class, because no package in SBN::Lost::Enums's name is one/, "A waiting enum with no ORM class croaks at build");
     load('package SBN::Lost; use DBIx::QuickORM::DSL qw/:orm/; orm { };');
     is([SBN::Late->build_sql(dialect => 'postgresql')], [q{CREATE TYPE "phase" AS ENUM ('new', 'old')}, q{CREATE TABLE "late" ("p" "phase")}], "Waiting enums are placed with their ORM class at build");
 };
@@ -512,7 +512,7 @@ subtest croaks => sub {
     like(dies { DBIx::QuickORM::Test::ORM->new(dbh => $quiet) }, qr/^The database handle must have RaiseError on at .*\n    \(from DBIx::QuickORM::Test::ORM->new\(\) at \Q$file\E line $line\)\n\z/, "An ORM class's new() adds its caller's line too");
 
     load('package DSLT::Sub; our @ISA = ("DBIx::QuickORM::Test::ORM");');
-    like(dies { DSLT::Sub->new(dbh => dbh()) }, qr/^DSLT::Sub has no orm block; DBIx::QuickORM::ORM specs are not inherited/, "A subclass without its own orm block croaks");
+    like(dies { DSLT::Sub->new(dbh => dbh()) }, qr/^DSLT::Sub has no orm block\. DBIx::QuickORM::ORM specs are not inherited/, "A subclass without its own orm block croaks");
 };
 
 done_testing;

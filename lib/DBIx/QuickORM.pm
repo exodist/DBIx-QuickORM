@@ -1461,7 +1461,7 @@ sub cas_update {
     local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};
 
     my $data = blessed($row) && $row->can('row_data') ? $row->row_data : $row;
-    croak "Cannot cas_update a row that is not in the database; insert it first" if ref($data) eq 'HASH' && DBIx::QuickORM::RowState->state($data);
+    croak "Cannot cas_update a row that is not in the database. Insert it first" if ref($data) eq 'HASH' && DBIx::QuickORM::RowState->state($data);
 
     # The row data is compared as fetched, so only the changes are deflated.
     $changes = $self->connection->deflate($table, $changes) unless delete $params{raw};
@@ -2343,7 +2343,7 @@ sub _primitive {
     $opts{void} = 1 if $void && !$TAKES_ROW{$method};
 
     my $row = $TAKES_ROW{$method} && blessed($arg) && $arg->can('row_data') ? $arg : undef;
-    croak "A row object passed to $method() must take new data with set_row_data; pass its row_data instead"
+    croak "A row object passed to $method() must take new data with set_row_data(). Pass \$row->row_data instead"
         if $row && (!$row->can('set_row_data') || $row->isa('DBIx::QuickORM::AggregateRow'));
 
     my $out = $self->connection->$method($table, $arg, @changes, %opts);
@@ -2683,7 +2683,7 @@ sub _temp_table {
         my $got = DBIx::QuickORM::DSL->_temp_building($builder, $what);
         if ((blessed($got) && $got->isa('DBIx::QuickORM::Handle')) || (ref($got) eq 'REF' && ref($$got) eq 'ARRAY')) {
             my $fill = $builder->_fill;
-            croak "The temp_table() callback called fill() and returned something else to fill from; give one" if $fill && $fill != $got;
+            croak "The temp_table() callback called fill() and returned something else to fill from. Use only one of them" if $fill && $fill != $got;
             $builder->fill($got) unless $fill;
         }
         return $builder->build;
@@ -2692,7 +2692,7 @@ sub _temp_table {
     my $dialect = $self->connection->dialect;
     if (ref($what) eq 'SCALAR') {
         croak "temp_table(\\\$create_sql) needs the 'name' the statement creates" unless exists $opts{name};
-        croak "temp_table(\\\$create_sql) takes no 'pk'; the database reports the table's key" if exists $opts{pk};
+        croak "temp_table(\\\$create_sql) takes no 'pk', since the database reports the table's key" if exists $opts{pk};
         return $self->_create_temp($name, table => [$$what], [$dialect->drop_sql($name, 'table', undef, temp => 1)], {});
     }
 
@@ -2737,7 +2737,7 @@ sub _temp_select {
 
     if (blessed($what) && $what->isa('DBIx::QuickORM::Handle')) {
         if (my $mode = $what->mode) {
-            croak "$method() cannot use a handle with the $mode mode; call ->sync on it for one without";
+            croak "$method() cannot use a handle with the $mode mode. Call sync() on it to get one without that mode";
         }
         my $source = $what->source;
         my ($sql, $binds) = $self->sql_builder->select($source, $dialect, $what->_select_request);
@@ -2787,9 +2787,9 @@ sub _fill_columns {
     my $self = shift;
     my ($handle, $spec) = @_;
     my $source = $handle->source;
-    croak "fill() cannot name a join's columns; give it \\[\$select_sql, \@binds] instead" if $source->isa('DBIx::QuickORM::Source::Join');
+    croak "fill() cannot name a join's columns. Give it \\[\$select_sql, \@binds] instead" if $source->isa('DBIx::QuickORM::Source::Join');
     my $fields = $source->select_fields($handle->fields);
-    croak "fill() needs to know the handle's column names; give the handle fields(), or give fill() \\[\$select_sql, \@binds]" unless ref($fields);
+    croak "fill() needs to know the field names the handle selects. Give the handle fields(), or give fill() \\[\$select_sql, \@binds]" unless ref($fields);
     my @names = ref($fields) eq 'HASH' ? sort keys %$fields : @$fields;
     my %have  = map { ($_->{name} => 1) } @{$spec->{columns}};
     $have{$_} or croak "fill(): the handle selects '$_', which the temporary table does not have" for @names;
@@ -2813,7 +2813,7 @@ sub _setup_temp {
 
     my @links;
     for my $column (@{$spec->{columns} // []}) {
-        my $rec = $fields->{$column->{name}} or croak "The database reports no field '$column->{name}' in the temporary table '$name'";
+        my $rec = $fields->{$column->{name}} or croak "The database reports no column '$column->{name}' in the temporary table '$name'";
         $rec->{orm_type} = $column->{type} if $column->{type};
         my $refs = $column->{references} or next;
         push @links => ["The column '$column->{name}'", $refs->{table}, [$column->{name}], [$refs->{column}]];
@@ -3130,7 +3130,7 @@ sub _apply_types {
                 my $value = $by_type{$field->{orm_type} // ''}{$h};
                 $field->{$h} //= $value if defined $value;
                 next unless defined($field->{$h}) && !$field->{orm_type};
-                croak "The field '$name' of the table '$table' has a $h but no type; a $h applies only to a typed field";
+                croak "The field '$name' of the table '$table' has a $h but no type. A $h applies only to a typed field";
             }
         }
     }
@@ -3271,9 +3271,9 @@ sub _apply_key_types {
         for my $i (grep { defined $types[$_] } 0 .. $#types) {
             my $field = $table->{pk}->[$i];
             my $rec   = $table->{fields}->{$field};
-            croak "The primary key field '$field' of the table '$name' has the type '$types[$i]', which has no canonical_key_value(); pass types => {'$name' => {'$field' => undef}} to key it by its plain value"
+            croak "The primary key field '$field' of the table '$name' has the type '$types[$i]', which has no canonical_key_value(). Pass types => {'$name' => {'$field' => undef}} to key it by its plain value"
                 unless $types[$i]->can('canonical_key_value');
-            croak "The primary key field '$field' of the table '$name' has generate => 'prefer_orm', but the database refuses values for it (such as GENERATED ALWAYS AS IDENTITY); give it generate => 'prefer_db'"
+            croak "The primary key field '$field' of the table '$name' has generate => 'prefer_orm', but the database refuses values for it (such as GENERATED ALWAYS AS IDENTITY). Give it generate => 'prefer_db'"
                 if ($rec->{generate} // '') eq 'prefer_orm' && $rec->{db_refuses_value} && $types[$i]->can('generate_key_value');
         }
         $table->{pk_types} = \@types;

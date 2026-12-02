@@ -17,7 +17,7 @@ $dbh->do("INSERT INTO a (id, b1, b2) VALUES (1, 1, 2)");
 my $orm = DBIx::QuickORM->new(dbh => $dbh, row_class => undef, fks => {a => {b => [{b1 => 'id'}, {b2 => 'id'}]}});
 my $row = $orm->refresh_row('a', {id => 1});
 
-like(dies { $orm->follow_fk(a => $row, 'b') }, qr/^There is more than one foreign key between 'a' and 'b'; choose one with 'link'/, "Two keys without a link croak");
+like(dies { $orm->follow_fk(a => $row, 'b') }, qr/^There is more than one foreign key between 'a' and 'b'\. Choose one with 'link'/, "Two keys without a link croak");
 is($orm->follow_fk(a => $row, 'b', link => {b1 => 'id'})->only->{id}, 1, "a link chooses one");
 is($orm->follow_fk(a => $row, 'b', link => {b2 => 'id'})->only->{id}, 2, "or the other");
 like(dies { $orm->follow_fk(a => $row, 'b', link => {b1 => 'code'}) }, qr/^The link \(b1 => code\) matches no foreign key between 'a' and 'b'/, "A link that matches no key croaks");

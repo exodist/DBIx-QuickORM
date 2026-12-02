@@ -294,8 +294,8 @@ do_for_all_dbs {
         my $row = $orm->insert(people => {id => 2, name => 'gone'});
         is($row->delete,         1,     "delete deletes the row");
         is($stored->('name', 2), undef, "from the database");
-        like(dies { $row->refresh },      qr/^Cannot refresh a row that is not in the database; insert it first/,                 "Refreshing a deleted row croaks");
-        like(dies { $row->field('bio') }, qr/^Cannot fetch missing fields of a row that is not in the database; insert it first/, "and so does fetching a field");
+        like(dies { $row->refresh },      qr/^Cannot refresh a row that is not in the database\. Insert it first/,                 "Refreshing a deleted row croaks");
+        like(dies { $row->field('bio') }, qr/^Cannot fetch missing fields of a row that is not in the database\. Insert it first/, "and so does fetching a field");
 
         my $viv = $orm->vivify(people => {id => 5, name => 'viv'});
         is($viv->field('bio'),                 undef,                 "A vivified row gives undef for a field it was not given");

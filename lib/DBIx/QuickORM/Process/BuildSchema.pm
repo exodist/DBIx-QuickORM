@@ -241,7 +241,7 @@ sub _pick_items {
         }
 
         my ($kind,  $entries) = $t->{view} ? ('view', $t->{view}->{entries}) : ('table', $t->{raw});
-        my ($entry, $sql)     = $self->_pick_entry($entries) or croak "The $kind '$name' gives no SQL for $on: give it, or '" . lc($dialect->name) . " => undef' to build without it there";
+        my ($entry, $sql)     = $self->_pick_entry($entries) or croak "The $kind '$name' gives no SQL for $on. Give SQL for it, or '" . lc($dialect->name) . " => undef' to build without it there";
         next unless defined $sql;                  # not on this dialect
         $sql = $$sql if ref($sql) eq 'SCALAR';
         $sql =~ s/\s*;?\s*\z// unless ref $sql;    # a heredoc ends in a newline
@@ -429,7 +429,7 @@ sub _handle_view {
     my $h = $view->{sql}->($orm);
     croak "The view '$name' gives a code reference, which must return a handle of the ORM it is given" unless blessed($h) && $h->isa('DBIx::QuickORM::Handle');
     my $source = $h->source;
-    croak "The view '$name' is built from a handle on a query, whose columns cannot be traced; give it as SQL" if $source->isa('DBIx::QuickORM::Source::Query');
+    croak "The view '$name' is built from a handle on a query, whose columns cannot be traced. Give it as SQL" if $source->isa('DBIx::QuickORM::Source::Query');
 
     my ($src, $sql, $binds) = $orm->_temp_select(view_sql => $h, 0);
     my $select = $orm->connection->inline_binds($src, $sql, $binds);
@@ -457,7 +457,7 @@ sub _handle_view {
         }
         $record{$column} = {%rec, table => $name, name => $column};
     }
-    croak "The view '$name' selects " . join(', ' => map { "'$_'" } @missing) . ", which no table field gives: give the column type in 'columns'" if @missing;
+    croak "The view '$name' selects " . join(', ' => map { "'$_'" } @missing) . ", which no table column gives. Give the column type in 'columns'" if @missing;
 
     return ($select, {fields => \%record, pk => undef, unique => [], fk => {}, view => 1});
 }
