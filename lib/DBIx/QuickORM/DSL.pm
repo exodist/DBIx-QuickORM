@@ -239,7 +239,7 @@ Croaks if used inside another block, or if the package already ran an C<orm> blo
 
 =cut
 
-sub orm(&) { _run(orm => scalar(caller), @_) }
+sub orm(&) { _run(orm => [caller], @_) }
 
 =pod
 
@@ -342,7 +342,8 @@ The ORM loads each listed class unless the class has already run C<table>, so th
 sub row_class {
     if ($BUILDING && $BUILDING->{block} eq 'temp' && !$BUILDING->{column}) {
         croak "'row_class' takes one class name or undef" unless @_ == 1;
-        $BUILDING->{builder}->row_class(@_);
+        my @args = @_;
+        _in_call([caller], 'row_class()', sub { $BUILDING->{builder}->row_class(@args) });
         return;
     }
     _building('row_class')->{spec}->{row_class} = $_[0];
@@ -460,7 +461,7 @@ A table class declares one C<table> or C<view>. If it also runs a C<row> block, 
 
 =cut
 
-sub table { _define(table => scalar(caller), @_) }
+sub table { _define(table => [caller], @_) }
 
 =pod
 
@@ -654,7 +655,7 @@ C<new()> croaks when the name belongs to a table, as it does when C<table> names
 
 =cut
 
-sub view { _define(view => scalar(caller), @_) }
+sub view { _define(view => [caller], @_) }
 
 =pod
 
@@ -690,7 +691,7 @@ Importing C<:row> does not make a row class. The package must run a C<row> block
 
 =cut
 
-sub row(&) { _run(row => scalar(caller), @_) }
+sub row(&) { _run(row => [caller], @_) }
 
 =pod
 
@@ -864,21 +865,22 @@ Several calls add up. Croaks if two calls give the same dialect.
 
 sub schema(&) {
     my ($code) = @_;
+    my $frame = [caller];
 
     # Used as a value (table NAME => schema {...}), the block goes to whoever takes it.
-    return bless {code => $code}, 'DBIx::QuickORM::DSL::Schema' if defined wantarray;
+    return bless {code => $code, frame => $frame}, 'DBIx::QuickORM::DSL::Schema' if defined wantarray;
 
     my $block = $BUILDING ? $BUILDING->{block} : '';
     if ($block eq 'orm') {
         my $package = $BUILDING->{package};
         croak "The orm block in $package gives 'schema' twice" if $ORM_SCHEMAS{$package};
-        $ORM_SCHEMAS{$package} = {code => $code};
+        $ORM_SCHEMAS{$package} = {code => $code, frame => $frame};
         return;
     }
     croak "A 'schema' block goes in an orm block, in a 'table' or 'view' sub, or after a table or view's name" unless $block eq 'table' || $block eq 'view';
     croak "The $block '$BUILDING->{spec}->{name}' gives 'schema' twice"                              if $BUILDING->{schema} && $BUILDING->{schema}->{code};
     croak "The $block '$BUILDING->{spec}->{name}' gives 'schema_sql', so it takes no 'schema' block" if $BUILDING->{schema};
-    $BUILDING->{schema} = {code => $code};
+    $BUILDING->{schema} = {code => $code, frame => $frame};
     return;
 }
 
@@ -1064,12 +1066,14 @@ sub column {
     croak "'column' cannot be used inside another column" if $building->{column};
     croak "'column' takes a name, then a block, a hashref of options, or SQL" unless @_ == 1 || @_ == 2;
     my $opts = $how;
-    if (ref($how) eq 'CODE') {
-        $opts = {};
-        local $building->{column} = {name => $name, opts => $opts};
-        $how->();
-    }
-    $building->{builder}->add_column($name, defined($opts) ? ($opts) : ());
+    _in_call([caller], 'column()', sub {
+        if (ref($how) eq 'CODE') {
+            $opts = {};
+            local $building->{column} = {name => $name, opts => $opts};
+            $how->();
+        }
+        $building->{builder}->add_column($name, defined($opts) ? ($opts) : ());
+    });
     return;
 }
 
@@ -1242,7 +1246,8 @@ This example uses the L<Extended|DBIx::QuickORM::Manual::DocSchema::Extended> do
 
 sub primary_key {
     return _column_flag(primary_key => @_) if $BUILDING && $BUILDING->{column};
-    _table_building('primary_key')->{builder}->primary_key(@_);
+    my @args = @_;
+    _in_call([caller], 'primary_key()', sub { _table_building('primary_key')->{builder}->primary_key(@args) });
     return;
 }
 
@@ -1276,7 +1281,8 @@ B<Arguments:>
 
 sub unique {
     return _column_flag(unique => @_) if $BUILDING && $BUILDING->{column};
-    _table_building('unique')->{builder}->add_unique(@_);
+    my @args = @_;
+    _in_call([caller], 'unique()', sub { _table_building('unique')->{builder}->add_unique(@args) });
     return;
 }
 
@@ -1316,7 +1322,8 @@ B<Arguments:>
 
 sub check {
     return _column_one(check => @_) if $BUILDING && $BUILDING->{column};
-    _table_building('check')->{builder}->add_check(@_);
+    my @args = @_;
+    _in_call([caller], 'check()', sub { _table_building('check')->{builder}->add_check(@args) });
     return;
 }
 
@@ -1355,7 +1362,8 @@ B<Arguments:>
 
 sub foreign_key {
     croak "Inside a column, give its foreign key with 'references'" if $BUILDING && $BUILDING->{column};
-    _table_building('foreign_key')->{builder}->add_foreign_key(@_);
+    my @args = @_;
+    _in_call([caller], 'foreign_key()', sub { _table_building('foreign_key')->{builder}->add_foreign_key(@args) });
     return;
 }
 
@@ -1392,7 +1400,8 @@ B<Arguments:>
 
 sub add_index {
     croak "Inside a column, index it with 'indexed'" if $BUILDING && $BUILDING->{column};
-    _table_building('add_index')->{builder}->add_index(@_);
+    my @args = @_;
+    _in_call([caller], 'add_index()', sub { _table_building('add_index')->{builder}->add_index(@args) });
     return;
 }
 
@@ -1548,7 +1557,8 @@ name. A C<SELECT> fills them by position.
 sub fill {
     my $building = _table_building('fill');
     croak "'fill' can only be used in a temp_table() callback" unless $building->{block} eq 'temp' && !$building->{column};
-    $building->{builder}->fill(@_);
+    my @args = @_;
+    _in_call([caller], 'fill()', sub { $building->{builder}->fill(@args) });
     return;
 }
 
@@ -1678,7 +1688,7 @@ sub orm_schema {
         my $builder = DBIx::QuickORM::SchemaBuilder::ORM->new;
         croak "A 'schema' block cannot run inside another block" if $BUILDING;
         local $BUILDING = {block => 'orm_schema', package => $package, builder => $builder};
-        $schema->{code}->($builder);
+        _in_call($schema->{frame}, 'schema()', sub { $schema->{code}->($builder) });
         $builder->spec;
     };
     return $schema->{spec};
@@ -1698,7 +1708,7 @@ sub table_schema {
         my $builder = DBIx::QuickORM::SchemaBuilder::Table->new(name => $name);
         croak "A 'schema' block cannot run inside another block" if $BUILDING;
         local $BUILDING = {block => 'schema', package => $package, builder => $builder};
-        $schema->{code}->($builder);
+        _in_call($schema->{frame}, 'schema()', sub { $schema->{code}->($builder) });
         my $spec = $builder->spec;
         croak "The 'schema' block in $package calls fill(), which is for temporary tables only"                                                         if $builder->_fill;
         croak "The 'schema' block in $package calls row_class(), which is for temporary tables only. Set the row class with row_class() in its table sub" if exists $spec->{row_class};
@@ -1926,15 +1936,26 @@ sub _place_pending {
     croak "The enum '$def->{name}' at $def->{at} belongs to no ORM class: no package in $def->{package}'s name is one, so give the namespace, as enum 'My::ORM', $def->{name} => [...]";
 }
 
+# Runs a keyword's work. A string error keeps its own location and gains the
+# keyword's call, so nested keywords give a short trace. See DBIx::QuickORM::_rethrow_at.
+sub _in_call {
+    my ($frame, $what, $code) = @_;
+    return if eval { $code->(); 1 };
+    my $err = $@;
+    require DBIx::QuickORM;
+    DBIx::QuickORM::_rethrow_at($frame, $what, $err);
+}
+
 sub _run {
-    my ($block, $package, $code) = @_;
+    my ($block, $frame, $code) = @_;
+    my $package = $frame->[0];
 
     _start($block, $package);
 
     my $spec = {};
     {
         local $BUILDING = {block => $block, package => $package, spec => $spec};
-        $code->();    # in void context, so a schema block last in it attaches here
+        _in_call($frame, "$block()", $code);    # in void context, so a schema block last in it attaches here
     }
 
     _finish_orm($package, $spec)                   if $block eq 'orm';
@@ -1947,7 +1968,8 @@ sub _run {
 }
 
 sub _define {
-    my ($kind, $package, $name, @how) = @_;
+    my ($kind, $frame, $name, @how) = @_;
+    my $package = $frame->[0];
     my ($how)     = @how;
     my $is_schema = blessed($how) && $how->isa('DBIx::QuickORM::DSL::Schema');
     croak "'$kind' takes a name, then optionally a sub or a schema block" unless defined($name) && !ref($name) && length($name) && @how <= 1 && (!@how || $is_schema || ref($how) eq 'CODE');
@@ -1965,11 +1987,11 @@ sub _define {
     my $spec = {name => $name, kind => $kind};
     my $schema;
     if ($is_schema) {
-        $schema = {code => $how->{code}};
+        $schema = {code => $how->{code}, frame => $how->{frame}};
     }
     elsif ($how) {
         local $BUILDING = {block => $kind, package => $package, spec => $spec};
-        $how->();    # in void context, so a schema block last in it attaches here
+        _in_call($frame, "$kind()", $how);    # in void context, so a schema block last in it attaches here
         $schema = $BUILDING->{schema};
     }
     croak "The $kind '$name' in $package gives both 'omit' and 'default_fields'" if $spec->{omit} && $spec->{default_fields};

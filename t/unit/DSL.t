@@ -772,4 +772,51 @@ subtest outside => sub {
     like(dies { DBIx::QuickORM::DSL::row_class('x') }, qr/^'row_class' can only be used inside 'orm' or 'table' or 'view' at /, "naming every block that takes it");
 };
 
+subtest error_context => sub {
+    # Each block runs from a string named "dsl" so the lines are known.
+    my $one = <<'EOT';
+package My::DSLErr::One;
+use DBIx::QuickORM::DSL ':orm';
+orm {
+    table users => sub {
+        schema_sql 'x';
+    };
+};
+1;
+EOT
+    ok(!eval "#line 1 dsl\n$one", "A bad keyword dies");
+    like($@, qr/^'schema_sql' takes dialect => \$sql pairs at .*\n    \(from table\(\) at dsl line \d+\)\n    \(from orm\(\) at dsl line \d+\)\n\z/, "Its error keeps its line and gains each enclosing call");
+
+    my $two = <<'EOT';
+package My::DSLErr::Two;
+use DBIx::QuickORM::DSL ':orm';
+orm {
+    table things => schema {
+        column id => {db_type => 'integer', bogus => 1};
+    };
+};
+1;
+EOT
+    eval "#line 1 dsl\n$two" or die $@;
+    like(
+        dies { My::DSLErr::Two->build_sql(dialect => 'sqlite') },
+        qr/^column 'id' got unknown option\(s\): bogus at .*\n    \(from column\(\) at dsl line 5\)\n    \(from schema\(\) at dsl line \d+\)\n/,
+        "A schema block's error names the column and schema calls when it runs"
+    );
+
+    require DBI;
+    require DBIx::QuickORM;
+    my $orm   = DBIx::QuickORM->new(dbh => DBI->connect('dbi:SQLite::memory:', '', '', {RaiseError => 1}));
+    my $three = <<'EOT';
+package My::DSLErr::Three;
+use DBIx::QuickORM::DSL ':temp';
+$orm->temp_table(sub {
+    column x => {db_type => 'integer', bogus => 1};
+});
+1;
+EOT
+    ok(!eval "#line 1 dsl\n$three", "A bad temp_table block dies");
+    like($@, qr/\n    \(from column\(\) at dsl line 4\)\n    \(from temp_table\(\) at dsl line 5\)\n\z/, "and its error names the column and temp_table calls");
+};
+
 done_testing;

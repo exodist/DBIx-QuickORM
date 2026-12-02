@@ -1,12 +1,16 @@
 {{$NEXT}}
-    - temp_table and temp_view take their definition (a block, \%columns, a handle, or SQL) first or last, so options may come first: temp_table(name => 'scores', sub { ... }). String errors from them keep their own location and add the caller's line.
-    - temp_table takes a hashref of column names to their options, no DSL needed: temp_table({id => {db_type => 'integer', primary_key => 1}}).
-    - txn takes its block first or last: $orm->txn(retry => 3, sub { ... }) reads in the order a person writes it.
-    - New Debug with_caller(\@frame, sub { ... }) runs code with the debug caller frame set, the safe form of localizing it.
-    - New dialect argument to new() and build_schema(), and build_sql(), offline(), enum_sql(), and db_map_from_schema() take a dialect class or object, so a dialect of your own replaces the driver's everywhere.
-    - The Dialect base croaks naming any method a dialect lacks.
-    - Rows keep their table's map record (qorm_table_record), so rows of a dropped or reused temporary table still read their fields. $map->table now gives a Map::Table, table_ref the record.
-    - New DBIx::QuickORM::Manual::RowData: the plain hashref behind every row, what a missing key and an undef value mean, what the ORM keeps about each hash, and passing it in place of a row.
+    - A DSL error keeps its own location and gains a "(from column() at FILE line N)" line for each enclosing keyword, such as column, table, orm, and schema.
+    - temp_table() and temp_view() take their definition (a block, \%columns, a handle, or SQL) first or last, as in temp_table(name => 'scores', sub { ... }).
+    - String errors from temp_table() and temp_view() keep their own location and add the caller's line.
+    - temp_table() takes a hashref of column names to their options, so a temporary table needs no DSL, as in temp_table({ id => { db_type => 'integer', primary_key => 1 } }).
+    - txn() takes its block first or last, so $orm->txn(retry => 3, sub { ... }) reads in the order a person writes it.
+    - New Debug method with_caller(\@frame, sub { ... }) runs code with the debug caller frame set, which is safer than localizing the frame by hand.
+    - new() and build_schema() take a dialect argument, a class or object that replaces the driver's dialect.
+    - build_sql(), offline(), enum_sql(), and db_map_from_schema() take a dialect class or object as well as a name.
+    - The Dialect base class croaks when a dialect lacks a method it must provide, and names the method.
+    - Rows keep their table's map record (qorm_table_record()), so rows of a dropped or reused temporary table can still read their fields.
+    - $map->table() now returns a Map::Table object, and $map->table_ref() returns the record.
+    - New DBIx::QuickORM::Manual::RowData covers the plain hashref behind every row, what its missing keys and undef values mean, and passing it in place of a row.
     - Rewrite every module's documentation code first, with examples on one shared schema. The main module's QUICKSTART replaces DBIx::QuickORM::Manual::Quickstart.
     - The orm block may define enums for its class with enum NAME => [...].
     - Tables are declared as table 'NAME', table NAME => sub { ... }, or table NAME => schema { ... }, and views the same way.
