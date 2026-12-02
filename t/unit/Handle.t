@@ -170,7 +170,7 @@ subtest row_class => sub {
     is(ref($data->first), 'HASH', "data_only means row data");
     is($data->row_class,  undef,  "as row_class(undef)");
     isa_ok($data->row_class('DBIx::QuickORM::Test::Row')->first, ['DBIx::QuickORM::Test::Row'], "row_class(\$class) undoes it");
-    like(dies { $data->data_only(1) }, qr/^data_only\(\) takes no arguments/,   "data_only takes no argument");
+    like(dies { $data->data_only(1) }, qr/^data_only\(\) takes only 'canonical => \$bool'/, "data_only takes only the canonical option");
     like(dies { $data->data_only },    qr/^data_only\(\) returns a new handle/, "and croaks in void context");
     isa_ok($classy->handle('t')->row_class('DBIx::QuickORM::Row')->first, ['DBIx::QuickORM::Row'], "a class on the handle wins");
     isa_ok($classy->handle(\'SELECT 1 AS one')->first,                    ['DBIx::QuickORM::Row'], "Query rows use the ORM's row class");

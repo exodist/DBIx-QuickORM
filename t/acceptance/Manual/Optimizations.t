@@ -24,17 +24,19 @@ do_for_pg {
 
     subtest reading_many_rows => sub {
         # READING MANY ROWS
-        my @rows  = $orm->handle('posts')->all;               # row objects, canonical, in the row cache
-        my @fresh = $orm->handle('posts')->no_cache->all;     # row objects, not in the row cache
-        my @data  = $orm->handle('posts')->data_only->all;    # hashrefs, still in the row cache
-        my @bare  = $orm->handle('posts')->bare->all;         # hashrefs the row cache never sees
+        my @rows  = $orm->handle('posts')->all;                                # row objects, canonical, in the row cache
+        my @fresh = $orm->handle('posts')->no_cache->all;                      # row objects, not in the row cache
+        my @data  = $orm->handle('posts')->data_only->all;                     # copies of the row cache's hashes
+        my @canon = $orm->handle('posts')->data_only(canonical => 1)->all;    # the row cache's own hashes, read-only
+        my @bare  = $orm->handle('posts')->bare->all;                          # hashrefs the row cache never sees
 
         my $views = $bare[0]->{views};
 
         ok($rows[0]->is_canon,   "default rows are canonical");
         ok(!$fresh[0]->is_canon, "no_cache rows are not");
         is(ref($data[0]), 'HASH', "data_only gives hashrefs");
-        ok($orm->is_canon(posts => $data[0]), "that are the row cache's own copies");
+        ok(!$orm->is_canon(posts => $data[0]), "that are copies of the row cache's hashes");
+        ok($orm->is_canon(posts => $canon[0]), "data_only(canonical => 1) gives the row cache's own hashes");
         is(ref($bare[0]), 'HASH', "bare gives hashrefs");
         ok(!$orm->is_canon(posts => $bare[0]), "the row cache never sees");
         is($views, 3, "with the row's values");

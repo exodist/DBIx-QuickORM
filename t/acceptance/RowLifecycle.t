@@ -156,7 +156,7 @@ do_for_all_dbs {
         my ($viv, $data, @many, $found);
         $orm->txn(sub {
             $viv   = $orm->vivify(people => {id => 21, name => 'v'})->insert;
-            $data  = $orm->insert(people => {id => 22, name => 'd'}, data => 1);
+            $data  = $orm->insert(people => {id => 22, name => 'd'}, data => 1, canonical => 1);
             @many  = @{$orm->insert_many(people => [{id => 23, name => 'm'}, {id => 24, name => 'n'}])};
             $found = $orm->find_or_insert(people => {id => 25, name => 'f'});
             $_[0]->rollback;

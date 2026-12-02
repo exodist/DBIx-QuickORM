@@ -228,6 +228,8 @@ $ingest - Required: If true and the table has a primary key, each row is ingeste
 
 =item * row_class => $class - Optional: The handle's C<row_class>.
 
+=item * canonical => $bool - Optional: With C<< row_class => undef >>, hand out the row cache's own hashes instead of copies.
+
 =back
 
 =back
@@ -240,13 +242,10 @@ sub results {
 
     my $table = $self->{+TABLE};
     my $pk    = $self->pk;
-    my $rows  = $raw;
-    if ($ingest && $pk && @$pk) {
-        my $lookup = $orm->connection->lookup;
-        $rows = $lookup->ingest_many($table, $raw);
-    }
+    return ($raw, $orm->_row_builder($table, %opts, canonical => 1)) unless $ingest && $pk && @$pk;    # fresh hashes, nothing to copy
 
-    return ($rows, $orm->_row_builder($table, %opts));
+    my $lookup = $orm->connection->lookup;
+    return ($lookup->ingest_many($table, $raw), $orm->_row_builder($table, %opts));
 }
 
 1;

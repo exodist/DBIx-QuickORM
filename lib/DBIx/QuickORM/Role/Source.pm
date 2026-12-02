@@ -128,6 +128,8 @@ $ingest - Required: If false, the rows stay as fetched and out of the lookup tab
 
 =item * row_class => $class - Optional: The handle's C<row_class>. This key is present only if the handle sets one, even when it sets undef.
 
+=item * canonical => $bool - Optional: Given by C<< data_only(canonical => 1) >>. With C<< row_class => undef >>, the builder hands out the row cache's own hashes instead of shallow copies.
+
 =back
 
 B<NOTES:>

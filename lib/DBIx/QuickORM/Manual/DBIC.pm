@@ -373,7 +373,7 @@ DBIx::Class:
 
 DBIx::QuickORM:
 
-    my @data  = $orm->handle('posts')->data_only->all;    # the row cache's own hashrefs
+    my @data  = $orm->handle('posts')->data_only->all;    # copies of the row cache's hashrefs
     my @bare  = $orm->handle('posts')->bare->all;         # hashrefs the cache never sees
     my $title = $data[0]->{title};
 

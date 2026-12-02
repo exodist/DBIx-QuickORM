@@ -61,6 +61,10 @@ The query always fetches the primary key, whatever fields you pass to C<fields()
 
 To get row data instead of rows, pass C<< data => 1 >>, call C<data_only()>, or set C<row_class> to undef.
 
+=item 3.
+
+C<< data => 1 >> and C<data_only()> return shallow copies, which you may change.
+
 =back
 
 =head1 IN A ROW OBJECT
@@ -68,7 +72,9 @@ To get row data instead of rows, pass C<< data => 1 >>, call C<data_only()>, or 
     my $user = $orm->find(users => $id);
     my $data = $user->row_data;
 
-    my $same = $orm->find(users => $id, data => 1) == $data;    # true: the cached copy
+    my $same = $orm->find(users => $id, data => 1, canonical => 1) == $data;    # true: the cached copy
+    my $copy = $orm->find(users => $id, data => 1);                              # a copy of it
+    $copy->{name} = 'Changed';                                                   # $data still says 'Ann'
 
     $user->update({name => 'Ann B'});
     my $new = $user->row_data;    # a new hash: $data still says 'Ann'
@@ -79,13 +85,17 @@ B<NOTES:>
 
 =item 1.
 
-Treat row data as read-only. Change a row with C<update()>.
+Treat the hash a row holds as read-only. Change a row with C<update()>.
 
 =item 2.
 
-When a row is written, the ORM replaces its hash instead of changing it. Rows still holding the old hash are no longer canonical.
+C<< canonical => 1 >> returns that same hash, the one the cache and the rows share. Never change it.
 
 =item 3.
+
+When a row is written, the ORM replaces its hash instead of changing it. Rows still holding the old hash are no longer canonical.
+
+=item 4.
 
 The cache keeps one hash per table and primary key, so rows read from the same database row share it.
 
@@ -129,7 +139,7 @@ A fieldhash entry is freed along with its hash, so nothing leaks.
 
 =head1 IN PLACE OF ROWS
 
-    my $data = $orm->find(users => $id, data => 1);
+    my $data = $orm->find(users => $id, data => 1, canonical => 1);    # the cache's own hash
 
     my $ok    = $orm->is_canon(users => $data);
     my @posts = $orm->follow_fk(users => $data, 'posts')->all;
@@ -153,6 +163,10 @@ These methods return rows whether you gave them a row or row data. Pass C<< data
 =item 3.
 
 No row object is needed, so code holding only hashes can still update, delete, and follow keys.
+
+=item 4.
+
+The example asks for C<< canonical => 1 >> because C<update_row()> and C<delete_row()> need the cache's own hash. If given a copy from C<< data => 1 >> alone, they croak under C<enforce_canon>.
 
 =back
 

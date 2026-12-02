@@ -221,9 +221,19 @@ do_for_pg {
     {
         my @data = $orm->handle('users')->data_only->all;
         my $name = $data[0]->{name};
+        $data[0]->{name} = 'Changed';    # changes nothing the ORM holds
 
         is(ref($data[0]), 'HASH', "rows are hashrefs");
         ok(length($name), "holding the row data");
+        is($orm->handle('users')->data_only->find($data[0]->{id})->{name}, $name, "changing a copy changes nothing the ORM holds");
+    }
+
+    # data_only(canonical => 1)
+    {
+        my $canon = $orm->handle('users')->data_only(canonical => 1)->find($id);
+        $orm->update_row(users => $canon, {email => 'alice@example.org'});
+
+        is($orm->find(users => $id)->field('email'), 'alice@example.org', "the row cache's own hash, which the write accepts");
     }
 
     # no_cache, cache

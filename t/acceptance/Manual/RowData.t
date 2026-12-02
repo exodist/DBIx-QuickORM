@@ -38,12 +38,15 @@ do_for_pg {
         $user = $orm->find(users => $id);
         my $data = $user->row_data;
 
-        my $same = $orm->find(users => $id, data => 1) == $data;    # true: the cached copy
+        my $same = $orm->find(users => $id, data => 1, canonical => 1) == $data;    # true: the cached copy
+        my $copy = $orm->find(users => $id, data => 1);                              # a copy of it
+        $copy->{name} = 'Changed';                                                   # $data still says 'Ann'
 
         $user->update({name => 'Ann B'});
         my $new = $user->row_data;    # a new hash: $data still says 'Ann'
 
         ok($same, "the row holds the cached copy");
+        ok($copy != $data, "data => 1 alone gives a copy");
         ok($new != $data, "a write gives the row a new hash");
         is([$data->{name}, $new->{name}], ['Ann', 'Ann B'], "and leaves the old one as it was");
     }
@@ -75,7 +78,7 @@ do_for_pg {
 
     # IN PLACE OF ROWS
     {
-        my $data = $orm->find(users => $id, data => 1);
+        my $data = $orm->find(users => $id, data => 1, canonical => 1);    # the cache's own hash
 
         my $ok    = $orm->is_canon(users => $data);
         my @posts = $orm->follow_fk(users => $data, 'posts')->all;

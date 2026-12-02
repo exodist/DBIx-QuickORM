@@ -806,7 +806,7 @@ sub insert {
     croak "Cannot insert a row that is already in the database (table '$table')" if $self->is_in_db;
     my $debug = $self->orm->debug;
     local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};
-    $self->set_row_data($self->orm->insert($table => $self->row_data, data => 1, raw => 1));
+    $self->set_row_data($self->orm->insert($table => $self->row_data, data => 1, canonical => 1, raw => 1));
     return $self;
 }
 

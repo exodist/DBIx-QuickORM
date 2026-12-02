@@ -1108,9 +1108,10 @@ sub clear_cache {
 
 =head2 CRUD operations
 
-    my $row  = $orm->insert(users => {name => 'Hal'});               # a row object
-    my $data = $orm->insert(users => {name => 'Ida'}, data => 1);    # row data, a hashref
-    my $hash = $orm->find(users => $id, row_class => undef);         # row data too
+    my $row  = $orm->insert(users => {name => 'Hal'});                 # a row object
+    my $data = $orm->insert(users => {name => 'Ida'}, data => 1);      # row data, a hashref
+    my $hash = $orm->find(users => $id, row_class => undef);           # row data too
+    my $own  = $orm->find(users => $id, data => 1, canonical => 1);    # the row cache's own hash
 
     $orm->insert(users => {name => 'Jan'});    # in void context nothing is read back
 
@@ -1142,37 +1143,45 @@ With C<< row_class => $class >>, that call builds its rows with C<$class>. If C<
 
 =item 5.
 
-Otherwise the rows use the table's row class, or the ORM's C<row_class> when the table has none.
+The row data from C<< data => 1 >> or C<< row_class => undef >> is a shallow copy of the row cache's hash, so you may change it. A copy is not canonical, so the write methods croak on it under C<enforce_canon>.
 
 =item 6.
 
-If given a row object, C<update_row()> and C<refresh_row()> return that same object, holding the new data.
+With C<< canonical => 1 >> as well, they return the row cache's own hash, which the write methods accept. Never change it. Croaks if given C<canonical> without row data.
 
 =item 7.
 
-Row data is a plain hashref. See L<DBIx::QuickORM::Manual::RowData>.
+Without C<data> or C<row_class>, the rows use the table's row class, or the ORM's C<row_class> when the table has none. If that class is undef, they return the row cache's own hashes.
 
 =item 8.
 
-The values sent are deflated by their field's type. Croaks if given a reference for a field without a type.
+If given a row object, C<update_row()> and C<refresh_row()> return that same object, holding the new data.
 
 =item 9.
 
-With C<< raw => 1 >>, every value is sent as given. The markers of L<DBIx::QuickORM::Value> (C<raw()>, C<inflated()>, C<binary()>, C<sql()>) override that for one value.
+Row data is a plain hashref. See L<DBIx::QuickORM::Manual::RowData>.
 
 =item 10.
 
-A row written with C<RETURNING> holds the default fields, the fields written, and for an update the fields it held.
+The values sent are deflated by their field's type. Croaks if given a reference for a field without a type.
 
 =item 11.
 
-Without C<RETURNING> (MySQL, and MariaDB for updates) the row holds only the primary key.
+With C<< raw => 1 >>, every value is sent as given. The markers of L<DBIx::QuickORM::Value> (C<raw()>, C<inflated()>, C<binary()>, C<sql()>) override that for one value.
 
 =item 12.
 
-Writes replace the cached canonical copy of the row.
+A row written with C<RETURNING> holds the default fields, the fields written, and for an update the fields it held.
 
 =item 13.
+
+Without C<RETURNING> (MySQL, and MariaDB for updates) the row holds only the primary key.
+
+=item 14.
+
+Writes replace the cached canonical copy of the row.
+
+=item 15.
 
 Single-row operations use C<prepare_cached()>. Behind a pooler in transaction mode, turn off server-side prepares.
 
@@ -1206,7 +1215,9 @@ $table - Required: Table name.
 
 =item * raw => $bool - Optional: The values are in database form already. Nothing is deflated.
 
-=item * data => $bool - Optional: Return the row data (a hashref), not a row.
+=item * data => $bool - Optional: Return a copy of the row data (a hashref), not a row.
+
+=item * canonical => $bool - Optional: With row data, return the row cache's own hash instead of a copy.
 
 =item * row_class => $class - Optional: Build the row with this class. Pass undef for the row data.
 
@@ -1273,7 +1284,9 @@ $table - Required: Table name.
 
 =item * raw => $bool - Optional: The values are in database form already.
 
-=item * data => $bool - Optional: Return row data (hashrefs), not rows.
+=item * data => $bool - Optional: Return copies of the row data (hashrefs), not rows.
+
+=item * canonical => $bool - Optional: With row data, return the row cache's own hashes instead of copies.
 
 =item * row_class => $class - Optional: Build the rows with this class. Pass undef for the row data.
 
@@ -1348,7 +1361,9 @@ $row_or_data - Required: A row object (which takes the new data), or row data.
 
 =item * raw => $bool - Optional: The values are in database form already.
 
-=item * data => $bool - Optional: Return the row data, not a row.
+=item * data => $bool - Optional: Return a copy of the row data, not a row.
+
+=item * canonical => $bool - Optional: With row data, return the row cache's own hash instead of a copy.
 
 =item * row_class => $class - Optional: Build the row with this class.
 
@@ -1421,11 +1436,13 @@ $row_or_data - Required: A row object, or any hashref holding the primary key an
 
 =item * row_class => $class - Optional: Build the row with this class.
 
+=item * canonical => $bool - Optional: Given a hashref, return the row cache's own hash instead of a copy.
+
 =back
 
     my ($cy) = $orm->handle('users')->where({name => 'Cy'})->bare->all;
 
-    my $renamed = $orm->cas_update(users => $cy, {name => 'Cyrus'});    # undef if the name changed
+    my $renamed = $orm->cas_update(users => $cy, {name => 'Cyrus'}, canonical => 1);    # undef if the name changed
 
 B<NOTES:>
 
@@ -1445,7 +1462,7 @@ The row data's values are compared as the database returned them, without deflat
 
 =cut
 
-my %CAS_UPDATE_ARGS = map { $_ => 1 } qw/cas raw row_class/;
+my %CAS_UPDATE_ARGS = map { $_ => 1 } qw/cas canonical raw row_class/;
 
 sub cas_update {
     my $self = shift;
@@ -1561,7 +1578,9 @@ $row_or_pk - Required: A row object (which takes the new data), row data, or a p
 
 =item * raw => $bool - Optional: The key is in database form already.
 
-=item * data => $bool - Optional: Return the row data, not a row.
+=item * data => $bool - Optional: Return a copy of the row data, not a row.
+
+=item * canonical => $bool - Optional: With row data, return the row cache's own hash instead of a copy.
 
 =item * row_class => $class - Optional: Build the row with this class.
 
@@ -1666,7 +1685,9 @@ $table - Required: Table name.
 
 =item * raw => $bool - Optional: The values are in database form already, C<by> values included.
 
-=item * data => $bool - Optional: Return the row data, not a row.
+=item * data => $bool - Optional: Return a copy of the row data, not a row.
+
+=item * canonical => $bool - Optional: With row data, return the row cache's own hash instead of a copy.
 
 =item * row_class => $class - Optional: Build the row with this class.
 
@@ -1751,7 +1772,7 @@ sub vivify {
 
     my $data = $self->connection->deflate($table, $fields);
     DBIx::QuickORM::RowState->mark_vivified($data);
-    return $self->_row($table, $data, @build);
+    return $self->_row($table, $data, @build, canonical => 1);    # the vivified hash is the caller's own, so it is not copied
 }
 
 =pod
@@ -2335,10 +2356,9 @@ sub _primitive {
 
     my @changes = $method eq 'update_row' ? (shift @args) : ();
     croak "Odd number of options to $method()" if @args % 2;
-    my %opts = @args;
-    my $data = $opts{count} ? undef : delete $opts{data};    # with count, data is left for the Connection to refuse
-    delete $opts{row_class} if $data;                        # data wins
-    my @build = $self->_row_class_opt(\%opts);
+    my %opts  = @args;
+    my $data  = $opts{count} ? undef : delete $opts{data};             # with count, data is left for the Connection to refuse
+    my @build = $self->_row_class_opt(\%opts, $data // $opts{data});
     my $void  = !defined wantarray;
     $opts{void} = 1 if $void && !$TAKES_ROW{$method};
 
@@ -2353,15 +2373,15 @@ sub _primitive {
     return $out unless ref $out;
 
     if (ref($out) eq 'ARRAY') {
-        return $out if $data;
         my $build = $self->_row_builder($table, @build) or return $out;
         return [map { $build->($_) } @$out];
     }
 
-    return $data ? $out : $row || $self->_row($table, $out, @build);
+    return $row if $row && !$data;
+    return $self->_row($table, $out, @build);
 }
 
-my %FIND_OR_INSERT_ARGS = map { $_ => 1 } qw/by data raw row_class/;
+my %FIND_OR_INSERT_ARGS = map { $_ => 1 } qw/by data canonical raw row_class/;
 
 sub _find_or_insert {
     my $self = shift;
@@ -2372,8 +2392,7 @@ sub _find_or_insert {
     my @unknown = sort grep { !$FIND_OR_INSERT_ARGS{$_} } keys %opts;
     croak_at($frame, "Unknown argument(s) to find_or_insert(): " . join(', ' => @unknown)) if @unknown;
     croak_at($frame, "find_or_insert() needs the fields as a hashref") unless ref($fields) eq 'HASH';
-    delete $opts{row_class} if $opts{data};    # data wins
-    my @build = $self->_row_class_opt(\%opts);
+    my @build = $self->_row_class_opt(\%opts, $opts{data});
 
     my $by = $opts{by} // $self->db_map->pk($table) // croak_at($frame, "find_or_insert() needs 'by': the table '$table' has no primary key");
     croak_at($frame, "'by' must be a non-empty arrayref of field names") unless ref($by) eq 'ARRAY' && @$by;
@@ -2388,7 +2407,7 @@ sub _find_or_insert {
     my @undef = grep { !defined $where->{$_} } @$by;
     croak_at($frame, "find_or_insert() cannot find by an undef value: (" . join(', ' => @undef) . ")") if @undef;
 
-    my $h    = $self->handle($table)->data_only->where($where)->limit(2);
+    my $h    = $self->handle($table)->data_only(canonical => 1)->where($where)->limit(2);
     my $find = sub {
         $h->clear;    # a retry after a failed insert must query again
         my @found = $h->all;
@@ -2398,7 +2417,7 @@ sub _find_or_insert {
 
     my $data = $find->();
     unless ($data) {
-        my $insert = sub { $self->insert($table => $fields, data => 1, raw => $opts{raw}) };
+        my $insert = sub { $self->insert($table => $fields, data => 1, canonical => 1, raw => $opts{raw}) };
         my $bare   = @{$conn->txns} && !$conn->dialect->supports_savepoints;
         unless (eval { $data = $bare ? $insert->() : $self->txn($insert); 1 }) {
             my $err = $@;
@@ -2407,7 +2426,7 @@ sub _find_or_insert {
     }
 
     return unless defined wantarray;
-    return $opts{data} ? $data : $self->_row($table, $data, @build);
+    return $self->_row($table, $data, @build);
 }
 
 sub _row {
@@ -2423,8 +2442,9 @@ sub _row_builder {
     my $self = shift;
     my ($table, %opts) = @_;
 
-    my $class = exists $opts{row_class} ? $opts{row_class} : $self->_row_class($table);
-    return undef unless defined $class;
+    # Asking for row data (row_class => undef) gets copies. A table or ORM whose row class is undef hands out its hashes.
+    return $self->_data_copier($table, $opts{canonical}) if exists($opts{row_class}) && !defined($opts{row_class});
+    my $class = $opts{row_class} // $self->_row_class($table) // return undef;
 
     # Each row keeps its table's map object, so a dropped or reused temporary table does not change what it reads.
     my $record = defined($table) ? $self->db_map->table($table) : undef;
@@ -2434,14 +2454,42 @@ sub _row_builder {
     return sub { $class->new(row_data => $_[0], orm => $self, table => $table, qorm_table => $record) };
 }
 
+# Row data handed to a caller is a shallow copy when it is the row cache's own hash, so changing it cannot corrupt the cache.
+sub _data_copier {
+    my $self = shift;
+    my ($table, $canonical) = @_;
+    return undef if $canonical || !defined $table;
+
+    my $pk = $self->db_map->pk($table);
+    return undef unless $pk && @$pk && $self->connection->lookup->caches;
+    return \&_copy_data;
+}
+
+sub _copy_data { +{%{$_[0]}} }
+
+# Takes row_class and canonical out of the options, and returns what _row_builder() needs. With data, row_class is ignored.
 sub _row_class_opt {
     my $self = shift;
-    my ($opts) = @_;
-    return () unless exists $opts->{row_class};
+    my ($opts, $data) = @_;
+    my $canonical = delete $opts->{canonical};
+    my @canonical = $canonical ? (canonical => 1) : ();
+
+    if ($data) {
+        delete $opts->{row_class};
+        return (row_class => undef, @canonical);
+    }
+
+    unless (exists $opts->{row_class}) {
+        croak "'canonical' applies only to row data, so it needs 'data => 1'" if $canonical;
+        return ();
+    }
 
     my $class = delete $opts->{row_class};
     croak "'row_class' must be a class name or undef" if ref $class;
-    $self->load_row_class($class)                     if defined $class;
+    return (row_class => undef, @canonical) unless defined $class;
+
+    croak "'canonical' applies only to row data, so it needs 'data => 1', not a row class" if $canonical;
+    $self->load_row_class($class);
     return (row_class => $class);
 }
 
@@ -2547,8 +2595,8 @@ sub _follow_fk {
 }
 
 my %INSERT_FK_ARGS = (
-    insert      => {map { $_ => 1 } qw/link via raw data as_given row_class/},
-    insert_many => {map { $_ => 1 } qw/link via raw data count row_class/},
+    insert      => {map { $_ => 1 } qw/link via raw data canonical as_given row_class/},
+    insert_many => {map { $_ => 1 } qw/link via raw data canonical count row_class/},
 );
 
 sub _insert_fk {

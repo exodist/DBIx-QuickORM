@@ -494,6 +494,7 @@ do_for_pg {
         my $row  = $orm->insert(users => {name => 'Hal'});               # a row object
         my $data = $orm->insert(users => {name => 'Ida'}, data => 1);    # row data, a hashref
         my $hash = $orm->find(users => $id, row_class => undef);         # row data too
+        my $own  = $orm->find(users => $id, data => 1, canonical => 1);    # the row cache's own hash
 
         $orm->insert(users => {name => 'Jan'});                          # in void context nothing is read back
 
@@ -506,6 +507,7 @@ do_for_pg {
         isa_ok($row, ['DBIx::QuickORM::Row'], "a row object");
         is(ref($data),                                                                                'HASH',                             "data => 1");
         is(ref($hash),                                                                                'HASH',                             "row_class => undef");
+        ok(!$orm->is_canon(users => $hash) && $orm->is_canon(users => $own),                          "copies, unless canonical => 1");
         is($orm->handle('users')->where({name => 'Jan'})->count,                                      1,                                  "void insert");
         is([map { $orm->handle('users')->where({name => $_})->only->field('prefs') } qw/Kay Lee Mo/], [map { {theme => 'dark'} } 1 .. 3], "the same JSON each way");
     }
@@ -541,7 +543,7 @@ do_for_pg {
     # cas_update
     my ($cy) = $orm->handle('users')->where({name => 'Cy'})->bare->all;
 
-    my $renamed = $orm->cas_update(users => $cy, {name => 'Cyrus'});    # undef if the name changed
+    my $renamed = $orm->cas_update(users => $cy, {name => 'Cyrus'}, canonical => 1);    # undef if the name changed
 
     is($renamed->{name}, 'Cyrus', "cas_update");
 

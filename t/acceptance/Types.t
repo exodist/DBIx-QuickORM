@@ -319,7 +319,7 @@ do_for_all_dbs {
             my $orm = DBIx::QuickORM->new(rescan => 1, dbh => $dbh, time_zone => $zone);
             my $row = $orm->handle($table)->find($text);
             is($row->field('name'), $kind, "$kind: a key $zone skips is read in that zone");
-            ref_is($orm->refresh_row($table, {stamp => $text}, db => 0, data => 1), $row->row_data, "$kind: its text finds the cached row");
+            ref_is($orm->refresh_row($table, {stamp => $text}, db => 0, data => 1, canonical => 1), $row->row_data, "$kind: its text finds the cached row");
 
             my $stamp = $row->field('stamp')->datetime_ref;
             is([$stamp->ymd, $stamp->hms], [$floating->ymd, $floating->hms], "$kind: field() inflates its wall clock");

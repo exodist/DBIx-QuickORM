@@ -18,6 +18,38 @@ See `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-12-01 — data_only and data => 1 hand out copies
+
+**Ruling: `data_only()`, `data => 1`, and `row_class => undef` (on a call
+or a handle) return a shallow copy of the row cache's canonical hash. The
+cache is ingested, merged, and stored exactly as before. Only the hashref
+handed to the caller is a copy. `canonical => 1` (`data_only(canonical =>
+1)`, or beside `data => 1` or `row_class => undef`) returns the cache's own
+hash. Given without row data, it croaks. Row objects still hold the
+canonical hash.**
+
+The owner's reasoning: people modify `data_only` hashes assuming there is no
+state tracking behind them, which corrupts the cache. Marking the hashes
+read-only was rejected as too slow. The copy is shallow: a reference value
+(DBD::Pg returns array columns as arrayrefs) is shared by the copy and the
+canonical hash.
+
+Consequences: a copy is not canonical, so `update_row()` and `delete_row()`
+croak on it under `enforce_canon`, as for a `bare()` hash. A copy does not
+keep the row in the weak cache. Internal callers that pass row data back to
+writes or compare identity (`find_or_insert`, `$row->insert`, `vivify`) ask
+for the canonical hash. Lookup tables that cache nothing (`Scoped`,
+`Unchecked`) and tables without a primary key hand out fresh hashes
+uncopied, and accept `canonical => 1` harmlessly.
+
+Not covered: a table or ORM whose row class is undef (with no `data` or
+`row_class` on the call) still hands out the cache's own hashes, so code
+written for hashref-only ORMs keeps writing with what it read. The owner has
+not ruled on this.
+
+Revisit if: the copy shows up as a measured cost on bulk `data_only` reads,
+or users keep tripping over copies refused by writes.
+
 ## 2026-12-01 — String errors gain context, never rewritten
 
 **Ruling: an error keeps its own location. Code that wants to show where the

@@ -196,6 +196,8 @@ $ingest - Required: It is not used. The rows belong to no table, so they bypass 
 
 =item * row_class => $class - Optional: The handle's C<row_class>.
 
+=item * canonical => $bool - Optional: Not used. The rows are never cached, so they are never copied.
+
 =back
 
 =back

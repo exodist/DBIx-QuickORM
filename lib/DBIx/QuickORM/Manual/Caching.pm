@@ -118,6 +118,10 @@ C<< $row->refresh >> always reads the database.
 
 C<bare()> works like C<no_cache()>, but returns hashrefs instead of rows. Calling C<cache()> on the handle undoes either one.
 
+=item 5.
+
+C<data_only()> and C<< data => 1 >> return shallow copies of the canonical copy. Pass C<< canonical => 1 >> for the canonical copy itself (L<DBIx::QuickORM::Manual::RowData>).
+
 =back
 
 =head1 FIELDS LEFT OUT OF A SELECT
@@ -216,7 +220,7 @@ B<NOTES:>
 
 =item 1.
 
-By default a copy is held only while your code holds a row object or its data.
+By default a canonical copy is held only while your code holds a row object or the canonical hash itself. The hashrefs from C<data_only()> and C<< data => 1 >> are copies of it, so they do not keep it held.
 
 =item 2.
 

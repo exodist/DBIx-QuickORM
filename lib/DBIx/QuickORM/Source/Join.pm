@@ -379,6 +379,8 @@ $ingest - Required: If true, each component with a primary key is ingested into 
 
 =item * row_class => undef - Optional: Pass undef to get the raw C<data> of each join row instead of a L<DBIx::QuickORM::JoinRow>.
 
+=item * canonical => $bool - Optional: Not used. The raw C<data> of each join row is a new hash.
+
 =back
 
 B<NOTES:>

@@ -209,7 +209,7 @@ If a name part holds C<::> or starts with a digit, the ORM warns and keeps the d
 
 =head1 HASHREFS
 
-    my @data = $app->handle('users')->data_only->all;    # the row data itself
+    my @data = $app->handle('users')->data_only->all;    # copies of the row data
     my $name = $data[0]->{name};
     my $json = $data[0]->{prefs};                        # not inflated: JSON text
 
@@ -233,7 +233,7 @@ B<NOTES:>
 
 =item 1.
 
-Treat a hashref as read-only. See L<DBIx::QuickORM::Manual::RowData> for missing keys and undef values.
+When the row class is undef, as for C<$plain>, the hashrefs are the row cache's own. Treat them as read-only. See L<DBIx::QuickORM::Manual::RowData> for missing keys and undef values.
 
 =item 2.
 
@@ -249,7 +249,7 @@ The ORM's CRUD operations take a hashref wherever they take a row.
 
 =item 5.
 
-C<data_only()> is the same as C<row_class(undef)>. Table rows still go through the row cache.
+C<data_only()> is the same as C<row_class(undef)>. Table rows still go through the row cache, and you get shallow copies of the cached hashes, which you may change.
 
 =item 6.
 

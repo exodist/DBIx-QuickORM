@@ -307,7 +307,7 @@ do_for_all_dbs {
         like(dies { $behind->field('bio') }, qr/^Cannot fetch missing fields: the row is no longer in the table 'people'/, "Fetching a field of a row deleted behind the ORM croaks");
         ok($behind->was_deleted, "and marks it deleted");
 
-        my $data = $orm->insert(people => {id => 4, name => 'data'}, data => 1);
+        my $data = $orm->insert(people => {id => 4, name => 'data'}, data => 1, canonical => 1);
         is($orm->delete_row(people => $data),      1,         "delete_row on row data");
         is(DBIx::QuickORM::RowState->state($data), 'deleted', "marks the row data deleted");
     };

@@ -108,10 +108,11 @@ Use the scan instead of table classes, and turn off C<autotype> when you need no
 
 =for highlighter language=perl
 
-    my @rows  = $orm->handle('posts')->all;               # row objects, canonical, in the row cache
-    my @fresh = $orm->handle('posts')->no_cache->all;     # row objects, not in the row cache
-    my @data  = $orm->handle('posts')->data_only->all;    # hashrefs, still in the row cache
-    my @bare  = $orm->handle('posts')->bare->all;         # hashrefs the row cache never sees
+    my @rows  = $orm->handle('posts')->all;                                # row objects, canonical, in the row cache
+    my @fresh = $orm->handle('posts')->no_cache->all;                      # row objects, not in the row cache
+    my @data  = $orm->handle('posts')->data_only->all;                     # copies of the row cache's hashes
+    my @canon = $orm->handle('posts')->data_only(canonical => 1)->all;    # the row cache's own hashes, read-only
+    my @bare  = $orm->handle('posts')->bare->all;                          # hashrefs the row cache never sees
 
     my $views = $bare[0]->{views};
 
@@ -159,7 +160,7 @@ Rows read with C<no_cache()> are not canonical. To write one, use C<cas_update()
 
 =item 3.
 
-A hashref from C<data_only()> is the cache's own copy. Never change it.
+C<data_only()> hands out copies. Each hashref is a shallow copy of the row cache's hash, so you may change it.
 
 =item 4.
 

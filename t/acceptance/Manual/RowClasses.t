@@ -155,7 +155,7 @@ PERL
     $people->delete_row(users => $pat);
 
     # HASHREFS
-    my @data = $app->handle('users')->data_only->all;       # the row data itself
+    my @data = $app->handle('users')->data_only->all;       # copies of the row data
     my $name = $data[0]->{name};
     my $json = $data[0]->{prefs};                           # not inflated: JSON text
 
