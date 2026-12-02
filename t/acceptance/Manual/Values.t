@@ -148,6 +148,14 @@ do_for_pg {
 
     is($fay->raw_field('prefs'),            '{"theme":"dark"}',    "inflated() is deflated under raw => 1");
     is([map { $_->field('name') } @before], ['Ann', 'Eve', 'Fay'], "inflated() in a where is deflated through the field's type");
+};
+
+do_for_pg {
+    my ($db) = @_;
+    $db->connect->do($EXTENDED_SCHEMA);
+    my $orm = DBIx::QuickORM->new(connect => sub { $db->connect });
+
+    use DBIx::QuickORM::Value qw/binary/;
 
     # BINARY
     my $bytes = pack('C*', 0, 255, 10, 13);
