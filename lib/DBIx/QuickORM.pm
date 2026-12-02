@@ -397,12 +397,12 @@ Rows read before the transaction are not canonical inside it. Call C<refresh()> 
 =head3 RETRY
 
     my $views = $orm->txn(
+        retry => 3,
         sub {
             my ($post) = $orm->handle('posts')->where({title => 'Hello'})->all;
             $post->update({views => $post->field('views') + 1});
             return $post->field('views');
         },
-        retry => 3,
     );
 
 B<NOTES:>
@@ -1926,7 +1926,7 @@ sub handle {
 
 =item $txn = $orm->txn
 
-=item @result = $orm->txn(sub { ... }, retry => $n, isolation => $level)
+=item @result = $orm->txn(retry => $n, isolation => $level, sub { ... })
 
 Opens a transaction, or a savepoint inside one, as a L<DBIx::QuickORM::Txn>.
 Given a block, it runs the block and returns what the block returns.
@@ -1935,7 +1935,9 @@ B<Arguments:>
 
 =over 4
 
-=item sub { ... } - Optional: Commits when it returns, rolls back on an exception.
+=item 1.
+
+sub { ... } - Optional: The block. The transaction commits when it returns and rolls back on an exception. Pass it first or last.
 
 =back
 
@@ -1951,7 +1953,10 @@ B<Arguments:>
     $orm->insert(users => {name => 'Kim'});
     $txn->commit;
 
-    my $count = $orm->txn(sub { $orm->handle('users')->count }, isolation => 'serializable');
+    my $count = $orm->txn(
+        isolation => 'serializable',
+        sub { $orm->handle('users')->count },
+    );
 
 B<NOTES:>
 
@@ -1977,7 +1982,9 @@ sub txn {
     my $self  = shift;
     my $debug = $self->{+DEBUG};
     local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};
-    return $self->connection->txn(@_, caller => [caller]);
+    my $code = ref($_[0]) eq 'CODE' ? shift : (@_ % 2 && ref($_[-1]) eq 'CODE') ? pop : undef;    # the block comes first or last
+    croak "txn() takes one block, first or last, and name => value pairs" if @_ % 2;
+    return $self->connection->txn($code ? $code : (), @_, caller => [caller]);
 }
 
 =pod

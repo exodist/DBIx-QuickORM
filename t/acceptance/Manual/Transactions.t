@@ -114,14 +114,20 @@ do_for_pg {
 
         $orm->txn(sub { $orm->insert(users => {name => 'Kim'}) });    # read committed: the default
 
-        my $total = $orm->txn(sub { $orm->handle('posts')->count }, isolation => 'repeatable read');
+        my $total = $orm->txn(
+            isolation => 'repeatable read',
+            sub { $orm->handle('posts')->count },
+        );
 
         my $strict = DBIx::QuickORM->new(
             connect   => sub { DBI->connect($dsn, $user, $pass, {RaiseError => 1}) },
             isolation => 'serializable',                                                # the default for this ORM
         );
 
-        $orm->txn(sub { $orm->handle('users')->count }, isolation => 'server');         # a plain BEGIN
+        $orm->txn(
+            isolation => 'server',    # a plain BEGIN
+            sub { $orm->handle('users')->count },
+        );
 
         delete $dbh->{Callbacks};
         is(\@begins, ['BEGIN ISOLATION LEVEL READ COMMITTED', 'BEGIN ISOLATION LEVEL REPEATABLE READ', 'BEGIN'], "each transaction states its level; 'server' sends a plain BEGIN");
@@ -145,12 +151,12 @@ do_for_pg {
     my $post_id = $orm->handle('posts')->only->field('id');
 
     $orm->txn(
+        isolation => 'serializable',    # a conflicting write is a serialization failure
+        retry     => 3,                 # then the block runs again, up to 3 more times
         sub {
             my $post = $orm->find(posts => $post_id);
             $post->update({views => $post->field('views') + 1});
         },
-        isolation => 'serializable',    # a conflicting write is a serialization failure
-        retry     => 3,                 # then the block runs again, up to 3 more times
     );
 
     # better: the database does the arithmetic, so concurrent increments all count

@@ -1187,8 +1187,8 @@ my $txn = $orm->txn;
 $txn->commit;                       # or $txn->rollback
 
 $orm->txn(sub { my $txn = shift; ... });             # commits on normal return
-$orm->txn(sub { ... }, retry => 3);                  # root only
-$orm->txn(sub { ... }, isolation => 'serializable'); # root only
+$orm->txn(retry => 3, sub { ... });                  # root only, the block first or last
+$orm->txn(isolation => 'serializable', sub { ... }); # root only
 ```
 
 - Nested `txn` calls use savepoints. DuckDB has none, so a nested `txn` there

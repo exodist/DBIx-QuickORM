@@ -92,12 +92,12 @@ The ORM's own complaints are plain strings, not exception objects.
     my $post_id = $orm->insert(posts => {user_id => $ann->field('id'), title => 'Hello'})->field('id');
 
     $orm->txn(
+        isolation => 'serializable',    # a conflicting write is then a serialization failure
+        retry     => 3,                 # runs the whole block again, in a new transaction, up to 3 more times
         sub {
             my $post = $orm->find(posts => $post_id);
             $post->update({views => $post->field('views') + 1});
         },
-        isolation => 'serializable',    # a conflicting write is then a serialization failure
-        retry     => 3,                 # the whole block again, in a new transaction, up to 3 more times
     );
 
 B<NOTES:>

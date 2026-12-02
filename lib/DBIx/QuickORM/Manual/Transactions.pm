@@ -150,14 +150,20 @@ On DuckDB (no savepoints) a failed transaction can only roll back.
 
     $orm->txn(sub { $orm->insert(users => {name => 'Kim'}) });    # read committed: the default
 
-    my $total = $orm->txn(sub { $orm->handle('posts')->count }, isolation => 'repeatable read');
+    my $total = $orm->txn(
+        isolation => 'repeatable read',
+        sub { $orm->handle('posts')->count },
+    );
 
     my $strict = DBIx::QuickORM->new(
         connect   => sub { DBI->connect($dsn, $user, $pass, {RaiseError => 1}) },
         isolation => 'serializable',    # the default for this ORM
     );
 
-    $orm->txn(sub { $orm->handle('users')->count }, isolation => 'server');    # a plain BEGIN
+    $orm->txn(
+        isolation => 'server',    # a plain BEGIN
+        sub { $orm->handle('users')->count },
+    );
 
 The levels are C<read uncommitted>, C<read committed>, C<repeatable read>,
 and C<serializable> (in any case), or C<server> for the database's own
@@ -216,12 +222,12 @@ If a MySQL or MariaDB server uses C<binlog_format=STATEMENT>, InnoDB refuses wri
     my $post_id = $orm->handle('posts')->only->field('id');
 
     $orm->txn(
+        isolation => 'serializable',    # a conflicting write is a serialization failure
+        retry     => 3,                 # then the block runs again, up to 3 more times
         sub {
             my $post = $orm->find(posts => $post_id);
             $post->update({views => $post->field('views') + 1});
         },
-        isolation => 'serializable',    # a conflicting write is a serialization failure
-        retry     => 3,                 # then the block runs again, up to 3 more times
     );
 
     # better: the database does the arithmetic, so concurrent increments all count

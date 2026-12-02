@@ -1395,7 +1395,7 @@ sub bulk_write {
 
 =item $ret = $conn->txn(sub { my $txn = shift; ... })
 
-=item @ret = $conn->txn(\&block, retry => $n, isolation => $level, caller => \@frame)
+=item @ret = $conn->txn(retry => $n, isolation => $level, caller => \@frame, \&block)
 
 Opens a transaction, or a savepoint inside one, and returns its
 L<DBIx::QuickORM::Txn>. Given a block, it runs the block inside the
@@ -1405,7 +1405,7 @@ B<Arguments:>
 
 =over 4
 
-=item \&block - Optional: Committed when it returns, rolled back and rethrown when it dies.
+=item 1.
 
 \&block - Optional: The transaction commits when the block returns. When the block dies, the transaction rolls back and the error is rethrown. Give the block first or last.
 
@@ -1427,13 +1427,16 @@ B<Arguments:>
 
     my $kim = $conn->txn(sub { $conn->insert(users => {name => 'Kim'}) });
 
-    my $id = $conn->txn(sub { $conn->insert(users => {name => 'Lu'})->{id} }, retry => 3);
+    my $id = $conn->txn(
+        retry => 3,
+        sub { $conn->insert(users => {name => 'Lu'})->{id} },
+    );
 
 A wrapper names its own caller:
 
     sub in_txn {
         my ($conn, $code) = @_;
-        return $conn->txn($code, caller => [caller]);
+        return $conn->txn(caller => [caller], $code);
     }
 
 B<NOTES:>
@@ -1468,14 +1471,15 @@ my %ISOLATION = map { $_ => 1 } @ISOLATION;
 
 sub txn {
     my $self   = shift;
-    my $code   = ref($_[0]) eq 'CODE' ? shift : undef;
+    my $code   = ref($_[0]) eq 'CODE' ? shift : (@_ % 2 && ref($_[-1]) eq 'CODE') ? pop : undef;    # the block comes first or last
+    confess "txn() takes one block, first or last, and name => value pairs" if @_ % 2;
     my %params = @_;
 
     $self->_check_params(txn => \%TXN_ARGS, \%params);
     my $caller = $params{caller} // [caller];
     my $retry  = $params{retry}  // 0;
     confess "'retry' must be a count of retries" unless $retry =~ m/^\d+\z/;
-    confess "'retry' needs a block: txn(sub { ... }, retry => \$n)"                     if $retry && !$code;
+    confess "'retry' needs a block: txn(retry => \$n, sub { ... })"                     if $retry && !$code;
     confess "'retry' is only for a root transaction, and a transaction is already open" if $retry && @{$self->{+TXNS}};
 
     my $level = $params{isolation};

@@ -212,11 +212,14 @@ do_for_pg {
 
         my $kim = $conn->txn(sub { $conn->insert(users => {name => 'Kim'}) });
 
-        my $id = $conn->txn(sub { $conn->insert(users => {name => 'Lu'})->{id} }, retry => 3);
+        my $id = $conn->txn(
+            retry => 3,
+            sub { $conn->insert(users => {name => 'Lu'})->{id} },
+        );
 
         sub in_txn {
             my ($conn, $code) = @_;
-            return $conn->txn($code, caller => [caller]);
+            return $conn->txn(caller => [caller], $code);
         }
 
         undef $guard;

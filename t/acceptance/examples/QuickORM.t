@@ -250,12 +250,12 @@ do_for_pg {
     # RETRY
     {
         my $views = $orm->txn(
+            retry => 3,
             sub {
                 my ($post) = $orm->handle('posts')->where({title => 'Hello'})->all;
                 $post->update({views => $post->field('views') + 1});
                 return $post->field('views');
             },
-            retry => 3,
         );
 
         is($views, 2, "the block's return value");
@@ -614,7 +614,10 @@ do_for_pg {
         $orm->insert(users => {name => 'Kim'});
         $txn->commit;
 
-        my $count = $orm->txn(sub { $orm->handle('users')->count }, isolation => 'serializable');
+        my $count = $orm->txn(
+            isolation => 'serializable',
+            sub { $orm->handle('users')->count },
+        );
 
         is($orm->handle('users')->where({name => 'Kim'})->count, 1, "committed");
         ok($count, "the block's count");

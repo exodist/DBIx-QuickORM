@@ -152,7 +152,7 @@ B<NOTES:>
 
 =item 1.
 
-C<< $orm->txn(sub { ... }, retry => $n) >> uses this to decide whether to run the block again.
+C<< $orm->txn(retry => $n, sub { ... }) >> uses C<retriable()> to decide whether to run the block again.
 
 =back
 
