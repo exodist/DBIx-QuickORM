@@ -10,6 +10,7 @@ my @COVERED = qw{
     DBIx::QuickORM::Manual
     DBIx::QuickORM::Manual::DocSchema
     DBIx::QuickORM::Manual::DocSchema::Extended
+    DBIx::QuickORM::Manual::ScanOverrides
     DBIx::QuickORM::Manual::Joins
     DBIx::QuickORM::Manual::Aggregates
     DBIx::QuickORM::Manual::ForeignKeys
@@ -20,7 +21,7 @@ my @COVERED = qw{
     DBIx::QuickORM::Manual::Keys
     DBIx::QuickORM::Manual::Values
     DBIx::QuickORM::Manual::Errors
-    DBIx::QuickORM::Manual::Classes
+    DBIx::QuickORM::Manual::OrmClasses
     DBIx::QuickORM::Manual::RowClasses
     DBIx::QuickORM::Manual::Types
     DBIx::QuickORM::Manual::Dialects
@@ -94,7 +95,7 @@ my %SKIP = map { $_ => 1 } (
     '$schema->deploy;#CREATETABLEfromtheResultclasses',
 );
 
-# Where the copies live: the example tests, and the schema the Quickstart shows.
+# Where the copies live: the example tests, and the schemas the DocSchema manuals show.
 my @COPIES = ('t/lib/DBIx/QuickORM/Test/Examples.pm');
 find({no_chdir => 1, wanted => sub { push @COPIES => $_ if m/\.t\z/ }}, grep { -d } 't/acceptance/examples', 't/acceptance/Manual');
 

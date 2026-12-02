@@ -74,8 +74,8 @@ decimals, so for finer figures take the median of the `per_op` values in
 - The date and the commit SHA in "THE NUMBERS".
 - The canonical-copy caveat in "LEAVING FIELDS OUT", which must not call the
   stale-row case rare (owner ruling, see RULINGS.md).
-- The links to and from the page: the Manual index, Caching, DBIC,
-  BulkInsert and Quickstart.
+- The links to and from the page: the Manual index, the main module's
+  QUICKSTART, Caching, DBIC, and BulkInsert.
 
 Then run `~/projects/Agents/bin/agent-test-lock -- prove -Ilib -It/lib
 t/acceptance/Manual/Optimizations.t t/acceptance/Examples.t`, and have an independent reviewer recompute every

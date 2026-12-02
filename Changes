@@ -1,4 +1,6 @@
 {{$NEXT}}
+    - New DBIx::QuickORM::Manual::RowData: the plain hashref behind every row, what a missing key and an undef value mean, what the ORM keeps about each hash, and passing it in place of a row.
+    - Rewrite every module's documentation code first, with examples on one shared schema. The main module's QUICKSTART replaces DBIx::QuickORM::Manual::Quickstart.
     - The orm block may define enums for its class with enum NAME => [...].
     - Tables are declared as table 'NAME', table NAME => sub { ... }, or table NAME => schema { ... }, and views the same way.
     - The table { name ... } block form, the name keyword, the :schema tag, and top-level schema blocks are gone.

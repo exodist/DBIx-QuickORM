@@ -1105,7 +1105,7 @@ If given a row object, C<update_row()> and C<refresh_row()> return that same obj
 
 =item 7.
 
-Row data is a hashref: a missing key was not fetched, an undef value is NULL.
+Row data is a plain hashref. See L<DBIx::QuickORM::Manual::RowData>.
 
 =item 8.
 

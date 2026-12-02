@@ -42,8 +42,8 @@ do_for_pg {
 
     subtest bare_writes => sub {
         my $post_id = $orm->handle('posts')->first->field('id');
-        my ($post) = $orm->handle('posts')->where({id => $post_id})->bare->all;
-        my $saved  = $orm->cas_update(posts => $post, {views => $post->{views} + 1});
+        my ($post)  = $orm->handle('posts')->where({id => $post_id})->bare->all;
+        my $saved   = $orm->cas_update(posts => $post, {views => $post->{views} + 1});
 
         is($saved->{views}, 4, "cas_update writes a bare hashref back");
     };
@@ -88,7 +88,10 @@ do_for_pg {
 
     subtest aggregates => sub {
         # FOLLOWING KEYS AND JOINS
-        my @per_user = $orm->handle('posts')->group_by('user_id')->fields({user_id => 'user_id', n => [count => '*']})->bare->all;
+        my @per_user = $orm->handle('posts')->group_by('user_id')->fields({
+            user_id => 'user_id',
+            n       => [count => '*'],
+        })->bare->all;
 
         is(\@per_user, [{user_id => $id, n => 1}], "bare on a grouped handle gives hashrefs");
     };
