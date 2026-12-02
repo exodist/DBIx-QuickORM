@@ -142,6 +142,68 @@ our @EXPORT_OK   = do {
 my %OURS;            # keyword => our sub
 my %NAME_OF;         # refaddr of our sub => keyword
 
+sub import {
+    my ($class, @args) = @_;
+    my @caller  = caller;
+    my $package = $caller[0];
+
+    croak "Name the tags or keywords to import, such as :orm, :table, :view, :row, or :temp" unless @args;
+    if (grep { $_ eq ':temp' } @args) {
+        croak "Import :temp in a 'use' of its own, after this package's blocks" if @args > 1;
+        _remove($package, sort keys %OURS);
+    }
+
+    my @symbols;    # [name, keyword]
+    if (grep { ref($_) || !(m/^:(\w+)\z/ ? $EXPORT_TAGS{$1} : $OURS{$_}) } @args) {
+        Importer->import_into($class, \@caller, @args, sub { push @symbols => [$_[0], $NAME_OF{refaddr($_[1])}] });
+    }
+    else {    # only known tags and keywords: what Importer would give, without building its menu
+        my %seen;
+        @symbols = map { [$_, $_] } grep { !$seen{$_}++ } map { m/^:(\w+)\z/ ? @{$EXPORT_TAGS{$1}} : $_ } @args;
+    }
+
+    # A keyword renamed explicitly is installed only under its new name, not also under the tag's.
+    my %renamed = map { ($_->[1] => 1) } grep { $_->[0] ne $_->[1] } @symbols;
+    @symbols = grep { $_->[0] ne $_->[1] || !$renamed{$_->[1]} } @symbols;
+
+    # What the package is, from the tags and block keywords named: :orm also brings 'table' and 'view'.
+    my %tags     = map { (s/^://r => 1) } grep { !ref($_) && m/^:/ } @args;
+    my %words    = map { ($_      => 1) } grep { !ref($_) && !m/^:/ } @args;
+    my $orm      = $tags{orm} || $words{orm} || ($IMPORTED{$package} // {})->{orm};
+    my @kinds    = grep { $tags{$_} || ($words{$_} && !($orm && ($_ eq 'table' || $_ eq 'view'))) } qw/orm table view row/;
+    my $imported = {%{$IMPORTED{$package} // {}}, map { $_ => 1 } @kinds};
+    croak "$package cannot be both an ORM class and a table, view, or row class"           if $imported->{orm}   && ($imported->{table} || $imported->{view} || $imported->{row});
+    croak "$package cannot be both a table class and a view class. Import :table or :view" if $imported->{table} && $imported->{view};
+    $IMPORTED{$package} = $imported;
+
+    no strict 'refs';
+    my $stash = \%{"$package\::"};
+    for my $symbol (@symbols) {
+        my ($name, $keyword) = @$symbol;
+        next unless exists $stash->{$name};
+        my $code = _code($package, $name);
+        croak "$package already has a sub named '$name', which the DSL would replace" if $code && $code != $OURS{$keyword};
+    }
+
+    my $globs = $GLOBS{$package} //= {};
+    for my $symbol (@symbols) {
+        my ($name, $keyword) = @$symbol;
+        my $glob = \*{"$package\::$name"};
+        *$glob = $OURS{$keyword};
+        $globs->{$keyword}->{$name} = $glob;
+    }
+}
+
+sub unimport {
+    my ($class, @tags) = @_;
+    my $package = caller;
+
+    my @bad = grep { !($EXPORT_TAGS{s/^://r} && m/^:/ || $OURS{$_}) } @tags;
+    croak "Unknown tag(s) or keyword(s): " . join(', ' => @bad) . ". Give :orm, :table, :view, :row, :temp, or keywords" if @bad;
+
+    _remove($package, @tags ? (map { m/^:(\w+)\z/ ? @{$EXPORT_TAGS{$1}} : $_ } @tags) : sort keys %OURS);
+}
+
 =pod
 
 =head1 EXPORTS
@@ -1777,68 +1839,6 @@ sub enum_values {
     croak "$what uses the enum '$name', but this ORM is no ORM class, so it has no named enums. Give the values instead: enum => [...]" unless defined $ns;
     my $def = ($ENUMS{$ns} // {})->{$name} or croak "$what uses the enum '$name', which nothing defines for $ns";
     return ($name, [@{$def->{values}}]);
-}
-
-sub import {
-    my ($class, @args) = @_;
-    my @caller  = caller;
-    my $package = $caller[0];
-
-    croak "Name the tags or keywords to import, such as :orm, :table, :view, :row, or :temp" unless @args;
-    if (grep { $_ eq ':temp' } @args) {
-        croak "Import :temp in a 'use' of its own, after this package's blocks" if @args > 1;
-        _remove($package, sort keys %OURS);
-    }
-
-    my @symbols;    # [name, keyword]
-    if (grep { ref($_) || !(m/^:(\w+)\z/ ? $EXPORT_TAGS{$1} : $OURS{$_}) } @args) {
-        Importer->import_into($class, \@caller, @args, sub { push @symbols => [$_[0], $NAME_OF{refaddr($_[1])}] });
-    }
-    else {    # only known tags and keywords: what Importer would give, without building its menu
-        my %seen;
-        @symbols = map { [$_, $_] } grep { !$seen{$_}++ } map { m/^:(\w+)\z/ ? @{$EXPORT_TAGS{$1}} : $_ } @args;
-    }
-
-    # A keyword renamed explicitly is installed only under its new name, not also under the tag's.
-    my %renamed = map { ($_->[1] => 1) } grep { $_->[0] ne $_->[1] } @symbols;
-    @symbols = grep { $_->[0] ne $_->[1] || !$renamed{$_->[1]} } @symbols;
-
-    # What the package is, from the tags and block keywords named: :orm also brings 'table' and 'view'.
-    my %tags     = map { (s/^://r => 1) } grep { !ref($_) && m/^:/ } @args;
-    my %words    = map { ($_      => 1) } grep { !ref($_) && !m/^:/ } @args;
-    my $orm      = $tags{orm} || $words{orm} || ($IMPORTED{$package} // {})->{orm};
-    my @kinds    = grep { $tags{$_} || ($words{$_} && !($orm && ($_ eq 'table' || $_ eq 'view'))) } qw/orm table view row/;
-    my $imported = {%{$IMPORTED{$package} // {}}, map { $_ => 1 } @kinds};
-    croak "$package cannot be both an ORM class and a table, view, or row class"           if $imported->{orm}   && ($imported->{table} || $imported->{view} || $imported->{row});
-    croak "$package cannot be both a table class and a view class. Import :table or :view" if $imported->{table} && $imported->{view};
-    $IMPORTED{$package} = $imported;
-
-    no strict 'refs';
-    my $stash = \%{"$package\::"};
-    for my $symbol (@symbols) {
-        my ($name, $keyword) = @$symbol;
-        next unless exists $stash->{$name};
-        my $code = _code($package, $name);
-        croak "$package already has a sub named '$name', which the DSL would replace" if $code && $code != $OURS{$keyword};
-    }
-
-    my $globs = $GLOBS{$package} //= {};
-    for my $symbol (@symbols) {
-        my ($name, $keyword) = @$symbol;
-        my $glob = \*{"$package\::$name"};
-        *$glob = $OURS{$keyword};
-        $globs->{$keyword}->{$name} = $glob;
-    }
-}
-
-sub unimport {
-    my ($class, @tags) = @_;
-    my $package = caller;
-
-    my @bad = grep { !($EXPORT_TAGS{s/^://r} && m/^:/ || $OURS{$_}) } @tags;
-    croak "Unknown tag(s) or keyword(s): " . join(', ' => @bad) . ". Give :orm, :table, :view, :row, :temp, or keywords" if @bad;
-
-    _remove($package, @tags ? (map { m/^:(\w+)\z/ ? @{$EXPORT_TAGS{$1}} : $_ } @tags) : sort keys %OURS);
 }
 
 sub _building {
