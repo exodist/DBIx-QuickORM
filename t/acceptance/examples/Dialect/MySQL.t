@@ -21,6 +21,16 @@ use DBIx::QuickORM::Test qw/do_for_all_dbs db_sets/;
         is($users, '`users`', "backtick quoting");
     }
 
+    # text_columns, text_from_db
+    {
+        my $dialect = $mysql;
+
+        my @row = ("{\"name\":\"Zo\xC3\xAB\"}");
+        $dialect->text_from_db(@row);    # $row[0] is now "{\"name\":\"Zo\x{eb}\"}"
+
+        is(\@row, ["{\"name\":\"Zo\x{eb}\"}"], "the JSON bytes decode in place");
+    }
+
     # supports_returning_*
     {
         my $returning = $mysql->supports_returning_insert;    # 0

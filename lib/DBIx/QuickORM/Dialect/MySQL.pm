@@ -8,6 +8,9 @@ use DBI();
 
 use parent 'DBIx::QuickORM::Dialect';
 
+# MYSQL_TYPE_JSON in the client protocol
+use constant MYSQL_TYPE_JSON => 245;
+
 =pod
 
 =encoding UTF-8
@@ -250,6 +253,52 @@ C<create_table_sql()> declares indexes inside the C<CREATE TABLE>, since a separ
 =back
 
 =cut
+
+=pod
+
+=over 4
+
+=item @indexes = $dialect->text_columns($sth, \%fields)
+
+=item $dialect->text_from_db(@values)
+
+MySQL sends C<JSON> values, from a column or a JSON function, with the binary
+character set, so L<DBD::MariaDB> returns them as UTF-8 bytes.
+C<text_columns()> picks those columns, by the driver's type 245, and
+C<text_from_db()> decodes their values, so they come back as characters like
+other text.
+
+    my @row = ("{\"name\":\"Zo\xC3\xAB\"}");
+    $dialect->text_from_db(@row);    # $row[0] is now "{\"name\":\"Zo\x{eb}\"}"
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+C<text_from_db()> leaves a value that is already characters alone. MariaDB's
+C<JSON> is a C<LONGTEXT> and never has type 245, so its values are never
+decoded twice.
+
+=back
+
+=back
+
+=cut
+
+sub text_columns {
+    my $self = shift;
+    my ($sth) = @_;
+    my $types = $sth->{mariadb_type} or return ();
+    return grep { ($types->[$_] // 0) == MYSQL_TYPE_JSON } 0 .. $#$types;
+}
+
+sub text_from_db {
+    my $self = shift;
+    for (@_) { utf8::decode($_) if defined($_) && !ref($_) && !utf8::is_utf8($_) }
+    return;
+}
 
 sub quote_char                { '`' }
 sub supports_returning_insert { 0 }

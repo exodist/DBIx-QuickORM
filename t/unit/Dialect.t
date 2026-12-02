@@ -37,6 +37,18 @@ subtest defaults => sub {
     is([$D->datetime_format],                                                                                                  ['DateTime::Format::Pg', 'DateTime::Format::Pg'], "DateTime::Format::Pg parses and formats dates by default");
 };
 
+subtest text_columns => sub {
+    my $sth = {NAME => [qw/id name data/]};
+    is([$D->text_columns($sth, {data => {affinity => 'binary'}})], [], "None while text_from_db is the base one");
+
+    {
+        package My::Decoding;
+        our @ISA = ('DBIx::QuickORM::Dialect');
+        sub text_from_db { }
+    }
+    is([My::Decoding->text_columns($sth, {data => {affinity => 'binary'}})], [0, 1], "Every non-binary column when a dialect decodes text");
+};
+
 subtest begin_sql => sub {
     is([$D->begin_sql], ['BEGIN'], "A root transaction begins with BEGIN");
     like(dies { $D->begin_sql('SERIALIZABLE') }, qr/^The Dialect dialect cannot set a transaction isolation level/, "No isolation level by default");

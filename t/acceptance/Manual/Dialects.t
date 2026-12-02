@@ -206,16 +206,16 @@ do_for_all_dbs {
         is($maria_json->db_map->field(users => 'prefs')->{orm_type}, 'DBIx::QuickORM::Type::JSON',               "types gives the column the JSON type");
         is($orm->db_map->field(users => 'prefs')->{db_type},         $family eq 'MariaDB' ? 'longtext' : 'json', "Native probe: $family reports a JSON column as " . ($family eq 'MariaDB' ? 'longtext' : 'json'));
 
-        # Driver probe: DBD::MariaDB returns a MySQL JSON column as UTF-8 bytes.
+        # Driver probe: DBD::MariaDB returns a MySQL JSON value as UTF-8 bytes, which the dialect decodes.
         my $zoe = $maria_json->insert(users => {name => 'Zoe', prefs => {name => "Zo\x{eb}"}});
         $zoe->refresh;
         if ($family eq 'MySQL') {
-            my $raw = $zoe->raw_field('prefs');
-            ok(!utf8::is_utf8($raw) && $raw =~ m/\xc3\xab/, "MySQL: the raw JSON is UTF-8 bytes");
+            my $sth = $maria_json->connection->dbh->prepare("SELECT prefs FROM users WHERE name = 'Zoe'");
+            $sth->execute;
+            my ($native) = $sth->fetchrow_array;
+            ok(!utf8::is_utf8($native) && $native =~ m/\xc3\xab/, "Native probe: MySQL's raw JSON is UTF-8 bytes");
         }
-        else {
-            like($zoe->raw_field('prefs'), qr/\x{eb}/, "MariaDB: the raw longtext is characters");
-        }
+        like($zoe->raw_field('prefs'), qr/\x{eb}/, "$family: the raw JSON is characters");
         $zoe->delete;
     }
 

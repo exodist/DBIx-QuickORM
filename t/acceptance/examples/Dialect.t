@@ -73,6 +73,20 @@ is([My::Dialect->datetime_format], ['DateTime::Format::MySQL', 'DateTime::Format
     is(\@row, ["caf\x{e9}", undef], "text_from_db decodes in place, skipping undef");
 }
 
+# text_columns
+{
+    my $dialect = My::Dialect->new;
+    my $sth     = {NAME => [qw/name data/]};
+    my $fields  = {data => {affinity => 'binary'}};
+    my @values  = ("caf\xC3\xA9", "\xC3\xA9");
+
+    my @text = $dialect->text_columns($sth, $fields);
+    $dialect->text_from_db(@values[@text]);
+
+    is(\@text,   [0],                        "the non-binary column");
+    is(\@values, ["caf\x{e9}", "\xC3\xA9"], "decodes only the text");
+}
+
 # native_error_kinds
 {
 

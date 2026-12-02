@@ -984,6 +984,48 @@ sub text_to_db   { }
 
 =over 4
 
+=item @indexes = $dialect->text_columns($sth, \%fields)
+
+Returns the indexes of the fetched columns that C<text_from_db()> converts.
+By default that is every column whose field is not binary, or none when the
+dialect keeps the base C<text_from_db()>.
+
+    my @text = $dialect->text_columns($sth, $fields);
+    $dialect->text_from_db(@values[@text]);
+
+B<Arguments:>
+
+=over 4
+
+=item 1.
+
+$sth - Required: The executed statement.
+
+=item 2.
+
+\%fields - Required: The fields the query selects, by name.
+
+=back
+
+=back
+
+=cut
+
+sub text_columns {
+    my $self = shift;
+    my ($sth, $fields) = @_;
+
+    # Most dialects keep the base text_from_db, which does nothing, so their rows skip the call.
+    return () if $self->can('text_from_db') == \&text_from_db;
+
+    my $names = $sth->{NAME};
+    return grep { (($fields->{$names->[$_]} // {})->{affinity} // '') ne 'binary' } 0 .. $#$names;
+}
+
+=pod
+
+=over 4
+
 =item $attrs = $dialect->binary_bind_attrs
 
 Returns the attributes to pass to C<bind_param()> for a binary value,

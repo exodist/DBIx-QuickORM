@@ -250,7 +250,7 @@ B<NOTES:>
 
 =item 1.
 
-If the text lacks Perl's UTF-8 flag, as MySQL C<JSON> fields return it, the type decodes it as UTF-8 bytes.
+If the text lacks Perl's UTF-8 flag, the type decodes it as UTF-8 bytes.
 
 =back
 

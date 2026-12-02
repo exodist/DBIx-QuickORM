@@ -1,6 +1,8 @@
 {{$NEXT}}
     - DBIx::QuickORM->load_class() is now load_class() in DBIx::QuickORM::Util, exported on request, beside croak_at(), rethrow_at(), is_marker(), and is_sql().
     - data_only() and data => 1 return shallow copies of cached row data you may change. Pass canonical => 1 for the row cache's own hash, which writes need.
+    - MySQL JSON values, from a column or a JSON function, come back as characters instead of UTF-8 bytes, so raw_field(), untyped fields, and row data all get text.
+    - The manual page DBIx::QuickORM::Manual::Classes is now DBIx::QuickORM::Manual::OrmClasses, and row blocks are shown in DBIx::QuickORM::Manual::RowClasses.
     - A DSL error keeps its own location and gains a "(from column() at FILE line N)" line for each enclosing keyword, such as column, table, orm, and schema.
     - temp_table() and temp_view() take their definition (a block, \%columns, a handle, or SQL) first or last, as in temp_table(name => 'scores', sub { ... }).
     - String errors from temp_table() and temp_view() keep their own location and add the caller's line.

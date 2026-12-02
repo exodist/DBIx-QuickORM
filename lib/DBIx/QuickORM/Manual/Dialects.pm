@@ -494,10 +494,6 @@ Compare-and-swap (C<cas_update()>, or C<cas> on C<update()>) compares with C<=>.
 
 MySQL compares a text bind with a C<JSON> column as a JSON string, so a stored object or array never equals it. The C<cas> misses and returns undef.
 
-=item 4.
-
-L<DBD::MariaDB> returns a MySQL C<JSON> column as UTF-8 bytes. The JSON type decodes them, but C<raw_field()>, or an untyped C<JSON> field, sees bytes.
-
 =back
 
 =head1 ERRORS
@@ -876,12 +872,12 @@ settings.
 Text goes in and comes out as characters: C<client_encoding> C<UTF8> and
 C<pg_enable_utf8> on PostgreSQL, C<SET NAMES utf8mb4> on MySQL and MariaDB,
 the strict Unicode string mode on SQLite. On DuckDB, QuickORM encodes and
-decodes each value itself. The JSON type decodes either.
+decodes each value itself. MySQL sends C<JSON> values as bytes even so, and
+QuickORM decodes them too.
 
 =item * Still different
 
-SQLite's strict mode croaks on reading text that is not valid UTF-8. A MySQL
-C<JSON> column read raw is bytes (L</JSON>).
+SQLite's strict mode croaks on reading text that is not valid UTF-8.
 
 =back
 
