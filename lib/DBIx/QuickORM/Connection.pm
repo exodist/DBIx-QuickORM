@@ -2359,21 +2359,34 @@ sub _fetch {
 
     my @text = $dialect->text_columns($sth, $fields);
 
-    my @rows;
-    while (my $row = $sth->fetchrow_arrayref) {
-        my %row;
-        if (@text) {
-            my @values = @$row;
-            $dialect->text_from_db(@values[@text]);
-            @row{@names} = @values;
-        }
-        else {
+    # One fetchall_arrayref (a single XS call) beats a fetchrow_arrayref method call per row. Each fetched array is
+    # replaced by its row's hash in place. A handle of another class, or with callbacks, is fetched a row at a time
+    # through its own methods.
+    my $rows;
+    if (ref($sth) eq 'DBI::st' && !$sth->{Callbacks}) {
+        $rows = $sth->fetchall_arrayref // [];
+    }
+    else {
+        $rows = [];
+        while (my $row = $sth->fetchrow_arrayref) { push @$rows => [@$row] }
+    }
+    if (@text) {
+        for my $row (@$rows) {
+            $dialect->text_from_db(@{$row}[@text]);
+            my %row;
             @row{@names} = @$row;
+            $row = \%row;
         }
-        push @rows => \%row;
+    }
+    else {
+        for my $row (@$rows) {
+            my %row;
+            @row{@names} = @$row;
+            $row = \%row;
+        }
     }
 
-    return \@rows;
+    return $rows;
 }
 
 sub _isolation {
