@@ -804,6 +804,179 @@ C<DBI_TRACE> stands in for C<DBIC_TRACE>.
 
 =back
 
+=head1 PERFORMANCE COMPARISONS
+
+These are the measured differences between QuickORM and DBIx::Class on each
+database, from the runs described in
+L<DBIx::QuickORM::Manual::Optimizations/"THE NUMBERS">. Each rate is one over
+the median time.
+
+=head2 Operations
+
+=over 4
+
+=item * The tables are HTML. They show on MetaCPAN and other HTML views of this page, not in C<perldoc>.
+
+=item * Each database has a QuickORM (QORM) and a DBIx::Class (DBIC) column. The higher rate is in bold. Rates within 2% of each other are a tie, both in italics.
+
+=item * The tables cover the latest version of each database measured: MariaDB 13.1, MySQL 26.10, PostgreSQL 18, and SQLite. Older versions measured within a few percent of these.
+
+=item * Rates are in thousands a second unless marked: C</s> for under a thousand a second, C<m/s> for millions. The startup table marks every rate. Rows that read or insert many rows count rows a second. The others count operations a second.
+
+=item * Most rows compare the default forms, row objects on both sides. The C<bare()> row compares QuickORM's hashrefs with DBIx::Class's HashRefInflator.
+
+=back
+
+Where QuickORM is not faster:
+
+=over 4
+
+=item * HashRefInflator is 1.16x to 1.36x faster than C<data_only()>, which hands out copies. C<< data_only(canonical => 1) >> is 1.07x to 1.18x faster than HashRefInflator, and C<bare()> 1.24x to 1.62x.
+
+=item * Reading a DateTime is even (0.98x to 1.00x), except on SQLite (1.08x). Both ORMs spend nearly all the time building the DateTime.
+
+=item * One UPDATE of 1000 rows is even on MariaDB and MySQL (1.02x). The database does most of the work. It is 1.13x on PostgreSQL and 1.21x on SQLite.
+
+=back
+
+=begin html
+
+<table border="1" cellspacing="0" cellpadding="4">
+<thead>
+<tr><th rowspan="2">Operation</th><th colspan="2">MariaDB</th><th colspan="2">MySQL</th><th colspan="2">PostgreSQL</th><th colspan="2">SQLite</th><th rowspan="2">What it measures</th></tr>
+<tr><th>QORM</th><th>DBIC</th><th>QORM</th><th>DBIC</th><th>QORM</th><th>DBIC</th><th>QORM</th><th>DBIC</th></tr>
+</thead>
+<tbody>
+<tr><td><code>find(pk)</code></td><td><strong>56.5</strong></td><td>6.31</td><td><strong>43.1</strong></td><td>5.93</td><td><strong>54.7</strong></td><td>6.39</td><td><strong>73.2</strong></td><td>6.60</td><td>find() by primary key</td></tr>
+<tr><td><code>all()</code></td><td><strong>693</strong></td><td>573</td><td><strong>629</strong></td><td>517</td><td><strong>606</strong></td><td>540</td><td><strong>655</strong></td><td>565</td><td>Rows fetched as row objects</td></tr>
+<tr><td><code>bare()</code></td><td><strong>1.59m/s</strong></td><td>986</td><td><strong>1.31m/s</strong></td><td>845</td><td><strong>1.15m/s</strong></td><td>922</td><td><strong>1.38m/s</strong></td><td>971</td><td>Rows as hashrefs, no cache</td></tr>
+<tr><td><code>next()</code></td><td><strong>440</strong></td><td>234</td><td><strong>403</strong></td><td>224</td><td><strong>410</strong></td><td>226</td><td><strong>424</strong></td><td>230</td><td>Rows walked with an iterator</td></tr>
+<tr><td><code>follow_fk() to one</code></td><td><strong>16.0</strong></td><td>5.07</td><td><strong>14.0</strong></td><td>4.74</td><td><strong>14.0</strong></td><td>5.07</td><td><strong>16.6</strong></td><td>5.16</td><td>A post&#x27;s author, by foreign key</td></tr>
+<tr><td><code>follow_fk() to many</code></td><td><strong>12.5</strong></td><td>4.78</td><td><strong>10.7</strong></td><td>4.29</td><td><strong>11.5</strong></td><td>4.74</td><td><strong>12.6</strong></td><td>4.90</td><td>A user&#x27;s 10 posts, by foreign key</td></tr>
+<tr><td><code>join()</code></td><td><strong>69.6</strong></td><td>21.9</td><td><strong>67.1</strong></td><td>20.9</td><td><strong>65.3</strong></td><td>20.8</td><td><strong>65.7</strong></td><td>21.5</td><td>Rows of posts joined to authors</td></tr>
+<tr><td><code>group_by()</code></td><td><strong>947/s</strong></td><td>616/s</td><td><strong>164/s</strong></td><td>148/s</td><td><strong>463/s</strong></td><td>366/s</td><td><strong>648/s</strong></td><td>475/s</td><td>GROUP BY into 1000 groups</td></tr>
+<tr><td><code>count()</code></td><td><strong>54.9</strong></td><td>6.90</td><td><strong>2.24</strong></td><td>1.74</td><td><strong>2.62</strong></td><td>1.90</td><td><strong>62.7</strong></td><td>7.30</td><td>count() queries</td></tr>
+<tr><td><code>DateTime field</code></td><td><i>42.2</i></td><td><i>43.0</i></td><td><i>41.3</i></td><td><i>41.3</i></td><td><i>42.3</i></td><td><i>42.2</i></td><td><strong>43.2</strong></td><td>40.0</td><td>Rows read for a DateTime</td></tr>
+<tr><td><code>JSON field</code></td><td><strong>320</strong></td><td>274</td><td><strong>261</strong></td><td>240</td><td><strong>295</strong></td><td>255</td><td><strong>303</strong></td><td>265</td><td>Rows read for a JSON value</td></tr>
+<tr><td><code>6 KB JSON read</code></td><td><strong>26.5</strong></td><td>14.0</td><td><strong>16.4</strong></td><td>10.7</td><td><strong>27.7</strong></td><td>14.3</td><td><strong>28.5</strong></td><td>14.8</td><td>Rows of 6 KB documents, JSON read</td></tr>
+<tr><td><code>insert()</code></td><td><strong>24.4</strong></td><td>9.64</td><td><strong>21.9</strong></td><td>8.40</td><td><strong>27.4</strong></td><td>8.65</td><td><strong>27.5</strong></td><td>9.11</td><td>Insert one row, get it back</td></tr>
+<tr><td><code>insert_many()</code></td><td><strong>127</strong></td><td>11.9</td><td><strong>96.3</strong></td><td>11.8</td><td><strong>96.1</strong></td><td>10.7</td><td><strong>168</strong></td><td>14.5</td><td>Insert many rows, get them back</td></tr>
+<tr><td><code>insert_many(), void</code></td><td><strong>177</strong></td><td>71.8</td><td><strong>150</strong></td><td>60.3</td><td><strong>128</strong></td><td>75.3</td><td><strong>285</strong></td><td>251</td><td>Insert many rows, nothing back</td></tr>
+<tr><td><code>update()</code></td><td><strong>23.3</strong></td><td>13.0</td><td><strong>17.6</strong></td><td>10.8</td><td><strong>17.6</strong></td><td>13.0</td><td><strong>20.1</strong></td><td>13.2</td><td>Update a fetched row</td></tr>
+<tr><td><code>update() of many</code></td><td><i>628/s</i></td><td><i>617/s</i></td><td><i>414/s</i></td><td><i>408/s</i></td><td><strong>362/s</strong></td><td>321/s</td><td><strong>5.49</strong></td><td>4.52</td><td>One UPDATE of 1000 rows</td></tr>
+<tr><td><code>txn()</code></td><td><strong>12.1</strong></td><td>7.34</td><td><strong>11.0</strong></td><td>6.40</td><td><strong>14.4</strong></td><td>7.61</td><td><strong>15.0</strong></td><td>8.27</td><td>A transaction holding one insert</td></tr>
+<tr><td><code>savepoint</code></td><td><strong>14.2</strong></td><td>8.15</td><td><strong>14.4</strong></td><td>7.74</td><td><strong>14.2</strong></td><td>7.35</td><td><strong>19.4</strong></td><td>7.77</td><td>A savepoint holding one insert</td></tr>
+</tbody>
+</table>
+
+=end html
+
+=head2 Startup
+
+Tables a second, for a fresh process that loads, builds, and finds one row.
+Plain DBIx::Class classes and Schema::Loader inflate nothing, like the scan
+without types.
+
+=over 4
+
+=item * At 100 tables, plain DBIx::Class classes start faster than any QuickORM form with types. The scan without types is faster than all of them.
+
+=item * At 1000 tables, every QuickORM form starts faster than either kind of DBIx::Class classes.
+
+=item * At 10,000 tables, the scan starts 12x to 14x faster than plain DBIx::Class classes, the scan without types 13x to 17x, and table classes 7.1x to 8.0x. DBIx::Class's rate fell from about 2,500 tables a second at 1000 tables to about 470.
+
+=item * DBIx::Class with inflation and Schema::Loader were not measured at 10,000 tables. Schema::Loader was not measured on MySQL at 1000 tables, where one run takes over 8 minutes.
+
+=item * The 10,000-table run used MariaDB 12.3, and did not cover MySQL.
+
+=back
+
+=begin html
+
+<table border="1" cellspacing="0" cellpadding="4">
+<thead>
+<tr><th>Setup</th><th>MariaDB</th><th>MySQL</th><th>PostgreSQL</th><th>SQLite</th><th>What it measures</th></tr>
+</thead>
+<tbody>
+<tr><th colspan="6">100 tables</th></tr>
+<tr><td>QORM scan, no types</td><td>1.74k/s</td><td>1.73k/s</td><td>1.55k/s</td><td>1.89k/s</td><td>Scan, no field types</td></tr>
+<tr><td>QORM scan</td><td>764/s</td><td>770/s</td><td>716/s</td><td>799/s</td><td>Scan, with field types</td></tr>
+<tr><td>QORM table classes</td><td>708/s</td><td>696/s</td><td>661/s</td><td>724/s</td><td>One class per table</td></tr>
+<tr><td>DBIC classes</td><td>1.22k/s</td><td>1.22k/s</td><td>1.14k/s</td><td>1.24k/s</td><td>Hand-written result classes</td></tr>
+<tr><td>DBIC + InflateColumn</td><td>686/s</td><td>683/s</td><td>666/s</td><td>708/s</td><td>Result classes with inflation</td></tr>
+<tr><td>DBIC Schema::Loader</td><td>78.5/s</td><td>20.6/s</td><td>86.7/s</td><td>195/s</td><td>Classes made at startup</td></tr>
+<tr><th colspan="6">1,000 tables</th></tr>
+<tr><td>QORM scan, no types</td><td>6.15k/s</td><td>6.82k/s</td><td>6.72k/s</td><td>8.55k/s</td><td>Scan, no field types</td></tr>
+<tr><td>QORM scan</td><td>4.08k/s</td><td>4.31k/s</td><td>4.32k/s</td><td>4.93k/s</td><td>Scan, with field types</td></tr>
+<tr><td>QORM table classes</td><td>2.78k/s</td><td>2.97k/s</td><td>2.90k/s</td><td>3.08k/s</td><td>One class per table</td></tr>
+<tr><td>DBIC classes</td><td>2.52k/s</td><td>2.57k/s</td><td>2.51k/s</td><td>2.57k/s</td><td>Hand-written result classes</td></tr>
+<tr><td>DBIC + InflateColumn</td><td>1.88k/s</td><td>1.88k/s</td><td>1.86k/s</td><td>1.88k/s</td><td>Result classes with inflation</td></tr>
+<tr><td>DBIC Schema::Loader</td><td>13.6/s</td><td>&ndash;</td><td>83.7/s</td><td>149/s</td><td>Classes made at startup</td></tr>
+<tr><th colspan="6">10,000 tables</th></tr>
+<tr><td>QORM scan, no types</td><td>6.21k/s</td><td>&ndash;</td><td>7.03k/s</td><td>7.86k/s</td><td>Scan, no field types</td></tr>
+<tr><td>QORM scan</td><td>5.61k/s</td><td>&ndash;</td><td>6.15k/s</td><td>6.79k/s</td><td>Scan, with field types</td></tr>
+<tr><td>QORM table classes</td><td>3.37k/s</td><td>&ndash;</td><td>3.58k/s</td><td>3.76k/s</td><td>One class per table</td></tr>
+<tr><td>DBIC classes</td><td>471/s</td><td>&ndash;</td><td>475/s</td><td>469/s</td><td>Hand-written result classes</td></tr>
+</tbody>
+</table>
+
+=end html
+
+=head2 Schema::Loader
+
+Schema::Loader is by far the slowest way to start. At 1000 tables it took
+6.7 s on SQLite, 12 s on PostgreSQL, and 74 s on MariaDB. That is 33x to 301x
+the time of a QuickORM scan, and 17x to 186x the time of hand-written
+DBIx::Class classes. On MySQL it took 4.8 s at only 100 tables.
+
+Its time, and how many times longer it took than the QuickORM scan, the scan
+without types, and plain hand-written DBIx::Class classes:
+
+At 10 tables:
+
+=over 4
+
+
+=item * MariaDB 13.1: 0.19 s, 1.7x the scan, 4.1x the scan without types, 3.0x plain DBIx::Class classes
+
+
+=item * MySQL 26.10: 0.24 s, 1.9x the scan, 4.7x the scan without types, 3.7x plain DBIx::Class classes
+
+=item * PostgreSQL 18: 0.27 s, 2.1x the scan, 4.5x the scan without types, 3.9x plain DBIx::Class classes
+
+=item * SQLite: 0.17 s, 1.4x the scan, 3.5x the scan without types, 2.7x plain DBIx::Class classes
+
+=back
+
+At 100 tables:
+
+=over 4
+
+
+=item * MariaDB 13.1: 1.3 s, 9.7x the scan, 22x the scan without types, 16x plain DBIx::Class classes
+
+
+=item * MySQL 26.10: 4.8 s, 37x the scan, 84x the scan without types, 59x plain DBIx::Class classes
+
+=item * PostgreSQL 18: 1.2 s, 8.3x the scan, 18x the scan without types, 13x plain DBIx::Class classes
+
+=item * SQLite: 0.51 s, 4.1x the scan, 9.7x the scan without types, 6.4x plain DBIx::Class classes
+
+=back
+
+At 1,000 tables:
+
+=over 4
+
+
+=item * MariaDB 13.1: 74 s, 301x the scan, 454x the scan without types, 186x plain DBIx::Class classes
+
+=item * PostgreSQL 18: 12 s, 52x the scan, 80x the scan without types, 30x plain DBIx::Class classes
+
+=item * SQLite: 6.7 s, 33x the scan, 58x the scan without types, 17x plain DBIx::Class classes
+
+=back
+
 =head1 SOURCE
 
 The source code repository for DBIx-QuickORM can be found at
