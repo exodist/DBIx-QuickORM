@@ -1,4 +1,5 @@
 {{$NEXT}}
+    - Raw SQL given to schema building (schema_sql and view_sql) may end in whitespace, such as a heredoc's newline.
     - On MySQL and MariaDB, schema building gives a CURRENT_TIMESTAMP or NOW() default its datetime column's precision, which MySQL 8 and later require.
 
 0.000033  2026-11-30 22:04:16-08:00 America/Los_Angeles

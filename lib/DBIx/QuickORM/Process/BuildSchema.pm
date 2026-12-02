@@ -228,9 +228,9 @@ sub _pick_items {
 
         my ($kind,  $entries) = $t->{view} ? ('view', $t->{view}->{entries}) : ('table', $t->{raw});
         my ($entry, $sql)     = $self->_pick_entry($entries) or croak "The $kind '$name' gives no SQL for $on: give it, or '" . lc($dialect->name) . " => undef' to build without it there";
-        next unless defined $sql;    # not on this dialect
+        next unless defined $sql;                  # not on this dialect
         $sql = $$sql if ref($sql) eq 'SCALAR';
-        $sql =~ s/;\s*\z// unless ref $sql;
+        $sql =~ s/\s*;?\s*\z// unless ref $sql;    # a heredoc ends in a newline
 
         if ($kind eq 'view') {
             $views{$name} = {sql => $sql, depends => $entry->{depends}, columns => $entry->{columns}};
@@ -269,7 +269,7 @@ sub _orm_statements {
         my ($found, $sql) = $dialect->pick_entry($item->{sql});
         next unless defined $sql;    # SQL for other databases only
         $sql = $$sql if ref $sql;
-        push @{$item->{after} ? \@after : \@before} => $sql =~ s/;\s*\z//r;
+        push @{$item->{after} ? \@after : \@before} => $sql =~ s/\s*;?\s*\z//r;
     }
     return (\@before, \@after);
 }
