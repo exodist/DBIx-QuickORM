@@ -41,6 +41,13 @@ package Example::TempTable {
     }
 }
 
+# Classes the full new() example names.
+package My::Row { our @ISA = ('DBIx::QuickORM::Row') }
+
+package My::DateParser {
+    sub parse_datetime { undef }
+}
+
 package main;
 
 my @worked;
@@ -401,6 +408,46 @@ do_for_pg {
         ok(!grep({ $_ eq 'prefs' } @{$orm->db_map->table_ref('users')->{default_fields}}), "prefs is omitted");
         is(ref($orm->find(posts => $post->field('id'))), 'HASH', "posts are hashrefs");
         is($orm->retain_cache,                           1,      "retain_cache");
+    }
+
+    # new: as many options as fit together
+    {
+        my $orm = DBIx::QuickORM->new(
+            credentials      => {
+                dsn   => $dsn,
+                user  => $user,
+                pass  => $pass,
+                attrs => {pg_enable_utf8 => 1},
+            },
+            rescan           => 1,                                                        # scan again, even if this process did
+            dialect          => 'DBIx::QuickORM::Dialect::PostgreSQL',                    # or a subclass of your own
+            autotype         => ['JSON', 'UUID', 'DateTime'],                             # the types tried on each field
+            append_autotype  => ['+My::Type::Trimmed'],                                   # tried after those
+            types            => {users => {prefs => undef}},                              # prefs stays JSON text
+            type_options     => {DateTime => {format => sub { $_[0] =~ s/\.\d+//r }}},    # no fractional seconds
+            time_zone        => 'America/New_York',
+            datetime_parsers => ['My::DateParser'],                                       # any class with parse_datetime
+            elective         => ['audit_log'],                                            # the database may lack it
+            omit             => {users => ['prefs']},                                     # selected only when asked for
+            default_fields   => {posts => ['title', 'status']},                           # plus the primary key
+            auto_omit        => {types => ['JSON']},                                      # every JSON field omitted
+            row_class        => 'My::Row',                                                # the default row class
+            row_classes      => {posts => undef},                                         # posts come back as hashrefs
+            row_namespace    => 'My::App::Row',                                           # My::App::Row::Users, if it exists
+            lookup           => 'Identity',                                               # the default, needed by retain_cache
+            retain_cache     => 1,
+            enforce_canon    => 1,
+            debug            => 1,
+            isolation        => 'repeatable read',
+            sql_builder      => 'DBIx::QuickORM::SQLBuilder::SQLAbstract',
+            where_builders   => ['DBIx::QuickORM::WhereBuilder::Simple', 'DBIx::QuickORM::WhereBuilder::SQLAbstract'],
+            like_aggregates  => ['any_value'],
+        );
+
+        is($orm->time_zone, 'America/New_York', "the options take");
+        is(ref($orm->find(posts => $post->field('id'))), 'HASH', "posts are hashrefs");
+        isa_ok($orm->find(users => $id), ['My::Row'], "users use the default row class");
+        ok(!$orm->db_map->field(users => 'prefs')->{orm_type}, "prefs has no type");
     }
 
     # is_canon

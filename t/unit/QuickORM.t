@@ -83,6 +83,39 @@ subtest forms_and_defaults => sub {
     ok(exists $orm->{autotype} && !defined $orm->autotype, "autotype => undef is kept (autotyping off)");
 };
 
+package My::Dialect::Tweaked {
+    use parent 'DBIx::QuickORM::Dialect::SQLite';
+    sub bind_limit { 10 }
+}
+
+package My::Dialect::Bare {
+    use parent 'DBIx::QuickORM::Dialect';
+}
+
+subtest custom_dialect => sub {
+    my $orm = DBIx::QuickORM->new(dbh => dbh(), dialect => 'My::Dialect::Tweaked');
+    isa_ok($orm->connection->dialect, ['My::Dialect::Tweaked'], "new() takes a dialect class in place of the driver's");
+    is($orm->connection->dialect->bind_limit, 10, "and uses it");
+
+    my $obj = DBIx::QuickORM->new(dbh => dbh(), dialect => My::Dialect::Tweaked->new);
+    isa_ok($obj->connection->dialect, ['My::Dialect::Tweaked'], "or a dialect object");
+
+    like(dies { DBIx::QuickORM->new(dbh => dbh(), dialect => 'No::Such::Dialect') }, qr/'dialect' names the class 'No::Such::Dialect', which could not be loaded/,               "A class that cannot be loaded croaks");
+    like(dies { DBIx::QuickORM->new(dbh => dbh(), dialect => 'DBIx::QuickORM') },    qr/'dialect' names DBIx::QuickORM, which is not a DBIx::QuickORM::Dialect/,                 "and so does one that is no dialect");
+    like(dies { My::Dialect::Bare->tables_sql },                                     qr/^My::Dialect::Bare must provide tables_sql\(\), which every dialect needs/,              "A dialect lacking a required method croaks naming it");
+    like(dies { My::Dialect::Bare->async_ready },                                    qr/must provide async_ready\(\), which every dialect needs when it supports async queries/, "the async ones only when it supports them");
+    my $file = tempdir(CLEANUP => 1) . '/custom.db';
+    my $two  = DBIx::QuickORM->new(connect => sub { DBI->connect("dbi:SQLite:dbname=$file", '', '', {RaiseError => 1}) }, dialect => 'My::Dialect::Tweaked');
+    isa_ok($two->_connect_like($two->connection)->dialect, ['My::Dialect::Tweaked'], "A second connection, as aside and forked queries open, gets it too");
+    unless ($Config{d_pseudofork}) {
+        my $pid = fork // die "Could not fork: $!";
+        POSIX::_exit($two->connection->dialect->isa('My::Dialect::Tweaked') ? 0 : 1) unless $pid;
+        waitpid($pid, 0);
+        is($?, 0, "and so does a forked child's own connection");
+    }
+
+};
+
 subtest lookup_table => sub {
     my $dbh = dbh();
     $dbh->do("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)");

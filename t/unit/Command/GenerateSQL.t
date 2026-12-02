@@ -67,6 +67,9 @@ subtest generate => sub {
     is($out, qq{CREATE TABLE "docs" ("body" json);\n}, "--version reaches build_sql: PostgreSQL 9.3 has json, not jsonb");
     ($exit, $out) = run_cmd('--dialect', 'postgresql', '--version', '9.4', 'GenSQLDocs');
     is($out, qq{CREATE TABLE "docs" ("body" jsonb);\n}, "and 9.4 jsonb");
+
+    ($exit, $out) = run_cmd('--dialect', 'DBIx::QuickORM::Dialect::SQLite', 'GenSQL');
+    is($out, GenSQL->build_sql(dialect => 'sqlite'), "--dialect takes a dialect class");
 };
 
 subtest usage => sub {

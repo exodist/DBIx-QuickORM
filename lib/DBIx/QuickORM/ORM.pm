@@ -163,7 +163,7 @@ sub new {
         my @classes = $class->_table_ids($tables);
         $args{_build_schema} = sub {
             my ($dbh) = @_;
-            my $dialect = DBIx::QuickORM::Dialect->for_dbh($dbh);
+            my $dialect = DBIx::QuickORM::Dialect->for_dbh($dbh, $args{dialect});
             $class->_run_statements($dbh, $class->_build_statements($dialect, \@classes));
         };
     }
@@ -199,7 +199,7 @@ B<Arguments:>
 
 =over 4
 
-=item dialect => $name - Required: C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, or C<duckdb>.
+=item * dialect => $name - Required: C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, or C<duckdb>. Or a dialect class or object of your own, as C<new()> takes it.
 
 =item * version => $version - Optional: The server version to write for. Defaults to the newest.
 
@@ -292,7 +292,7 @@ B<Arguments:>
 
 =over 4
 
-=item dialect => $name - Required: C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, or C<duckdb>.
+=item * dialect => $name - Required: C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, or C<duckdb>. Or a dialect class or object of your own, as C<new()> takes it.
 
 =item * version => $version - Optional: The server version to write for. Defaults to the newest.
 
@@ -358,7 +358,7 @@ B<Arguments:>
 
 =over 4
 
-=item dialect => $name - Required: C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, or C<duckdb>.
+=item * dialect => $name - Required: C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, or C<duckdb>. Or a dialect class or object of your own, as C<new()> takes it.
 
 =item * version => $version - Optional: The server version to write for. Defaults to the newest.
 
@@ -416,6 +416,8 @@ sub _enum_sql {
 
 =item My::ORM->build_schema(%connection)
 
+=item My::ORM->build_schema(%connection, dialect => $class_or_object)
+
 Creates the schema on a database, without making an ORM.
 
 B<Arguments:>
@@ -429,6 +431,8 @@ B<Arguments:>
 =back
 
 =over 4
+
+=item * dialect => $class_or_object - Optional: A dialect of your own in place of the driver's, as C<new()> takes it.
 
 =back
 
@@ -464,15 +468,16 @@ sub build_schema {
 }
 
 sub _build_schema {
-    my $class = shift;
-    my %args  = @_;
-    my @bad   = sort grep { !$CONNECT_ARGS{$_} } keys %args;
-    croak "build_schema() takes only a connection form (dbh, connect, or credentials), got: " . join(', ' => @bad) if @bad;
+    my $class   = shift;
+    my %args    = @_;
+    my $dialect = delete $args{dialect};
+    my @bad     = sort grep { !$CONNECT_ARGS{$_} } keys %args;
+    croak "build_schema() takes only a connection form (dbh, connect, or credentials) and 'dialect', got: " . join(', ' => @bad) if @bad;
 
     my $spec        = DBIx::QuickORM::DSL->orm_spec($class) or croak "$class has no orm block";
     my ($connector) = $class->_connector_for({%args});
     my $dbh         = $connector->();
-    $class->_run_statements($dbh, $class->_build_statements(DBIx::QuickORM::Dialect->for_dbh($dbh), [$class->_table_ids($spec->{tables})]));
+    $class->_run_statements($dbh, $class->_build_statements(DBIx::QuickORM::Dialect->for_dbh($dbh, $dialect), [$class->_table_ids($spec->{tables})]));
     return;
 }
 

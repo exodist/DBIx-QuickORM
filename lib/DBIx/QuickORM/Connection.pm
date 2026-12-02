@@ -139,6 +139,8 @@ B<Arguments:>
 
 =item * dbh => $dbh - Required: A DBI handle with C<RaiseError> and C<AutoCommit> on, and no transaction open.
 
+=item * dialect => $class_or_object - Optional: A dialect to use in place of the driver's, in any form C<for_dbh()> in L<DBIx::QuickORM::Dialect> takes.
+
 =item * db_map => $map - Optional: A L<DBIx::QuickORM::Map>. Default: the map from scanning the database.
 
 =item * rescan => $bool - Optional: Scan the database again and refresh the scan cache. The connection does not keep this option.
@@ -288,7 +290,7 @@ sub init {
     $dbh->{PrintError}          = 0;
     $dbh->{AutoInactiveDestroy} = 1;
 
-    my $dialect = $self->{+DIALECT} = DBIx::QuickORM::Dialect->for_dbh($dbh);
+    my $dialect = $self->{+DIALECT} = DBIx::QuickORM::Dialect->for_dbh($dbh, $self->{+DIALECT});
     if (my $why = $dialect->unsupported) { croak $why }
     $dbh->{HandleError} = $self->_error_handler($dialect, $self->{+TXNS} = []);
     $dialect->init_session($dbh, $self->{+TIME_ZONE});

@@ -73,7 +73,7 @@ option_group {category => 'Options', group => 'generate'} => sub {
     option dialect => (
         type        => 'Scalar',
         short       => 'd',
-        description => "The database to write SQL for: postgresql, mysql, mariadb, sqlite, or duckdb. Required.",
+        description => "The database to write SQL for: postgresql, mysql, mariadb, sqlite, duckdb, or a dialect class. Required.",
     );
 
     option version => (
@@ -113,7 +113,7 @@ option_group {category => 'Options', group => 'generate'} => sub {
 
 =item * --dialect NAME, -d NAME
 
-Required: C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, or C<duckdb>.
+Required. The dialect to write SQL for: C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, or a dialect class. A name with C<::> is taken as a class, and loaded if it is not loaded yet.
 
 =item * --version VERSION, -V VERSION
 

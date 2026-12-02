@@ -63,7 +63,7 @@ The examples on this page run on PostgreSQL, with the C<$dialect> and C<$dbh> ab
 
 =item 2.
 
-C<for_dbh> picks only from the dialects that ship with QuickORM. A subclass of your own cannot be registered.
+To use a dialect of your own, often a subclass of a shipped one, pass it to C<new()> as C<< dialect => 'My::Dialect' >> (see L<DBIx::QuickORM>). If a dialect lacks a method every dialect needs, the base version croaks and names the missing method.
 
 =item 3.
 
@@ -127,6 +127,8 @@ The handle is undef for a dialect made by C<for_name()>.
 
 =item $dialect = DBIx::QuickORM::Dialect->for_dbh($dbh)
 
+=item $dialect = DBIx::QuickORM::Dialect->for_dbh($dbh, $class_or_object)
+
 Returns the dialect object for a connected handle. The handle's driver picks
 the dialect, and the server's version is read from the handle.
 
@@ -139,6 +141,8 @@ B<Arguments:>
 $dbh - Required: A connected L<DBI> handle.
 
 =item 2.
+
+$class_or_object - Optional: A dialect class (loaded when missing) or object to use in place of the driver's. If given an object, its settings are copied into a new dialect built for this handle.
 
 =back
 
@@ -174,7 +178,8 @@ my %DRIVERS = (
 
 sub for_dbh {
     my $class = shift;
-    my ($dbh) = @_;
+    my ($dbh, $given) = @_;
+    return $class->_given_dialect($dbh, $given) if defined $given;
 
     my $driver = $dbh->{Driver}->{Name};
     my $name   = $DRIVERS{$driver} or croak "Unsupported database driver 'DBD::$driver', supported drivers are: " . join(', ' => map { "DBD::$_" } sort keys %DRIVERS);
@@ -200,7 +205,7 @@ B<Arguments:>
 
 =over 4
 
-=item $name - Required: C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, or C<duckdb>, in any case.
+=item 1.
 
 $name - Required: C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, or C<duckdb>, in any case. It may instead be a dialect class (loaded when missing) or object of your own.
 
@@ -227,6 +232,14 @@ B<NOTES:>
 Without C<$version> the dialect assumes the newest server, so it refuses no feature because of the server's age.
 
 =item 2.
+
+A class name needs a C<::>. A name without one is read as a dialect name.
+
+=item 3.
+
+Given an object, C<for_name()> returns a shallow copy of it, not the object itself. The copy shares any handle the object holds. Its C<server_version> comes from C<$version>, or is the newest when there is no C<$version>.
+
+=item 4.
 
 Croaks if the name is unknown, or if C<version_number()> cannot read the version.
 
@@ -278,6 +291,14 @@ use constant NEWEST_VERSION => 999_999_999;
 sub for_name {
     my $class = shift;
     my ($key, $version) = @_;
+
+    # A dialect class or object of your own, in place of a name.
+    if (blessed($key) || (defined($key) && $key =~ m/::/)) {
+        my $dialect = $class->_given_class($key);
+        my $number  = defined($version) ? ($dialect->version_number($version) // croak "Cannot read the version '$version'") : NEWEST_VERSION;
+        return $dialect->new((blessed($key) ? %$key : ()), server_version => $number);
+    }
+
     my $name = $NAMES{lc($key // '')} or croak "Unknown dialect '" . ($key // 'undef') . "', one of: " . join(', ' => sort keys %NAMES);
     require "DBIx/QuickORM/Dialect/$name.pm";
     my $dialect = "DBIx::QuickORM::Dialect::$name";
@@ -872,6 +893,36 @@ sub scan_cache_key {
     return join "\0" => map { $_ // '' } $dbh->{Driver}->{Name}, $dbh->{Name}, $dbh->{Username}, $namespace;
 }
 sub supports_async { 0 }
+
+# What every dialect must provide: the base croaks naming the method a dialect lacks.
+for my $method (qw/init_session async_prepare_attrs async_ready async_result cancel_async tables_sql fields_sql pk_sql unique_sql fk_sql/) {
+    no strict 'refs';
+    *{$method} = sub { croak((ref($_[0]) || $_[0]) . " must provide $method(), which every dialect needs" . ($method =~ m/async/ ? ' when it supports async queries' : '')) };
+}
+
+# The class of a dialect given by class name (loaded when missing) or object.
+sub _given_class {
+    my $class   = shift;
+    my ($given) = @_;
+    my $dialect = blessed($given) ? ref($given) : $given;
+    croak "'dialect' must be a class name or object" unless defined($dialect) && !ref($dialect) && $dialect =~ m/^\w+(?:::\w+)*\z/;
+    unless ($dialect->can('new')) {
+        require DBIx::QuickORM;
+        DBIx::QuickORM->load_class("'dialect' names the class '$dialect', which", $dialect);
+    }
+    croak "'dialect' names $dialect, which is not a DBIx::QuickORM::Dialect" unless $dialect->isa('DBIx::QuickORM::Dialect');
+    return $dialect;
+}
+
+# A dialect given to new() in place of the driver's: a class name (loaded when missing) or an object, built for this handle.
+sub _given_dialect {
+    my $class = shift;
+    my ($dbh, $given) = @_;
+    my $dialect = $class->_given_class($given);
+    my $self    = $dialect->new((blessed($given) ? %$given : ()), server_version => $dialect->_server_version($dbh), dbh => $dbh);
+    weaken($self->{+DBH});
+    return $self;
+}
 
 =pod
 

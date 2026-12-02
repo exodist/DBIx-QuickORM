@@ -692,6 +692,8 @@ B<Arguments:>
 
 =item * isolation => $level - Optional: The isolation level of outermost transactions.
 
+=item * dialect => $class_or_object - Optional: A L<DBIx::QuickORM::Dialect> class (loaded when missing) or object to use in place of the driver's, such as a subclass with your changes.
+
 =item * sql_builder => $builder - Optional: A L<DBIx::QuickORM::Role::SQLBuilder> class or object.
 
 =item * where_builders => \@builders - Optional: L<DBIx::QuickORM::Role::WhereBuilder> classes or objects, tried in order.
@@ -709,6 +711,40 @@ B<Arguments:>
         omit         => {users => ['prefs']},    # selected only when asked for
         row_classes  => {posts => undef},        # posts come back as hashrefs
         retain_cache => 1,
+    );
+
+This example uses most of the options. The C<My::...> classes are your own:
+
+    my $orm = DBIx::QuickORM->new(
+        credentials      => {
+            dsn   => $dsn,
+            user  => $user,
+            pass  => $pass,
+            attrs => {pg_enable_utf8 => 1},
+        },
+        rescan           => 1,                                                        # scan again, even if this process did
+        dialect          => 'DBIx::QuickORM::Dialect::PostgreSQL',                    # or a subclass of your own
+        autotype         => ['JSON', 'UUID', 'DateTime'],                             # the types tried on each field
+        append_autotype  => ['+My::Type::Trimmed'],                                   # tried after those
+        types            => {users => {prefs => undef}},                              # prefs stays JSON text
+        type_options     => {DateTime => {format => sub { $_[0] =~ s/\.\d+//r }}},    # no fractional seconds
+        time_zone        => 'America/New_York',
+        datetime_parsers => ['My::DateParser'],                                       # any class with parse_datetime
+        elective         => ['audit_log'],                                            # the database may lack it
+        omit             => {users => ['prefs']},                                     # selected only when asked for
+        default_fields   => {posts => ['title', 'status']},                           # plus the primary key
+        auto_omit        => {types => ['JSON']},                                      # every JSON field omitted
+        row_class        => 'My::Row',                                                # the default row class
+        row_classes      => {posts => undef},                                         # posts come back as hashrefs
+        row_namespace    => 'My::App::Row',                                           # My::App::Row::Users, if it exists
+        lookup           => 'Identity',                                               # the default, needed by retain_cache
+        retain_cache     => 1,
+        enforce_canon    => 1,
+        debug            => 1,
+        isolation        => 'repeatable read',
+        sql_builder      => 'DBIx::QuickORM::SQLBuilder::SQLAbstract',
+        where_builders   => ['DBIx::QuickORM::WhereBuilder::Simple', 'DBIx::QuickORM::WhereBuilder::SQLAbstract'],
+        like_aggregates  => ['any_value'],
     );
 
 B<NOTES:>
@@ -764,7 +800,7 @@ sub init {
 
     $self->{+ROW_CLASS} = 'DBIx::QuickORM::Row' unless exists $self->{+ROW_CLASS};
 
-    my %settings = map { exists($self->{$_}) ? ($_ => delete $self->{$_}) : () } qw/retain_cache enforce_canon isolation time_zone datetime_parsers/;
+    my %settings = map { exists($self->{$_}) ? ($_ => delete $self->{$_}) : () } qw/retain_cache enforce_canon isolation time_zone datetime_parsers dialect/;
     $settings{lookup_class} = $self->_lookup_class(delete $self->{lookup}) if exists $self->{lookup};
     my $given = delete $self->{db_map};
     $self->{+DEBUG} = $self->{+DEBUG} ? $self->_build_debug : undef;    # kept here too, so a call checks it without reaching the Connection
@@ -2443,7 +2479,7 @@ my %SHAPES = (
     ],
 );
 
-%ARGS = map { $_ => 1 } keys(%SHAPES), qw/datetime_parsers isolation tz dbh connect credentials db_map rescan row_classes omit default_fields types type_options autotype append_autotype fks pks sql_builder _build_schema _offline/;
+%ARGS = map { $_ => 1 } keys(%SHAPES), qw/dialect datetime_parsers isolation tz dbh connect credentials db_map rescan row_classes omit default_fields types type_options autotype append_autotype fks pks sql_builder _build_schema _offline/;
 
 sub _check_args {
     my $self = shift;
@@ -2925,7 +2961,7 @@ sub _connect {
 sub _connect_like {
     my $self = shift;
     my ($conn) = @_;
-    return $self->_connect(db_map => $self->{+FINISHED_MAP}, map { $_ => $conn->$_ } qw/retain_cache enforce_canon debug isolation time_zone datetime_parsers lookup_class/);
+    return $self->_connect(db_map => $self->{+FINISHED_MAP}, dialect => $conn->dialect, map { $_ => $conn->$_ } qw/retain_cache enforce_canon debug isolation time_zone datetime_parsers lookup_class/);
 }
 
 my @DEFAULT_AUTOTYPE = qw/UUID JSON DateTime/;

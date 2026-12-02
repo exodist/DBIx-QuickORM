@@ -224,6 +224,28 @@ subtest schema_building => sub {
     $fresh->do('CREATE TABLE plain (id integer primary key)');
     my $orm = SBU::ORM->new(dbh => $fresh, deploy => 1);
     ok($orm->db_map->table_ref($_), "new(deploy => 1) builds '$_' before the scan") for qw/orgs users/;
+
+    my $built = 0;
+    {
+        no warnings 'once';
+        @SBU::Dialect::ISA = ('DBIx::QuickORM::Dialect::SQLite');
+        my $orig = DBIx::QuickORM::Dialect::SQLite->can('create_table_sql');
+        *SBU::Dialect::create_table_sql = sub { $built++; $orig->(@_) };
+    }
+    my $again = DBI->connect('dbi:SQLite::memory:', '', '', {RaiseError => 1});
+    $again->do('CREATE TABLE plain (id integer primary key)');
+    SBU::ORM->new(dbh => $again, deploy => 1, dialect => 'SBU::Dialect');
+    ok($built, "new(deploy => 1) writes the schema with the dialect given to new()");
+
+    $built = 0;
+    my $third = DBI->connect('dbi:SQLite::memory:', '', '', {RaiseError => 1});
+    SBU::ORM->build_schema(dbh => $third, dialect => 'SBU::Dialect');
+    ok($built, "and so does build_schema()");
+
+    $built = 0;
+    SBU::ORM->build_sql(dialect => 'SBU::Dialect');
+    ok($built, "build_sql() takes a dialect class in place of a name");
+    isa_ok(SBU::ORM->offline(dialect => SBU::Dialect->new)->connection->dialect, ['SBU::Dialect'], "and offline() a dialect object");
 };
 
 subtest inline => sub {

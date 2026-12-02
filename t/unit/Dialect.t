@@ -188,7 +188,7 @@ subtest scan => sub {
     );
     my $dbh   = mock {} => (add => [selectall_arrayref => sub { $rows{$_[1]} }]);
     my $guard = mock $D => (
-        add => [
+        override => [
             map {
                 my $k = $_;
                 ("${k}_sql" => sub { $k })
@@ -213,12 +213,12 @@ subtest scan => sub {
 
 subtest unsupported => sub {
     my $old = DBIx::QuickORM::Dialect->for_name('mariadb', '10.4.3');
-    is($old->unsupported, 'QuickORM needs MariaDB 10.5 or later for RETURNING, found 10.4.3', "MariaDB before 10.5 is unsupported");
-    is(DBIx::QuickORM::Dialect->for_name('mariadb', '10.5.0')->unsupported, undef, "10.5 is fine");
-    is(DBIx::QuickORM::Dialect->for_name('sqlite', '3.34.1')->unsupported, 'QuickORM needs SQLite 3.35 or later for RETURNING, found 3.34.1', "SQLite before 3.35 is unsupported");
-    is(DBIx::QuickORM::Dialect->for_name('sqlite', '3.35.0')->unsupported, undef, "3.35 is fine");
-    is(DBIx::QuickORM::Dialect->for_name($_, '1.0.0')->unsupported, undef, "$_ has no minimum") for qw/postgresql mysql duckdb/;
-    is(DBIx::QuickORM::Dialect::MariaDB->unsupported, undef, "a class has no version to check");
+    is($old->unsupported,                                                   'QuickORM needs MariaDB 10.5 or later for RETURNING, found 10.4.3', "MariaDB before 10.5 is unsupported");
+    is(DBIx::QuickORM::Dialect->for_name('mariadb', '10.5.0')->unsupported, undef,                                                              "10.5 is fine");
+    is(DBIx::QuickORM::Dialect->for_name('sqlite', '3.34.1')->unsupported,  'QuickORM needs SQLite 3.35 or later for RETURNING, found 3.34.1',  "SQLite before 3.35 is unsupported");
+    is(DBIx::QuickORM::Dialect->for_name('sqlite', '3.35.0')->unsupported,  undef,                                                              "3.35 is fine");
+    is(DBIx::QuickORM::Dialect->for_name($_, '1.0.0')->unsupported,         undef,                                                              "$_ has no minimum") for qw/postgresql mysql duckdb/;
+    is(DBIx::QuickORM::Dialect::MariaDB->unsupported,                       undef,                                                              "a class has no version to check");
 
     my $dbh = DBI->connect('dbi:SQLite::memory:', '', '', {RaiseError => 1});
     require DBIx::QuickORM::Connection;
