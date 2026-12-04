@@ -450,15 +450,35 @@ do_for_pg {
             enforce_canon    => 1,
             debug            => 1,
             isolation        => 'repeatable read',
+            ping_after       => 300,                                                      # ping a connection idle 5 minutes
             sql_builder      => 'DBIx::QuickORM::SQLBuilder::SQLAbstract',
             where_builders   => ['DBIx::QuickORM::WhereBuilder::Simple', 'DBIx::QuickORM::WhereBuilder::SQLAbstract'],
             like_aggregates  => ['any_value'],
         );
 
-        is($orm->time_zone, 'America/New_York', "the options take");
+        is($orm->time_zone,  'America/New_York', "the options take");
+        is($orm->ping_after, 300,                "ping_after");
         is(ref($orm->find(posts => $post->field('id'))), 'HASH', "posts are hashrefs");
         isa_ok($orm->find(users => $id), ['My::Row'], "users use the default row class");
         ok(!$orm->db_map->field(users => 'prefs')->{orm_type}, "prefs has no type");
+    }
+
+    # disconnect, reconnect
+    {
+        my $orm = DBIx::QuickORM->new(connect => sub { $db->connect });
+        my $old = $orm->connection;
+
+        $orm->disconnect;    # before forking workers, or going idle for a long time
+
+        my $count = $orm->handle('users')->count;    # connects again
+
+        my $before = $orm->connection;
+
+        $orm->reconnect;    # after the database restarted
+
+        ok($orm->connection != $old,    "disconnect");
+        ok(defined $count,              "and the next query connects again");
+        ok($orm->connection != $before, "reconnect");
     }
 
     # is_canon

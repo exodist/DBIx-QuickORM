@@ -89,6 +89,11 @@ subtest scan_cache_key => sub {
     is($D->scan_cache_key($dbh, 'public'), join("\0" => 'Pg', 'dbname=app;host=db1', 'alice', 'public'), "The key joins the driver, the DSN, the user name, and the namespace");
     isnt($D->scan_cache_key($dbh, 'app'), $D->scan_cache_key($dbh, 'public'), "so another namespace gives another key");
     is($D->scan_cache_key({Driver => {Name => 'Pg'}}, undef), join("\0" => 'Pg', '', '', ''), "A missing part is empty");
+
+    my $conn = mock { %$dbh } => (add => [selectrow_array => sub { 'public' }]);
+    is([$D->_namespace_and_scan_key($conn)], ['public', $D->scan_cache_key($dbh, 'public')], "Connecting gets the namespace and its key");
+    $conn = mock { %$dbh } => (add => [selectrow_array => sub { undef }]);
+    is([$D->_namespace_and_scan_key($conn)], [undef, undef], "and no key without a namespace");
 };
 
 subtest binds => sub {

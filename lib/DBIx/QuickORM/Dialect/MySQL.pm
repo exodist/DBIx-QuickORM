@@ -362,15 +362,22 @@ MariaDB, otherwise this class.
 
 =cut
 
-sub dialect_for_dbh {
+sub dialect_for_dbh { ($_[0]->_dialect_and_version($_[1]))[0] }
+
+# The version string is read with SQL, not from the handshake: MariaDB before 11 reports itself there as
+# "5.5.5-10.x", which only some client libraries strip, and a proxy may answer the handshake with its own version.
+sub _dialect_and_version {
     my $class = shift;
     my ($dbh) = @_;
 
     my ($version) = $dbh->selectrow_array('SELECT version()');
-    return $class unless $version =~ m/mariadb/i;
+    my $dialect = $class;
+    if ($version =~ m/mariadb/i) {
+        require DBIx::QuickORM::Dialect::MariaDB;
+        $dialect = 'DBIx::QuickORM::Dialect::MariaDB';
+    }
 
-    require DBIx::QuickORM::Dialect::MariaDB;
-    return 'DBIx::QuickORM::Dialect::MariaDB';
+    return ($dialect, $dialect->_version_number($version));
 }
 
 =pod
@@ -453,7 +460,28 @@ primary keys (MySQL 8.0.30 and later).
 sub scan_cache_key {
     my $self = shift;
     my ($dbh, $namespace) = @_;
-    my @session = $dbh->selectrow_array('SELECT ' . join(', ' => '@@hostname', '@@port', '@@socket', 'CURRENT_USER()', '@@session.sql_select_limit', $self->_scan_key_columns));
+    return $self->_scan_key($dbh, $namespace, $dbh->selectrow_array($self->_scan_key_sql));
+}
+
+# One query for connecting, unless a subclass overrides either public method.
+sub _namespace_and_scan_key {
+    my $self = shift;
+    my ($dbh) = @_;
+    return $self->SUPER::_namespace_and_scan_key($dbh) if $self->can('namespace') != \&namespace || $self->can('scan_cache_key') != \&scan_cache_key;
+
+    my ($ns, @session) = $dbh->selectrow_array($self->_scan_key_sql('DATABASE()'));
+    return (undef, undef) unless defined $ns;
+    return ($ns,   $self->_scan_key($dbh, $ns, @session));
+}
+
+sub _scan_key_sql {
+    my $self = shift;
+    return 'SELECT ' . join(', ' => @_, '@@hostname', '@@port', '@@socket', 'CURRENT_USER()', '@@session.sql_select_limit', $self->_scan_key_columns);
+}
+
+sub _scan_key {
+    my $self = shift;
+    my ($dbh, $namespace, @session) = @_;
     return join "\0" => map { $_ // '' } $self->SUPER::scan_cache_key($dbh, $namespace), @session;
 }
 
@@ -472,7 +500,7 @@ sub _scan_key_columns {
 
 =item $dialect->init_session($dbh, $time_zone)
 
-Runs C<SET NAMES utf8mb4>, then C<SET time_zone>, sending C<UTC> as C<+00:00>.
+Runs C<SET NAMES utf8mb4> and sets C<time_zone> in the same statement, sending C<UTC> as C<+00:00>.
 
     $dialect->init_session($dbh, 'UTC');
 
@@ -484,7 +512,7 @@ B<NOTES:>
 
 =item 1.
 
-C<+00:00> works without the server's time zone tables. Any other zone name needs them.
+The session always gets an explicit time zone, so QuickORM knows how to convert times. C<+HH:MM> offsets, C<+00:00> among them, work without the server's time zone tables. Any other zone name needs them.
 
 =item 2.
 
@@ -500,11 +528,10 @@ sub init_session {
     my $self = shift;
     my ($dbh, $time_zone) = @_;
 
-    $dbh->do('SET NAMES utf8mb4');
     $dbh->{private_DBIx_QuickORM_pid} = $$;
 
     $time_zone = '+00:00' if $time_zone eq 'UTC';
-    return $dbh->do('SET time_zone = ' . $dbh->quote($time_zone));
+    return $dbh->do('SET NAMES utf8mb4, time_zone = ' . $dbh->quote($time_zone));
 }
 
 =pod

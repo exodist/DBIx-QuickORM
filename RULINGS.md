@@ -18,6 +18,60 @@ See `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-12-03 — disconnect(), reconnect(), and an opt-in idle ping
+
+**Ruling: the ORM has public `disconnect()` and `reconnect()`, and a `new()`
+setting `ping_after => $seconds` (default off): before a query, outside a
+transaction, a connection idle that long is pinged and replaced if the ping
+fails. Both methods close the Connection through the same path the fork case
+uses (`_connect_like`), so the next Connection is built the same way. They
+always work, even inside a transaction: the transaction is rolled back (a
+failure is ignored when the handle is dead), every open Txn is marked failed
+and taken off the stack, `commit()` on one croaks, and `rollback()` on one
+does nothing. A `txn()` block whose transaction ended this way croaks when the
+block returns, saying its work after that point ran outside any transaction.
+The ping never replaces a connection while a transaction is open. If any
+statement fails, even inside a transaction, the idle clock resets, so the next
+query outside a transaction pings. The ORM never pings or reconnects on its own
+inside a transaction.**
+
+The owner, choosing option B (a public `reconnect` plus an optional idle ping,
+as DBIx::Class does) for users whose long-lived processes lose connections:
+"B, also add explicit disconnect() as well as the reconnect()". Then, on a
+deadlock in the first draft (disconnect croaked inside a transaction, and a
+dead connection's transaction could not be closed): disconnect and reconnect
+always work and end the open transactions. A failed rollback, including the
+one `commit()` runs on a transaction that already failed, now still takes the
+transaction off the stack before the error is rethrown. Before this, a refused
+explicit rollback left the transaction open for another try.
+
+The owner confirmed, later the same day, three choices made while building
+this: the block croaks (the first version returned what the block returned,
+which hid that the statements after the reconnect were not part of the
+transaction and had already been autocommitted), a refused rollback ends the
+transaction, and every failed statement resets the idle clock (`connection()`
+already refuses to ping inside a transaction, so the reset cannot reconnect
+there, and skipping it cost one more failed query after a transaction lost its
+connection). `new()` accepts `ping_after` on DuckDB and in-memory SQLite, where
+a failed ping croaks because the database cannot be opened again. That is
+documented, not refused. The ping check costs about 15 ns per `connection()`
+call, which no benchmark could measure.
+
+Rules out: `disconnect()` or `reconnect()` croaking inside a transaction, an
+automatic reconnect inside a transaction (the rest of it would run outside
+one), retry counts, backoff, or reconnect callbacks, and a `txn()` block
+returning normally after its transaction was ended under it.
+
+*Amended 2026-12-04: both methods still croak for an ORM given a dbh, an
+offline ORM, DuckDB, and in-memory SQLite. "Always work" means a transaction's
+state never blocks them, and a refused rollback still ends the transaction,
+so a transaction can never leave the ORM stuck. The refusals cover only ORMs
+that cannot open a fresh connection, where closing the handle would leave the
+ORM unusable. The POD says so.*
+
+Revisit if: users need retries or a reconnect hook, or the owner prefers the
+block to return normally.
+
 ## 2026-12-01 — A Boolean type
 
 **Ruling: `DBIx::QuickORM::Type::Boolean` reads a boolean as
