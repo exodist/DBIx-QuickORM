@@ -209,10 +209,29 @@ in-memory database, so its scan is never cached.
 
 =cut
 
+my $PATH_SQL = '(SELECT path FROM duckdb_databases() WHERE database_name = current_database())';
+
 sub scan_cache_key {
     my $self = shift;
     my ($dbh, $namespace) = @_;
-    my ($path) = $dbh->selectrow_array('SELECT path FROM duckdb_databases() WHERE database_name = current_database()');
+    my ($path) = $dbh->selectrow_array("SELECT $PATH_SQL");
+    return $self->_scan_key($path, $namespace);
+}
+
+# One query for connecting, unless a subclass overrides either public method.
+sub _namespace_and_scan_key {
+    my $self = shift;
+    my ($dbh) = @_;
+    return $self->SUPER::_namespace_and_scan_key($dbh) if $self->can('namespace') != \&DBIx::QuickORM::Dialect::namespace || $self->can('scan_cache_key') != \&scan_cache_key;
+
+    my ($ns, $path) = $dbh->selectrow_array("SELECT current_schema(), $PATH_SQL");
+    return (undef, undef) unless defined $ns;
+    return ($ns,   $self->_scan_key($path, $ns));
+}
+
+sub _scan_key {
+    my $self = shift;
+    my ($path, $namespace) = @_;
     return undef unless defined($path) && length($path);
     return join "\0" => 'DuckDB', $path, $namespace // '';
 }

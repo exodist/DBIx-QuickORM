@@ -6,7 +6,7 @@ our $VERSION = '0.000035';
 
 use Carp qw/carp croak/;
 use List::Util qw/first/;
-use Scalar::Util qw/blessed/;
+use Scalar::Util qw/blessed weaken/;
 use DBI();
 
 use DBIx::QuickORM::Connection();
@@ -53,6 +53,8 @@ use Object::HashBase qw{
     +finished_map
     <pks
     <elective
+    <ping_after
+    +last_used
 };
 
 =pod
@@ -706,6 +708,8 @@ B<Arguments:>
 
 =item * isolation => $level - Optional: The isolation level of outermost transactions.
 
+=item * ping_after => $seconds - Optional: Ping a connection idle this many whole seconds before its next query, and connect again if the ping fails. With 0 it pings before every query. If a query fails, the next query outside a transaction pings. Off by default, and not allowed with C<dbh>. On DuckDB or an in-memory SQLite database a failed ping croaks, since the database cannot be opened again.
+
 =item * dialect => $class_or_object - Optional: A L<DBIx::QuickORM::Dialect> class (loaded when missing) or object to use in place of the driver's, such as a subclass with your changes.
 
 =item * sql_builder => $builder - Optional: A L<DBIx::QuickORM::Role::SQLBuilder> class or object.
@@ -756,6 +760,7 @@ This example uses most of the options. The C<My::...> classes are your own:
         enforce_canon    => 1,
         debug            => 1,
         isolation        => 'repeatable read',
+        ping_after       => 300,                                                      # ping a connection idle 5 minutes
         sql_builder      => 'DBIx::QuickORM::SQLBuilder::SQLAbstract',
         where_builders   => ['DBIx::QuickORM::WhereBuilder::Simple', 'DBIx::QuickORM::WhereBuilder::SQLAbstract'],
         like_aggregates  => ['any_value'],
@@ -809,6 +814,7 @@ sub init {
     my $offline = delete $self->{_offline};
     $self->{+CONNECTOR}   = $offline ? sub { croak "An offline ORM cannot connect to a database" } : $self->_build_connector;
     $self->{+SQL_BUILDER} = $self->_build_sql_builder;
+    croak "'ping_after' connects again when a ping fails, which an ORM given a 'dbh' cannot do" if defined($self->{+PING_AFTER}) && !$offline && !$self->{+_CAN_CONNECT};
 
     $self->{+WHERE_BUILDERS} = $self->_where_builders("'where_builders'", $self->{+WHERE_BUILDERS} // [@DEFAULT_WHERE_BUILDERS]);
 
@@ -822,6 +828,8 @@ sub init {
     my @dbh;
     if ($offline) {
         require DBIx::QuickORM::Connection::Offline;
+        # An offline ORM has nothing to ping.
+        delete $self->{+PING_AFTER};
         my $conn = $self->{+CONNECTION} = DBIx::QuickORM::Connection::Offline->new(%settings, %$offline, debug => $self->{+DEBUG});
         $self->_drop_absent_elective($conn->db_map);
         $self->_setup_map($conn->db_map, 0);
@@ -838,6 +846,7 @@ sub init {
     $self->_drop_absent_elective($conn->db_map);
     $self->_setup_map($conn->db_map, defined $given);
     $self->{+FINISHED_MAP} = $conn->db_map->shallow_copy;
+    $self->{+LAST_USED}    = time;
 }
 
 =pod
@@ -856,6 +865,10 @@ B<NOTES:>
 
 In a forked child it croaks if the ORM was given a C<dbh>, or on DuckDB or an in-memory SQLite database.
 
+=item 2.
+
+If you passed C<ping_after> to C<new()>, it pings a connection idle that long first, and connects again if the ping fails. If a query fails, it pings before the next query outside a transaction however little time has passed, so a busy process recovers from a lost connection. C<connection()> never pings inside a transaction or while an async query is pending. With C<< ping_after => 0 >> it pings before every query outside a transaction.
+
 =back
 
 =back
@@ -866,13 +879,89 @@ sub connection {
     my $self = shift;
 
     my $conn = $self->{+CONNECTION};
-    return $conn if $conn->pid == $$;
+    return $conn if $conn->pid == $$ && !defined $self->{+PING_AFTER};    # kept apart, so without ping_after each query pays one extra test
 
-    my $shared = $conn->dialect->supports_second_connection($conn->dbh);
-    $conn->release_inherited;
-    croak "This ORM's database cannot be opened by a second connection (an in-memory SQLite database, or DuckDB), so a forked child cannot reconnect" unless $shared;
+    my $pid = $conn->pid;
+    if ($pid == $$) {
+        my $after = $self->{+PING_AFTER};
+        my ($now, $last) = (time, $self->{+LAST_USED});
+        $self->{+LAST_USED} = $now;
+        # Never inside a transaction: a new connection would run the rest of it outside one.
+        return $conn if $now - $last < $after || $conn->_in_use || $conn->dbh->ping;
+        $self->_close_connection("'ping_after'", 'the ping before a query failed');
+    }
+    elsif ($pid) {
+        my $shared = $conn->dialect->supports_second_connection($conn->dbh);
+        $conn->release_inherited;
+        croak "This ORM's database cannot be opened by a second connection (an in-memory SQLite database, or DuckDB), so a forked child cannot reconnect" unless $shared;
+    }
+
     $self->{+DEBUG}->note_clear if $self->{+DEBUG};    # the new lookup table holds nothing
-    return $self->{+CONNECTION} = $self->_connect_like($conn);
+    $self->{+CONNECTION} = $self->_connect_like($conn);
+    $self->{+LAST_USED}  = time;
+    return $self->{+CONNECTION};
+}
+
+=pod
+
+=over 4
+
+=item $orm->disconnect
+
+Closes the ORM's connection. The ORM stays usable: its next query connects again.
+
+    $orm->disconnect;    # before forking workers, or going idle for a long time
+
+    my $count = $orm->handle('users')->count;    # connects again
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+Open transactions are rolled back and end. Committing one of them croaks, and rolling one back does nothing. If this ends the transaction of a C<txn()> block, the block croaks when it returns, since what it did after that ran outside any transaction.
+
+=item 2.
+
+Rows read before are not canonical on the new connection. Call C<refresh()> on one before writing it.
+
+=item 3.
+
+Temporary tables and views end with the connection. A pending async query is cancelled.
+
+=item 4.
+
+Croaks if the ORM was given a C<dbh>, is offline, or uses DuckDB or an in-memory SQLite database, since it could not connect again. A transaction's state never stops it. If the database refuses the rollback, the transaction still ends, so a transaction can never leave the ORM stuck.
+
+=back
+
+=item $conn = $orm->reconnect
+
+Replaces the ORM's connection with a new one now, and returns the new L<DBIx::QuickORM::Connection>.
+
+    $orm->reconnect;    # after the database restarted
+
+C<disconnect()> lists what ends with the old connection.
+
+=item $seconds = $orm->ping_after
+
+Returns the C<ping_after> given to C<new()>, or undef if it was not given.
+
+=back
+
+=cut
+
+sub disconnect {
+    my $self = shift;
+    $self->_close_connection('disconnect()');
+    return;
+}
+
+sub reconnect {
+    my $self = shift;
+    $self->_close_connection('reconnect()');
+    return $self->connection;
 }
 
 =pod
@@ -2177,13 +2266,13 @@ sub temp_view {
 sub _temp_args {
     my $self = shift;
     my ($method, @args) = @_;
-    my $def = sub { my $r = ref($_[0]); $r && $r ne 'ARRAY' };    # an option's value may be an arrayref ('pk'), a definition never is
+    my $def = sub { my $r = ref($_[0]); $r && $r ne 'ARRAY' };                             # an option's value may be an arrayref ('pk'), a definition never is
     my $bad = "$method() takes its definition first or last, and name => value options";
     unless (@args % 2) {
-        croak $bad if @args && $def->($args[0]);    # last, a ref may be an option's value: _temp_opts checks those
+        croak $bad if @args && $def->($args[0]);                                           # last, a ref may be an option's value: _temp_opts checks those
         return @args;
     }
-    return @args               if !defined($args[0]) || $def->($args[0]);     # undef: no definition
+    return @args               if !defined($args[0])  || $def->($args[0]);                                       # undef: no definition
     return (pop(@args), @args) if !defined($args[-1]) || $def->($args[-1]);
     croak "$method() takes a SELECT as \\[\$sql, \@binds], not a plain arrayref" if ref($args[0]) eq 'ARRAY';    # last, it may be 'pk'
     croak $bad;
@@ -2269,7 +2358,7 @@ sub load_row_class {
     my ($class) = @_;
 
     croak "The row class '$class' is not a valid package name" unless $class =~ m/^\w+(?:::\w+)*\z/;
-    load_class("The row class '$class'", $class)        unless $class->can('new');
+    load_class("The row class '$class'", $class)               unless $class->can('new');
 }
 
 =pod
@@ -2529,6 +2618,7 @@ my %SHAPES = (
     debug          => ['a boolean',                 sub { !ref($_[0]) }],
     lookup         => ['a lookup table class name', sub { $STR->($_[0]) && $_[0] =~ m/^\+?\w+(?:::\w+)*\z/ }],
     time_zone      => ['a time zone name',          $STR],
+    ping_after     => ['a whole number of seconds', sub { !defined($_[0]) || (!ref($_[0]) && $_[0] =~ m/^\d+\z/) }],
 
     auto_omit => [
         'undef, or a hashref of types => [type names] and db_types => [type names]',
@@ -2570,7 +2660,6 @@ sub _check_args {
         croak "'$arg' must be $want" unless $check->($self->{$arg});
     }
 }
-
 
 my %FOLLOW_ARGS = (link => 1, via => 1);
 
@@ -2650,7 +2739,7 @@ sub _insert_fk {
 sub _link_for {
     my $self = shift;
     my ($frame, $map, $table, $other, $opts, $insert_method) = @_;
-    croak_at($frame, "Give 'link' or 'via', not both") if defined($opts->{link}) && defined($opts->{via});
+    croak_at($frame, "Give 'link' or 'via', not both")                  if defined($opts->{link}) && defined($opts->{via});
     return $self->_via_link($frame, $map, $table, $other, $opts->{via}) if defined $opts->{via};
     return $self->_fk_link($frame, $map, $table, $other, $opts->{link}, $insert_method);
 }
@@ -3000,7 +3089,7 @@ sub _build_sql_builder {
     my $builder = $self->{+SQL_BUILDER} // 'DBIx::QuickORM::SQLBuilder::SQLAbstract';
 
     unless (blessed($builder)) {
-        croak "'sql_builder' must be a class name or object"                           unless $STR->($builder) && $builder =~ m/^\w+(?:::\w+)*$/;
+        croak "'sql_builder' must be a class name or object"                    unless $STR->($builder) && $builder =~ m/^\w+(?:::\w+)*$/;
         load_class("'sql_builder' names the class '$builder', which", $builder) unless $builder->can('new');
         $builder = $builder->new;
     }
@@ -3019,7 +3108,7 @@ sub _where_builders {
     my $role = 'DBIx::QuickORM::Role::WhereBuilder';
     for my $builder (@$builders) {
         load_class("$what names the class '$builder', which", $builder) unless blessed($builder) || $builder->can('build_where');
-        croak "$what names '$builder', which does not compose $role"           unless $builder->DOES($role);
+        croak "$what names '$builder', which does not compose $role"    unless $builder->DOES($role);
     }
 
     return [@$builders];
@@ -3029,7 +3118,37 @@ sub _connect {
     my $self = shift;
     my %args = @_;
     $args{dbh} //= $self->{+CONNECTOR}->();
-    return DBIx::QuickORM::Connection->new(%args);
+    my $conn = DBIx::QuickORM::Connection->new(%args);
+    return $conn unless defined $self->{+PING_AFTER};
+
+    # If a statement fails, the next connection() pings, so a busy process recovers from a lost connection instead
+    # of failing until it has been idle for ping_after seconds. connection() never pings inside a transaction.
+    my $dbh     = $conn->dbh;
+    my $handler = $dbh->{HandleError};
+    weaken(my $orm = $self);
+    $dbh->{HandleError} = sub {
+        $orm->{+LAST_USED} = 0 if $orm;
+        return $handler->(@_);
+    };
+    return $conn;
+}
+
+sub _close_connection {
+    my $self = shift;
+    my ($name, $why) = @_;
+
+    my $conn = $self->{+CONNECTION};
+    unless ($self->{+_CAN_CONNECT}) {
+        croak "An offline ORM has no database connection, so $name cannot be used" if $conn->isa('DBIx::QuickORM::Connection::Offline');
+        croak "This ORM was given a 'dbh', so it cannot open another database connection, which $name needs";
+    }
+
+    return unless $conn->pid;    # already closed
+    croak "This ORM's database cannot be opened by a second connection (an in-memory SQLite database, or DuckDB), so $name cannot connect again"
+        unless $conn->dialect->supports_second_connection($conn->dbh);
+
+    $conn->_close($why // "its connection was closed by $name");
+    return;
 }
 
 sub _connect_like {
@@ -3435,7 +3554,6 @@ sub _set_default_fields {
 
     $map->table_ref($table)->{default_fields} = \@fields;
 }
-
 
 no Importer;    # imported functions are not methods
 

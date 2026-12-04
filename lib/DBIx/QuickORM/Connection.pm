@@ -14,7 +14,7 @@ use DBIx::QuickORM::LookupTable::Identity();
 use DBIx::QuickORM::RowState();
 use DBIx::QuickORM::Map();
 use DBIx::QuickORM::Txn();
-use DBIx::QuickORM::Util qw/is_marker is_sql load_class/;
+use DBIx::QuickORM::Util qw/croak_at is_marker is_sql load_class/;
 
 use Object::HashBase qw{
     <dbh
@@ -267,7 +267,7 @@ Returns the name of the current schema or database of the handle as a string.
 
 =item $pid = $conn->pid
 
-Returns the ID of the process that opened the connection.
+Returns the ID of the process that opened the connection, or 0 once C<disconnect()> or C<reconnect()> on the ORM, or a failed ping, has closed it.
 
 =item \@txns = $conn->txns
 
@@ -296,11 +296,13 @@ sub init {
     $dbh->{HandleError} = $self->_error_handler($dialect, $self->{+TXNS} = []);
     $dialect->init_session($dbh, $self->{+TIME_ZONE});
 
-    my $ns = $self->{+NAMESPACE} = $dialect->namespace($dbh);
+    my $map = $self->{+DB_MAP};
+    my ($ns, $key) = $map ? ($dialect->namespace($dbh)) : $dialect->_namespace_and_scan_key($dbh);
     croak "The connection has no current schema or database. Select one in the DSN" unless defined $ns;
+    $self->{+NAMESPACE} = $ns;
 
     my $rescan = delete $self->{+RESCAN};
-    $self->{+DB_MAP} = $self->{+DB_MAP} ? $self->{+DB_MAP}->shallow_copy : $self->_scanned_map($dialect, $dbh, $ns, $rescan);
+    $self->{+DB_MAP} = $map ? $map->shallow_copy : $self->_scanned_map($dialect, $dbh, $key, $rescan);
     $self->{+PID}    = $$;
 }
 
@@ -1259,7 +1261,7 @@ sub select {
     my $pending = {
         ready   => sub { $sth ? $dialect->async_ready($dbh, $sth) : 1 },
         collect => sub {
-            die "This async query was cancelled when the transaction it ran in was rolled back\n" unless $sth;
+            die "This async query was cancelled when the transaction it ran in was rolled back, or its connection was closed\n" unless $sth;
             my $rows;
             my $ok  = eval { $dialect->async_result($dbh, $sth); $rows = $self->_fetch($fields, $sth); 1 };
             my $err = $@;
@@ -1269,8 +1271,10 @@ sub select {
         },
         cancel => sub {
             return unless $sth;
+            # finish(): the statement may be cached, and an active one makes disconnect() warn.
             my $ok  = eval { $dialect->cancel_async($dbh, $sth); 1 };
             my $err = $@;
+            eval { $sth->finish };
             $done->();
             die $err unless $ok;
         },
@@ -1471,8 +1475,8 @@ my @ISOLATION = ('read committed', 'read uncommitted', 'repeatable read', 'seria
 my %ISOLATION = map { $_ => 1 } @ISOLATION;
 
 sub txn {
-    my $self   = shift;
-    my $code   = ref($_[0]) eq 'CODE' ? shift : (@_ % 2 && ref($_[-1]) eq 'CODE') ? pop : undef;    # the block comes first or last
+    my $self = shift;
+    my $code = ref($_[0]) eq 'CODE' ? shift : (@_ % 2 && ref($_[-1]) eq 'CODE') ? pop : undef;    # the block comes first or last
     confess "txn() takes one block, first or last, and name => value pairs" if @_ % 2;
     my %params = @_;
 
@@ -1522,6 +1526,10 @@ Both croak unless the transaction is open and innermost, in the process that ope
 
 =item 2.
 
+If C<disconnect()> or C<reconnect()> on the ORM ended the transaction, C<commit_txn()> croaks and C<rollback_txn()> returns 1 without doing anything.
+
+=item 3.
+
 If the transaction has failed, C<commit_txn()> rolls it back, then croaks.
 
 =back
@@ -1537,7 +1545,11 @@ sub commit_txn {
     $self->_check_open($txn, 'commit');
     $self->_check_idle;    # Before the commit, whose failure would roll back.
     if (defined(my $failed = $txn->failed)) {
-        $self->_unwind($txn);
+        if (defined(my $err = $self->_unwind_or_abandon($txn))) {
+            chomp(my $also = "$err");
+            chomp($failed);
+            $failed .= "\nRolling it back failed too: $also";
+        }
         confess "The transaction opened at " . $txn->opened_at . " was rolled back instead of committed, since a statement in it failed.\nThe failure: $failed\n";
     }
     my $sql = $txn->depth == 1 ? 'COMMIT' : 'RELEASE SAVEPOINT ' . $txn->name;
@@ -1560,10 +1572,14 @@ sub commit_txn {
 sub rollback_txn {
     my $self = shift;
     my ($txn) = @_;
+    return 1 if $txn->{closed};    # closing the connection rolled it back
     $self->_check_open($txn, 'roll back');
     $self->_check_idle;
-    $self->_unwind($txn);
-    return 1;
+    local $@;                      # a successful rollback leaves the caller's $@ alone
+    return 1 if eval { $self->_unwind($txn); 1 };
+    my $err = $@;
+    $self->_abandon($txn);         # as on a lost connection: no retry could succeed
+    die $err;
 }
 
 # {{{ Temporary tables and views
@@ -1958,9 +1974,8 @@ sub _forget_scans { %SCAN_CACHE = (); return }
 
 sub _scanned_map {
     my $self = shift;
-    my ($dialect, $dbh, $ns, $rescan) = @_;
+    my ($dialect, $dbh, $key, $rescan) = @_;
 
-    my $key = $dialect->scan_cache_key($dbh, $ns);
     return $SCAN_CACHE{$key}->clone if defined($key) && !$rescan && $SCAN_CACHE{$key};
 
     my $map = DBIx::QuickORM::Map->new(tables => $dialect->scan($dbh));
@@ -2056,7 +2071,6 @@ sub _deflate_value {
     return $out unless $format && defined($out) && !ref($out) && ($field->{affinity} // '') ne 'binary';
     return $format->($out);
 }
-
 
 sub _plain {
     my $self = shift;
@@ -2341,6 +2355,47 @@ sub _run_guard {
         if defined($txn->failed) && $sql !~ m/^(?:ROLLBACK|RELEASE SAVEPOINT)\b/;
 }
 
+sub _in_use { @{$_[0]->{+TXNS}} || $_[0]->{+BUSY} ? 1 : 0 }
+
+# Ends the session for disconnect(), reconnect(), or a failed ping. Open transactions are rolled back when the
+# handle still works, and always end, marked failed and closed with $why. Temporary tables end with the session.
+sub _close {
+    my $self = shift;
+    my ($why) = @_;
+
+    my $pid = $self->{+PID} or return;
+    if ($pid != $$) {
+        $self->release_inherited;    # a forked child never touches the parent's session
+        $self->{+PID} = 0;
+        return;
+    }
+
+    my $dbh = $self->{+DBH};
+    local $@;
+    # A dead handle cannot cancel or roll back, and closing the session discards both anyway.
+    if (my $busy = $self->{+BUSY}) {
+        unless (eval { $busy->{cancel}->(); 1 }) {
+            my $err = $@;
+            warn "Cancelling the async query pending on the connection failed: $err" if $dbh->ping;
+        }
+    }
+    delete $self->{+TEMPS};    # the session drops them, so no DROP is sent
+    if (my $root = $self->{+TXNS}->[0]) {
+        for my $txn (@{$self->{+TXNS}}) {
+            $txn->{failed} //= $why;
+            $txn->{closed} = $why;
+        }
+        unless (eval { $self->_do('ROLLBACK'); 1 }) {
+            my $err = $@;
+            warn "Rolling back the transaction opened at " . $root->opened_at . " failed: $err" if $dbh->ping;
+        }
+        $self->_abandon($root);
+    }
+    $self->{+PID} = 0;
+    eval { $dbh->disconnect; 1 } or warn "Closing the connection failed: $@";
+    return;
+}
+
 sub _check_idle {
     my $self = shift;
     confess "An async query is still pending on this connection. Collect its iterator first, with ready(), next(), or all()" if $self->{+BUSY};
@@ -2430,7 +2485,12 @@ sub _run_block {
     my $ok = eval {
         if   ($list) { @out    = $code->($txn) }
         else         { $out[0] = $code->($txn) }
-        $self->commit_txn($txn) if $self->_is_open($txn);
+        if ($self->_is_open($txn)) {
+            $self->commit_txn($txn);
+        }
+        elsif (my $why = $txn->{closed}) {
+            croak_at($caller, "The transaction of this txn() block ended before the block returned, since $why. What the block did after that ran outside any transaction");
+        }
         1;
     };
     return (1, undef, @out) if $ok;
@@ -2462,9 +2522,13 @@ sub _check_open {
     my ($txn, $action) = @_;
 
     my $where = $txn->opened_at;
+    unless ($self->_is_open($txn)) {
+        confess "Cannot $action the transaction opened at $where: its connection has been closed" if $txn->{closed};
+        confess "Cannot $action the transaction opened at $where: it is already finished";
+    }
+    confess "Cannot $action the transaction opened at $where: its connection has been closed"                          unless $self->{+PID};                      # closed in a forked child
     confess "Cannot $action the transaction opened at $where from process $$, because process $self->{+PID} opened it" unless $self->{+PID} == $$;
-    confess "Cannot $action the transaction opened at $where: it is already finished"                          unless $self->_is_open($txn);
-    confess "Cannot $action the transaction opened at $where: a transaction opened inside it is still open"    unless $txn->depth == @{$self->{+TXNS}};
+    confess "Cannot $action the transaction opened at $where: a transaction opened inside it is still open"            unless $txn->depth == @{$self->{+TXNS}};
 }
 
 sub _unwind {
@@ -2486,6 +2550,17 @@ sub _unwind {
     }
 
     $self->_drop_levels($txn);
+}
+
+# Rolls $txn back. When that fails, as on a lost connection, it still leaves the stack, and the error is returned.
+sub _unwind_or_abandon {
+    my $self = shift;
+    my ($txn) = @_;
+    local $@;
+    return undef if eval { $self->_unwind($txn); 1 };
+    my $err = $@;
+    $self->_abandon($txn);
+    return $err;
 }
 
 sub _drop_levels {
@@ -2603,7 +2678,6 @@ END {
     local ($?, $@, $!);
     $_->release_inherited for grep { $_ } values %PENDING;
 }
-
 
 no Importer;    # imported functions are not methods
 

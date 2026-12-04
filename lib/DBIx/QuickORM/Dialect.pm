@@ -186,8 +186,8 @@ sub for_dbh {
     my $name   = $DRIVERS{$driver} or croak "Unsupported database driver 'DBD::$driver'. Supported drivers are: " . join(', ' => map { "DBD::$_" } sort keys %DRIVERS);
 
     require "DBIx/QuickORM/Dialect/$name.pm";
-    my $dialect = "DBIx::QuickORM::Dialect::$name"->dialect_for_dbh($dbh);
-    my $self    = $dialect->new(server_version => $dialect->_server_version($dbh), dbh => $dbh);
+    my ($dialect, $version) = "DBIx::QuickORM::Dialect::$name"->_dialect_and_version($dbh);
+    my $self = $dialect->new(server_version => $version, dbh => $dbh);
     weaken($self->{+DBH});
     return $self;
 }
@@ -348,7 +348,7 @@ B<NOTES:>
 
 =item 1.
 
-C<for_dbh()> calls it on the driver's dialect class. L<DBIx::QuickORM::Dialect::MySQL> uses it to pick MariaDB.
+C<for_dbh()> makes the same choice for the driver's dialect class. That is how L<DBIx::QuickORM::Dialect::MySQL> picks MariaDB.
 
 =back
 
@@ -880,6 +880,10 @@ The Connection keys its scan cache by it (see L<DBIx::QuickORM::Connection>).
 =item 2.
 
 If it returns undef, the scan is never cached.
+
+=item 3.
+
+If a subclass of a built-in dialect overrides C<namespace()> or C<scan_cache_key()>, the Connection calls the two separately instead of reading both in one combined query.
 
 =back
 
@@ -2532,6 +2536,23 @@ sub affinity {
     my $self = shift;
     my ($db_type) = @_;
     return $self->_known_affinity($db_type) // 'string';
+}
+
+# A dialect that can choose and read the version in one query overrides this.
+sub _dialect_and_version {
+    my $class   = shift;
+    my ($dbh)   = @_;
+    my $dialect = $class->dialect_for_dbh($dbh);
+    return ($dialect, $dialect->_server_version($dbh));
+}
+
+# A dialect that can read both in one query overrides this.
+sub _namespace_and_scan_key {
+    my $self  = shift;
+    my ($dbh) = @_;
+    my $ns    = $self->namespace($dbh);
+    return (undef, undef) unless defined $ns;
+    return ($ns,   $self->scan_cache_key($dbh, $ns));
 }
 
 sub _server_version {

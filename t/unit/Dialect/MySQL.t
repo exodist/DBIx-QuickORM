@@ -39,6 +39,10 @@ subtest dialect_choice => sub {
     is($D->dialect_for_dbh($dbh), $D,                   "A MySQL server gets the MySQL dialect");
     is($sql,                      ['SELECT version()'], "decided by the server version");
 
+    ($dbh, $sql) = fake_dbh('SELECT version()' => '11.8.2-MariaDB-log');
+    is([$D->_dialect_and_version($dbh)], ['DBIx::QuickORM::Dialect::MariaDB', 11_008_002], "Connecting gets the dialect and the version");
+    is($sql,                             ['SELECT version()'],                             "from one query");
+
     ($dbh) = fake_dbh('SELECT version()' => '8.4.11-11');
     is($D->dialect_for_dbh($dbh), $D, "Percona is MySQL");
 
@@ -53,15 +57,45 @@ subtest namespace => sub {
     is($D->namespace($dbh), undef, "undef when none is selected");
 };
 
+subtest namespace_and_scan_key => sub {
+    my $key_sql = 'SELECT @@hostname, @@port, @@socket, CURRENT_USER(), @@session.sql_select_limit, CURRENT_ROLE()';
+    my $both    = 'SELECT DATABASE(), @@hostname, @@port, @@socket, CURRENT_USER(), @@session.sql_select_limit, CURRENT_ROLE()';
+    my $dialect = $D->new(server_version => 8_000_020);
+    my @session = ('db1', 3306, undef, 'app@%', '18446744073709551615', 'NONE');
+
+    my $dbh = mock {Driver => {Name => 'MariaDB'}, Name => 'database=app', Username => 'app'} => (
+        add => [selectrow_array => sub { $_[1] eq $both ? ('app', @session) : $_[1] eq $key_sql ? @session : () }],
+    );
+    my @got = $dialect->_namespace_and_scan_key($dbh);
+    is(\@got, ['app', $dialect->scan_cache_key($dbh, 'app')], "Connecting reads the namespace and the same key as scan_cache_key()");
+
+    my ($fake, $sql) = fake_dbh($both => 'app');
+    $dialect->_namespace_and_scan_key($fake);
+    is($sql, [$both], "in one query");
+
+    ($fake, $sql) = fake_dbh();
+    is([$dialect->_namespace_and_scan_key($fake)], [undef, undef], "No key without a database");
+
+    {
+
+        package My::Test::MySQLKey;
+        our @ISA = ('DBIx::QuickORM::Dialect::MySQL');
+        sub scan_cache_key { 'mine' }
+    }
+    ($fake, $sql) = fake_dbh('SELECT DATABASE()' => 'app');
+    is([My::Test::MySQLKey->new(server_version => 8_000_020)->_namespace_and_scan_key($fake)], ['app', 'mine'],       "A subclass's scan_cache_key() is used");
+    is($sql,                                                                                   ['SELECT DATABASE()'], "after namespace()");
+};
+
 subtest init_session => sub {
     my ($dbh, $sql) = fake_dbh();
     $D->init_session($dbh, 'UTC');
-    is($sql,                              ['SET NAMES utf8mb4', "SET time_zone = '+00:00'"], "utf8mb4, then UTC as an offset");
-    is($dbh->{private_DBIx_QuickORM_pid}, $$,                                                "Records the owning pid");
+    is($sql,                              ["SET NAMES utf8mb4, time_zone = '+00:00'"], "utf8mb4 and UTC as an offset, in one statement");
+    is($dbh->{private_DBIx_QuickORM_pid}, $$,                                          "Records the owning pid");
 
     ($dbh, $sql) = fake_dbh();
     $D->init_session($dbh, 'Europe/Paris');
-    is($sql->[-1], "SET time_zone = 'Europe/Paris'", "Other names are passed through");
+    is($sql->[-1], "SET NAMES utf8mb4, time_zone = 'Europe/Paris'", "Other names are passed through");
 };
 
 subtest error_kind => sub {

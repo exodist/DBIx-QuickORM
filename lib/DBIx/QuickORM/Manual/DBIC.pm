@@ -231,6 +231,10 @@ Every form needs C<RaiseError> and C<AutoCommit> on. C<credentials> turns both o
 
 With C<dbh> there is no second connection, so forking, C<aside()>, and C<forked()> croak (L<DBIx::QuickORM::Manual::Background>).
 
+=item 3.
+
+DBIx::Class pings a connection before using it again. Pass C<ping_after> to C<new()> for the same (L<DBIx::QuickORM::Manual::Background/LOST CONNECTIONS>).
+
 =back
 
 =head1 CREATE, READ, UPDATE, DELETE

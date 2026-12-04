@@ -293,6 +293,22 @@ builds the new Connection through the same path, passing the finished map and
 the old Connection's settings, so there is one handle-preparation path. The
 settings live only on the Connection.
 
+Addendum (2026-12-03, `RULINGS.md`): `disconnect()` and `reconnect()` close the
+current Connection (its pid becomes 0) and the ORM builds the next one through
+the same `_connect_like` path, lazily after `disconnect()`. Closing rolls back
+open transactions when the handle still works, marks every open Txn failed,
+and takes them off the stack, so a held one's `commit()` croaks and its
+`rollback()` does nothing. A `txn()` block whose transaction ended this way
+croaks when it returns. With `ping_after`, `connection()` pings a handle
+idle that long, outside a transaction and with no async query pending, and
+replaces the Connection when the ping fails, through the same checks as
+`disconnect()` (`new()` refuses `ping_after` with the `dbh` form). If a
+statement fails, even inside a transaction, the ORM sets its last-use time to 0
+(it wraps the handle's `HandleError`), so the next `connection()` outside a
+transaction pings. The ORM never pings or reconnects on its own inside a
+transaction. A rollback that fails, as on a lost connection, still takes the
+transaction off the stack.
+
 ---
 
 ## 5. The map
@@ -1210,8 +1226,11 @@ $orm->txn(isolation => 'serializable', sub { ... }); # root only
   - A refused commit attempts a rollback. When that succeeds, the original
     database error is rethrown unchanged, so its `kind` and `retriable`
     survive (a serialization failure at COMMIT is retried).
-  - A refused explicit `rollback` leaves the transaction open, so the caller
-    can try again.
+  - A refused rollback, explicit or the one `commit()` runs on a transaction
+    that already failed, still drops the levels, as below, and its error
+    reaches the caller: on a lost connection no retry could succeed, and the
+    stack must not keep a dead frame (`RULINGS.md`, 2026-12-03). This replaced
+    leaving the transaction open for another try.
   - When the outcome is unknown (commit and rollback both refused, or the
     rollback of a block or an out-of-scope transaction refused), the failed
     levels are dropped from the stack anyway, so later transactions are not
