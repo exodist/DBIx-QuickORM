@@ -362,7 +362,9 @@ the ORM's arguments (`types`, `type_options`).
 - `db_fills` (1, or absent) marks a column the database fills when an insert
   leaves it out: a default (domain defaults too), identity, serial,
   auto-increment, the SQLite rowid alias, a DuckDB sequence default, or a
-  generated column. `db_refuses_value` (1, or absent) marks one that rejects
+  generated column. `db_fills_after_insert` (1, or absent) marks one filled
+  after the insert, too late for `RETURNING` (a SQLite trigger-numbered
+  identity). `db_refuses_value` (1, or absent) marks one that rejects
   an explicit value: PostgreSQL `GENERATED ALWAYS AS IDENTITY` and generated
   columns (DuckDB cannot report these, and allows no key on one). Key
   generation reads both (section 8.2). No default expression is stored. A
@@ -398,9 +400,13 @@ clone (section 5.3).
 
 - Tables and views (PostgreSQL materialized views too). A view gets no
   primary key, foreign keys, or fill facts (a base table's default shows
-  through it). Temporary objects are left out. System objects are excluded: `sqlite_*`,
-  PostgreSQL `pg_catalog` and `information_schema`, MySQL-family system
-  databases, DuckDB internal schemas.
+  through it). Temporary objects are left out, and so are SQLite's identity
+  helper tables (`<table>_<column>_seq_<h>` beside a
+  `<table>_<column>_identity_<h>` trigger on `<table>`, with the same `<h>`),
+  so a scan lists the tables an offline map does.
+  System objects are excluded: `sqlite_*`, PostgreSQL `pg_catalog` and
+  `information_schema`, MySQL-family system databases, DuckDB internal
+  schemas.
 - Each kind of metadata (tables, columns, primary keys, unique keys, foreign
   keys) is one query per namespace, grouped in Perl, never one query per
   table. Slurp each result before the next query.
@@ -411,9 +417,11 @@ clone (section 5.3).
   and later), and `attgenerated` (12 and later). The MySQL family reads
   `EXTRA` for auto-increment, `GENERATION_EXPRESSION`, and `COLUMN_DEFAULT`
   (MariaDB reports a nullable column's missing default as the text `NULL`).
-  SQLite reads `dflt_value`, generated `hidden` values, and the rowid alias (a
-  key column of a table with no `pk` origin index). DuckDB reads
-  `column_default`.
+  SQLite reads `dflt_value`, generated `hidden` values, the rowid alias (a
+  key column of a table with no `pk` origin index), and the
+  `<table>_<column>_identity_<h>` trigger that numbers an identity column other
+  than the rowid alias, returned in a seventh column as
+  `db_fills_after_insert`. DuckDB reads `column_default`.
 - SQLite columns come from `pragma_table_xinfo` (`pragma_table_info` omits
   generated columns). Unique keys come from `pragma_index_list` and
   `pragma_index_info`, and foreign keys from `pragma_foreign_key_list`.
@@ -1075,7 +1083,9 @@ runs a Handle's bulk `UPDATE` or `DELETE`. `mark_deleted => 1` (and, without
   new canon hash is a fresh row. `refresh` (a `refresh_row` with no `fields`)
   likewise reads the default fields plus those the row holds.
 - Without `RETURNING`, the new hash holds only the primary key. Every other
-  field is "not fetched" and loads on demand.
+  field is "not fetched" and loads on demand. A field with
+  `db_fills_after_insert` (SQLite's trigger-numbered identity) is left out of
+  an insert's `RETURNING` the same way, since it would come back unfilled.
 - Sent values are never copied into row data: defaults, generated columns,
   triggers, `ON UPDATE`, and deflation can all change them. The one exception
   is asked for: `insert(..., as_given => 1)` (`RULINGS.md`, "insert as_given")
@@ -1641,13 +1651,22 @@ my @names = $orm->temp_tables;  $orm->temp($name)->drop;
 - The dialect writes the DDL: `CREATE TEMPORARY TABLE` / `VIEW` in the base,
   with hooks only where SQL differs (identity, generated columns, MySQL's
   indexes inside the `CREATE`, `DROP TEMPORARY TABLE`, DuckDB's temporary
-  sequences). The created object is read back with the dialect's
-  `scan_temp` (the scan queries narrowed to one temporary name, MySQL's
-  `SHOW COLUMNS` / `SHOW INDEX`), then adjusted with only what concerns it:
-  autotyping, the builder's column `type`, `row_class`, and `references` and
-  `foreign_keys` (map-only links, so actions croak in the builder), a
-  view's `pk`, then key types and passthrough. ORM-wide `types`, `omit`,
-  `row_namespace` and the like do not apply.
+  sequences, SQLite's identity triggers). On SQLite an identity column that is
+  not the rowid alias gets an `AUTOINCREMENT` helper table
+  (`<table>_<column>_seq_<h>`) and an `AFTER INSERT` trigger that sets the column
+  from the helper's next rowid when it is NULL, so numbers are never reused.
+  `<h>` is the first 8 hex digits of the SHA-1 of the table and column names
+  joined by a NUL byte, so `run.x_ord` and `run_x.ord` get different names.
+  DuckDB's identity sequences are named `<table>_<column>_seq_<h>` the same way.
+  SQLite's `RETURNING` reports the row before that trigger runs, so the
+  column's field has `db_fills_after_insert`, inserts leave it out of
+  `RETURNING`, and the row fetches it on first read. The created object
+  is read back with the dialect's `scan_temp` (the scan queries narrowed to
+  one temporary name, MySQL's `SHOW COLUMNS` / `SHOW INDEX`), then adjusted
+  with only what concerns it: autotyping, the builder's column `type`,
+  `row_class`, and `references` and `foreign_keys` (map-only links, so actions
+  croak in the builder), a view's `pk`, then key types and passthrough.
+  ORM-wide `types`, `omit`, `row_namespace` and the like do not apply.
 - A column's type: a `db_type` string, else a hash keyed by dialect
   (the dialect's `db_type_keys`: its own name, then `any_mysql` for the MySQL
   family, then `any`. `mysql` is MySQL's alone), else the type's
@@ -1777,7 +1796,10 @@ differ, `RULINGS.md` wins.
 - `qorm-generate-sql` (`scripts/`, with Getopt::Yath, its work in
   `Command::GenerateSQL`) prints an ORM class's `build_sql` for a dialect.
   `pretty` lays tables out a line per column (`create_table_sql`), and in the
-  string separates `Process::BuildSchema->groups` with blank lines.
+  string separates `Process::BuildSchema->groups` with blank lines, and puts
+  one before each statement that spans lines. Leading key columns get their
+  own block (`_pretty_table_body`). Other identity columns stay with the
+  rest, in declared order.
 - A `schema` block inside the `orm` block (its keywords `setting`,
   `extension`, `schema_header`, and `schema_footer` are in the `:orm` tag,
   and `schema_sql` croaks there: it is a table's or view's raw SQL only) is

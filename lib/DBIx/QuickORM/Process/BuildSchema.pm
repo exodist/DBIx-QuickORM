@@ -342,7 +342,7 @@ The result holds a record for each table a C<schema> block describes and each vi
 
 =item 2.
 
-Each field gets the facts that C<field_facts()> on the dialect gives for its type. Its C<db_fills> and C<db_refuses_value> facts come from the column's default, identity, or generated expression.
+Each field gets the facts that C<field_facts()> on the dialect gives for its type. Its C<db_fills> and C<db_refuses_value> facts come from the column's default, identity, or generated expression, and C<db_fills_after_insert> marks a column that SQLite numbers with a trigger.
 
 =item 3.
 
@@ -386,6 +386,7 @@ sub _table_record {
     my ($name, $spec) = @_;
     my $dialect = $self->{+DIALECT};
     my $rowid   = $dialect->rowid_alias($spec) // '';
+    my %after   = map { $_ => 1 } $dialect->_fills_after_insert($spec);
 
     my %fields;
     for my $f (@{$spec->{columns}}) {
@@ -396,7 +397,7 @@ sub _table_record {
         }
         my $fills   = exists($f->{default}) || $f->{identity} || defined($f->{generated}) || $f->{name} eq $rowid;
         my $refuses = defined($f->{generated});
-        $fields{$f->{name}} = {%{$dialect->field_facts($f->{db_type}, undef, $fills, $refuses)}, table => $name, name => $f->{name}};
+        $fields{$f->{name}} = {%{$dialect->field_facts($f->{db_type}, undef, $fills, $refuses, $after{$f->{name}})}, table => $name, name => $f->{name}};
     }
 
     my $pk     = $spec->{pk} ? [@{$spec->{pk}}]        : undef;
@@ -449,7 +450,7 @@ sub _handle_view {
         }
         elsif (!ref($expr) && $records->{$expr}) {
             %rec = %{$records->{$expr}};
-            delete @rec{qw/db_fills db_refuses_value orm_type passthrough format generate/};
+            delete @rec{qw/db_fills db_refuses_value db_fills_after_insert orm_type passthrough format generate/};
         }
         else {
             push @missing => $column;

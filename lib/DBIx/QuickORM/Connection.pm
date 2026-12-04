@@ -534,7 +534,7 @@ sub insert {
         $shape,
         sub {
             my $sql = 'INSERT INTO ' . $dialect->quote_identifier($table) . ' (' . join(', ' => map { $dialect->quote_identifier($_) } @names) . ') VALUES (' . join(', ' => @$places) . ')';
-            $returning ? $sql . $self->_returning_sql($as_given ? $pk : $self->_read_back_fields($table, @names)) : $sql;
+            $returning ? $sql . $self->_returning_sql($as_given ? $pk : $self->_insert_read_back_fields($table, @names)) : $sql;
         }
     );
     my $sth = $self->_run($t->{fields}, $sql, $binds, undef, defined $shape);
@@ -661,7 +661,7 @@ sub insert_many {
     my $pk      = $t->{pk}   && @{$t->{pk}} ? $t->{pk} : undef;
     my $sql_ret = $returning && $dialect->supports_returning_insert;
     my $into    = 'INSERT INTO ' . $dialect->quote_identifier($table) . ' (' . join(', ' => map { $dialect->quote_identifier($_) } @cols) . ') VALUES ';
-    my $ret     = $sql_ret ? $self->_returning_sql($self->_read_back_fields($table, @cols)) : '';
+    my $ret     = $sql_ret ? $self->_returning_sql($self->_insert_read_back_fields($table, @cols)) : '';
     my $place   = '(' . join(', ' => ('?') x @cols) . ')';
 
     # The bytes of values a statement may hold, where the database limits them (MySQL's packet), less its SQL.
@@ -674,8 +674,8 @@ sub insert_many {
         if (join("\0" => sort keys %{$hashes->[0]}) ne join("\0" => @cols)) {    # a format hint that returned nothing
             @cols   = sort keys %{$hashes->[0]};
             $into   = 'INSERT INTO ' . $dialect->quote_identifier($table) . ' (' . join(', ' => map { $dialect->quote_identifier($_) } @cols) . ') VALUES ';
-            $ret    = $self->_returning_sql($self->_read_back_fields($table, @cols)) if $sql_ret;
-            $budget = $dialect->byte_limit - length($into) - length($ret)            if defined $budget;
+            $ret    = $self->_returning_sql($self->_insert_read_back_fields($table, @cols)) if $sql_ret;
+            $budget = $dialect->byte_limit - length($into) - length($ret)                   if defined $budget;
         }
     }
     else { ($chunks, $marked) = $self->_insert_many_chunks($table, $t, \@values, \@names, \@gen, \@cols, $per, $params{raw}, $budget) }
@@ -2323,6 +2323,15 @@ sub _read_back_fields {
     my $default = $self->_default_fields($table);
     my %seen    = map { $_ => 1 } @$default;
     return [@$default, grep { !$seen{$_}++ } @names];
+}
+
+# A field the database fills after the insert would come back as it was before (SQLite's RETURNING runs before its
+# triggers), so an insert leaves it out and the row reads it when first asked.
+sub _insert_read_back_fields {
+    my $self    = shift;
+    my ($table) = @_;
+    my $fields  = $self->_table($table)->{fields};
+    return [grep { !$fields->{$_}->{db_fills_after_insert} } @{$self->_read_back_fields(@_)}];
 }
 
 sub _where_sql {

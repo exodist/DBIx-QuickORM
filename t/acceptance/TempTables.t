@@ -266,7 +266,7 @@ do_for_all_dbs {
         skip_all "DuckDB only" unless $family eq 'DuckDB';
         my $dialect = DBIx::QuickORM::Dialect->for_dbh($dbh);
         my $spec    = {columns => [{name => 'id', db_type => 'integer', identity => 1}, {name => 'n', db_type => 'integer'}], pk => ['id']};
-        my $count   = sub { ($dbh->selectrow_array(q{SELECT count(*) FROM duckdb_sequences() WHERE sequence_name = 'seq_t_id_seq'}))[0] };
+        my $count   = sub { ($dbh->selectrow_array(q{SELECT count(*) FROM duckdb_sequences() WHERE sequence_name = 'seq_t_id_seq_5bd180d2'}))[0] };
 
         $dbh->do($_) for $dialect->create_table_sql('seq_t', $spec, temp => 1);
         is($count->(), 1, "An identity column on a temporary table makes its sequence");

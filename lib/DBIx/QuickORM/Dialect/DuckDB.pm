@@ -99,10 +99,12 @@ sub bind_limit                 { 7000 }
 =item $sql = $dialect->identity_sql($table, \%field, $inline_pk)
 
 Returns C<DEFAULT nextval(...)> on a sequence named for the table and column,
-since DuckDB has no identity columns.
+since DuckDB has no identity columns. The name ends with the first 8 hex
+digits of the SHA-1 of the table and column names, so two columns never
+share one.
 
     my $default = $duckdb->identity_sql('drafts', {name => 'id'}, 0);
-    # DEFAULT nextval('drafts_id_seq')
+    # DEFAULT nextval('drafts_id_seq_6d86f120')
 
 B<NOTES:>
 
@@ -165,7 +167,7 @@ column of C<%spec>.
     $dbh->do($_) for $dialect->create_table_sql('drafts', $spec, temp => 1);    # the sequence, then the table
 
     my @drop = $dialect->drop_sql('drafts', 'table', $spec, temp => 1);
-    # ('DROP TABLE "drafts"', 'DROP SEQUENCE "drafts_id_seq"')
+    # ('DROP TABLE "drafts"', 'DROP SEQUENCE "drafts_id_seq_6d86f120"')
     $dbh->do($_) for @drop;
 
 =item $sql = $dialect->quote_binary($dbh, $bytes)
@@ -534,7 +536,7 @@ sub _sequence_sql {
     return map { "$create " . $self->quote_identifier($self->_sequence_name($table, $_->{name})) } $self->_identity_columns($spec);
 }
 
-sub _sequence_name { "$_[1]_$_[2]_seq" }
+sub _sequence_name { $_[0]->_identity_helper_name($_[1], $_[2], 'seq') }
 
 sub _identity_columns {
     grep { $_->{identity} } @{($_[1] // {})->{columns} // []};
