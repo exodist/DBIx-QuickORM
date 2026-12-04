@@ -55,6 +55,7 @@ use Object::HashBase qw{
     <elective
     <ping_after
     +last_used
+    <arrays_as
 };
 
 =pod
@@ -716,6 +717,8 @@ B<Arguments:>
 
 =item * where_builders => \@builders - Optional: L<DBIx::QuickORM::Role::WhereBuilder> classes or objects, tried in order.
 
+=item * arrays_as => 'in' - Optional: How C<where()> writes an arrayref of values under a field, C<'in'> (the default) or C<'or'>. See C<arrays_as_in()> in L<DBIx::QuickORM::Handle>.
+
 =item * like_aggregates => \@names - Optional: Aggregate functions whose result keeps the field's type, like C<min> and C<max>.
 
 =back
@@ -763,6 +766,7 @@ This example uses most of the options. The C<My::...> classes are your own:
         ping_after       => 300,                                                      # ping a connection idle 5 minutes
         sql_builder      => 'DBIx::QuickORM::SQLBuilder::SQLAbstract',
         where_builders   => ['DBIx::QuickORM::WhereBuilder::Simple', 'DBIx::QuickORM::WhereBuilder::SQLAbstract'],
+        arrays_as        => 'in',                                                     # {id => \@ids} is id IN (...)
         like_aggregates  => ['any_value'],
     );
 
@@ -819,6 +823,7 @@ sub init {
     $self->{+WHERE_BUILDERS} = $self->_where_builders("'where_builders'", $self->{+WHERE_BUILDERS} // [@DEFAULT_WHERE_BUILDERS]);
 
     $self->{+ROW_CLASS} = 'DBIx::QuickORM::Row' unless exists $self->{+ROW_CLASS};
+    $self->{+ARRAYS_AS} //= 'in';
 
     my %settings = map { exists($self->{$_}) ? ($_ => delete $self->{$_}) : () } qw/retain_cache enforce_canon isolation time_zone datetime_parsers dialect/;
     $settings{lookup_class} = $self->_lookup_class(delete $self->{lookup}) if exists $self->{lookup};
@@ -2429,6 +2434,10 @@ Returns the L<DBIx::QuickORM::Role::SQLBuilder> object, built from the C<sql_bui
 
 Returns an arrayref of the L<DBIx::QuickORM::Role::WhereBuilder> classes or objects, in the order they are tried.
 
+=item $as = $orm->arrays_as
+
+Returns C<'in'> or C<'or'>, the C<arrays_as> given to C<new()>, C<'in'> if it was not given.
+
 =item $code = $orm->connector
 
 Returns the code reference that returns a new DBI handle each time it is called, built from C<credentials> or C<connect>. With C<dbh>, it returns that handle once and croaks after.
@@ -2619,6 +2628,7 @@ my %SHAPES = (
     lookup         => ['a lookup table class name', sub { $STR->($_[0]) && $_[0] =~ m/^\+?\w+(?:::\w+)*\z/ }],
     time_zone      => ['a time zone name',          $STR],
     ping_after     => ['a whole number of seconds', sub { !defined($_[0]) || (!ref($_[0]) && $_[0] =~ m/^\d+\z/) }],
+    arrays_as      => ["'in' or 'or'",              sub { defined($_[0]) && !ref($_[0]) && $_[0] =~ m/^(?:in|or)\z/ }],
 
     auto_omit => [
         'undef, or a hashref of types => [type names] and db_types => [type names]',

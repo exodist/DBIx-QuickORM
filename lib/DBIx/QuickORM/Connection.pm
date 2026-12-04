@@ -1877,7 +1877,7 @@ B<NOTES:>
 
 =item 1.
 
-With C<raw> and no markers, it returns the hashref it was given.
+With C<raw> and no references among the values, it returns the hashref it was given.
 
 =item 2.
 
@@ -1900,7 +1900,7 @@ sub deflate {
     $self->_check_fields($table, sort keys %$values);
 
     my $raw = $params{raw};
-    return $values if $raw && !grep { is_marker($_) } values %$values;
+    return $values if $raw && !grep { ref($_) } values %$values;
 
     return {map { $_ => $self->_deflate_value($table, $_, $fields->{$_}, $values->{$_}, $raw) } keys %$values};
 }
@@ -2052,7 +2052,11 @@ sub _deflate_value {
         my $kind = $value->kind;
         return $value if $kind eq 'binary' || $kind eq 'sql';
         $value = $value->value;
-        return $value if $kind eq 'raw' || !defined($value);
+        return $value                                              if $kind eq 'raw' || !defined($value);
+        return $self->_qorm_deflate($table, $name, $field, $value) if blessed($value) && $value->can('qorm_deflate');
+    }
+    elsif (ref($value) && blessed($value) && $value->can('qorm_deflate')) {
+        return $self->_qorm_deflate($table, $name, $field, $value);
     }
     elsif ($raw || !defined($value)) {
         return $value;
@@ -2072,6 +2076,17 @@ sub _deflate_value {
     return $format->($out);
 }
 
+# The object deflates itself, even on a typed field. The type only checks the result, when it can.
+sub _qorm_deflate {
+    my $self = shift;
+    my ($table, $name, $field, $value) = @_;
+    my $out  = $value->qorm_deflate(field => $field, connection => $self);
+    my $type = $field ? $field->{orm_type} : undef;
+    return $out unless defined($out) && $type && $type->can('validate_raw');
+    return $out if $type->validate_raw($out, field => $field, connection => $self);
+    confess "The value from " . blessed($value) . "->qorm_deflate() does not fit the field '$name' of '$table' (" . ($field->{db_type} // $type) . ")";
+}
+
 sub _plain {
     my $self = shift;
     my ($values) = @_;
@@ -2088,7 +2103,7 @@ sub _value_sql {
         $marked = 1 if ref($value) && is_marker($value);
         if (ref($value) && is_sql($value)) {
             push @places => $value->value;
-            push @binds  => map { [undef, $_] } @{$value->binds};
+            push @binds  => map { [undef, $self->_deflate_value('', '', undef, $_, 1)] } @{$value->binds};
             next;
         }
         push @places => '?';

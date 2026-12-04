@@ -145,7 +145,7 @@ C<can_build_where()> runs for every C<where> built, so keep it cheap.
 
 =back
 
-=item ($sql, \@binds) = $wb->build_where($where, $source, $dialect)
+=item ($sql, \@binds) = $wb->build_where($where, $source, $dialect, arrays_as => $as)
 
 Returns the condition, without the C<WHERE> keyword, and its binds.
 
@@ -164,6 +164,12 @@ $source - Required: A L<DBIx::QuickORM::Role::Source>.
 =item 3.
 
 $dialect - Required: A L<DBIx::QuickORM::Dialect>.
+
+=back
+
+=over 4
+
+=item * arrays_as => $as - Optional: C<'in'> or C<'or'>, how the handle wants an arrayref of values under a field written. A builder with no such form ignores it.
 
 =back
 

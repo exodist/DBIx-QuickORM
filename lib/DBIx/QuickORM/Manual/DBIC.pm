@@ -356,6 +356,17 @@ Never interpolate untrusted input into a SQL string. Use binds with C<sql()>.
 
 =back
 
+=head2 Arrays and handles in where()
+
+    my @some = $orm->handle('posts')->where({id => [1, 2, 3]})->all;    # "id" IN ( ?, ?, ? )
+
+    my $alice = $orm->handle('users')->where({name => 'Alice'})->fields(['id']);
+    my @hers  = $orm->handle('posts')->where({user_id => $alice})->all;    # "user_id" IN ( SELECT "id" FROM "users" ... )
+
+An arrayref under a field is C<IN>. DBIx::Class, through L<SQL::Abstract>,
+makes it an C<OR> of equalities. C<arrays_as_or()> on a handle gives the
+C<OR> form. A handle given as a value is a subquery.
+
 =head1 LITERAL SQL
 
 DBIx::Class:
