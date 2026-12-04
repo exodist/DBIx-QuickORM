@@ -1,6 +1,10 @@
 {{$NEXT}}
     - Tests pass under perl 5.45, which reports a call whose block spans lines at its first line (GH #32).
     - Tests pass on MariaDB before 10.10 when an insert crosses a second.
+    - SQLite's bind_limit() is now 32766, its limit since 3.32.0, so insert_many() sends far fewer statements on SQLite.
+    - identity takes a hashref of true or false values per dialect, as in identity {sqlite => 0, any => 1}.
+    - collate takes undef in a per-dialect hash for no collation on that dialect, as in collate => {sqlite => "NOCASE", any => undef}.
+    - temp_table() picks a per-dialect collate for the database, instead of writing the hashref into the SQL.
 
 0.000034  2026-12-02 14:38:18-08:00 America/Los_Angeles
     - DBIx::QuickORM->load_class() is now load_class() in DBIx::QuickORM::Util, exported on request, beside croak_at(), rethrow_at(), is_marker(), and is_sql().

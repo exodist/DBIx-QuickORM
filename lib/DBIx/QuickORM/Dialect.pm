@@ -436,8 +436,7 @@ When it is false, the SQL builder writes the field's SQL in place of the name, w
 =item $n = $dialect->bind_limit
 
 Returns the most binds one statement may hold. The default is 999, a
-cautious value the SQLite dialect keeps, though SQLite 3.32 and later allow
-32766.
+cautious value for a database whose limit is unknown.
 
     my $max = $dialect->bind_limit;    # 65535 on PostgreSQL
 
@@ -2656,6 +2655,28 @@ sub _add_fks {
 }
 
 sub _inline_pk { () }
+
+# Sets a column's db_type, identity, and collate, given per dialect or plainly, to this dialect's value, in place. $what names
+# the column in errors.
+sub _resolve_column {
+    my $self = shift;
+    my ($column, $what) = @_;
+    $column->{db_type} = $self->column_type($column);
+
+    if (ref $column->{identity}) {
+        my ($found, $identity) = $self->pick_entry($column->{identity});
+        croak "$what has no identity entry for " . $self->name . ". Give it a true or false value" unless $found;
+        $column->{identity} = $identity ? 1 : 0;
+    }
+
+    return unless ref $column->{collate};
+
+    # An undef entry means no collation on this dialect, a missing one is a mistake.
+    my ($found, $collate) = $self->pick_entry($column->{collate});
+    croak "$what has no collation for " . $self->name . ". Give one, or undef for none" unless $found;
+    if (defined $collate) { $column->{collate} = $collate }
+    else                  { delete $column->{collate} }
+}
 
 sub _too_old {
     my $self = shift;

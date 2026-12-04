@@ -29,6 +29,13 @@ use DBIx::QuickORM::Test qw/do_for_all_dbs db_sets/;
         is([$parser, $formatter], ['DateTime::Format::Pg', undef], "a parser and no formatter");
     }
 
+    # bind_limit
+    {
+        my $max = $sqlite->bind_limit;                                   # 32766
+
+        is($max, 32766, "SQLite's limit since 3.32.0");
+    }
+
     # identity_sql
     {
         my $field = {

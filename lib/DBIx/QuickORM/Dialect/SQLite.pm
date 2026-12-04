@@ -101,6 +101,12 @@ L<DBIx::QuickORM::Type::DateTime> then writes values itself, keeping the colon i
 
 =back
 
+=item $n = $dialect->bind_limit
+
+Returns 32766, SQLite's default limit since 3.32.0.
+
+    my $max = $sqlite->bind_limit;    # 32766
+
 =back
 
 =cut
@@ -108,6 +114,7 @@ L<DBIx::QuickORM::Type::DateTime> then writes values itself, keeping the colon i
 sub namespace       { 'main' }
 sub unsupported     { $_[0]->_too_old(3_035_000, 'SQLite 3.35', 'RETURNING') }
 sub datetime_format { ('DateTime::Format::Pg', undef) }
+sub bind_limit      { 32766 }
 
 =pod
 
