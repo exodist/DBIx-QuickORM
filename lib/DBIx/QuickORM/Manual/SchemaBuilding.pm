@@ -194,7 +194,7 @@ Schema building calls them columns, and the ORM calls them fields. A column defi
 
 =item * C<type $type> - The field's type class in the ORM, which can also pick the column type.
 
-=item * C<not_null>, C<primary_key>, C<identity>, C<unique>, C<indexed>
+=item * C<not_null>, C<primary_key>, C<identity>, C<unique>, C<indexed> - Flags. C<identity> and C<indexed> also take a value per database (L</Per-database values>, L</Indexes>).
 
 =item * C<default $value>, C<check \$sql>, C<generated \$sql>, C<collate $name>
 
@@ -330,6 +330,11 @@ On MySQL and MariaDB, indexes go inside C<CREATE TABLE>, except whole statements
         },
     };
     column uuid => sub { type 'UUID' };    # the type picks the column type
+    column run => {
+        db_type  => 'bigint',
+        unique   => 1,
+        identity => {sqlite => 0, any => 1},    # SQLite numbers only an integer primary key
+    };
 
 Keys are C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>,
 C<any_mysql> (MySQL and MariaDB), and C<any>. The ORM uses the entry for the
@@ -355,7 +360,7 @@ B<NOTES:>
 
 =item 1.
 
-The build croaks if a C<collate> hash has no entry for the dialect.
+The build croaks if a C<collate> or C<identity> hash has no entry for the dialect. Give C<collate> undef for no collation on a dialect, and C<identity> a false value for no identity.
 
 =back
 

@@ -505,13 +505,8 @@ sub _resolve_spec {
             push @checks => {sql => \$check} if defined $check;
         }
         unless (exists $column->{sql}) {
-            $column->{type}    = $types->require_type($column->{type}, "column '$column->{name}'") if defined $column->{type};
-            $column->{db_type} = $dialect->column_type($column);
-            if (exists $column->{collate}) {
-                my $collate = $dialect->pick_value($column->{collate});
-                croak "The column '$column->{name}' of the table '$table' has no collation for " . $dialect->name unless defined $collate;
-                $column->{collate} = $collate;
-            }
+            $column->{type} = $types->require_type($column->{type}, "column '$column->{name}'") if defined $column->{type};
+            $dialect->_resolve_column($column, "The column '$column->{name}' of the table '$table'");
         }
         push @columns => $column;
     }

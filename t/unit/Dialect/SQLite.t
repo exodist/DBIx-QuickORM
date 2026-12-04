@@ -10,7 +10,7 @@ my $D = 'DBIx::QuickORM::Dialect::SQLite';
 isa_ok($D, ['DBIx::QuickORM::Dialect'], "Inherits the defaults");
 is($D->namespace(undef),                                                                                                   'main',                          "The namespace is always main");
 is([map { $D->$_ } qw/supports_savepoints supports_returning_insert supports_returning_update supports_returning_delete/], [1, 1, 1, 1],                    "Savepoints and RETURNING everywhere");
-is($D->bind_limit,                                                                                                         999,                             "SQLite's old bind limit");
+is($D->bind_limit,                                                                                                         32766,                           "SQLite's limit since 3.32.0");
 is([$D->datetime_format],                                                                                                  ['DateTime::Format::Pg', undef], "DateTime::Format::Pg parses dates; no formatter, so the type formats them");
 
 like(dies { $D->begin_sql('SERIALIZABLE') }, qr/^The SQLite dialect cannot set a transaction isolation level/, "No isolation level");

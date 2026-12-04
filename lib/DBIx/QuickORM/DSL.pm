@@ -1161,9 +1161,21 @@ Makes the column C<NOT NULL>.
 
 =item identity
 
-Makes the column an identity column, which the database numbers.
+=item identity \%by_dialect
 
-    column id => sub { db_type 'integer'; primary_key; identity };
+Makes the column an identity column, which the database numbers. With a
+hashref, a dialect gets an identity when its entry is true, and the build
+croaks if the hash has no entry for the dialect.
+
+    table users => schema {
+        column id => sub { db_type 'integer'; primary_key; identity };
+    };
+
+    # SQLite numbers only an integer primary key
+    table jobs => schema {
+        column id  => sub { type 'UUID';      primary_key };
+        column run => sub { db_type 'bigint'; unique; identity {sqlite => 0, any => 1} };
+    };
 
 =item default $value
 
@@ -1195,7 +1207,8 @@ DuckDB computes the value when it is read. The other databases store it.
 
 =item collate \%by_dialect
 
-Sets the column's collation, or one collation per dialect.
+Sets the column's collation, or one collation per dialect, with undef for none
+on a dialect.
 
     column code => sub { db_type 'text'; collate 'C' };
 
@@ -1205,7 +1218,10 @@ Sets the column's collation, or one collation per dialect.
 
 sub db_type   { _column_one(db_type => @_) }
 sub not_null  { _column_flag(not_null => @_) }
-sub identity  { _column_flag(identity => @_) }
+sub identity {
+    croak "'identity' takes nothing, or a hashref of dialect => true or false" if @_ > 1;
+    _set_column(identity => @_ ? $_[0] : 1);
+}
 sub default   { _column_one(default   => @_) }
 sub generated { _column_one(generated => @_) }
 sub collate   { _column_one(collate   => @_) }

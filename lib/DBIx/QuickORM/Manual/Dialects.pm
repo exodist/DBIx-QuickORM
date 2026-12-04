@@ -378,7 +378,7 @@ databases:
 
 =item * Collation names differ on every database. PostgreSQL quotes them, and the others write them as given.
 
-=item * The ORM looks up a per-database value (C<db_type>, C<collate>, C<indexed>, C<schema_sql>, C<view_sql>) by the exact dialect first, then C<any_mysql> (MySQL and MariaDB), then C<any>. So a C<mysql> value applies to MySQL alone, and a C<mariadb> value to MariaDB alone.
+=item * The ORM looks up a per-database value (C<db_type>, C<identity>, C<collate>, C<indexed>, C<schema_sql>, C<view_sql>) by the exact dialect first, then C<any_mysql> (MySQL and MariaDB), then C<any>. So a C<mysql> value applies to MySQL alone, and a C<mariadb> value to MariaDB alone.
 
 =back
 
@@ -839,8 +839,8 @@ DuckDB has no fixed limit.
 
 C<insert_many()> splits rows into statements under C<bind_limit()>, in one
 transaction, so all go in or none. C<bind_limit()> returns 65535 on PostgreSQL,
-MySQL, and MariaDB, 999 on SQLite (so older libraries work), and 7000 on
-DuckDB, where bulk inserts ran about 30% slower at 65535.
+MySQL, and MariaDB, 32766 on SQLite, and 7000 on DuckDB, where bulk inserts ran
+about 30% slower at 65535.
 
 =back
 

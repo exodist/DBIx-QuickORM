@@ -2821,8 +2821,8 @@ sub _build_temp_table {
             $column->{db_type} = $db_type;
             push @{$spec->{checks}} => {sql => \$check} if defined $check;
         }
-        $column->{type}    = $self->require_type($column->{type}, "column '$column->{name}'") if defined $column->{type};
-        $column->{db_type} = $dialect->column_type($column);
+        $column->{type} = $self->require_type($column->{type}, "column '$column->{name}'") if defined $column->{type};
+        $dialect->_resolve_column($column, "The column '$column->{name}' of the temporary table '$name'");
     }
 
     my @create = $dialect->create_table_sql($name, $spec, temp => 1);
