@@ -3,6 +3,10 @@
     - Tests pass on MariaDB before 10.10 when an insert crosses a second.
     - New one() on a handle fetches a single row with LIMIT 1, and only() now fetches at most two rows, each keeping its row for later calls.
     - only() no longer fills the handle's row cache, so a later all() sends its own query.
+    - where() writes an arrayref of values under a field as IN, switchable with arrays_as_or(), arrays_as_in(), and new(arrays_as => ...). Requires SQL::Abstract 2.000003.
+    - A handle given as a where() value becomes a subquery, with its binds deflated through its own fields.
+    - Objects with a qorm_deflate() method deflate themselves wherever a value is sent, including sql() binds, and a type's new validate_raw() checks the result.
+    - The UUID type writes text UUIDs in lower case, through a text_form() method a subclass can override.
     - New disconnect() closes the ORM's connection and reconnect() replaces it, and new(ping_after => $seconds) pings before a query after that long idle or a failed query, replacing a dead connection.
     - A transaction whose rollback fails, as on a lost connection, still ends, so the next transaction can begin.
     - SQLite's bind_limit() is now 32766, its limit since 3.32.0, so insert_many() sends far fewer statements on SQLite.

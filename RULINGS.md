@@ -18,6 +18,86 @@ See `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-12-03 — subquery fields, qorm_deflate() under raw, and strict Boolean values
+
+**Ruling:**
+
+1. A handle used as a subquery selects exactly the fields an arrayref
+   `fields()` names, without adding the primary key.
+2. `qorm_deflate()` runs under `raw => 1` too.
+3. The `raw => 1` fast path sends the values untouched only when none is a
+   reference, so an object with `qorm_deflate()` among raw values is still
+   deflated.
+4. The Boolean type's `validate_raw()` stays strict (1 or 0). A
+   `qorm_deflate()` returning `''` for a Boolean field croaks, because the
+   value goes to the database as it is.**
+
+Evidence: the owner confirmed these after the arrays, subqueries, and
+`qorm_deflate()` work built them this way.
+
+Rules out: accepting other false values for Boolean fields from
+`qorm_deflate()`, and skipping `qorm_deflate()` under `raw`.
+
+---
+
+## 2026-12-03 — arrays as IN, subqueries, typed binds, and qorm_deflate()
+
+**Ruling:**
+
+1. QuickORM builds its SQL::Abstract objects with `array_as_in` (SQL::Abstract
+   2.000003 or later), so `{id => \@ids}` renders `id IN (...)`. A handle can
+   switch with `arrays_as_or()` and back with `arrays_as_in()` (the last call
+   wins), and `new(arrays_as => 'in' | 'or')` sets the default (`in`).
+2. A handle given as a `where()` value renders as a subquery with its own
+   binds. Nothing checks that it fits the comparison: the database complains
+   if it does not.
+3. Binds inside `sql()` go as given, because no type is known there. Callers
+   deflate inflated values themselves, except for objects with
+   `qorm_deflate()`.
+4. Any blessed object with a `qorm_deflate(field => $field, connection =>
+   $conn)` method (named parameters, `field` undef in `sql()` binds) is
+   deflated by calling it, wherever QuickORM sends a value: inserts, updates,
+   `where()` values, and `sql()` binds, on typed and untyped fields alike. On a
+   typed field `qorm_deflate()` wins, and the type's `validate_raw()`, when it
+   has one, checks the result and croaks if it does not fit the field (such as
+   a text UUID for a binary(16) field).
+5. No guard against untrusted structures reaching `where()` beyond the one
+   DBIx::Class has: SQL::Abstract's default `injection_guard` (operator names
+   containing `;` or starting with `GO`), which QuickORM keeps on and must not
+   turn off. The docs warn clearly that hashes from JSON or request parameters
+   become SQL operators, and that input must be checked at the boundary.**
+
+Evidence: the yath-ui migration hit SQLite's expression depth limit with
+arrayref OR chains, needed subquery deletes it could not write with typed
+UUID binds, and introduced a SQL injection through a JSON hash in `where()`.
+DBIx::Class has no guard for that either beyond SQL::Abstract's
+`injection_guard`, which only rejects `;` and `GO`.
+
+Rules out: validating subqueries or `sql()` binds, a strict `where()` mode or
+operator allowlist, and types overriding `qorm_deflate()`.
+
+---
+
+## 2026-12-03 — the UUID type writes text UUIDs in lower case
+
+**Ruling: the UUID type turns text UUIDs into their canonical lower-case form
+when it deflates them, in writes and in query values, through one small
+method (`text_form()`) that a subclass can override (an upper-case subclass is
+a three-line override). A `format` hint still applies, after `text_form()`, so
+a hint always wins. This replaces the 2026-11-23 "Field format hints" ruling's
+"key values go to the database as given" for the UUID type only.**
+
+Evidence: the yath-ui migration stored upper-case UUIDs from yath in SQLite
+text columns, where lower-case lookups missed them, while PostgreSQL and MySQL
+native and binary columns return lower case. Case-insensitive columns
+(`citext`, MySQL `_ci`, SQLite `NOCASE`) already matched in the database, but
+still handed back mixed case to Perl comparisons, the row cache, and
+cross-table joins. RFC 9562 makes lower case the canonical output.
+
+Rules out: storing text UUIDs in the case the caller gave by default.
+
+---
+
 ## 2026-12-03 — first() and last() stay iterator reads, one() and only() fetch one row
 
 **Ruling: `first()`, `last()`, `all()`, and `next()` stay pure reads of the

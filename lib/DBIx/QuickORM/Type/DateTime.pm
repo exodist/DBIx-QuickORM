@@ -387,6 +387,65 @@ sub canonical_key_value {
     return $dt->ymd . 'T' . $dt->hms . sprintf('.%09d', $dt->nanosecond) . (defined($zone) ? 'Z' : '');
 }
 
+=pod
+
+=over 4
+
+=item $bool = $type->validate_raw($raw, field => \%field, connection => $conn)
+
+Returns true if the parser of the dialect reads C<$raw> as the field's kind:
+a date, a timestamp, or a timestamp with time zone.
+
+B<Arguments:>
+
+=over 4
+
+=item 1.
+
+$raw - Required: The value to check.
+
+=back
+
+=over 4
+
+=item * field => \%field - Required: The field's record.
+
+=item * connection => $conn - Required: The L<DBIx::QuickORM::Connection>, for its dialect.
+
+=back
+
+    my $field = $orm->db_map->field(users => 'created');
+    my $type  = 'DBIx::QuickORM::Type::DateTime';
+
+    my $yes = $type->validate_raw('2024-06-01 10:00:00',    field => $field, connection => $orm->connection);    # 1
+    my $no  = $type->validate_raw('June 1st',               field => $field, connection => $orm->connection);    # 0
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+The parsers in C<datetime_parsers> are not tried, since the database reads only its own format.
+
+=back
+
+=back
+
+=cut
+
+sub validate_raw {
+    my $class = shift;
+    my ($raw, %params) = @_;
+    return 0 if ref $raw;
+
+    my ($parser, undef, $kind) = $class->_facts(@params{qw/field connection/});
+    $class->_load_datetime;
+    my $method = $parser->can("parse_$kind") ? "parse_$kind" : 'parse_datetime';
+    local $@;
+    return eval { $parser->$method($raw) } ? 1 : 0;
+}
+
 sub _unwrap {
     my $class = shift;
     my ($value) = @_;

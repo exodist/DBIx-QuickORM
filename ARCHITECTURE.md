@@ -86,7 +86,7 @@ joins, collapsing join results into nested structures.
 Prerequisite tiers:
 
 - Runtime requires: `DBI`, `Importer` (the DSL), `Object::HashBase`,
-  `Role::Tiny`, `SQL::Abstract` 2.000001+, `DBD::SQLite` 1.70+ (required so
+  `Role::Tiny`, `SQL::Abstract` 2.000003+, `DBD::SQLite` 1.70+ (required so
   one backend always works, 1.70+ for RETURNING), `Cpanel::JSON::XS`, `UUID`,
   `DateTime`, `DateTime::Format::Pg`, `DateTime::Format::MySQL` 0.08+,
   `DateTime::Format::ISO8601`, `Atomic::Pipe` 0.033+.
@@ -829,6 +829,12 @@ objects.
   (not necessarily an object) and returns a copy sharing nothing changeable.
   Role default: a plain value as it is, a reference through
   `Storable::dclone`, croaking when that cannot copy it.
+- `validate_raw($raw, field => \%field, connection => $conn)`: optional. True
+  when `$raw` is in the field's database form. The ORM calls it only on what
+  an object's `qorm_deflate()` returned (section 7.4). UUID wants 16 bytes for
+  binary affinity, otherwise the text `deflate` writes (`text_form()`, then
+  the `format` hint). JSON wants valid JSON text, DateTime text the dialect's
+  parser reads as the field's kind, and Boolean 1 or 0.
 - `inflate_on_each_read`: false by default. True when inflating the raw value
   again is cheaper than copying an inflated one: rows then inflate on every
   read and cache nothing for the field. JSON is true (decoding beats
@@ -870,7 +876,11 @@ field a type.
 - **JSON:** a reference is inflated, and a plain scalar is taken as already
   encoded.
 - **UUID:** chooses 16-byte storage for `binary` affinity, text otherwise. 36-character text
-  going to a binary column is inflated, so `is_inflated` is true for it.
+  going to a binary column is inflated, so `is_inflated` is true for it. Text
+  goes through `text_form()`, lower case (RFC 9562's canonical form), in
+  writes and query values. A subclass overrides it (an upper-case one is
+  `sub text_form { uc $_[1] }`), and a `format` hint applies after it
+  (`RULINGS.md`, 2026-12-03).
 - **DateTime:** auto-attaches to date, timestamp/datetime, and timestamp with
   time zone. `time` and `interval` stay raw (a MySQL `TIME` is a duration).
   Values inflate to `DBIx::QuickORM::Type::DateTime::Lazy` (`RULINGS.md`): a
@@ -931,6 +941,15 @@ The ORM deflates, and rows inflate (`RULINGS.md`).
 - Applies to insert values, update `changes`, compare-and-swap values, and
   primary key values in lookups. A Handle's `where` is passed to its builder
   untouched.
+- A blessed object with a `qorm_deflate` method deflates itself wherever a
+  value is sent (inserts, updates, `where` values, `sql()` binds, query
+  sources' binds), under `raw` too: the Connection's one deflate path calls
+  `$obj->qorm_deflate(field => $field_or_undef, connection => $conn)` (`field`
+  is undef for a bind tied to no field). On a typed field it wins over the
+  type, and the type's `validate_raw()`, when it has one, checks the result:
+  a false answer confesses, naming the class, the field, and its `db_type`. A
+  `raw()` marker sends the object itself. `sql()` binds are otherwise sent as
+  given (`RULINGS.md`, 2026-12-03).
 - A plain scalar cannot always be classified (JSON `123`, a DateTime string).
   It is sent as given. Round-trip tests are the caller's safeguard.
   Documented.
@@ -943,6 +962,7 @@ The ORM deflates, and rows inflate (`RULINGS.md`).
   `format` must be a code reference.
 - Key values go to the database as passed (deflated). Only the cache matches
   canonical values. On a text column, pass the stored form or give a `format`.
+  The UUID type is the exception: its `text_form()` lowers text UUIDs.
 - The ORM never inflates.
 
 ---
@@ -1333,7 +1353,8 @@ my @data = $h->data_only->all;          # row_class(undef)
   (`RULINGS.md`).
 - The MVP modifiers are exactly `where`, `and`, `or`, `order_by`, `limit`,
   `offset`, `fields`, `row_class`, `data_only`, `group_by`, `having`,
-  `no_cache`, `cache`, `bare`, `where_builders` (section 10.4), the joins
+  `no_cache`, `cache`, `bare`, `where_builders` (section 10.4),
+  `arrays_as_in` and `arrays_as_or` (section 10.4), the joins
   (section 10.7), the background modes and `sync` (section 12), plus `count`,
   `temp_table`, and `temp_view` (section 10.9).
   `distinct` is post-MVP.
@@ -1403,6 +1424,22 @@ syntax.
   handle modifier. A plain-string `where` is raw SQL.
   `WhereBuilder::SQLAbstract` delegates to the builder's public `sqla` and
   `convert_where`.
+- SQL::Abstract objects are built with `array_as_in`, so `{id => \@ids}`
+  renders `id IN (...)` (`RULINGS.md`, 2026-12-03). The request key
+  `arrays_as` (`'in'` or `'or'`) chooses, from the handle's `arrays_as_in()` /
+  `arrays_as_or()` (last call wins) or the ORM's `new(arrays_as => ...)`
+  (default `in`). The builder passes it to `build_where` as a named argument
+  and uses it for `having`. `sqla($dialect, arrays_as => $as)` caches one
+  object per quote character and setting. The default `injection_guard` stays
+  on, and nothing may turn it off. It is the only guard against untrusted
+  hashes in `where`, and the docs say so.
+- A Handle given as a `where` value is a subquery (`convert_where`): directly
+  under a field `IN (SELECT ...)`, under `-in`/`-not_in` that operator, under
+  any other operator in parentheses. The inner handle's private `_subquery`
+  builds its SELECT (listed `fields` without the added primary key) and
+  deflates its binds through its own source's fields, handing them on tied to
+  no field (binary values as `binary()` markers). Nothing checks the
+  subquery's shape: the database complains.
 
 ### 10.5 Value markers
 

@@ -218,6 +218,17 @@ do_for_pg {
         is($short->count,                     9,                "sql() takes binds");
     }
 
+    # Arrays and handles in where()
+    {
+        my @some = $orm->handle('posts')->where({id => [1, 2, 3]})->all;    # "id" IN ( ?, ?, ? )
+
+        my $alice = $orm->handle('users')->where({name => 'Alice'})->fields(['id']);
+        my @hers  = $orm->handle('posts')->where({user_id => $alice})->all;    # "user_id" IN ( SELECT "id" FROM "users" ... )
+
+        is([sort map { $_->field('id') } @some], [1, 2, 3], "an arrayref is IN");
+        is(scalar(@hers),                        26,        "a handle is a subquery");
+    }
+
     # LITERAL SQL
     {
         my $post_id = $orm->insert(posts => {user_id => $id, title => 'Literal'})->field('id');

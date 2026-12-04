@@ -13,7 +13,7 @@ use Storable qw/freeze thaw/;
 use DBIx::QuickORM::AggregateRow();
 use DBIx::QuickORM::Iterator();
 use DBIx::QuickORM::Source::Join();
-use DBIx::QuickORM::Value qw/sql/;
+use DBIx::QuickORM::Value qw/sql binary/;
 use DBIx::QuickORM::Util qw/rethrow_at is_sql/;
 
 use Object::HashBase qw{
@@ -38,6 +38,7 @@ use Object::HashBase qw{
     +temp_view
     +one_iter
     +only_iter
+    +arrays_as
 };
 
 =pod
@@ -186,6 +187,26 @@ $where - Required: A hashref or arrayref in the builder's syntax, an C<sql()> ma
 
     my @old = $users->where({created => {'<' => sql("now() - interval '30 days'")}})->all;
 
+An arrayref of values under a field is an C<IN> list (see C<arrays_as_in()>):
+
+    my @some = $users->where({id => [1, 2, 3]})->all;    # "id" IN ( ?, ?, ? )
+
+A handle as a value is a subquery, with its own binds:
+
+    my $posters = $orm->handle('posts')->fields(['user_id'])->where({views => {'>' => 100}});
+
+    my @popular = $users->where({id => $posters})->all;               # "id" IN ( SELECT "user_id" FROM "posts" WHERE ... )
+    my @quiet   = $users->where({id => {-not_in => $posters}})->all;  # NOT IN
+
+    $orm->handle('posts')->where({user_id => $users->fields(['id'])->where({name => 'Spam'})})->delete;
+
+B<WARNING:> Hash keys in a C<where()> are written into the SQL as field names
+and operators. Never pass a hash built from untrusted input, such as decoded
+JSON or request parameters. For example, C<< {name => {'= name OR 1=1 OR name =' => 'x'}} >>
+matches every row. Check such input at the boundary, and build the C<where()>
+from the values you accept. L<SQL::Abstract> refuses only operator names that
+hold C<;> or start with C<GO>.
+
 B<NOTES:>
 
 =over 4
@@ -201,6 +222,18 @@ C<where()> also replaces the condition C<follow_fk()> set. Use C<and()> to narro
 =item 3.
 
 On a handle of an SQL query, the query becomes a subquery.
+
+=item 4.
+
+A subquery selects the fields given to its C<fields()>, without adding the primary key. Nothing checks that it fits where it is used: the database complains if it selects the wrong number of fields or rows.
+
+=item 5.
+
+Directly under a field, a subquery is an C<IN>. Under C<-in> or C<-not_in> it takes that operator, and under any other operator, such as C<'='>, it is put in parentheses.
+
+=item 6.
+
+Objects with a C<qorm_deflate()> method deflate themselves, here and in C<sql()> binds (L<DBIx::QuickORM::Manual::Values/"OBJECTS THAT DEFLATE THEMSELVES">).
 
 =back
 
@@ -807,6 +840,57 @@ sub where_builders {
     my $self = shift;
     my @args = @_ == 1 ? ($self->{+ORM}->_where_builders('where_builders()', $_[0])) : @_;
     return $self->_modify(where_builders => WHERE_BUILDERS(), @args);
+}
+
+=pod
+
+=over 4
+
+=item $h2 = $h->arrays_as_in
+
+=item $h2 = $h->arrays_as_or
+
+Set how an arrayref of values under a field in C<where()> is written. With
+C<arrays_as_in()> it is an C<IN> list, and with C<arrays_as_or()> it is
+equalities joined by C<OR>. The default comes from the C<arrays_as> given to
+C<new()> in L<DBIx::QuickORM>, C<in> unless set.
+
+    my $ids = $orm->handle('users')->where({id => [1, 2, 3]});    # "id" IN ( ?, ?, ? )
+    my $ors = $ids->arrays_as_or;                                 # ( "id" = ? OR "id" = ? OR "id" = ? )
+    my $ins = $ors->arrays_as_in;                                 # IN again
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+When both are called, the last call wins.
+
+=item 2.
+
+Both lists match the same rows. A long C<OR> chain can be slow to plan, and SQLite refuses one past its expression depth limit.
+
+=item 3.
+
+C<IN> is used only for two or more plain values under a field. Other arrays stay C<OR> chains, such as those holding hashrefs or value markers.
+
+=back
+
+=back
+
+=cut
+
+sub arrays_as_in {
+    my $self = shift;
+    croak "arrays_as_in() takes no arguments" if @_;
+    return $self->_modify(arrays_as_in => ARRAYS_AS(), 'in');
+}
+
+sub arrays_as_or {
+    my $self = shift;
+    croak "arrays_as_or() takes no arguments" if @_;
+    return $self->_modify(arrays_as_or => ARRAYS_AS(), 'or');
 }
 
 =pod
@@ -2009,13 +2093,13 @@ sub _modify {
 
     my ($value) = @args;
     croak "fields() takes an arrayref of field names or a hashref of computed fields" if $key eq FIELDS()    && !$self->_fields_ok($value);
-    croak "row_class() takes a class name or undef"                                    if $key eq ROW_CLASS() && ref($value);
+    croak "row_class() takes a class name or undef"                                   if $key eq ROW_CLASS() && ref($value);
 
     my %clone = (%$self, $key => $value);
     delete @clone{+ITERATOR, +ONE_ITER, +ONLY_ITER, +TEMP_TABLE, +TEMP_VIEW};
     delete $clone{+CANONICAL} if $key eq ROW_CLASS();
-    delete $clone{+STATE} if $key eq WHERE() || $key eq SOURCE();
-    delete $clone{+COLUMNS} if $key eq FIELDS() || $key eq SOURCE() || $key eq GROUP_BY();
+    delete $clone{+STATE}     if $key eq WHERE()  || $key eq SOURCE();
+    delete $clone{+COLUMNS}   if $key eq FIELDS() || $key eq SOURCE() || $key eq GROUP_BY();
 
     my $clone = bless(\%clone, ref($self));
     $clone->_columns if $key eq FIELDS() && ref($value) eq 'HASH';
@@ -2229,14 +2313,40 @@ sub _select_request {
     }
 
     my %request = (fields => $source->select_fields($given), map { ($_ => $self->{$_}) } ORDER_BY(), LIMIT(), OFFSET(), GROUP_BY(), HAVING());
-    return ($self->_where_request, map { defined($request{$_}) ? ($_ => $request{$_}) : () } keys %request);
+    my @where   = $self->_where_request;
+    # HAVING is built by the same where builder, so it needs arrays_as even when there is no where().
+    push @where => (arrays_as => $self->{+ARRAYS_AS} // $self->{+ORM}->arrays_as) if !@where && defined $request{+HAVING};
+    return (@where, map { defined($request{$_}) ? ($_ => $request{$_}) : () } keys %request);
 }
 
 sub _where_request {
     my $self  = shift;
     my $where = $self->{+WHERE};
     return () unless defined $where;
-    return (where => $where, where_builders => $self->{+WHERE_BUILDERS} // $self->{+ORM}->where_builders);
+    return (where => $where, where_builders => $self->{+WHERE_BUILDERS} // $self->{+ORM}->where_builders, arrays_as => $self->{+ARRAYS_AS} // $self->{+ORM}->arrays_as);
+}
+
+# The handle's SELECT, for another handle's where(). Its binds are deflated here, through this handle's own fields,
+# and handed on tied to no field, so the outer query sends them as they are. Listed fields are selected without the
+# primary key, which only row building needs.
+sub _subquery {
+    my $self = shift;
+    my ($orm, $source) = @{$self}{+ORM, +SOURCE};
+    my $conn    = $orm->connection;
+    my %request = $self->_select_request;
+    $request{fields} = $self->{+FIELDS} if ref($self->{+FIELDS}) eq 'ARRAY';
+    my ($sql, $binds) = $orm->sql_builder->select($source, $conn->dialect, %request);
+
+    my $fields = $source->field_records;
+    my @binds;
+    for my $bind (@{$conn->_resolve_binds($source, $binds)}) {
+        my ($name, $value) = @$bind;
+        my $field = defined($name) ? $fields->{$name} : undef;
+        $value = binary($value) if defined($value) && !ref($value) && $field && ($field->{affinity} // '') eq 'binary';
+        push @binds => [undef, $value];
+    }
+
+    return ($sql, \@binds);
 }
 
 sub _computed {
@@ -2370,7 +2480,7 @@ sub _column_fk {
     return {$table => [{$name => $field}]};
 }
 
-sub _is_name { defined($_[1]) && !ref($_[1])                         && length($_[1])        ? 1 : 0 }
+sub _is_name { defined($_[1]) && !ref($_[1]) && length($_[1]) ? 1 : 0 }
 
 sub _row_class_arg {
     my $self = shift;
@@ -2409,7 +2519,6 @@ sub _row_table {
     croak "$action() works on the whole table, but the handle has a " . CORE::join(', ' => @set) if @set;
     return $table;
 }
-
 
 no Importer;    # imported functions are not methods
 
