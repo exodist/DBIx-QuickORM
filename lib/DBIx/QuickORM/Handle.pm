@@ -36,6 +36,8 @@ use Object::HashBase qw{
     +where_builders
     +temp_table
     +temp_view
+    +one_iter
+    +only_iter
 };
 
 =pod
@@ -85,7 +87,7 @@ A modifier never changes the handle it is called on, and croaks if called in voi
 
 =item 2.
 
-The query runs on the first read. Its rows stay on the handle until you call C<clear()>, and every read and every C<iter()> shares them.
+The query runs on the first read. Its rows stay on the handle until you call C<clear()>, and every read and every C<iter()> shares them. C<one()> and C<only()> fetch at most one or two rows instead, unless the rows are already there.
 
 =item 3.
 
@@ -934,7 +936,7 @@ sub left_join  { shift->_join([caller], left_join  => @_) }
 =head2 Reading
 
 The first read runs the query. Every later read, and every C<iter()>, shares
-its rows.
+its rows. C<one()> and C<only()> fetch at most one or two rows instead.
 
 =over 4
 
@@ -948,6 +950,16 @@ Returns the first or last row, or undef when there are no rows.
 
     my $first = $h->first;    # runs the query
     my $last  = $h->last;     # same rows, no second query
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+B<C<first()> and C<last()> fetch every row of the query.> To fetch a single row, use C<one()>.
+
+=back
 
 =back
 
@@ -976,11 +988,15 @@ sub all { $_[0]->_read('all') }
 
 =over 4
 
+=item $row = $h->one
+
 =item $row = $h->only
 
-Returns the one row, or undef when there are no rows.
+C<one()> returns a row of the query, C<only()> returns the row and croaks if
+there is more than one. Both return undef when there are no rows.
 
-    my $bob = $orm->handle('users')->where({email => 'bob@example.com'})->only;
+    my $newest = $orm->handle('posts')->order_by({-desc => 'id'})->one;
+    my $bob    = $orm->handle('users')->where({email => 'bob@example.com'})->only;
 
 B<NOTES:>
 
@@ -988,7 +1004,19 @@ B<NOTES:>
 
 =item 1.
 
-Croaks when there is more than one row.
+C<one()> sends the query with C<LIMIT 1>, and C<only()> with C<LIMIT 2>, keeping any C<offset()>. A smaller C<limit()> stays. With C<limit(0)> they return undef and send nothing.
+
+=item 2.
+
+Each keeps the rows it fetched, apart from the other's, so calling it again sends nothing. C<clear()> drops them.
+
+=item 3.
+
+If the handle already holds every row, from C<first()>, C<all()>, or another read, they use those rows and send nothing. C<one()> followed by C<first()> sends two queries.
+
+=item 4.
+
+Without C<order_by()>, the database picks which row C<one()> returns.
 
 =back
 
@@ -996,7 +1024,8 @@ Croaks when there is more than one row.
 
 =cut
 
-sub only { $_[0]->_read('only') }
+sub one  { $_[0]->_read('first', ONE_ITER(),  1) }
+sub only { $_[0]->_read('only',  ONLY_ITER(), 2) }
 
 =pod
 
@@ -1090,7 +1119,7 @@ sub iter {
 
 =item $h->clear
 
-Forgets the handle's rows, so the next read runs the query again.
+Forgets the handle's rows, including those C<one()> and C<only()> kept, so the next read runs the query again.
 
     my $h      = $orm->handle('users');
     my @before = $h->all;
@@ -1117,7 +1146,7 @@ The row cache is untouched. C<clear_cache()> on the ORM clears that.
 
 =cut
 
-sub clear { delete $_[0]->{+ITERATOR}; return }
+sub clear { delete @{$_[0]}{+ITERATOR, +ONE_ITER, +ONLY_ITER}; return }
 
 =pod
 
@@ -1899,11 +1928,19 @@ sub _iter {
     return $self->{+ITERATOR} = DBIx::QuickORM::Iterator->new(query => $self->_send($frame), state => $self->{+STATE});
 }
 
+# With a slot, the read is one() or only(): it reads the handle's full result set when that is cached, else a
+# query capped at $max rows, kept in the slot.
 sub _read {
     my $self = shift;
-    my ($method) = @_;
+    my ($method, $slot, $max) = @_;
 
-    my $it    = $self->{+ITERATOR} // $self->_iter($self->{+ORM}->debug ? [(caller(1))[0 .. 3]] : undef);
+    my $it = $self->{+ITERATOR};
+    unless ($it) {
+        my $frame = $self->{+ORM}->debug ? [(caller(1))[0 .. 3]] : undef;
+        $it = $slot ? ($self->{$slot} //= $self->_capped_iter($max, $frame)) : $self->_iter($frame);
+        return undef unless $it;    # limit(0)
+    }
+
     my $query = $it->query;
     return $it->$method unless $query->{pending};
 
@@ -1911,13 +1948,25 @@ sub _read {
     return $it->$method;
 }
 
+sub _capped_iter {
+    my $self = shift;
+    my ($max, $frame) = @_;
+
+    my $limit = $self->{+LIMIT};
+    return undef if defined($limit) && $limit == 0;
+    $limit = $max unless defined($limit) && $limit < $max;
+    return DBIx::QuickORM::Iterator->new(query => $self->_send($frame, $limit), state => $self->{+STATE});
+}
+
 sub _send {
     my $self = shift;
-    my ($frame) = @_;
+    my ($frame, $limit) = @_;
 
     my ($orm, $source, $mode) = @{$self}{+ORM, +SOURCE, +MODE};
     my $conn    = $orm->connection;
-    my @query   = ($source, $orm->sql_builder->select($source, $conn->dialect, $self->_select_request));
+    my %request = $self->_select_request;
+    $request{+LIMIT} = $limit if defined $limit;
+    my @query   = ($source, $orm->sql_builder->select($source, $conn->dialect, %request));
     my $results = $self->_results;
 
     unless ($mode) {
@@ -1963,7 +2012,7 @@ sub _modify {
     croak "row_class() takes a class name or undef"                                    if $key eq ROW_CLASS() && ref($value);
 
     my %clone = (%$self, $key => $value);
-    delete @clone{+ITERATOR, +TEMP_TABLE, +TEMP_VIEW};
+    delete @clone{+ITERATOR, +ONE_ITER, +ONLY_ITER, +TEMP_TABLE, +TEMP_VIEW};
     delete $clone{+CANONICAL} if $key eq ROW_CLASS();
     delete $clone{+STATE} if $key eq WHERE() || $key eq SOURCE();
     delete $clone{+COLUMNS} if $key eq FIELDS() || $key eq SOURCE() || $key eq GROUP_BY();

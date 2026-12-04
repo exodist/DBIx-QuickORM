@@ -301,7 +301,16 @@ do_for_pg {
         is($twin,         'Amy', "keyed component.field");
     }
 
-    # Reading: first, last
+    # Reading: one, only
+    {
+        my $newest = $orm->handle('posts')->order_by({-desc => 'id'})->one;
+        my $bob    = $orm->handle('users')->where({email => 'bob@example.com'})->only;
+
+        is($newest->field('id'), $orm->handle('posts')->order_by({-desc => 'id'})->first->field('id'), "one");
+        is($bob->field('name'),  'Bob',                                                                "only");
+    }
+
+    # first, last
     {
         my $h = $orm->handle('users')->order_by('name');
 
@@ -315,12 +324,6 @@ do_for_pg {
     {
         my @all = $orm->handle('users')->all;
         is(scalar(@all), 4, "all");
-    }
-
-    # only
-    {
-        my $bob = $orm->handle('users')->where({email => 'bob@example.com'})->only;
-        is($bob->field('name'), 'Bob', "only");
     }
 
     # next, reset

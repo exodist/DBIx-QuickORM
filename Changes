@@ -1,6 +1,8 @@
 {{$NEXT}}
     - Tests pass under perl 5.45, which reports a call whose block spans lines at its first line (GH #32).
     - Tests pass on MariaDB before 10.10 when an insert crosses a second.
+    - New one() on a handle fetches a single row with LIMIT 1, and only() now fetches at most two rows, each keeping its row for later calls.
+    - only() no longer fills the handle's row cache, so a later all() sends its own query.
     - New disconnect() closes the ORM's connection and reconnect() replaces it, and new(ping_after => $seconds) pings before a query after that long idle or a failed query, replacing a dead connection.
     - A transaction whose rollback fails, as on a lost connection, still ends, so the next transaction can begin.
     - SQLite's bind_limit() is now 32766, its limit since 3.32.0, so insert_many() sends far fewer statements on SQLite.

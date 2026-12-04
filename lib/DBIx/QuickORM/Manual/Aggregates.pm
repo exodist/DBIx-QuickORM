@@ -140,7 +140,7 @@ SQLite sends binds as text, which never equals a count. Write the number into th
             },
         })
         ->order_by('user_id')
-        ->first;
+        ->one;
 
     my $author = $stat->follow_fk('users')->only;    # through user_id
     my $latest = $stat->follow_fk('posts')->only;    # through latest

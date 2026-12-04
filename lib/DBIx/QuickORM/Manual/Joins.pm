@@ -45,7 +45,7 @@ B<NOTES:>
 
 =item 1.
 
-A join handle is a handle, so C<all()>, C<first()>, C<only()>, C<iter()>, and C<count()> work as they do on a table.
+A join handle is a handle, so C<all()>, C<first()>, C<one()>, C<only()>, C<iter()>, and C<count()> work as they do on a table.
 
 =item 2.
 

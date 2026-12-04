@@ -18,6 +18,38 @@ See `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-12-03 — first() and last() stay iterator reads, one() and only() fetch one row
+
+**Ruling: `first()`, `last()`, `all()`, and `next()` stay pure reads of the
+handle's cached result set: the first read sends the whole query, later reads
+use the cache. A new `one()` returns a row of the query by sending `LIMIT 1`
+(keeping any `offset`; with `limit(0)` it returns undef without a query), and
+caches that row on the handle so calling it again sends nothing. If the full
+result set is already cached, `one()` takes its first row. `only()` sends
+`LIMIT 2`, which is enough to croak when there is more than one row, and keeps
+its own cache, separate from `one()`'s, because "a row" and "the only row" are
+different facts. `clear()` drops every cache. The docs say loudly that
+`first()` fetches the whole result set, and point to `one()` for a single row.**
+
+Neither `one()` nor `first()` implies which row comes back unless the query
+has an `order_by`. Calling `one()` and then `first()`/`all()` on one handle
+sends two queries. The reverse sends one.
+
+Rules out: `first()` or `last()` adding `LIMIT 1`, reversing the sort for
+`last()`, and `ifirst()`/`ilast()` methods. The owner: "we are not here to copy
+DBIC, we are here to make something better that is free to do things
+differently." The name `one()` was chosen over `any()` (reads as a boolean in
+Perl) and `pick()`, and is documented next to `only()`.
+
+Evidence: the yath-ui migration found `$h->where(...)->order_by(...)->first`
+loading every run of a project to return one, a trap every DBIC migrant
+falls into.
+
+Revisit if: callers show they need a cheap ordered last row often enough to
+justify a reversed `LIMIT 1`.
+
+---
+
 ## 2026-12-03 — disconnect(), reconnect(), and an opt-in idle ping
 
 **Ruling: the ORM has public `disconnect()` and `reconnect()`, and a `new()`
