@@ -33,7 +33,7 @@ documentation uses.
 
 =for highlighter language=perl
 
-    my $jrow = $orm->handle('posts')->join('users')->first;
+    my $jrow = $orm->handle('posts')->join('users')->one;
 
     my $post  = $jrow->row('posts');
     my $name  = $jrow->row('users')->field('name');

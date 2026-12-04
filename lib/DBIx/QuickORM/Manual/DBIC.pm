@@ -318,7 +318,7 @@ DBIx::QuickORM:
     while (my $post = $h->next) {
         my $title = $post->field('title');
     }
-    my $first = $h->first;
+    my $first = $h->one;
     my $it    = $h->iter;    # an independent cursor over the same rows
 
     # a custom ResultSet method is a sub
@@ -340,13 +340,17 @@ A handle runs its query on the first read and keeps the rows until you call C<cl
 
 =item 2.
 
-C<and()> and C<or()> croak if the handle has no C<where()> condition.
+C<first()> fetches every row, then hands out the first. C<one()> fetches a single row with C<LIMIT 1>, unless the handle already holds the rows.
 
 =item 3.
 
-Conditions are L<SQL::Abstract> 2.x syntax.
+C<and()> and C<or()> croak if the handle has no C<where()> condition.
 
 =item 4.
+
+Conditions are L<SQL::Abstract> 2.x syntax.
+
+=item 5.
 
 Never interpolate untrusted input into a SQL string. Use binds with C<sql()>.
 
@@ -497,7 +501,7 @@ computed fields:
     my $since  = DateTime->now->subtract(days => 7);
     my @recent = $orm->handle('users')->where({created => {'>' => $since}})->all;    # deflated to the column's format
 
-    my $newest = $orm->handle('users')->fields({newest => [max => 'created']})->first;
+    my $newest = $orm->handle('users')->fields({newest => [max => 'created']})->one;
     my $when   = $newest->field('newest')->datetime_ref;    # max() keeps the field's type
 
 B<NOTES:>

@@ -57,6 +57,15 @@ subtest immutable => sub {
     ref_is_not($all->_iter->query, $query, "the next read sends the query again");
     is($it->next->{id}, 2, "an iterator from before clear keeps its rows");
 
+    my $ones = $h->order_by('id');
+    is($ones->one->{id}, 1, "one reads a row");
+    like(dies { $ones->only }, qr/^only\(\) found more than one row/, "only croaks on three rows");
+    ok($ones->{one_iter}  && !$ones->{iterator},                    "one keeps its own iterator, not the handle's");
+    ok($ones->{only_iter} && $ones->{only_iter} != $ones->{one_iter}, "only keeps another");
+    ok(!$ones->limit(5)->{one_iter}, "A modifier's new handle carries neither over");
+    $ones->clear;
+    ok(!$ones->{one_iter} && !$ones->{only_iter}, "clear drops both");
+
     my $single = DBIx::QuickORM::Handle->new(orm => $orm, source => $h->source, state => 'single');
     is($single->limit(1)->state,  'single', "Modifiers keep the state");
     is($single->where({}),        T(),      "a new where");

@@ -196,7 +196,7 @@ do_for_pg {
         while (my $post = $h->next) {
             my $title = $post->field('title');
         }
-        my $first = $h->first;
+        my $first = $h->one;
         my $it    = $h->iter;                                    # an independent cursor over the same rows
 
         # a custom ResultSet method is a sub
@@ -292,7 +292,7 @@ do_for_pg {
             my $since  = DateTime->now->subtract(days => 7);
             my @recent = $orm->handle('users')->where({created => {'>' => $since}})->all;    # deflated to the column's format
 
-            my $newest = $orm->handle('users')->fields({newest => [max => 'created']})->first;
+            my $newest = $orm->handle('users')->fields({newest => [max => 'created']})->one;
             my $when   = $newest->field('newest')->datetime_ref;    # max() keeps the field's type
 
         ok(scalar(@recent), "a DateTime works in where()");

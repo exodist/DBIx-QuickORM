@@ -1271,7 +1271,8 @@ my $n  = $h->count;                     # SELECT COUNT(*), nothing ingested
 my $it = $h->iter;                      # a new iterator every call, own position
 my $row = $it->next;
 my @all = $h->all;                      # the handle's one cached query
-my $one = $h->only;
+my $any = $h->one;                      # LIMIT 1, kept apart
+my $one = $h->only;                     # LIMIT 2, kept apart; croaks on two rows
 my $nxt = $h->next;  $h->reset;         # the handle's own iterator
 $h->clear;                              # forget the cached query, in place
 $h->update(\%changes);                  # bulk
@@ -1289,15 +1290,24 @@ my @data = $h->data_only->all;          # row_class(undef)
   since the clone would be lost. One that takes a value returns its setting
   when called without one.
 - A handle is stateless until its query is sent. Then the results are cached
-  on it until `clear`. The first read (`first`, `last`, `all`, `only`,
-  `ready`, `next`, `reset`, or `iter`) sends the query once, into a query
-  hashref the handle's iterators share (section 10.6). `first`, `last`, `all`,
-  `only`, `ready`, `next`, and `reset` delegate to the handle's own iterator
-  over it. `iter` returns a new iterator over it every call, with its own
-  position, and never sends a second query.
-- `clear` drops the cached query and the handle's own position in place, so
-  the next read sends the query again. It returns nothing. Iterators already
-  returned keep the old rows. The lookup table is untouched (`clear_cache`).
+  on it until `clear`. The first read (`first`, `last`, `all`, `ready`,
+  `next`, `reset`, or `iter`) sends the query once, into a query hashref the
+  handle's iterators share (section 10.6). `first`, `last`, `all`, `ready`,
+  `next`, and `reset` delegate to the handle's own iterator over it. `iter`
+  returns a new iterator over it every call, with its own position, and never
+  sends a second query.
+- `one` and `only` read the handle's own iterator when it exists. Otherwise
+  they send the query capped at `LIMIT 1` or `LIMIT 2` (a smaller `limit`
+  stays, `offset` is kept, `limit(0)` returns undef with no query) through the
+  same send path, so modes, row classes, and computed rows behave as for the
+  full read. Each keeps its capped iterator in its own slot, so repeat calls
+  send nothing and one never answers for the other: "a row" and "the only row"
+  are different facts. `first` and `last` never add a limit (`RULINGS.md`,
+  2026-12-03).
+- `clear` drops the cached query, the `one` and `only` slots, and the handle's
+  own position in place, so the next read sends the query again. It returns
+  nothing. Iterators already returned keep the old rows. The lookup table is
+  untouched (`clear_cache`).
 - A table handle delegates `insert`, `insert_many`, `find`, `update_row`,
   `delete_row`, and `refresh_row` to the CRUD operations, and `find_or_insert`
   to the ORM's, filling in the table.
