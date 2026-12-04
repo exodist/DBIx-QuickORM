@@ -13,7 +13,7 @@ sub fake_dbh {
         add => [
             do              => sub { push @sql => $_[1]; 1 },
             quote           => sub { "'$_[1]'" },
-            selectrow_array => sub { push @sql => $_[1]; $answers{$_[1]} },
+            selectrow_array => sub { push @sql => $_[1]; my $got = $answers{$_[1]}; ref($got) ? @$got : $got },
         ],
     );
     return ($dbh, \@sql);
@@ -35,18 +35,29 @@ subtest begin_sql => sub {
 };
 
 subtest dialect_choice => sub {
-    my ($dbh, $sql) = fake_dbh('SELECT version()' => '8.4.0');
-    is($D->dialect_for_dbh($dbh), $D,                   "A MySQL server gets the MySQL dialect");
-    is($sql,                      ['SELECT version()'], "decided by the server version");
+    my $q = 'SELECT version(), @@max_allowed_packet';
+    my ($dbh, $sql) = fake_dbh($q => ['8.4.0', 67108864]);
+    is($D->dialect_for_dbh($dbh), $D,   "A MySQL server gets the MySQL dialect");
+    is($sql,                      [$q], "decided by the server version");
 
-    ($dbh, $sql) = fake_dbh('SELECT version()' => '11.8.2-MariaDB-log');
-    is([$D->_dialect_and_version($dbh)], ['DBIx::QuickORM::Dialect::MariaDB', 11_008_002], "Connecting gets the dialect and the version");
-    is($sql,                             ['SELECT version()'],                             "from one query");
+    ($dbh, $sql) = fake_dbh($q => ['11.8.2-MariaDB-log', 16777216]);
+    is([$D->_dialect_and_facts($dbh)], ['DBIx::QuickORM::Dialect::MariaDB', server_version => 11_008_002, byte_limit => 8388608], "Connecting gets the dialect, the version, and half the packet size");
+    is($sql,                           [$q],                                                                                      "from one query");
 
-    ($dbh) = fake_dbh('SELECT version()' => '8.4.11-11');
+    ($dbh, $sql) = fake_dbh($q => ['8.4.0', 1048576]);
+    is({$D->_server_facts($dbh)}, {server_version => 8_004_000, byte_limit => 524288}, "A given dialect reads the same facts");
+    is($sql,                      [$q],                                                "in the same query");
+
+    ($dbh) = fake_dbh($q => ['8.4.0', undef]);
+    is({$D->_server_facts($dbh)}->{byte_limit}, undef, "No packet size, no byte limit");
+
+    is($D->byte_limit,                                   undef, "A dialect made without a connection has no byte limit");
+    is($D->new(server_version => 8_004_000)->byte_limit, undef, "nor does one made by new()");
+
+    ($dbh) = fake_dbh($q => ['8.4.11-11', 1048576]);
     is($D->dialect_for_dbh($dbh), $D, "Percona is MySQL");
 
-    ($dbh) = fake_dbh('SELECT version()' => '11.8.2-MariaDB-log');
+    ($dbh) = fake_dbh($q => ['11.8.2-MariaDB-log', 1048576]);
     is($D->dialect_for_dbh($dbh), 'DBIx::QuickORM::Dialect::MariaDB', "A MariaDB server gets the MariaDB dialect");
 };
 

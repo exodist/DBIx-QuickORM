@@ -1125,21 +1125,25 @@ the ingest rules.
 ### 8.4 Bulk insert
 
 `insert_many` sends multi-row `INSERT` statements, batched under the dialect's
-bind limit, atomically: a single statement is atomic by itself, and more than
-one runs in one transaction. Inside an open transaction it always takes a
-savepoint, even for one statement, so a caught failure never aborts the
-caller's transaction (PostgreSQL aborts a transaction on any failed
-statement). DuckDB has no savepoints and relies on the outer transaction. A
-multi-statement call outside a transaction begins a root transaction, which
-layers over the cache like any root transaction (section 6.2), so unrelated
-cached rows stay canon. Every row must have the same keys. Outside void
-context it ingests the `RETURNING` rows and returns them as an arrayref in the
-order the database gives. On MySQL that croaks unless every row carries its
-full primary key (yielding primary-key-only row data), pointing at
-`count => 1`. `count => 1` returns the summed statement row counts and never
-adds `RETURNING`. Void context returns nothing. Neither caches anything. An
-empty list sends nothing and returns `[]` (0 with `count`). No forked staging
-(`RULINGS.md`).
+bind limit and, where it has one, its `byte_limit`, atomically: a single
+statement is atomic by itself, and more than one runs in one transaction. On
+MySQL and MariaDB, `byte_limit` is half of `max_allowed_packet`, read in the
+version query on connect. A row's estimated size is twice its value lengths
+plus its SQL, and a row too big to share a statement goes alone. Inside an
+open transaction it takes a savepoint, even for one statement, so a caught
+failure never aborts the caller's transaction (PostgreSQL aborts a transaction
+on any failed statement), unless the call passes `savepoint => 0` (for callers
+that roll back the whole transaction on failure). DuckDB has no savepoints and
+relies on the outer transaction. A multi-statement call outside a transaction
+begins a root transaction, which layers over the cache like any root
+transaction (section 6.2), so unrelated cached rows stay canon. Every row must
+have the same keys. Outside void context it ingests the `RETURNING` rows and
+returns them as an arrayref in the order the database gives. On MySQL that
+croaks unless every row carries its full primary key (yielding
+primary-key-only row data), pointing at `count => 1`. `count => 1` returns the
+summed statement row counts and never adds `RETURNING`. Void context returns
+nothing. Neither caches anything. An empty list sends nothing and returns `[]`
+(0 with `count`). No forked staging (`RULINGS.md`).
 
 ### 8.5 Following foreign keys
 

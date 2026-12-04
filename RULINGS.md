@@ -40,6 +40,29 @@ Rules out: accepting other false values for Boolean fields from
 
 ---
 
+## 2026-12-03 — insert_many respects MySQL's packet size, and can skip its savepoint
+
+**Ruling: `insert_many` splits statements by estimated size as well as by bind
+count on MySQL and MariaDB, where DBD::MariaDB writes the binds into one packet
+that must stay under `max_allowed_packet` (read once per connection, inside a
+select QuickORM already sends, and kept at half of it as a margin). A row too
+big on its own is sent alone and the database complains. Other dialects have
+no byte limit. `insert_many` also takes a per-call option to skip the savepoint
+it takes inside a transaction, for callers that handle a failure by rolling
+back the whole transaction. A per-process cache of finished maps is not built:
+reconnecting an ORM is already cheap, and one ORM per process is the
+recommended pattern.**
+
+Evidence: the yath-ui import path kept its own byte cap (master's half of
+`max_allowed_packet`) because 65,535 binds of event facets, blobs, or job
+output can exceed a 16 MB or 64 MB packet, and grouped rows into large calls to
+avoid one savepoint per small chunk.
+
+Rules out: splitting by bytes on dialects without a packet limit, and caching
+finished maps per process (until a caller that builds many ORMs needs it).
+
+---
+
 ## 2026-12-03 — arrays as IN, subqueries, typed binds, and qorm_deflate()
 
 **Ruling:**

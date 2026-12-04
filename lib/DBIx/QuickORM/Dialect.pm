@@ -186,8 +186,8 @@ sub for_dbh {
     my $name   = $DRIVERS{$driver} or croak "Unsupported database driver 'DBD::$driver'. Supported drivers are: " . join(', ' => map { "DBD::$_" } sort keys %DRIVERS);
 
     require "DBIx/QuickORM/Dialect/$name.pm";
-    my ($dialect, $version) = "DBIx::QuickORM::Dialect::$name"->_dialect_and_version($dbh);
-    my $self = $dialect->new(server_version => $version, dbh => $dbh);
+    my ($dialect, %facts) = "DBIx::QuickORM::Dialect::$name"->_dialect_and_facts($dbh);
+    my $self = $dialect->new(%facts, dbh => $dbh);
     weaken($self->{+DBH});
     return $self;
 }
@@ -440,6 +440,13 @@ cautious value for a database whose limit is unknown.
 
     my $max = $dialect->bind_limit;    # 65535 on PostgreSQL
 
+=item $bytes = $dialect->byte_limit
+
+Returns how many bytes of values one statement should hold, or undef when the
+database has no such limit. The default is undef.
+
+    my $bytes = $dialect->byte_limit;    # undef on PostgreSQL
+
 =item ($parser, $formatter) = $dialect->datetime_format
 
 =item ($parser, $formatter, \%instants) = $dialect->datetime_format
@@ -522,6 +529,7 @@ sub supports_returning_update { 1 }
 sub supports_returning_delete { 1 }
 sub having_uses_alias         { 0 }
 sub bind_limit                { 999 }
+sub byte_limit                { undef }
 sub datetime_format           { ('DateTime::Format::Pg', 'DateTime::Format::Pg') }
 sub supports_temp_views       { 1 }
 sub temp_ddl_transactional    { 1 }
@@ -923,7 +931,7 @@ sub _given_dialect {
     my $class = shift;
     my ($dbh, $given) = @_;
     my $dialect = $class->_given_class($given);
-    my $self    = $dialect->new((blessed($given) ? %$given : ()), server_version => $dialect->_server_version($dbh), dbh => $dbh);
+    my $self    = $dialect->new((blessed($given) ? %$given : ()), $dialect->_server_facts($dbh), dbh => $dbh);
     weaken($self->{+DBH});
     return $self;
 }
@@ -2538,13 +2546,16 @@ sub affinity {
     return $self->_known_affinity($db_type) // 'string';
 }
 
-# A dialect that can choose and read the version in one query overrides this.
-sub _dialect_and_version {
+# A dialect that can choose and read its facts in one query overrides this.
+sub _dialect_and_facts {
     my $class   = shift;
     my ($dbh)   = @_;
     my $dialect = $class->dialect_for_dbh($dbh);
-    return ($dialect, $dialect->_server_version($dbh));
+    return ($dialect, $dialect->_server_facts($dbh));
 }
+
+# The attributes new() takes from the server: its version, and anything else a dialect reads in the same query.
+sub _server_facts { (server_version => $_[0]->_server_version($_[1])) }
 
 # A dialect that can read both in one query overrides this.
 sub _namespace_and_scan_key {

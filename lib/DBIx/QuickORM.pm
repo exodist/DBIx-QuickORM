@@ -1388,6 +1388,8 @@ $table - Required: Table name.
 
 =item * row_class => $class - Optional: Build the rows with this class. Pass undef for the row data.
 
+=item * savepoint => $bool - Optional: Inside a transaction, pass 0 to skip the savepoint around the insert. Default 1.
+
 =back
 
     my $rows  = $orm->insert_many(users => [{name => 'Ola'}, {name => 'Pia'}]);
@@ -1404,6 +1406,10 @@ When the insert takes more than one statement, either every row goes in or none 
 =item 2.
 
 Without C<RETURNING> (MySQL), every row needs its whole primary key, unless you pass C<count> or call it in void context.
+
+=item 3.
+
+C<< savepoint => 0 >> is safe only if you roll back the whole transaction when the insert fails. Without the savepoint a failure can leave some rows in, and PostgreSQL aborts the transaction.
 
 =back
 
@@ -2699,7 +2705,7 @@ sub _follow_fk {
 
 my %INSERT_FK_ARGS = (
     insert      => {map { $_ => 1 } qw/link via raw data canonical as_given row_class/},
-    insert_many => {map { $_ => 1 } qw/link via raw data canonical count row_class/},
+    insert_many => {map { $_ => 1 } qw/link via raw data canonical count row_class savepoint/},
 );
 
 sub _insert_fk {
