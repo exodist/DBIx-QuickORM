@@ -833,14 +833,17 @@ DuckDB it sends the computed field's SQL in its place
 
 PostgreSQL, MySQL, and MariaDB allow 65535 binds per statement (their
 protocols' limit). SQLite allows 32766 since 3.32.0, and 999 before that.
-DuckDB has no fixed limit.
+DuckDB has no fixed limit. L<DBD::MariaDB> also writes the binds into the
+statement, which must fit in the server's C<max_allowed_packet>.
 
 =item * QuickORM
 
 C<insert_many()> splits rows into statements under C<bind_limit()>, in one
 transaction, so all go in or none. C<bind_limit()> returns 65535 on PostgreSQL,
 MySQL, and MariaDB, 32766 on SQLite, and 7000 on DuckDB, where bulk inserts ran
-about 30% slower at 65535.
+about 30% slower at 65535. On MySQL and MariaDB a statement also ends before
+its values pass C<byte_limit()>, half of C<max_allowed_packet>, which the ORM
+reads when it connects. A row too big to share a statement goes alone.
 
 =back
 

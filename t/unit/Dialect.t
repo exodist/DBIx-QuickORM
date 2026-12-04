@@ -34,6 +34,7 @@ subtest defaults => sub {
     is([map { $D->$_ } qw/supports_savepoints supports_returning_insert supports_returning_update supports_returning_delete/], [1, 1, 1, 1],                                     "Savepoints and RETURNING everywhere");
     is($D->supports_second_connection(undef),                                                                                  1,                                                "A second connection reaches the same data by default");
     is($D->bind_limit,                                                                                                         999,                                              "The lowest bind limit");
+    is($D->byte_limit,                                                                                                         undef,                                            "No byte limit");
     is([$D->datetime_format],                                                                                                  ['DateTime::Format::Pg', 'DateTime::Format::Pg'], "DateTime::Format::Pg parses and formats dates by default");
 };
 
@@ -65,7 +66,8 @@ subtest version_number => sub {
     is($D->_version_number(undef),     undef, "and so does no string");
 
     my $dbh = mock {} => (add => [selectrow_array => sub { '8.4.2' }]);
-    is($D->_server_version($dbh), 8_004_002, "The default reads SELECT version()");
+    is($D->_server_version($dbh), 8_004_002,                     "The default reads SELECT version()");
+    is({$D->_server_facts($dbh)}, {server_version => 8_004_002}, "and the facts new() takes hold only the version");
 
     my $garbled = mock {Driver => {Name => 'SQLite'}} => (add => [selectrow_array => sub { 'garbled' }]);
     my $dialect = $D->for_dbh($garbled);

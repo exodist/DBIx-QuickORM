@@ -573,10 +573,10 @@ sub insert {
 
 =item $count = $conn->insert_many($table, \@rows, count => 1)
 
-=item $conn->insert_many($table, \@rows, raw => $bool, count => $bool, void => $bool)
+=item $conn->insert_many($table, \@rows, raw => $bool, count => $bool, void => $bool, savepoint => $bool)
 
 Inserts the rows in as few multi-row C<INSERT> statements as the dialect's
-bind limit allows. Returns the new rows' row data.
+bind limit and byte limit allow. Returns the new rows' row data.
 
 B<Arguments:>
 
@@ -599,6 +599,8 @@ $table - Required: The table name.
 =item * count => $bool - Optional: Return how many rows went in, and store nothing.
 
 =item * void => $bool - Optional: Return and store nothing.
+
+=item * savepoint => $bool - Optional: Inside a transaction, pass 0 to send the statements without a savepoint. Default 1.
 
 =back
 
@@ -626,7 +628,7 @@ The batching and the transaction around it are as L<DBIx::QuickORM/"CRUD operati
 
 =cut
 
-my %INSERT_MANY_ARGS = map { $_ => 1 } qw/raw count void/;
+my %INSERT_MANY_ARGS = map { $_ => 1 } qw/raw count void savepoint/;
 
 sub insert_many {
     my $self = shift;
@@ -655,20 +657,33 @@ sub insert_many {
     my @gen  = $self->_key_generators($t, $values[0]);
     my @cols = sort(@names, @gen);
     my $per  = int($dialect->bind_limit / @cols) || 1;
+
+    my $pk      = $t->{pk}   && @{$t->{pk}} ? $t->{pk} : undef;
+    my $sql_ret = $returning && $dialect->supports_returning_insert;
+    my $into    = 'INSERT INTO ' . $dialect->quote_identifier($table) . ' (' . join(', ' => map { $dialect->quote_identifier($_) } @cols) . ') VALUES ';
+    my $ret     = $sql_ret ? $self->_returning_sql($self->_read_back_fields($table, @cols)) : '';
+    my $place   = '(' . join(', ' => ('?') x @cols) . ')';
+
+    # The bytes of values a statement may hold, where the database limits them (MySQL's packet), less its SQL.
+    my $budget = $dialect->byte_limit;
+    $budget -= length($into) + length($ret) if defined $budget;
+
     my ($chunks, $hashes, $marked);
     if (grep { $fields->{$_}->{format} } @cols) {
         $hashes = $self->_insert_many_hashes($table, $t, \@values, \@names, \@gen, $params{raw});
-        @cols   = sort keys %{$hashes->[0]};
+        if (join("\0" => sort keys %{$hashes->[0]}) ne join("\0" => @cols)) {    # a format hint that returned nothing
+            @cols   = sort keys %{$hashes->[0]};
+            $into   = 'INSERT INTO ' . $dialect->quote_identifier($table) . ' (' . join(', ' => map { $dialect->quote_identifier($_) } @cols) . ') VALUES ';
+            $ret    = $self->_returning_sql($self->_read_back_fields($table, @cols)) if $sql_ret;
+            $budget = $dialect->byte_limit - length($into) - length($ret)            if defined $budget;
+        }
     }
-    else { ($chunks, $marked) = $self->_insert_many_chunks($table, $t, \@values, \@names, \@gen, \@cols, $per, $params{raw}) }
+    else { ($chunks, $marked) = $self->_insert_many_chunks($table, $t, \@values, \@names, \@gen, \@cols, $per, $params{raw}, $budget) }
 
     # A marker or a column with bind attributes (a binary field) batches every row by its actual binds, through
     # _batches as before. Each statement then goes through _run_plain when it holds only plain values.
     my $binary = grep { defined $dialect->bind_attrs($fields->{$_}) } @cols;
     $hashes //= $self->_insert_many_rows($chunks, \@cols) if $marked || $binary;
-
-    my $pk      = $t->{pk}   && @{$t->{pk}} ? $t->{pk} : undef;
-    my $sql_ret = $returning && $dialect->supports_returning_insert;
     my @keys;
     if ($returning && !$sql_ret) {
         confess "insert_many() into '$table' cannot return rows, since the table has no primary key and the database cannot return them. Pass count => 1 to get the number of rows inserted" unless $pk;
@@ -683,9 +698,6 @@ sub insert_many {
             } @keys;
     }
 
-    my $into    = 'INSERT INTO ' . $dialect->quote_identifier($table) . ' (' . join(', ' => map { $dialect->quote_identifier($_) } @cols) . ') VALUES ';
-    my $ret     = $sql_ret ? $self->_returning_sql($self->_read_back_fields($table, @cols)) : '';
-    my $place   = '(' . join(', ' => ('?') x @cols) . ')';
     my @batches = $hashes
         ? map {
         my ($places, $binds, $marked) = @$_;
@@ -693,7 +705,7 @@ sub insert_many {
         # statements without one go through _run_plain.
         my $plain = !$binary && !$marked;
         [$plain, $into . join(', ' => @$places) . $ret, $plain ? [map { $_->[1] } @$binds] : $binds]
-        } $self->_batches($hashes, \@cols)
+        } $self->_batches($hashes, \@cols, $budget)
         : map { [1, $into . join(', ' => ($place) x (@$_ / @cols)) . $ret, $_] } @$chunks;
 
     my $send = sub {
@@ -707,8 +719,8 @@ sub insert_many {
         return $sql_ret ? \@got : $count;
     };
 
-    my $own_txn = @{$self->{+TXNS}} ? $dialect->supports_savepoints : @batches > 1;
-    my $out     = $own_txn          ? $self->txn($send)             : $send->();
+    my $own_txn = @{$self->{+TXNS}} ? ($params{savepoint} // 1) && $dialect->supports_savepoints : @batches > 1;
+    my $out     = $own_txn          ? $self->txn($send)                                          : $send->();
     return $out unless $returning;
 
     # Without RETURNING each row is its primary key, taken from the given values.
@@ -722,7 +734,7 @@ sub insert_many {
 
 sub _insert_many_chunks {
     my $self = shift;
-    my ($table, $t, $values, $names, $gen, $cols, $per, $raw) = @_;
+    my ($table, $t, $values, $names, $gen, $cols, $per, $raw, $budget) = @_;
 
     my $fields    = $t->{fields};
     my $width     = @$cols;
@@ -730,10 +742,15 @@ sub _insert_many_chunks {
     my @given     = map { [$_, $fields->{$_}, $fields->{$_}->{orm_type} ? 1 : 0, $slot{$_}] } @$names;
     my @generated = map { [$_, $fields->{$_}, $slot{$_}] } @$gen;
 
-    my ($marked, $in, @chunks) = (0, $per);
+    # A row's estimated size: its values twice over (escaping), a quote pair and separator each, and its parentheses.
+    my $row_sql = 4 * $width + 2;
+    my ($marked, $in, $used, @chunks) = (0, $per, 0);
     for (@$values) {    # $_ is this call's copy of the row while user code runs, as it was under the old map
         my $v = $_;
-        push @chunks => [] and $in = 0 if $in == $per;
+        if ($in == $per) {
+            push @chunks => [];
+            ($in, $used) = (0, 0);
+        }
         my $buf = $chunks[-1];
         my $at  = @$buf;
         my @made;
@@ -765,6 +782,17 @@ sub _insert_many_chunks {
             my $value = $self->_deflate_value($table, $name, $field, $made[$i]);
             $marked = 1 if ref($value) && is_marker($value);
             $buf->[$at + $slot] = $value;
+        }
+
+        # The first row of a statement always goes in it, so a row too big alone is sent alone.
+        if (defined $budget) {
+            # One join is far cheaper than a length() per value. A NULL counts as empty. Rows with markers are batched again by _batches(), which measures their values.
+            my $size = do { no warnings 'uninitialized'; $row_sql + 2 * length(join '' => @$buf[$at .. $#$buf]) };
+            if ($in && $used + $size > $budget) {
+                push @chunks => [splice @$buf, $at];
+                ($in, $used) = (0, 0);
+            }
+            $used += $size;
         }
         $in++;
     }
@@ -2115,20 +2143,38 @@ sub _value_sql {
 
 sub _batches {
     my $self = shift;
-    my ($values, $names) = @_;
+    my ($values, $names, $budget) = @_;
 
     my $limit   = $self->{+DIALECT}->bind_limit;
     my $plain   = '(' . join(', ' => ('?') x @$names) . ')';
-    my @batches = ([[], [], 0]);
+    my @batches = ([[], [], 0, 0]);
     for my $row (@$values) {
         my ($places, $binds, $marked) = $self->_value_sql($row, @$names);
-        push @batches             => [[], [], 0] if @{$batches[-1]->[0]} && @{$batches[-1]->[1]} + @$binds > $limit;
-        push @{$batches[-1]->[0]} => $marked ? '(' . join(', ' => @$places) . ')' : $plain;
+        my $place = $marked          ? '(' . join(', ' => @$places) . ')' : $plain;
+        my $size  = defined($budget) ? $self->_row_bytes($place, $binds)  : 0;
+        my $last  = $batches[-1];
+        my $full  = @{$last->[1]} + @$binds > $limit || (defined($budget) && $last->[3] + $size > $budget);
+        push @batches             => [[], [], 0, 0] if @{$last->[0]} && $full;
+        push @{$batches[-1]->[0]} => $place;
         push @{$batches[-1]->[1]} => @$binds;
         $batches[-1]->[2] ||= $marked ? 1 : 0;
+        $batches[-1]->[3] += $size;
     }
 
     return @batches;
+}
+
+# A row's estimated size in the statement: its values twice over (escaping), a quote pair and separator each, and its SQL.
+sub _row_bytes {
+    my $self = shift;
+    my ($place, $binds) = @_;
+    my $size = length($place) + 4 * @$binds;
+    for my $bind (@$binds) {
+        my $value = $bind->[1];
+        $value = $value->value if ref($value) && is_marker($value);
+        $size += 2 * length($value) if defined($value) && !ref($value);
+    }
+    return $size;
 }
 
 sub _resolve_binds {

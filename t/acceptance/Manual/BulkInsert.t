@@ -63,6 +63,26 @@ do_for_pg {
     is($count,                       $before,            "and no row went in");
 
     delete $dbh->{Callbacks};
+
+    # WITHOUT THE SAVEPOINT, in its own scope since the example declares $ok again
+    {
+        my $savepoints = 0;
+        local $dbh->{Callbacks} = {do => sub { $savepoints++ if $_[1] =~ m/^SAVEPOINT/; return }};
+
+        my $ok = eval {
+            $orm->txn(sub {
+                $orm->insert_many(users => [{name => 'Jo'}, {name => 'Kim'}], savepoint => 0);
+                $orm->insert_many(users => [{name => 'Lu'}, {name => 'Mo'}],  savepoint => 0);
+            });
+            1;
+        };
+
+        ok($ok, "the transaction commits");
+        is($savepoints,                                                                                              0,                  "with no savepoint");
+        is($dbh->selectcol_arrayref("SELECT name FROM users WHERE name IN ('Jo', 'Kim', 'Lu', 'Mo') ORDER BY name"), [qw/Jo Kim Lu Mo/], "and the rows are in");
+
+        delete $dbh->{Callbacks};
+    }
 };
 
 # MYSQL, on the MySQL family, with DocSchema's users table as generated for MySQL, except CURRENT_TIMESTAMP(6):

@@ -101,6 +101,9 @@ do_for_all_dbs {
     my ($db, $set) = @_;
     my $family = $set->{family};
 
+    # These tests pack statements by the bind limit alone. The servers' 1 MB packet would split them by size too.
+    $db->connect->do('SET GLOBAL max_allowed_packet = 67108864') if $family eq 'MySQL' || $family eq 'MariaDB';
+
     my $dbh = $db->connect;
     build_schema($dbh, $family);
 

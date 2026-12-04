@@ -11,6 +11,9 @@ use parent 'DBIx::QuickORM::Dialect';
 # MYSQL_TYPE_JSON in the client protocol
 use constant MYSQL_TYPE_JSON => 245;
 
+# Read on connecting: the version picks the dialect, and the packet size limits a statement's binds.
+use constant SERVER_SQL => 'SELECT version(), @@max_allowed_packet';
+
 =pod
 
 =encoding UTF-8
@@ -114,6 +117,29 @@ the field once.
 Returns 65535, the most placeholders a prepared statement may hold.
 
     my $max = $mysql->bind_limit;    # 65535
+
+=item $bytes = $dialect->byte_limit
+
+Returns half of the server's C<max_allowed_packet>, read once when the
+dialect is made for a connection. Returns undef for a dialect made without a
+connection.
+
+    my $bytes = $dialect->byte_limit;    # 33554432 with a 64 MB packet
+    my $none  = $mysql->byte_limit;      # undef
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+L<DBD::MariaDB> writes the binds into the statement, which must fit in one packet. Half of it leaves room for escaping.
+
+=item 2.
+
+C<insert_many()> estimates a value's size from its length in characters, and doubles it. With the packet halved, that allows 4 bytes per character. Only a single row bigger than the packet is refused.
+
+=back
 
 =item ($parser, $formatter, \%instants) = $dialect->datetime_format
 
@@ -308,6 +334,7 @@ sub supports_isolation        { 1 }
 sub begin_sql                 { $_[1] ? ("SET TRANSACTION ISOLATION LEVEL $_[1]", 'BEGIN') : ('BEGIN') }
 sub having_uses_alias         { 1 }
 sub bind_limit                { 65535 }
+sub byte_limit                { ref($_[0]) ? $_[0]->{byte_limit} : undef }    # also answers on the class, like the base
 sub datetime_format           { ('DateTime::Format::MySQL', 'DateTime::Format::MySQL', {timestamp => 1}) }
 sub supports_async            { 1 }
 sub supports_temp_views       { 0 }
@@ -362,22 +389,35 @@ MariaDB, otherwise this class.
 
 =cut
 
-sub dialect_for_dbh { ($_[0]->_dialect_and_version($_[1]))[0] }
+sub dialect_for_dbh { ($_[0]->_dialect_and_facts($_[1]))[0] }
 
 # The version string is read with SQL, not from the handshake: MariaDB before 11 reports itself there as
 # "5.5.5-10.x", which only some client libraries strip, and a proxy may answer the handshake with its own version.
-sub _dialect_and_version {
+sub _dialect_and_facts {
     my $class = shift;
     my ($dbh) = @_;
 
-    my ($version) = $dbh->selectrow_array('SELECT version()');
+    my ($version, $packet) = $dbh->selectrow_array(SERVER_SQL);
     my $dialect = $class;
     if ($version =~ m/mariadb/i) {
         require DBIx::QuickORM::Dialect::MariaDB;
         $dialect = 'DBIx::QuickORM::Dialect::MariaDB';
     }
 
-    return ($dialect, $dialect->_version_number($version));
+    return ($dialect, $dialect->_facts($version, $packet));
+}
+
+sub _server_facts {
+    my $class = shift;
+    my ($dbh) = @_;
+    return $class->_facts($dbh->selectrow_array(SERVER_SQL));
+}
+
+# DBD::MariaDB writes the binds into the statement, which must fit in one packet. Half of it leaves room for escaping.
+sub _facts {
+    my $class = shift;
+    my ($version, $packet) = @_;
+    return (server_version => $class->_version_number($version), byte_limit => $packet ? int($packet / 2) : undef);
 }
 
 =pod
