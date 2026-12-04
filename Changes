@@ -15,6 +15,10 @@
     - temp_table() picks a per-dialect collate for the database, instead of writing the hashref into the SQL.
     - Connecting sends fewer setup statements to PostgreSQL, MySQL, MariaDB, and DuckDB.
     - On MySQL and MariaDB, insert_many() starts a new statement before its values pass half of max_allowed_packet, read when connecting.
+    - On SQLite, identity on a column other than the integer primary key now builds a trigger that numbers new rows without reusing numbers.
+    - Pretty SQL puts a blank line before each statement that spans lines, and lists an identity column that is not a key with the other columns.
+    - DuckDB identity sequences and SQLite identity helper tables and triggers now end their names with a hash of the table and column.
+    - New identity_helper_table() on the SQLite dialect names the helper table that numbers an identity column, for raising its counter after loading rows.
     - insert_many() takes savepoint => 0 to skip its savepoint inside a transaction, for callers that roll back the whole transaction on failure.
 
 0.000034  2026-12-02 14:38:18-08:00 America/Los_Angeles

@@ -130,7 +130,7 @@ $name - Required: The column's name.
 
 =item * primary_key => 1 - Optional: Makes the column part of the primary key, in the order added.
 
-=item * identity => 1 - Optional: Makes it an identity column, which the database numbers. Give C<\%by_dialect> of true or false values to choose per database. The build croaks if that hash has no entry for the dialect.
+=item * identity => 1 - Optional: Makes it an identity column, which the database numbers (on SQLite through a trigger, unless it is the integer primary key). Give C<\%by_dialect> of true or false values to choose per database. The build croaks if that hash has no entry for the dialect.
 
 =item * unique => 1 - Optional: Makes the column unique.
 

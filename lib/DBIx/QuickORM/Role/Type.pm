@@ -659,7 +659,7 @@ B<NOTES:>
 
 =item 1.
 
-The field record may hold C<table>, C<name>, C<affinity>, C<db_type>, C<type>, C<size>, C<orm_type>, the hints C<format> and C<generate>, and the scan facts C<db_fills> and C<db_refuses_value>.
+The field record may hold C<table>, C<name>, C<affinity>, C<db_type>, C<type>, C<size>, C<orm_type>, the hints C<format> and C<generate>, and the scan facts C<db_fills>, C<db_fills_after_insert>, and C<db_refuses_value>.
 
 =item 2.
 

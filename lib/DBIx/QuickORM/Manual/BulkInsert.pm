@@ -96,7 +96,7 @@ Each statement holds as many rows as C<bind_limit()> on the dialect allows, whic
 
 =item 2.
 
-On MySQL and MariaDB a statement also ends before its values pass half the server's C<max_allowed_packet>. A row too big to share a statement goes alone, and if it is bigger than the packet the database refuses it.
+On MySQL and MariaDB a statement also ends before its values pass half the server's C<max_allowed_packet>. If a row is too big to share a statement, it goes alone, and if it is bigger than the packet the database refuses it.
 
 =item 3.
 

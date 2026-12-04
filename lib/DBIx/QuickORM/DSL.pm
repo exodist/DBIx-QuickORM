@@ -1171,10 +1171,11 @@ croaks if the hash has no entry for the dialect.
         column id => sub { db_type 'integer'; primary_key; identity };
     };
 
-    # SQLite numbers only an integer primary key
+    # a number beside a UUID key, and the hash form, choosing per database
     table jobs => schema {
-        column id  => sub { type 'UUID';      primary_key };
-        column run => sub { db_type 'bigint'; unique; identity {sqlite => 0, any => 1} };
+        column id   => sub { type 'UUID';      primary_key };
+        column run  => sub { db_type 'bigint'; unique; identity };
+        column step => sub { db_type 'bigint'; unique; identity {duckdb => 0, any => 1} };
     };
 
 =item default $value

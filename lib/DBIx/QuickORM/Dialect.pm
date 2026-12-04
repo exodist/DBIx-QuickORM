@@ -9,6 +9,7 @@ use Scalar::Util qw/blessed weaken/;
 use DBIx::QuickORM::Util qw/is_sql load_class/;
 use DBI();
 use POSIX();
+use Digest::SHA qw/sha1_hex/;
 
 use Object::HashBase qw{
     <server_version
@@ -1854,6 +1855,9 @@ sub _enum_check {
 }
 sub rowid_alias { undef }
 
+# The columns of a table spec that the database fills after the insert, such as by a trigger. None by default.
+sub _fills_after_insert { () }
+
 sub column_type {
     my $self    = shift;
     my ($field) = @_;
@@ -2285,7 +2289,7 @@ B<NOTES:>
 
 =item 1.
 
-The record of a view also has C<view> set to 1. The record of a materialized view has C<materialized> set to 1 as well. The fields of a view never have C<db_fills> or C<db_refuses_value>.
+The record of a view also has C<view> set to 1. The record of a materialized view has C<materialized> set to 1 as well. The fields of a view never have C<db_fills>, C<db_refuses_value>, or C<db_fills_after_insert>.
 
 =item 2.
 
@@ -2327,7 +2331,7 @@ The queries and the rows they return:
 
 =item * C<tables_sql()>: C<(table, kind)>. The kind is undef for a table, otherwise C<view> or C<materialized>.
 
-=item * C<fields_sql()>: C<(table, field, db_type, base_db_type, db_fills, db_refuses_value)>, as C<field_facts()> takes them.
+=item * C<fields_sql()>: C<(table, field, db_type, base_db_type, db_fills, db_refuses_value)>, as C<field_facts()> takes them. A dialect may add a seventh, C<db_fills_after_insert>.
 
 =item * C<pk_sql()>: C<(table, field)> in key order.
 
@@ -2358,7 +2362,7 @@ sub scan {
         my ($table, $field, @types) = @$row;
         my $t = $tables{$table} or next;
         my $f = $t->{fields}->{$field} = {%{$self->field_facts(@types)}, table => $table, name => $field};
-        delete @{$f}{qw/db_fills db_refuses_value/} if $t->{view};    # a base table's default shows through a view
+        delete @{$f}{qw/db_fills db_refuses_value db_fills_after_insert/} if $t->{view};    # a base table's default shows through a view
     }
 
     for my $row (@{$self->_rows($dbh, $self->pk_sql($dbh, $temp))}) {
@@ -2420,7 +2424,7 @@ sub scan_temp {
 
 =item \%field = $dialect->field_facts($db_type)
 
-=item \%field = $dialect->field_facts($db_type, $base_db_type, $db_fills, $db_refuses_value)
+=item \%field = $dialect->field_facts($db_type, $base_db_type, $db_fills, $db_refuses_value, $db_fills_after_insert)
 
 Returns the map's facts about a field, built from a scan row.
 
@@ -2443,6 +2447,10 @@ $db_fills - Optional: True when the database fills the field when an insert leav
 =item 4.
 
 $db_refuses_value - Optional: True when the database rejects an explicit value for it.
+
+=item 5.
+
+$db_fills_after_insert - Optional: True when the database fills the field after the insert, too late for C<RETURNING> to report it.
 
 =back
 
@@ -2467,7 +2475,7 @@ The facts:
 
 =item * C<affinity>: as C<affinity()> returns it, for C<$base_db_type> when that is given.
 
-=item * C<db_fills>, C<db_refuses_value>: 1 when given true, and absent otherwise.
+=item * C<db_fills>, C<db_refuses_value>, C<db_fills_after_insert>: 1 when given true, and absent otherwise.
 
 =back
 
@@ -2477,13 +2485,14 @@ The facts:
 
 sub field_facts {
     my $self = shift;
-    my ($db_type, $base, $fills, $refuses) = @_;
+    my ($db_type, $base, $fills, $refuses, $after) = @_;
 
     my ($type, $size) = $self->_base_type($db_type);
     my %field = (db_type => $db_type, type => $type, affinity => $self->affinity(defined($base) ? $base : $db_type));
-    $field{size}             = $size if defined $size;
-    $field{db_fills}         = 1     if $fills;
-    $field{db_refuses_value} = 1     if $refuses;
+    $field{size}                  = $size if defined $size;
+    $field{db_fills}              = 1     if $fills;
+    $field{db_refuses_value}      = 1     if $refuses;
+    $field{db_fills_after_insert} = 1     if $after;
 
     return \%field;
 }
@@ -2767,12 +2776,12 @@ sub _pretty_table_body {
     my ($table, $spec, $inline, $constraints) = @_;
     my $spacer = '    ';
 
-    # The leading key or identity columns get their own lines, aligned by name and type only.
+    # The leading key columns get their own lines, aligned by name and type only.
     my %key = map { $_ => 1 } @{$spec->{pk} // []}, keys %$inline;
     my (@lead, @rows);
     for my $field (@{$spec->{columns}}) {
         my $row     = exists($field->{sql}) ? {name => $self->quote_identifier($field->{name}), literal => $self->_literal_sql($field->{sql})} : $self->_column_parts($table, $field, $inline);
-        my $leading = !@rows && !$row->{literal} && ($key{$field->{name}} || $field->{identity});
+        my $leading = !@rows && !$row->{literal} && $key{$field->{name}};
         push @{$leading ? \@lead : \@rows} => $row;
     }
 
@@ -2854,6 +2863,16 @@ sub _dialect_indexes {
 }
 
 sub _sequence_sql { () }
+
+# Names the table, trigger, or sequence a dialect writes for an identity column. The hash of the table and column keeps
+# two pairs that join to the same text apart (run.x_ord and run_x.ord), and stays the same for the same pair.
+sub _identity_helper_name {
+    my $self = shift;
+    my ($table, $column, $kind) = @_;
+    my $key = "$table\0$column";
+    utf8::encode($key);
+    return "${table}_${column}_${kind}_" . substr(sha1_hex($key), 0, 8);
+}
 
 # A column's DEFAULT value: SQL as given, anything else a quoted literal.
 sub _default_sql {

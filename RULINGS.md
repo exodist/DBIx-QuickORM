@@ -18,6 +18,72 @@ See `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-12-04 — identity helper names end with a hash of the table and column
+
+**Ruling: every name QuickORM generates for an identity column ends with a
+hash: SQLite's helper table `<table>_<column>_seq_<h>` and trigger
+`<table>_<column>_identity_<h>`, and DuckDB's sequence
+`<table>_<column>_seq_<h>`. `<h>` is the first 8 lowercase hex digits of the
+SHA-1 of the table name, a NUL byte, and the column name. Every name is
+hashed, not only clashing ones, so the same table and column always give the
+same name. No compatibility code reads the old names.**
+
+Evidence: the underscore that joins the parts can also sit inside a name, so
+table `run` with column `x_ord` and table `run_x` with column `ord` both got
+`run_x_ord_seq`, and building the second table failed with "already exists".
+The SQLite scan could not tell the two apart either.
+
+Rules out: hashing only names that clash (a name would then depend on the
+other tables), and croaking at build time on a clash.
+
+Revisit if: a database's name length limit makes the suffix a problem.
+
+---
+
+## 2026-12-03 — a SQLite trigger-numbered column is read after the insert
+
+**Ruling: on SQLite, `insert()` and `insert_many()` leave a column the
+identity trigger numbers out of `RETURNING`, and the row does not hold it, so
+the first read fetches the real number. The field record carries a fact for
+this, `db_fills_after_insert`, from the scan and the offline map. As for any
+value the database generates, the row knows it only when the write returned
+trusted data, and here it did not.**
+
+Evidence: SQLite's `RETURNING` reports the row before `AFTER INSERT`
+triggers run, so the inserted row held the column as undef until
+`refresh()`, a value the database never stored.
+
+Rules out: keeping the undef `RETURNING` reports, and copying a value the
+database did not return into the row.
+
+The column stays out of `RETURNING` even when the insert gives its value, and
+a table with two such columns fetches each on its own first read. Both cost a
+query and are documented. Handling them would need per-row checks for undef
+and `sql()` values, which these rare cases do not justify.
+
+Revisit if: SQLite's `RETURNING` starts reporting trigger changes.
+
+---
+
+## 2026-12-03 — the SQLite scan leaves out QuickORM's identity helper tables
+
+**Ruling: a scan of a SQLite database leaves out each helper table QuickORM
+writes for an identity column, matched by its names: a table
+`<table>_<column>_seq` when a trigger `<table>_<column>_identity` exists on
+`<table>`. A scanned map and an offline map then list the same tables.**
+
+Evidence: the helper tables appeared in scanned maps only, so a scanned map
+and an offline map of the same schema listed different tables.
+
+Rules out: matching helper tables by structure or by the trigger's body.
+
+*Amended 2026-12-04: the names end with a hash of the table and column
+(`<table>_<column>_seq_<h>` and `<table>_<column>_identity_<h>`), and the scan
+matches a helper to a trigger with the same hash. See "identity helper names
+end with a hash of the table and column".*
+
+---
+
 ## 2026-12-03 — subquery fields, qorm_deflate() under raw, and strict Boolean values
 
 **Ruling:**
@@ -37,6 +103,22 @@ Evidence: the owner confirmed these after the arrays, subqueries, and
 
 Rules out: accepting other false values for Boolean fields from
 `qorm_deflate()`, and skipping `qorm_deflate()` under `raw`.
+
+---
+
+## 2026-12-03 — plain identity numbers SQLite non-key columns with a trigger
+
+**Ruling: plain `identity` on a SQLite column that is not the integer primary
+key is numbered by a trigger QuickORM generates with the table, so numbers
+are never reused (not `MAX(col) + 1`). The per-dialect hash form
+(`identity {sqlite => 0, any => 1}`) stays, and still croaks when it has no
+entry for the dialect. The owner confirmed that croak.**
+
+Evidence: yath-ui's `runs.run_ord` and `events.insert_ord` sit beside UUID
+keys. They needed the hash form plus hand-written SQLite triggers, and a
+rowid-based trigger reused the number of a deleted newest run.
+
+Rules out: inferring a missing hash entry, and reusing numbers on SQLite.
 
 ---
 

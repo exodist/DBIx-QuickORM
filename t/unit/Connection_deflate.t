@@ -213,7 +213,7 @@ subtest qorm_deflate => sub {
     like(dies { $orm->insert(ids => {id => 2, txt => $S->new(uc $U)}) },    qr/does not fit the field 'txt' of 'ids'/, "such as an upper-case text UUID");
     like(dies { $orm->handle('ids')->where({txt => $S->new('x')})->count }, qr/does not fit the field 'txt'/,          "in a where() too");
     ok(lives { $orm->insert(ids => {id => 2, txt => $S->new(undef)}) }, "undef is not checked") or note $@;
-    like(dies { $orm->insert(ids => {id => 3, flag => $S->new('')}) }, qr/does not fit the field 'flag' of 'ids'/, "A Boolean field takes only 1 or 0, so an empty string croaks");
+    like(dies { $orm->insert(ids => {id => 3, flag => $S->new('')}) }, qr/does not fit the field 'flag' of 'ids'/, "a Boolean field takes only 1 or 0, so an empty string croaks");
 
 };
 
