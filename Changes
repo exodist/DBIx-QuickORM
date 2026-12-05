@@ -1,4 +1,6 @@
 {{$NEXT}}
+    - Tests pass under perl 5.45, which reports a call whose block spans lines at its first line (GH #32).
+    - Tests pass on MariaDB before 10.10 when an insert crosses a second.
 
 0.000034  2026-12-02 14:38:18-08:00 America/Los_Angeles
     - DBIx::QuickORM->load_class() is now load_class() in DBIx::QuickORM::Util, exported on request, beside croak_at(), rethrow_at(), is_marker(), and is_sql().

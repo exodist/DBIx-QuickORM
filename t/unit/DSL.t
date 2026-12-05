@@ -816,7 +816,15 @@ $orm->temp_table(sub {
 1;
 EOT
     ok(!eval "#line 1 dsl\n$three", "A bad temp_table block dies");
-    like($@, qr/\n    \(from column\(\) at dsl line 4\)\n    \(from temp_table\(\) at dsl line 5\)\n\z/, "and its error names the column and temp_table calls");
+
+    # Perl 5.45 reports a call whose block spans lines at its first line, older perls at its last.
+    my $probe   = sub { (caller)[2] };
+    my $first   = __LINE__ + 1;
+    my $reports = $probe->(sub {
+        1;
+    });
+    my $tt_line = $reports == $first ? 3 : 5;
+    like($@, qr/\n    \(from column\(\) at dsl line 4\)\n    \(from temp_table\(\) at dsl line $tt_line\)\n\z/, "and its error names the column and temp_table calls");
 };
 
 done_testing;
