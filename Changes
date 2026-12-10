@@ -1,4 +1,6 @@
 {{$NEXT}}
+
+0.000035  2026-12-09 16:12:52-08:00 America/Los_Angeles
     - Tests pass under perl 5.45, which reports a call whose block spans lines at its first line (GH #32).
     - Tests pass on MariaDB before 10.10 when an insert crosses a second.
     - New one() on a handle fetches a single row with LIMIT 1, and only() now fetches at most two rows, each keeping its row for later calls.
