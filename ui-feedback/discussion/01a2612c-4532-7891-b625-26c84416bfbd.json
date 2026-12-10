@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Now reads Converts the value into ISO 8601 text, in 6eb406624. The arguments and notes were also checked against the code: the field's type is used only when the connection is also given, and the notes now say so. I also swept the rest of the prose and test names this branch added for the same pattern, through seven independent review rounds.",
+   "parent" : "01a260fe-ada0-7742-8129-db10086f5ba3",
+   "time" : 1796926620
+}

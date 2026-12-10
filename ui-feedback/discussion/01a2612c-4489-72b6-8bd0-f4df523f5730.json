@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Rewritten along your wording, now folded into 6eb406624. The JSON section now says TO_JSON() returns a hashref of the fields the row has loaded and their values, that values are the raw values from the database except for typed fields, and that a typed field's value is what TO_JSON() on the field's type returns. It points to each type for details. The pattern is now section 15 of DISCOURAGED_WRITING_STRUCTURES.md in the Agents repo (commit cad02fe), with your two sentences as its example. I also added the heading pattern you raised in the doc_refactor review, which had never been written down.",
+   "parent" : "01a260f9-8e54-7b69-8dc4-5c76a07d2e6a",
+   "time" : 1796926620
+}

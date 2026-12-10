@@ -1,0 +1,5 @@
+{
+   "base": "6a60b61a5ec95fede9002d1887e77bd0b301cb75",
+   "head": "6eb4066248732eafe2d145408344d75a70f99722",
+   "title": "QuickORM for the UI review: table_options and a typed default row TO_JSON"
+}

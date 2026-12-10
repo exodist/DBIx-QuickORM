@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done the same way, in 6eb406624. The NOTES no longer repeat the paragraph, and the note about rows with no table now names aggregate rows as the exception, since their column types still convert values.",
+   "parent" : "01a260fa-419a-763d-95c1-00d176842e81",
+   "time" : 1796926620
+}

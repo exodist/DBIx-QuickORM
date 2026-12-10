@@ -1,0 +1,102 @@
+[
+   {
+      "first_line" : "sub agg_row {",
+      "lines" : [
+         [
+            21,
+            24
+         ]
+      ],
+      "name" : "main->agg_row"
+   },
+   {
+      "first_line" : "subtest construction => sub {",
+      "lines" : [
+         [
+            26,
+            36
+         ]
+      ],
+      "name" : "construction"
+   },
+   {
+      "first_line" : "subtest fields => sub {",
+      "lines" : [
+         [
+            38,
+            56
+         ]
+      ],
+      "name" : "fields"
+   },
+   {
+      "first_line" : "subtest to_json => sub {",
+      "lines" : [
+         [
+            58,
+            61
+         ]
+      ],
+      "name" : "to_json"
+   },
+   {
+      "first_line" : "subtest direct_reads => sub {",
+      "lines" : [
+         [
+            63,
+            142
+         ]
+      ],
+      "name" : "direct_reads"
+   },
+   {
+      "first_line" : "subtest follow_fk => sub {",
+      "lines" : [
+         [
+            144,
+            177
+         ]
+      ],
+      "name" : "follow_fk"
+   },
+   {
+      "first_line" : "subtest no_pk => sub {",
+      "lines" : [
+         [
+            179,
+            183
+         ]
+      ],
+      "name" : "no_pk"
+   },
+   {
+      "first_line" : "subtest replaced_before_first_read => sub {",
+      "lines" : [
+         [
+            186,
+            196
+         ]
+      ],
+      "name" : "replaced_before_first_read"
+   },
+   {
+      "first_line" : "subtest replaced_constructor => sub {",
+      "lines" : [
+         [
+            198,
+            215
+         ]
+      ],
+      "name" : "replaced_constructor"
+   },
+   {
+      "first_line" : "subtest init_hooks => sub {",
+      "lines" : [
+         [
+            217,
+            226
+         ]
+      ],
+      "name" : "init_hooks"
+   }
+]

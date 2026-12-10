@@ -1,0 +1,137 @@
+[
+   {
+      "doc_lines" : [
+         [
+            7,
+            14
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            15,
+            22
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            23,
+            67
+         ]
+      ],
+      "name" : "ONE TABLE"
+   },
+   {
+      "doc_lines" : [
+         [
+            68,
+            99
+         ]
+      ],
+      "name" : "EVERY TABLE"
+   },
+   {
+      "doc_lines" : [
+         [
+            100,
+            141
+         ]
+      ],
+      "name" : "A ROW BLOCK"
+   },
+   {
+      "doc_lines" : [
+         [
+            142,
+            209
+         ]
+      ],
+      "name" : "A CLASS PER TABLE, BY NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            210,
+            263
+         ]
+      ],
+      "name" : "HASHREFS"
+   },
+   {
+      "doc_lines" : [
+         [
+            264,
+            302
+         ]
+      ],
+      "name" : "ROWS NOT IN THE DATABASE"
+   },
+   {
+      "doc_lines" : [
+         [
+            303,
+            328
+         ]
+      ],
+      "name" : "JSON"
+   },
+   {
+      "doc_lines" : [
+         [
+            329,
+            378
+         ]
+      ],
+      "name" : "THE ROLE"
+   },
+   {
+      "doc_lines" : [
+         [
+            379,
+            415
+         ]
+      ],
+      "name" : "WHICH CLASS"
+   },
+   {
+      "doc_lines" : [
+         [
+            421,
+            425
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            426,
+            433
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            434,
+            441
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            442,
+            451
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

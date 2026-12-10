@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Removed the row sentence and reworked the first sentence to Converts a raw value into JSON::PP::true or JSON::PP::false, in 6eb406624. I removed the same row sentence from UUID, JSON and DateTime so the types read alike.",
+   "parent" : "01a260fe-1994-73b0-9504-481af2abbb3d",
+   "time" : 1796926620
+}

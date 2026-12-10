@@ -1,0 +1,16 @@
+{
+   "anchor" : {
+      "blob" : "c30d097d6b1151b34ef63ddb56bf24c45f872100",
+      "lines" : [
+         [
+            539,
+            539
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM/Role/Type.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Converts the input value (or invocant) into a form suitable for inclusion in a JSON hash as a value. The default returns the input unmodified. The last argument is always assumed to be the value to convert. The ORM calls this in the default TO_JSON implementation for rows.",
+   "kind" : "comment",
+   "time" : 1796923495
+}

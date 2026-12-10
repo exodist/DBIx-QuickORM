@@ -1,0 +1,52 @@
+[
+   {
+      "first_line" : "sub lazy {",
+      "lines" : [
+         [
+            13,
+            16
+         ]
+      ],
+      "name" : "lazy"
+   },
+   {
+      "first_line" : "subtest string => sub {",
+      "lines" : [
+         [
+            37,
+            48
+         ]
+      ],
+      "name" : "string"
+   },
+   {
+      "first_line" : "subtest TO_JSON => sub {",
+      "lines" : [
+         [
+            50,
+            56
+         ]
+      ],
+      "name" : "TO_JSON"
+   },
+   {
+      "first_line" : "subtest infinite => sub {",
+      "lines" : [
+         [
+            58,
+            67
+         ]
+      ],
+      "name" : "infinite"
+   },
+   {
+      "first_line" : "subtest compare => sub {",
+      "lines" : [
+         [
+            69,
+            95
+         ]
+      ],
+      "name" : "compare"
+   }
+]

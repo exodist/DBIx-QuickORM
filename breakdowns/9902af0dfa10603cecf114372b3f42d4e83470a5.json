@@ -1,0 +1,62 @@
+[
+   {
+      "first_line" : "subtest claims => sub {",
+      "lines" : [
+         [
+            14,
+            20
+         ]
+      ],
+      "name" : "claims"
+   },
+   {
+      "first_line" : "subtest convert => sub {",
+      "lines" : [
+         [
+            22,
+            52
+         ]
+      ],
+      "name" : "convert"
+   },
+   {
+      "first_line" : "subtest TO_JSON => sub {",
+      "lines" : [
+         [
+            54,
+            59
+         ]
+      ],
+      "name" : "TO_JSON"
+   },
+   {
+      "first_line" : "subtest through_the_orm => sub {",
+      "lines" : [
+         [
+            61,
+            71
+         ]
+      ],
+      "name" : "through_the_orm"
+   },
+   {
+      "first_line" : "subtest db_type_for => sub {",
+      "lines" : [
+         [
+            73,
+            79
+         ]
+      ],
+      "name" : "db_type_for"
+   },
+   {
+      "first_line" : "subtest validate_raw => sub {",
+      "lines" : [
+         [
+            82,
+            87
+         ]
+      ],
+      "name" : "validate_raw"
+   }
+]

@@ -1,0 +1,115 @@
+[
+   {
+      "commentary": "This branch is what QuickORM needed from your review of the UI migration. It is two commits now. The first lets a table carry options in its CREATE TABLE, and the second gives every row a JSON form typed by its fields. The json_value hook and the review fixes are folded into the second commit, so you see only where it ended up.",
+      "target": {}
+   },
+   {
+      "commentary": "This is the new keyword in a table's schema block. It takes SQL keyed by dialect, the same way schema headers and footers are keyed. Notice the two croaks, which catch it being called inside a column or for a table given as raw SQL.",
+      "highlight": [
+         [
+            "1526",
+            "1531"
+         ]
+      ],
+      "target": {
+         "block": "table_options",
+         "path": "lib/DBIx/QuickORM/DSL.pm"
+      }
+   },
+   {
+      "commentary": "Here the dialect appends the options after the closing parenthesis. Each entry picks the SQL for this dialect, trims spaces and any trailing semicolon, and skips empties. So a dialect with no entry gets nothing, which is how the UI sets compression on MySQL only.",
+      "highlight": [
+         [
+            "1386",
+            "1386"
+         ],
+         [
+            "1389",
+            "1397"
+         ]
+      ],
+      "target": {
+         "block": "_table_options_sql",
+         "path": "lib/DBIx/QuickORM/Dialect.pm"
+      }
+   },
+   {
+      "commentary": "Now the JSON side. A row gives only the fields it already holds and never fetches more. Each typed value goes to its type with the field and the connection, raw value last. Untyped fields go out as they are.",
+      "highlight": [
+         [
+            "1082",
+            "1095"
+         ]
+      ],
+      "target": {
+         "block": "TO_JSON",
+         "path": "lib/DBIx/QuickORM/Role/Row.pm"
+      }
+   },
+   {
+      "commentary": "This is the default every type inherits. It returns the last argument unchanged. Putting the raw value last is what lets a call with only the value work, which you ruled is an exception to naming optional arguments.",
+      "highlight": [
+         [
+            "598",
+            "598"
+         ]
+      ],
+      "target": {
+         "block": "TO_JSON",
+         "path": "lib/DBIx/QuickORM/Role/Type.pm"
+      }
+   },
+   {
+      "commentary": "DateTime is the one with real work. An instant becomes UTC ending in Z, a floating value has no suffix, and a date stays a date. Text that does not parse comes back as it was, so a row never croaks here.",
+      "highlight": [
+         [
+            "458",
+            "472"
+         ]
+      ],
+      "target": {
+         "block": "TO_JSON",
+         "path": "lib/DBIx/QuickORM/Type/DateTime.pm"
+      }
+   },
+   {
+      "commentary": "This is the best effort you asked for. With the field and connection, text is read the way the database writes it. Without them, the PostgreSQL parser keeps any offset and leaves the rest floating, and a bare date stays a date.",
+      "highlight": [
+         [
+            "540",
+            "561"
+         ]
+      ],
+      "target": {
+         "block": "_json_datetime",
+         "path": "lib/DBIx/QuickORM/Type/DateTime.pm"
+      }
+   },
+   {
+      "commentary": "Lazy values got their own TO_JSON, so a field's value can be encoded by itself. It always gives the base DateTime form, even when the field's type is a subclass. You chose that over making the lazy value carry its type.",
+      "highlight": [
+         [
+            "277",
+            "280"
+         ]
+      ],
+      "target": {
+         "block": "TO_JSON",
+         "path": "lib/DBIx/QuickORM/Type/DateTime/Lazy.pm"
+      }
+   },
+   {
+      "commentary": "This test pins the case that started the DateTime work. MySQL reads a TIMESTAMP back in the session zone, and the row must still give the UTC instant. It ran on MySQL, Percona and the newer MySQL release.",
+      "target": {
+         "block": "mysql_timestamp",
+         "path": "t/acceptance/RowJSON.t"
+      }
+   },
+   {
+      "commentary": "The ruling records the whole contract in one place. It says what each type gives, where DateTime croaks and where it does not, and that join rows get no JSON for now.",
+      "target": {
+         "block": "2026-12-09 — rows and types convert to JSON through TO_JSON() on the type",
+         "path": "RULINGS.md"
+      }
+   }
+]

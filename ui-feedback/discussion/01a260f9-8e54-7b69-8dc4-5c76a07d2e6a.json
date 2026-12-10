@@ -1,0 +1,16 @@
+{
+   "anchor" : {
+      "blob" : "fd8007abb298c06b81c85c41784da4acb30eab7d",
+      "lines" : [
+         [
+            311,
+            311
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM/Manual/RowClasses.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "This paragraph is awful. \"TO_JSON will return a hashref of all fields and their values, the values will be the raw value from the database except for typed fields where the type defined its own TO_JSON which takes the raw value as input and produces something reasonable for JSON. See the individual types for their TO_JSON behavior. --- Add to discouraged patterns, \"TO_JSON() gives the fields a row holds\" and \"A typed field gives what TO_JSON() on its type returns\" talking about these things as though they are entities taking action is wrong. We shoudl explain the TO_JSON method default behavior, not treat it like it is a person doing a thing.",
+   "kind" : "comment",
+   "time" : 1796923297
+}
