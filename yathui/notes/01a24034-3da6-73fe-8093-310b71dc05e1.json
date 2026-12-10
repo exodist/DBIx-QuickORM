@@ -1,0 +1,6 @@
+{
+   "detail" : "None of these changed on this branch. DBD::Pg issues bucardo/dbdpg#217 and #218 (async prepare, and a use-after-free under InactiveDestroy) are worked around in the PostgreSQL dialect. DBD::MariaDB 1.24 closes a forked child's inherited handle at exit, fixed in git (PR #247 and #250) but unreleased, so the MySQL dialect's release_inherited and END block stay. The new _close() in Connection.pm relies on that same release_inherited for a forked child. DBD::DuckDB fraction padding (PR #56), TIMESTAMPTZ zone (#58) and rollback (#54) wait on a release. DateTime::Format::MySQL drops offsets (xmikew/p5-DateTime-Format-MySQL#2). MariaDB keeps UPDATE RETURNING off until MDEV-41113 is fixed. Each needs a dist.ini minimum bump and the workaround removed once released.",
+   "kind" : "other",
+   "sentence" : "Several upstream fixes are still unreleased, so QuickORM keeps its workarounds for DBD::Pg, DBD::MariaDB, DBD::DuckDB, DateTime::Format::MySQL, and MariaDB UPDATE RETURNING.",
+   "time" : 1796373495
+}

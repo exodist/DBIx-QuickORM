@@ -1,0 +1,1068 @@
+[
+   {
+      "doc_lines" : [
+         [
+            51,
+            58
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            59,
+            65
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            66,
+            125
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            126,
+            278
+         ]
+      ],
+      "name" : "ATTRIBUTES AND METHODS"
+   },
+   {
+      "first_line" : "sub init {",
+      "lines" : [
+         [
+            280,
+            307
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            309,
+            316
+         ]
+      ],
+      "first_line" : "sub set_enforce_canon { $_[0]->{+ENFORCE_CANON} = $_[1] }",
+      "lines" : [
+         [
+            339,
+            339
+         ]
+      ],
+      "name" : "set_enforce_canon"
+   },
+   {
+      "doc_lines" : [
+         [
+            317,
+            337
+         ]
+      ],
+      "first_line" : "sub set_datetime_parsers {",
+      "lines" : [
+         [
+            341,
+            345
+         ]
+      ],
+      "name" : "set_datetime_parsers"
+   },
+   {
+      "doc_lines" : [
+         [
+            347,
+            357
+         ]
+      ],
+      "first_line" : "sub lookup {",
+      "lines" : [
+         [
+            359,
+            362
+         ]
+      ],
+      "name" : "lookup"
+   },
+   {
+      "doc_lines" : [
+         [
+            364,
+            374
+         ]
+      ],
+      "first_line" : "sub row_states { $_[0]->{+ROW_STATES} //= DBIx::QuickORM::RowState->new(debug => $_[0]->{+DEBUG}) }",
+      "lines" : [
+         [
+            376,
+            376
+         ]
+      ],
+      "name" : "row_states"
+   },
+   {
+      "doc_lines" : [
+         [
+            378,
+            404
+         ]
+      ],
+      "first_line" : "sub is_canon {",
+      "lines" : [
+         [
+            406,
+            410
+         ]
+      ],
+      "name" : "is_canon"
+   },
+   {
+      "doc_lines" : [
+         [
+            412,
+            428
+         ]
+      ],
+      "first_line" : "sub canon_status {",
+      "lines" : [
+         [
+            430,
+            434
+         ]
+      ],
+      "name" : "canon_status"
+   },
+   {
+      "doc_lines" : [
+         [
+            436,
+            504
+         ]
+      ],
+      "first_line" : "sub insert {",
+      "lines" : [
+         [
+            508,
+            566
+         ]
+      ],
+      "name" : "insert"
+   },
+   {
+      "doc_lines" : [
+         [
+            568,
+            627
+         ]
+      ],
+      "first_line" : "sub insert_many {",
+      "lines" : [
+         [
+            631,
+            721
+         ]
+      ],
+      "name" : "insert_many"
+   },
+   {
+      "first_line" : "sub _insert_many_chunks {",
+      "lines" : [
+         [
+            723,
+            773
+         ]
+      ],
+      "name" : "_insert_many_chunks"
+   },
+   {
+      "first_line" : "sub _insert_many_hashes {",
+      "lines" : [
+         [
+            775,
+            790
+         ]
+      ],
+      "name" : "_insert_many_hashes"
+   },
+   {
+      "first_line" : "sub _insert_many_rows {",
+      "lines" : [
+         [
+            792,
+            804
+         ]
+      ],
+      "name" : "_insert_many_rows"
+   },
+   {
+      "doc_lines" : [
+         [
+            806,
+            877
+         ]
+      ],
+      "first_line" : "sub update_row {",
+      "lines" : [
+         [
+            881,
+            933
+         ]
+      ],
+      "name" : "update_row"
+   },
+   {
+      "doc_lines" : [
+         [
+            935,
+            985
+         ]
+      ],
+      "first_line" : "sub delete_row {",
+      "lines" : [
+         [
+            989,
+            1006
+         ]
+      ],
+      "name" : "delete_row"
+   },
+   {
+      "doc_lines" : [
+         [
+            1008,
+            1072
+         ]
+      ],
+      "first_line" : "sub refresh_row {",
+      "lines" : [
+         [
+            1076,
+            1136
+         ]
+      ],
+      "name" : "refresh_row"
+   },
+   {
+      "first_line" : "sub _find_key {",
+      "lines" : [
+         [
+            1138,
+            1157
+         ]
+      ],
+      "name" : "_find_key"
+   },
+   {
+      "first_line" : "sub _select_sql {",
+      "lines" : [
+         [
+            1159,
+            1169
+         ]
+      ],
+      "name" : "_select_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            1171,
+            1238
+         ]
+      ],
+      "first_line" : "sub select {",
+      "lines" : [
+         [
+            1242,
+            1284
+         ]
+      ],
+      "name" : "select"
+   },
+   {
+      "doc_lines" : [
+         [
+            1286,
+            1350
+         ]
+      ],
+      "first_line" : "sub bulk_write {",
+      "lines" : [
+         [
+            1354,
+            1393
+         ]
+      ],
+      "name" : "bulk_write"
+   },
+   {
+      "doc_lines" : [
+         [
+            1395,
+            1471
+         ]
+      ],
+      "first_line" : "sub txn {",
+      "lines" : [
+         [
+            1477,
+            1503
+         ]
+      ],
+      "name" : "txn"
+   },
+   {
+      "doc_lines" : [
+         [
+            1505,
+            1539
+         ]
+      ],
+      "first_line" : "sub commit_txn {",
+      "lines" : [
+         [
+            1541,
+            1570
+         ]
+      ],
+      "name" : "commit_txn"
+   },
+   {
+      "doc_lines" : [
+         [
+            1505,
+            1539
+         ]
+      ],
+      "first_line" : "sub rollback_txn {",
+      "lines" : [
+         [
+            1572,
+            1583
+         ]
+      ],
+      "name" : "rollback_txn"
+   },
+   {
+      "doc_lines" : [
+         [
+            1671,
+            1687
+         ]
+      ],
+      "first_line" : "sub temp_names {",
+      "lines" : [
+         [
+            1689,
+            1691
+         ]
+      ],
+      "name" : "temp_names"
+   },
+   {
+      "doc_lines" : [
+         [
+            1671,
+            1687
+         ]
+      ],
+      "first_line" : "sub temp_gone { $_[0]->{+GONE_TEMPS}->{$_[1]} }",
+      "lines" : [
+         [
+            1692,
+            1692
+         ]
+      ],
+      "name" : "temp_gone"
+   },
+   {
+      "doc_lines" : [
+         [
+            1671,
+            1687
+         ]
+      ],
+      "first_line" : "sub temp_kind {",
+      "lines" : [
+         [
+            1694,
+            1699
+         ]
+      ],
+      "name" : "temp_kind"
+   },
+   {
+      "doc_lines" : [
+         [
+            1587,
+            1650
+         ]
+      ],
+      "first_line" : "sub create_temp {",
+      "lines" : [
+         [
+            1701,
+            1728
+         ]
+      ],
+      "name" : "create_temp"
+   },
+   {
+      "doc_lines" : [
+         [
+            1651,
+            1670
+         ]
+      ],
+      "first_line" : "sub drop_temp {",
+      "lines" : [
+         [
+            1730,
+            1746
+         ]
+      ],
+      "name" : "drop_temp"
+   },
+   {
+      "doc_lines" : [
+         [
+            1748,
+            1802
+         ]
+      ],
+      "first_line" : "sub inline_binds {",
+      "lines" : [
+         [
+            1804,
+            1825
+         ]
+      ],
+      "name" : "inline_binds"
+   },
+   {
+      "doc_lines" : [
+         [
+            1829,
+            1894
+         ]
+      ],
+      "first_line" : "sub deflate {",
+      "lines" : [
+         [
+            1896,
+            1906
+         ]
+      ],
+      "name" : "deflate"
+   },
+   {
+      "doc_lines" : [
+         [
+            1908,
+            1944
+         ]
+      ],
+      "first_line" : "sub release_inherited {",
+      "lines" : [
+         [
+            1946,
+            1958
+         ]
+      ],
+      "name" : "release_inherited"
+   },
+   {
+      "first_line" : "sub _init_settings {",
+      "lines" : [
+         [
+            1960,
+            1971
+         ]
+      ],
+      "name" : "_init_settings"
+   },
+   {
+      "first_line" : "sub _forget_scans { %SCAN_CACHE = (); return }",
+      "lines" : [
+         [
+            1973,
+            1973
+         ]
+      ],
+      "name" : "_forget_scans"
+   },
+   {
+      "first_line" : "sub _scanned_map {",
+      "lines" : [
+         [
+            1975,
+            1984
+         ]
+      ],
+      "name" : "_scanned_map"
+   },
+   {
+      "first_line" : "sub _error_handler {",
+      "lines" : [
+         [
+            1986,
+            2007
+         ]
+      ],
+      "name" : "_error_handler"
+   },
+   {
+      "first_line" : "sub _generate_keys {",
+      "lines" : [
+         [
+            2009,
+            2017
+         ]
+      ],
+      "name" : "_generate_keys"
+   },
+   {
+      "first_line" : "sub _key_generators {",
+      "lines" : [
+         [
+            2019,
+            2036
+         ]
+      ],
+      "name" : "_key_generators"
+   },
+   {
+      "first_line" : "sub _row_data {",
+      "lines" : [
+         [
+            2038,
+            2044
+         ]
+      ],
+      "name" : "_row_data"
+   },
+   {
+      "first_line" : "sub _deflate_value {",
+      "lines" : [
+         [
+            2046,
+            2077
+         ]
+      ],
+      "name" : "_deflate_value"
+   },
+   {
+      "first_line" : "sub _qorm_deflate {",
+      "lines" : [
+         [
+            2080,
+            2088
+         ]
+      ],
+      "name" : "_qorm_deflate"
+   },
+   {
+      "first_line" : "sub _plain {",
+      "lines" : [
+         [
+            2090,
+            2094
+         ]
+      ],
+      "name" : "_plain"
+   },
+   {
+      "first_line" : "sub _value_sql {",
+      "lines" : [
+         [
+            2096,
+            2114
+         ]
+      ],
+      "name" : "_value_sql"
+   },
+   {
+      "first_line" : "sub _batches {",
+      "lines" : [
+         [
+            2116,
+            2132
+         ]
+      ],
+      "name" : "_batches"
+   },
+   {
+      "first_line" : "sub _resolve_binds {",
+      "lines" : [
+         [
+            2134,
+            2147
+         ]
+      ],
+      "name" : "_resolve_binds"
+   },
+   {
+      "first_line" : "sub _query_raw {",
+      "lines" : [
+         [
+            2152,
+            2157
+         ]
+      ],
+      "name" : "_query_raw"
+   },
+   {
+      "first_line" : "sub _check_params {",
+      "lines" : [
+         [
+            2159,
+            2164
+         ]
+      ],
+      "name" : "_check_params"
+   },
+   {
+      "first_line" : "sub _table {",
+      "lines" : [
+         [
+            2166,
+            2171
+         ]
+      ],
+      "name" : "_table"
+   },
+   {
+      "first_line" : "sub _check_fields {",
+      "lines" : [
+         [
+            2173,
+            2180
+         ]
+      ],
+      "name" : "_check_fields"
+   },
+   {
+      "first_line" : "sub _pk_values {",
+      "lines" : [
+         [
+            2182,
+            2194
+         ]
+      ],
+      "name" : "_pk_values"
+   },
+   {
+      "first_line" : "sub _check_datetime_parsers {",
+      "lines" : [
+         [
+            2196,
+            2211
+         ]
+      ],
+      "name" : "_check_datetime_parsers"
+   },
+   {
+      "first_line" : "sub _check_lookup_class {",
+      "lines" : [
+         [
+            2213,
+            2224
+         ]
+      ],
+      "name" : "_check_lookup_class"
+   },
+   {
+      "first_line" : "sub _enforce_canon {",
+      "lines" : [
+         [
+            2226,
+            2235
+         ]
+      ],
+      "name" : "_enforce_canon"
+   },
+   {
+      "first_line" : "sub _cas_values {",
+      "lines" : [
+         [
+            2237,
+            2252
+         ]
+      ],
+      "name" : "_cas_values"
+   },
+   {
+      "first_line" : "sub _map { $_[0]->{+DB_MAP} }",
+      "lines" : [
+         [
+            2254,
+            2254
+         ]
+      ],
+      "name" : "_map"
+   },
+   {
+      "first_line" : "sub _default_fields    { ($_[0]->{+DEFAULTS}->{$_[1]} // $_[0]->_defaults($_[1]))->[0] }",
+      "lines" : [
+         [
+            2256,
+            2256
+         ]
+      ],
+      "name" : "_default_fields"
+   },
+   {
+      "first_line" : "sub _default_field_set { ($_[0]->{+DEFAULTS}->{$_[1]} // $_[0]->_defaults($_[1]))->[1] }",
+      "lines" : [
+         [
+            2257,
+            2257
+         ]
+      ],
+      "name" : "_default_field_set"
+   },
+   {
+      "first_line" : "sub _defaults {",
+      "lines" : [
+         [
+            2259,
+            2265
+         ]
+      ],
+      "name" : "_defaults"
+   },
+   {
+      "first_line" : "sub _returning_sql {",
+      "lines" : [
+         [
+            2267,
+            2272
+         ]
+      ],
+      "name" : "_returning_sql"
+   },
+   {
+      "first_line" : "sub _read_back_fields {",
+      "lines" : [
+         [
+            2274,
+            2280
+         ]
+      ],
+      "name" : "_read_back_fields"
+   },
+   {
+      "first_line" : "sub _where_sql {",
+      "lines" : [
+         [
+            2282,
+            2309
+         ]
+      ],
+      "name" : "_where_sql"
+   },
+   {
+      "first_line" : "sub _statement {",
+      "lines" : [
+         [
+            2311,
+            2316
+         ]
+      ],
+      "name" : "_statement"
+   },
+   {
+      "first_line" : "sub _run {",
+      "lines" : [
+         [
+            2318,
+            2347
+         ]
+      ],
+      "name" : "_run"
+   },
+   {
+      "first_line" : "sub _run_plain {",
+      "lines" : [
+         [
+            2349,
+            2359
+         ]
+      ],
+      "name" : "_run_plain"
+   },
+   {
+      "first_line" : "sub _run_guard {",
+      "lines" : [
+         [
+            2361,
+            2371
+         ]
+      ],
+      "name" : "_run_guard"
+   },
+   {
+      "first_line" : "sub _in_use { @{$_[0]->{+TXNS}} || $_[0]->{+BUSY} ? 1 : 0 }",
+      "lines" : [
+         [
+            2373,
+            2373
+         ]
+      ],
+      "name" : "_in_use"
+   },
+   {
+      "first_line" : "sub _close {",
+      "lines" : [
+         [
+            2377,
+            2412
+         ]
+      ],
+      "name" : "_close"
+   },
+   {
+      "first_line" : "sub _check_idle {",
+      "lines" : [
+         [
+            2414,
+            2417
+         ]
+      ],
+      "name" : "_check_idle"
+   },
+   {
+      "first_line" : "sub _do { $_[0]->_run({}, $_[1], []) }",
+      "lines" : [
+         [
+            2419,
+            2419
+         ]
+      ],
+      "name" : "_do"
+   },
+   {
+      "first_line" : "sub _fetch {",
+      "lines" : [
+         [
+            2421,
+            2460
+         ]
+      ],
+      "name" : "_fetch"
+   },
+   {
+      "first_line" : "sub _isolation {",
+      "lines" : [
+         [
+            2462,
+            2467
+         ]
+      ],
+      "name" : "_isolation"
+   },
+   {
+      "first_line" : "sub _begin {",
+      "lines" : [
+         [
+            2469,
+            2492
+         ]
+      ],
+      "name" : "_begin"
+   },
+   {
+      "first_line" : "sub _run_block {",
+      "lines" : [
+         [
+            2494,
+            2519
+         ]
+      ],
+      "name" : "_run_block"
+   },
+   {
+      "first_line" : "sub _retriable {",
+      "lines" : [
+         [
+            2521,
+            2526
+         ]
+      ],
+      "name" : "_retriable"
+   },
+   {
+      "first_line" : "sub _is_open {",
+      "lines" : [
+         [
+            2528,
+            2533
+         ]
+      ],
+      "name" : "_is_open"
+   },
+   {
+      "first_line" : "sub _check_open {",
+      "lines" : [
+         [
+            2535,
+            2547
+         ]
+      ],
+      "name" : "_check_open"
+   },
+   {
+      "first_line" : "sub _unwind {",
+      "lines" : [
+         [
+            2549,
+            2568
+         ]
+      ],
+      "name" : "_unwind"
+   },
+   {
+      "first_line" : "sub _unwind_or_abandon {",
+      "lines" : [
+         [
+            2571,
+            2579
+         ]
+      ],
+      "name" : "_unwind_or_abandon"
+   },
+   {
+      "first_line" : "sub _drop_levels {",
+      "lines" : [
+         [
+            2581,
+            2594
+         ]
+      ],
+      "name" : "_drop_levels"
+   },
+   {
+      "first_line" : "sub _abandon {",
+      "lines" : [
+         [
+            2596,
+            2602
+         ]
+      ],
+      "name" : "_abandon"
+   },
+   {
+      "first_line" : "sub _temps_committed {",
+      "lines" : [
+         [
+            2604,
+            2619
+         ]
+      ],
+      "name" : "_temps_committed"
+   },
+   {
+      "first_line" : "sub _temps_rolled_back {",
+      "lines" : [
+         [
+            2621,
+            2638
+         ]
+      ],
+      "name" : "_temps_rolled_back"
+   },
+   {
+      "first_line" : "sub _create_statement {",
+      "lines" : [
+         [
+            2640,
+            2647
+         ]
+      ],
+      "name" : "_create_statement"
+   },
+   {
+      "first_line" : "sub _end_temp {",
+      "lines" : [
+         [
+            2649,
+            2661
+         ]
+      ],
+      "name" : "_end_temp"
+   },
+   {
+      "first_line" : "sub _gone_note {",
+      "lines" : [
+         [
+            2663,
+            2668
+         ]
+      ],
+      "name" : "_gone_note"
+   },
+   {
+      "first_line" : "sub _drop_quietly {",
+      "lines" : [
+         [
+            2670,
+            2676
+         ]
+      ],
+      "name" : "_drop_quietly"
+   },
+   {
+      "first_line" : "sub DESTROY {",
+      "lines" : [
+         [
+            2678,
+            2686
+         ]
+      ],
+      "name" : "DESTROY"
+   },
+   {
+      "doc_lines" : [
+         [
+            2703,
+            2707
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            2708,
+            2715
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            2716,
+            2723
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            2724,
+            2733
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

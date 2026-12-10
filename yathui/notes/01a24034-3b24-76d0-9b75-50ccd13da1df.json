@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "b48e850471180d00dbf3a4fd073ec9d41e4d8f56",
+         "lines" : [
+            [
+               1600,
+               1611
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "Ledger item 23, confirmed 2026-12-03. Before this, a rollback the database refused left the transaction open for another try, which can never succeed on a lost connection. Now the transaction is abandoned and the error rethrown. commit_txn() on a failed transaction does the same through _unwind_or_abandon(), and appends the rollback error to the original failure. A closed transaction returns 1 here without touching the handle. The local $@ is the fix for rollback() clearing the caller's $@, a bug the branch introduced and fixed.",
+   "kind" : "other",
+   "sentence" : "Owner ruling: a refused rollback now ends the transaction, so a dead frame never stays on the stack.",
+   "time" : 1796373494
+}

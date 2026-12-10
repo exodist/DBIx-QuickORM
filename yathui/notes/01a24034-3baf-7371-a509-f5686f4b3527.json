@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "f55c4bb1b22ef5d1519d91e2c89837310d217f60",
+         "lines" : [
+            [
+               547,
+               552
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/SQLBuilder/SQLAbstract.pm"
+      }
+   ],
+   "detail" : "RULINGS.md, arrays/subqueries entry item 2, and \"subquery fields, qorm_deflate() under raw, and strict Boolean values\" item 1 (ledger item 29). Directly under a field the subquery is an IN, under -in or -not_in it takes that operator, and under any other operator it is wrapped in parentheses. A subquery selects exactly the fields an arrayref fields() names, without the primary key (Handle.pm _subquery). Its binds are deflated through its own fields there, and binary fields get the binary marker.",
+   "kind" : "other",
+   "sentence" : "Owner ruling: a handle given as a where() value renders as a subquery with its own binds, and nothing checks that it fits.",
+   "time" : 1796373494
+}

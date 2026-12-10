@@ -1,0 +1,390 @@
+[
+   {
+      "commentary" : "This review covers what the yath-ui migration needed from QuickORM. The branch is now six commits, one per subsystem, and this tour shows how things work at the end. We go by subsystem, starting with connections, then handles, query values, inserts, SQLite, and dialects.",
+      "target" : {}
+   },
+   {
+      "commentary" : "Every query goes through this method. Without ping after, it still returns on the first test, so nothing slows down. With it, a connection idle that long gets a ping, and a failed ping closes it so a new one is made. Notice it never pings inside a transaction.",
+      "highlight" : [
+         [
+            "887",
+            "887"
+         ],
+         [
+            "889",
+            "897"
+         ]
+      ],
+      "target" : {
+         "block" : "connection",
+         "path" : "lib/DBIx/QuickORM.pm"
+      }
+   },
+   {
+      "commentary" : "This is how a busy process notices a lost connection. Any failed statement zeroes the idle clock, so the very next query outside a transaction pings first. You ruled that this holds even for failures inside a transaction.",
+      "highlight" : [
+         [
+            "3140",
+            "3148"
+         ]
+      ],
+      "target" : {
+         "block" : "_connect",
+         "path" : "lib/DBIx/QuickORM.pm"
+      }
+   },
+   {
+      "commentary" : "Disconnect, reconnect, and a failed ping all close through here. It refuses only an ORM that could not connect again, such as one given a database handle, or DuckDB, or in-memory SQLite. You kept those refusals, and the docs now say a transaction never blocks these methods.",
+      "highlight" : [
+         [
+            "3157",
+            "3164"
+         ]
+      ],
+      "target" : {
+         "block" : "_close_connection",
+         "path" : "lib/DBIx/QuickORM.pm"
+      }
+   },
+   {
+      "commentary" : "Closing does the real work. Open transactions are marked failed and closed, a rollback is tried, and the whole stack is dropped. If the rollback fails, it only warns when the handle still answers a ping, since a dead handle has nothing to roll back.",
+      "highlight" : [
+         [
+            "2453",
+            "2463"
+         ]
+      ],
+      "target" : {
+         "block" : "_close",
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   },
+   {
+      "commentary" : "A transaction block now checks what happened to its transaction. If a reconnect ended it, the block croaks when it returns, because whatever it did afterward was autocommitted. You confirmed this over returning normally.",
+      "highlight" : [
+         [
+            "2558",
+            "2563"
+         ]
+      ],
+      "target" : {
+         "block" : "_run_block",
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   },
+   {
+      "commentary" : "Rollback changed too. A closed transaction returns quietly. A rollback the database refuses still ends the transaction before the error goes up, so a dead transaction can no longer sit on the stack.",
+      "highlight" : [
+         [
+            "1603",
+            "1610"
+         ]
+      ],
+      "target" : {
+         "block" : "rollback_txn",
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   },
+   {
+      "commentary" : "Connecting also sends fewer statements now. Each dialect reads the namespace and the scan cache key in one query, and the check at the top falls back to the public methods when a subclass overrides one. You kept that, and the dialect docs now tell subclass authors about it.",
+      "highlight" : [
+         [
+            "510",
+            "514"
+         ]
+      ],
+      "target" : {
+         "block" : "_namespace_and_scan_key",
+         "path" : "lib/DBIx/QuickORM/Dialect/MySQL.pm"
+      }
+   },
+   {
+      "commentary" : "MySQL sets its character set and time zone in one statement now. You ruled that a session always gets an explicit zone, so QuickORM knows how to convert times. The docs now say so, and note that offsets work without the server time zone tables.",
+      "highlight" : [
+         [
+            "573",
+            "574"
+         ]
+      ],
+      "target" : {
+         "block" : "init_session",
+         "path" : "lib/DBIx/QuickORM/Dialect/MySQL.pm"
+      }
+   },
+   {
+      "commentary" : "Now handles. One fetches a single row with a limit of one. Only uses a limit of two, which is just enough to notice a second row. Each keeps its own cache, apart from the full result set.",
+      "highlight" : [
+         [
+            "1111",
+            "1112"
+         ]
+      ],
+      "target" : {
+         "block" : "one",
+         "path" : "lib/DBIx/QuickORM/Handle.pm"
+      }
+   },
+   {
+      "commentary" : "This is the read path behind them. When the full result set is already cached, they read from it and send nothing. Otherwise they send a capped query, and a limit of zero returns nothing without asking the database.",
+      "highlight" : [
+         [
+            "2021",
+            "2025"
+         ],
+         [
+            "2039",
+            "2042"
+         ]
+      ],
+      "target" : {
+         "block" : "_read",
+         "path" : "lib/DBIx/QuickORM/Handle.pm"
+      }
+   },
+   {
+      "commentary" : "First and last stay as they were, on purpose. They still fetch every row, and the docs now say so loudly and point to one. You ruled against first adding a limit.",
+      "highlight" : [
+         [
+            "1044",
+            "1044"
+         ]
+      ],
+      "target" : {
+         "block" : "first",
+         "path" : "lib/DBIx/QuickORM/Handle.pm"
+      }
+   },
+   {
+      "commentary" : "Query values next. An array of values under a field is now an IN list by default, through an option SQL Abstract added in version 2.000003. A handle can switch back to OR chains. Notice the injection guard stays on.",
+      "highlight" : [
+         [
+            "454",
+            "455"
+         ],
+         [
+            "463",
+            "464"
+         ]
+      ],
+      "target" : {
+         "block" : "sqla",
+         "path" : "lib/DBIx/QuickORM/SQLBuilder/SQLAbstract.pm"
+      }
+   },
+   {
+      "commentary" : "The where docs now carry a loud warning. Hash keys become field names and operators, so a hash from decoded JSON can rewrite the query. The migration hit exactly this, and the built in guard does not catch it.",
+      "highlight" : [
+         [
+            "203",
+            "208"
+         ]
+      ],
+      "target" : {
+         "block" : "where",
+         "path" : "lib/DBIx/QuickORM/Handle.pm"
+      }
+   },
+   {
+      "commentary" : "A handle can now be a where value, and it becomes a subquery. Directly under a field it is an IN, and under other operators it gets parentheses. Nothing checks that it fits, the database complains if it does not.",
+      "highlight" : [
+         [
+            "547",
+            "552"
+         ]
+      ],
+      "target" : {
+         "block" : "_convert_where",
+         "path" : "lib/DBIx/QuickORM/SQLBuilder/SQLAbstract.pm"
+      }
+   },
+   {
+      "commentary" : "The subquery deflates its own binds through its own fields, then hands them on with no field attached. It selects exactly the fields you listed, without adding the primary key.",
+      "highlight" : [
+         [
+            "2338",
+            "2348"
+         ]
+      ],
+      "target" : {
+         "block" : "_subquery",
+         "path" : "lib/DBIx/QuickORM/Handle.pm"
+      }
+   },
+   {
+      "commentary" : "This is the hook for your own value objects. Anything with a qorm deflate method deflates itself, even on a typed field, and even under raw. Binds inside SQL markers have no field, so this is the only deflating they get.",
+      "highlight" : [
+         [
+            "2084",
+            "2088"
+         ]
+      ],
+      "target" : {
+         "block" : "_deflate_value",
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   },
+   {
+      "commentary" : "The type still gets a say. When it has validate raw, it checks what the object produced and croaks if it does not fit the field, such as text for a binary UUID. Boolean stays strict, one or zero only.",
+      "highlight" : [
+         [
+            "2111",
+            "2115"
+         ]
+      ],
+      "target" : {
+         "block" : "_qorm_deflate",
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   },
+   {
+      "commentary" : "Text UUIDs now go out in lower case. It is one small method, so a subclass can choose upper case in a single line. A format hint still runs after it, and wins.",
+      "highlight" : [
+         [
+            "556",
+            "556"
+         ]
+      ],
+      "target" : {
+         "block" : "text_form",
+         "path" : "lib/DBIx/QuickORM/Type/UUID.pm"
+      }
+   },
+   {
+      "commentary" : "Inserts. On MySQL a statement's values must fit in one network packet, so insert many now keeps a byte budget. It is half the packet size, less the statement's own SQL. The packet size is read in the same query that already picks MySQL or MariaDB.",
+      "highlight" : [
+         [
+            "667",
+            "669"
+         ]
+      ],
+      "target" : {
+         "block" : "insert_many",
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   },
+   {
+      "commentary" : "Each row's size is a cheap guess, twice its characters plus a little per value. The first row of a statement always goes in, so a row too big on its own is sent alone, and the database complains.",
+      "highlight" : [
+         [
+            "787",
+            "796"
+         ]
+      ],
+      "target" : {
+         "block" : "_insert_many_chunks",
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   },
+   {
+      "commentary" : "Here is the new savepoint option. Inside a transaction, passing zero skips the savepoint, for callers who roll back the whole transaction on failure anyway.",
+      "highlight" : [
+         [
+            "722",
+            "722"
+         ]
+      ],
+      "target" : {
+         "block" : "insert_many",
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   },
+   {
+      "commentary" : "SQLite now takes up to thirty two thousand binds a statement, up from nine hundred ninety nine. The dialect already needs a SQLite new enough for that.",
+      "highlight" : [
+         [
+            "117",
+            "117"
+         ]
+      ],
+      "target" : {
+         "block" : "bind_limit",
+         "path" : "lib/DBIx/QuickORM/Dialect/SQLite.pm"
+      }
+   },
+   {
+      "commentary" : "This is the biggest SQLite change. An identity column that is not the integer key gets a helper table and a trigger. The helper's autoincrement counter hands out numbers that never come back, even after the newest row is deleted. A new public method, identity helper table, returns the helper's name, so a loader that inserts rows with their own numbers can raise the counter past them.",
+      "highlight" : [
+         [
+            308,
+            316
+         ]
+      ],
+      "target" : {
+         "block" : "create_table_sql",
+         "path" : "lib/DBIx/QuickORM/Dialect/SQLite.pm"
+      }
+   },
+   {
+      "commentary" : "Notice the names here. Table and column are joined with underscores, which names can hold too, so each generated name now ends with a short hash of the table and column. That keeps a table run with a column x ord apart from a table run x with a column ord.",
+      "highlight" : [
+         [
+            678,
+            678
+         ],
+         [
+            684,
+            684
+         ]
+      ],
+      "target" : {
+         "block" : "_counter_trigger_sql",
+         "path" : "lib/DBIx/QuickORM/Dialect/SQLite.pm"
+      }
+   },
+   {
+      "commentary" : "SQLite reports returned values before its triggers run. So an insert leaves the numbered column out, and the row fetches the real number the first time you read it. The scan and the offline map both mark such columns.",
+      "highlight" : [
+         [
+            "2328",
+            "2335"
+         ]
+      ],
+      "target" : {
+         "block" : "_insert_read_back_fields",
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   },
+   {
+      "commentary" : "The scan hides the helper tables, matched by name against an existing trigger with the same hash. That way a scanned map and an offline map list the same tables.",
+      "highlight" : [
+         [
+            707,
+            716
+         ]
+      ],
+      "target" : {
+         "block" : "_scope",
+         "path" : "lib/DBIx/QuickORM/Dialect/SQLite.pm"
+      }
+   },
+   {
+      "commentary" : "Pretty SQL got a little air. A blank line now separates tables, and sits before any statement that spans lines, like those new triggers.",
+      "highlight" : [
+         [
+            "341",
+            "351"
+         ]
+      ],
+      "target" : {
+         "block" : "_build_sql",
+         "path" : "lib/DBIx/QuickORM/ORM.pm"
+      }
+   },
+   {
+      "commentary" : "Last, dialects. Identity and collate can take one value per dialect. An undef collate means none there, and a missing entry croaks. Schema building and temporary tables both use this one method now, which fixed a collate hash leaking into temporary table SQL.",
+      "highlight" : [
+         [
+            2707,
+            2719
+         ]
+      ],
+      "target" : {
+         "block" : "_resolve_column",
+         "path" : "lib/DBIx/QuickORM/Dialect.pm"
+      }
+   },
+   {
+      "commentary" : "That is the tour. The journal holds each ruling beside its code, plus the open items from the ledger. Your rulings resolved all four flags, and each resolution is in the journal.",
+      "target" : {}
+   }
+]

@@ -1,0 +1,92 @@
+[
+   {
+      "first_line" : "subtest reading_many_rows => sub {",
+      "lines" : [
+         [
+            25,
+            43
+         ]
+      ],
+      "name" : "reading_many_rows"
+   },
+   {
+      "first_line" : "subtest bare_writes => sub {",
+      "lines" : [
+         [
+            45,
+            51
+         ]
+      ],
+      "name" : "bare_writes"
+   },
+   {
+      "first_line" : "subtest reading_fields => sub {",
+      "lines" : [
+         [
+            53,
+            65
+         ]
+      ],
+      "name" : "reading_fields"
+   },
+   {
+      "first_line" : "subtest leaving_fields_out => sub {",
+      "lines" : [
+         [
+            67,
+            82
+         ]
+      ],
+      "name" : "leaving_fields_out"
+   },
+   {
+      "first_line" : "subtest finding_rows => sub {",
+      "lines" : [
+         [
+            84,
+            92
+         ]
+      ],
+      "name" : "finding_rows"
+   },
+   {
+      "first_line" : "subtest aggregates => sub {",
+      "lines" : [
+         [
+            94,
+            102
+         ]
+      ],
+      "name" : "aggregates"
+   },
+   {
+      "first_line" : "subtest writing => sub {",
+      "lines" : [
+         [
+            104,
+            118
+         ]
+      ],
+      "name" : "writing"
+   },
+   {
+      "first_line" : "subtest debug => sub {",
+      "lines" : [
+         [
+            120,
+            127
+         ]
+      ],
+      "name" : "debug"
+   },
+   {
+      "first_line" : "subtest startup => sub {",
+      "lines" : [
+         [
+            129,
+            142
+         ]
+      ],
+      "name" : "startup"
+   }
+]

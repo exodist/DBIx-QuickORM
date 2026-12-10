@@ -1,0 +1,122 @@
+[
+   {
+      "first_line" : "sub conn {",
+      "lines" : [
+         [
+            19,
+            23
+         ]
+      ],
+      "name" : "conn"
+   },
+   {
+      "first_line" : "subtest claims => sub {",
+      "lines" : [
+         [
+            25,
+            33
+         ]
+      ],
+      "name" : "claims"
+   },
+   {
+      "first_line" : "subtest formats => sub {",
+      "lines" : [
+         [
+            35,
+            51
+         ]
+      ],
+      "name" : "formats"
+   },
+   {
+      "first_line" : "subtest convert => sub {",
+      "lines" : [
+         [
+            53,
+            81
+         ]
+      ],
+      "name" : "convert"
+   },
+   {
+      "first_line" : "subtest canonical_key_value => sub {",
+      "lines" : [
+         [
+            83,
+            108
+         ]
+      ],
+      "name" : "canonical_key_value"
+   },
+   {
+      "first_line" : "subtest parsers => sub {",
+      "lines" : [
+         [
+            110,
+            154
+         ]
+      ],
+      "name" : "parsers"
+   },
+   {
+      "first_line" : "subtest postgresql_format => sub {",
+      "lines" : [
+         [
+            156,
+            160
+         ]
+      ],
+      "name" : "postgresql_format"
+   },
+   {
+      "first_line" : "subtest through_the_orm => sub {",
+      "lines" : [
+         [
+            162,
+            167
+         ]
+      ],
+      "name" : "through_the_orm"
+   },
+   {
+      "first_line" : "subtest loaded_on_first_use => sub {",
+      "lines" : [
+         [
+            169,
+            198
+         ]
+      ],
+      "name" : "loaded_on_first_use"
+   },
+   {
+      "first_line" : "subtest hand_built_lazy => sub {",
+      "lines" : [
+         [
+            200,
+            217
+         ]
+      ],
+      "name" : "hand_built_lazy"
+   },
+   {
+      "first_line" : "subtest db_type_for => sub {",
+      "lines" : [
+         [
+            219,
+            224
+         ]
+      ],
+      "name" : "db_type_for"
+   },
+   {
+      "first_line" : "subtest validate_raw => sub {",
+      "lines" : [
+         [
+            227,
+            235
+         ]
+      ],
+      "name" : "validate_raw"
+   }
+]

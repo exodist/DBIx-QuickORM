@@ -1,0 +1,312 @@
+[
+   {
+      "first_line" : "sub from_handle {",
+      "lines" : [
+         [
+            20,
+            28
+         ]
+      ],
+      "name" : "My::Test::TempDSL->from_handle"
+   },
+   {
+      "first_line" : "sub from_sql {",
+      "lines" : [
+         [
+            30,
+            36
+         ]
+      ],
+      "name" : "My::Test::TempDSL->from_sql"
+   },
+   {
+      "first_line" : "sub fill_and_return {",
+      "lines" : [
+         [
+            38,
+            46
+         ]
+      ],
+      "name" : "My::Test::TempDSL->fill_and_return"
+   },
+   {
+      "first_line" : "sub ignored_return {",
+      "lines" : [
+         [
+            48,
+            54
+         ]
+      ],
+      "name" : "My::Test::TempDSL->ignored_return"
+   },
+   {
+      "first_line" : "sub with_enum {",
+      "lines" : [
+         [
+            56,
+            63
+         ]
+      ],
+      "name" : "My::Test::TempDSL->with_enum"
+   },
+   {
+      "first_line" : "subtest forms => sub {",
+      "lines" : [
+         [
+            114,
+            165
+         ]
+      ],
+      "name" : "forms"
+   },
+   {
+      "first_line" : "subtest rows_and_types => sub {",
+      "lines" : [
+         [
+            167,
+            204
+         ]
+      ],
+      "name" : "rows_and_types"
+   },
+   {
+      "first_line" : "subtest temp_indexes => sub {",
+      "lines" : [
+         [
+            206,
+            221
+         ]
+      ],
+      "name" : "temp_indexes"
+   },
+   {
+      "first_line" : "subtest temp_collations => sub {",
+      "lines" : [
+         [
+            223,
+            247
+         ]
+      ],
+      "name" : "temp_collations"
+   },
+   {
+      "first_line" : "subtest mysql_family_keys => sub {",
+      "lines" : [
+         [
+            249,
+            254
+         ]
+      ],
+      "name" : "mysql_family_keys"
+   },
+   {
+      "first_line" : "subtest identity => sub {",
+      "lines" : [
+         [
+            256,
+            263
+         ]
+      ],
+      "name" : "identity"
+   },
+   {
+      "first_line" : "subtest duckdb_identity_sequence => sub {",
+      "lines" : [
+         [
+            265,
+            280
+         ]
+      ],
+      "name" : "duckdb_identity_sequence"
+   },
+   {
+      "first_line" : "subtest native_ddl_in_transactions => sub {",
+      "lines" : [
+         [
+            282,
+            302
+         ]
+      ],
+      "name" : "native_ddl_in_transactions"
+   },
+   {
+      "first_line" : "subtest transactions => sub {",
+      "lines" : [
+         [
+            304,
+            334
+         ]
+      ],
+      "name" : "transactions"
+   },
+   {
+      "first_line" : "subtest savepoints => sub {",
+      "lines" : [
+         [
+            336,
+            354
+         ]
+      ],
+      "name" : "savepoints"
+   },
+   {
+      "first_line" : "subtest drop_timing => sub {",
+      "lines" : [
+         [
+            356,
+            393
+         ]
+      ],
+      "name" : "drop_timing"
+   },
+   {
+      "first_line" : "subtest temp_to_temp_keys => sub {",
+      "lines" : [
+         [
+            395,
+            428
+         ]
+      ],
+      "name" : "temp_to_temp_keys"
+   },
+   {
+      "first_line" : "subtest name_reuse => sub {",
+      "lines" : [
+         [
+            430,
+            441
+         ]
+      ],
+      "name" : "name_reuse"
+   },
+   {
+      "first_line" : "subtest from_a_query => sub {",
+      "lines" : [
+         [
+            443,
+            463
+         ]
+      ],
+      "name" : "from_a_query"
+   },
+   {
+      "first_line" : "subtest fill => sub {",
+      "lines" : [
+         [
+            465,
+            478
+         ]
+      ],
+      "name" : "fill"
+   },
+   {
+      "first_line" : "subtest handle_kept => sub {",
+      "lines" : [
+         [
+            480,
+            507
+         ]
+      ],
+      "name" : "handle_kept"
+   },
+   {
+      "first_line" : "subtest options => sub {",
+      "lines" : [
+         [
+            509,
+            521
+         ]
+      ],
+      "name" : "options"
+   },
+   {
+      "first_line" : "subtest stale_handles => sub {",
+      "lines" : [
+         [
+            523,
+            535
+         ]
+      ],
+      "name" : "stale_handles"
+   },
+   {
+      "first_line" : "subtest index_types => sub {",
+      "lines" : [
+         [
+            537,
+            547
+         ]
+      ],
+      "name" : "index_types"
+   },
+   {
+      "first_line" : "subtest fill_by_name => sub {",
+      "lines" : [
+         [
+            549,
+            573
+         ]
+      ],
+      "name" : "fill_by_name"
+   },
+   {
+      "first_line" : "subtest temp_dsl => sub {",
+      "lines" : [
+         [
+            575,
+            593
+         ]
+      ],
+      "name" : "temp_dsl"
+   },
+   {
+      "first_line" : "subtest temp_enums => sub {",
+      "lines" : [
+         [
+            595,
+            606
+         ]
+      ],
+      "name" : "temp_enums"
+   },
+   {
+      "first_line" : "subtest temp_named_enum => sub {",
+      "lines" : [
+         [
+            608,
+            629
+         ]
+      ],
+      "name" : "temp_named_enum"
+   },
+   {
+      "first_line" : "subtest temp_ddl_keeps_the_transaction => sub {",
+      "lines" : [
+         [
+            631,
+            661
+         ]
+      ],
+      "name" : "temp_ddl_keeps_the_transaction"
+   },
+   {
+      "first_line" : "subtest temp_foreign_keys => sub {",
+      "lines" : [
+         [
+            663,
+            694
+         ]
+      ],
+      "name" : "temp_foreign_keys"
+   },
+   {
+      "first_line" : "subtest second_connection => sub {",
+      "lines" : [
+         [
+            696,
+            711
+         ]
+      ],
+      "name" : "second_connection"
+   }
+]

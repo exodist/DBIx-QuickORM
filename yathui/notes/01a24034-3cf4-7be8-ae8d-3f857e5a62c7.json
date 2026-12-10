@@ -1,0 +1,48 @@
+{
+   "anchors" : [
+      {
+         "blob" : "49bf0bae00fd7709fd4794750563693376d449b1",
+         "lines" : [
+            [
+               673,
+               682
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/SQLite.pm"
+      },
+      {
+         "blob" : "b50705d649e462d0253525aff9e528a03aa2060d",
+         "lines" : [
+            [
+               677,
+               686
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/SQLite.pm"
+      },
+      {
+         "blob" : "7f12030de9e5ac6e93f873f728447516b8449487",
+         "lines" : [
+            [
+               675,
+               684
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/SQLite.pm"
+      },
+      {
+         "blob" : "f7e34dc0c6232723d25813ff66eee541632b73cb",
+         "lines" : [
+            [
+               707,
+               716
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/SQLite.pm"
+      }
+   ],
+   "detail" : "RULINGS.md, \"the SQLite scan leaves out QuickORM's identity helper tables\". A table <table>_<column>_seq_<h> is left out when a trigger <table>_<column>_identity_<h> with the same hash exists on <table> (RULINGS.md, \"identity helper names end with a hash of the table and column\", 2026-12-04), so a scanned map and an offline map list the same tables. Matching by structure or by the trigger's body is ruled out.",
+   "kind" : "other",
+   "sentence" : "Owner ruling: the SQLite scan leaves out identity helper tables, matched by name against an existing trigger.",
+   "time" : 1796373495
+}

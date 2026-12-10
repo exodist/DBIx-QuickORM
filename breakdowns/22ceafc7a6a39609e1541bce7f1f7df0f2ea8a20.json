@@ -1,0 +1,122 @@
+[
+   {
+      "first_line" : "subtest construction => sub {",
+      "lines" : [
+         [
+            16,
+            30
+         ]
+      ],
+      "name" : "construction"
+   },
+   {
+      "first_line" : "subtest immutable => sub {",
+      "lines" : [
+         [
+            32,
+            107
+         ]
+      ],
+      "name" : "immutable"
+   },
+   {
+      "first_line" : "subtest and_or => sub {",
+      "lines" : [
+         [
+            109,
+            135
+         ]
+      ],
+      "name" : "and_or"
+   },
+   {
+      "first_line" : "subtest where_builders => sub {",
+      "lines" : [
+         [
+            137,
+            153
+         ]
+      ],
+      "name" : "where_builders"
+   },
+   {
+      "first_line" : "subtest fields => sub {",
+      "lines" : [
+         [
+            155,
+            164
+         ]
+      ],
+      "name" : "fields"
+   },
+   {
+      "first_line" : "subtest row_class => sub {",
+      "lines" : [
+         [
+            166,
+            188
+         ]
+      ],
+      "name" : "row_class"
+   },
+   {
+      "first_line" : "subtest guards => sub {",
+      "lines" : [
+         [
+            190,
+            205
+         ]
+      ],
+      "name" : "guards"
+   },
+   {
+      "first_line" : "subtest aggregate => sub {",
+      "lines" : [
+         [
+            207,
+            242
+         ]
+      ],
+      "name" : "aggregate"
+   },
+   {
+      "first_line" : "subtest columns => sub {",
+      "lines" : [
+         [
+            244,
+            300
+         ]
+      ],
+      "name" : "columns"
+   },
+   {
+      "first_line" : "subtest find => sub {",
+      "lines" : [
+         [
+            302,
+            335
+         ]
+      ],
+      "name" : "find"
+   },
+   {
+      "first_line" : "subtest arrays_as => sub {",
+      "lines" : [
+         [
+            338,
+            364
+         ]
+      ],
+      "name" : "arrays_as"
+   },
+   {
+      "first_line" : "subtest subquery => sub {",
+      "lines" : [
+         [
+            367,
+            382
+         ]
+      ],
+      "name" : "subquery"
+   }
+]

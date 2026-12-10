@@ -1,0 +1,69 @@
+{
+   "anchors" : [
+      {
+         "blob" : "49bf0bae00fd7709fd4794750563693376d449b1",
+         "lines" : [
+            [
+               621,
+               621
+            ],
+            [
+               650,
+               650
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/SQLite.pm"
+      },
+      {
+         "blob" : "b50705d649e462d0253525aff9e528a03aa2060d",
+         "lines" : [
+            [
+               625,
+               625
+            ],
+            [
+               654,
+               654
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/SQLite.pm"
+      },
+      {
+         "blob" : "7f12030de9e5ac6e93f873f728447516b8449487",
+         "lines" : [
+            [
+               646,
+               646
+            ],
+            [
+               652,
+               652
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/SQLite.pm"
+      },
+      {
+         "blob" : "f7e34dc0c6232723d25813ff66eee541632b73cb",
+         "lines" : [
+            [
+               678,
+               678
+            ],
+            [
+               684,
+               684
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/SQLite.pm"
+      }
+   ],
+   "detail" : "The helper table is <table>_<column>_seq and the trigger <table>_<column>_identity, joined with an underscore that names may also contain. A table \"run\" with an identity column \"x_ord\" and a table \"run_x\" with an identity column \"ord\" both get \"run_x_ord_seq\" and \"run_x_ord_identity\". SQLite trigger and table names are unique per schema, so the second CREATE fails with \"already exists\", which does not say why. The scan's name match (_scope) cannot tell the two apart either. It is rare, and found by reading only (no test run). A fix could quote the parts with a separator names cannot hold, or croak at build time when two columns collide.",
+   "kind" : "note",
+   "resolved" : {
+      "color" : "red",
+      "reason" : "Owner ruling 2026-12-04 (QO1): every generated identity name ends with a hash, <table>_<column>_seq_<h> and <table>_<column>_identity_<h> on SQLite and <table>_<column>_seq_<h> for DuckDB sequences, h the first 8 hex digits of SHA-1 over table NUL column. The scan matches helper and trigger by the same hash. run.x_ord and run_x.ord now both build (IdentityNonKey.t). Folded into 960c20cf1.",
+      "time" : 1796411115
+   },
+   "sentence" : "Two identity columns can map to the same SQLite helper table and trigger name, so building the second table fails.",
+   "time" : 1796373495
+}

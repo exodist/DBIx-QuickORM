@@ -1,0 +1,33 @@
+{
+   "anchors" : [
+      {
+         "blob" : "c909d5a2bfe92e969c5592d7716f2353f0849fee",
+         "lines" : [
+            [
+               567,
+               575
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/MySQL.pm"
+      },
+      {
+         "blob" : "6f984e0b98b44a1100bd9bd33066fba8a8801b08",
+         "lines" : [
+            [
+               567,
+               575
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/MySQL.pm"
+      }
+   ],
+   "detail" : "init_session() always sets time_zone, sending UTC as +00:00. A named zone needs the server's time zone tables loaded, and there is no setting that leaves the server's own zone in place. The yath-ui findings ledger lists this under owner decisions pending, with no ruling yet. Options include a time_zone value meaning \"leave the session zone alone\", or documenting the requirement. This branch did not change the behavior.",
+   "kind" : "note",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Owner ruling 2026-12-04 (QO4): no code change. init_session() POD now says a session always gets an explicit time zone so QuickORM knows how to convert times, and +HH:MM offsets work without the server's time zone tables. Closes ledger item 31. Folded into 5d02fa589.",
+      "time" : 1796411115
+   },
+   "sentence" : "Ledger item 31, still open: a MySQL session cannot run in the server's zone, or in a named zone without the server's time zone tables.",
+   "time" : 1796373495
+}

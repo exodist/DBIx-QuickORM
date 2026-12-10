@@ -1,0 +1,43 @@
+{
+   "anchors" : [
+      {
+         "blob" : "b7a5391d2f5bd2f6eee9777cd4d2a164e6f34acf",
+         "lines" : [
+            [
+               3152,
+               3168
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      },
+      {
+         "blob" : "03190481a5ffd8261734bae804c31cb8e8908c4d",
+         "lines" : [
+            [
+               3152,
+               3168
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      },
+      {
+         "blob" : "47a7137facf762f27191a1c80316f7ac38218c26",
+         "lines" : [
+            [
+               3152,
+               3168
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      }
+   ],
+   "detail" : "The ruling says both methods \"always work, even inside a transaction\". The implementation reads that as \"work whatever the transaction state\" and refuses them whenever the ORM could not connect again, such as an ORM built from a dbh, an offline ORM, DuckDB, or in-memory SQLite. new() likewise refuses ping_after with a dbh, while it accepts ping_after on DuckDB and in-memory SQLite and lets a failed ping croak there (that part the owner did rule on). Closing a dbh-given handle and leaving the ORM unusable was the alternative. Confirm the refusals are what you want.",
+   "kind" : "deviation",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Owner ruling 2026-12-04 (QO2): keep the refusals for a dbh-given ORM, an offline ORM, DuckDB, and in-memory SQLite. The POD now says they apply only where QuickORM cannot open a fresh connection, a transaction's state never blocks these methods, and a refused rollback still ends the transaction. RULINGS amended. Folded into 5d02fa589.",
+      "time" : 1796411115
+   },
+   "sentence" : "disconnect() and reconnect() croak on an ORM given a dbh, and on DuckDB or in-memory SQLite, though the ruling says they always work.",
+   "time" : 1796373495
+}

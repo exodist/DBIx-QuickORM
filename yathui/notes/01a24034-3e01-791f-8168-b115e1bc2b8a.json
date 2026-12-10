@@ -1,0 +1,33 @@
+{
+   "anchors" : [
+      {
+         "blob" : "c909d5a2bfe92e969c5592d7716f2353f0849fee",
+         "lines" : [
+            [
+               507,
+               515
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/MySQL.pm"
+      },
+      {
+         "blob" : "6f984e0b98b44a1100bd9bd33066fba8a8801b08",
+         "lines" : [
+            [
+               507,
+               515
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/MySQL.pm"
+      }
+   ],
+   "detail" : "The fewer setup statements when connecting, in commit 353bede7f, are an optimization the rulings do not mention. MySQL reads the version and max_allowed_packet in one select, and sends SET NAMES and time_zone in one statement. PostgreSQL sets client_encoding, TimeZone and DateStyle through one SELECT set_config(...) instead of three SET statements. PostgreSQL, MySQL and DuckDB read the namespace and the scan cache key in one query through a private _namespace_and_scan_key(), which defers to the public namespace() and scan_cache_key() when a subclass overrides either, detected with can() compared against the class's own code reference. Confirm the private fast path and the override check are acceptable, since a subclass that wraps those methods some other way would be bypassed.",
+   "kind" : "other",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Owner ruling 2026-12-04 (QO3): keep the combined connect queries and the can() override check. Dialect.pm's scan_cache_key() NOTES now say a subclass overriding namespace() or scan_cache_key() gets the two called separately. Folded into 5d02fa589.",
+      "time" : 1796411115
+   },
+   "sentence" : "Connecting now merges setup queries, and each dialect falls back to the separate public methods only when a subclass overrides one, by comparing code references.",
+   "time" : 1796373495
+}

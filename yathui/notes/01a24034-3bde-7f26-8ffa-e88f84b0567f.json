@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "b48e850471180d00dbf3a4fd073ec9d41e4d8f56",
+         "lines" : [
+            [
+               2074,
+               2116
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "RULINGS.md, arrays/subqueries entry items 3 and 4, and the 2026-12-03 entry on qorm_deflate() under raw. On a typed field qorm_deflate() wins over the type's deflate(), and validate_raw(), when the type has one, croaks if the result does not fit (such as a text UUID for a binary(16) field). It runs under raw => 1 too, and the raw fast path in deflate() now passes values untouched only when none is a reference. Binds inside sql() go as given except for such objects, because no type is known there (_value_sql). The Boolean type's validate_raw() stays strict, so a qorm_deflate() returning an empty string for a Boolean croaks.",
+   "kind" : "other",
+   "sentence" : "Owner ruling: any object with qorm_deflate() deflates itself wherever a value is sent, and a type's validate_raw() checks the result.",
+   "time" : 1796373494
+}

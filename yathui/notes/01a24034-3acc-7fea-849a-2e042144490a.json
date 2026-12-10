@@ -1,0 +1,38 @@
+{
+   "anchors" : [
+      {
+         "blob" : "b7a5391d2f5bd2f6eee9777cd4d2a164e6f34acf",
+         "lines" : [
+            [
+               3140,
+               3148
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      },
+      {
+         "blob" : "03190481a5ffd8261734bae804c31cb8e8908c4d",
+         "lines" : [
+            [
+               3140,
+               3148
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      },
+      {
+         "blob" : "47a7137facf762f27191a1c80316f7ac38218c26",
+         "lines" : [
+            [
+               3140,
+               3148
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      }
+   ],
+   "detail" : "Confirmed by the owner on 2026-12-03 (RULINGS.md, disconnect/reconnect entry). The wrapper around the Connection's HandleError zeroes the last-used time, so a busy process recovers from a lost connection on its next query instead of failing until it has been idle ping_after seconds. connection() refuses to ping inside a transaction, so the reset cannot reconnect there. The ORM reference is weakened so the handle does not keep the ORM alive.",
+   "kind" : "other",
+   "sentence" : "Owner ruling: any failed statement, even inside a transaction, resets the idle clock so the next query outside a transaction pings.",
+   "time" : 1796373494
+}

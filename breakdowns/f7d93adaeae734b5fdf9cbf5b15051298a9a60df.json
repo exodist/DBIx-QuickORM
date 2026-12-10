@@ -1,0 +1,306 @@
+[
+   {
+      "doc_lines" : [
+         [
+            22,
+            29
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            30,
+            35
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            36,
+            88
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            89,
+            98
+         ]
+      ],
+      "name" : "ATTRIBUTES AND METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            99,
+            167
+         ]
+      ],
+      "first_line" : "sub select {",
+      "lines" : [
+         [
+            340,
+            361
+         ]
+      ],
+      "name" : "select"
+   },
+   {
+      "doc_lines" : [
+         [
+            168,
+            197
+         ]
+      ],
+      "first_line" : "sub count {",
+      "lines" : [
+         [
+            363,
+            368
+         ]
+      ],
+      "name" : "count"
+   },
+   {
+      "doc_lines" : [
+         [
+            198,
+            252
+         ]
+      ],
+      "first_line" : "sub update {",
+      "lines" : [
+         [
+            370,
+            386
+         ]
+      ],
+      "name" : "update"
+   },
+   {
+      "doc_lines" : [
+         [
+            253,
+            282
+         ]
+      ],
+      "first_line" : "sub delete {",
+      "lines" : [
+         [
+            388,
+            393
+         ]
+      ],
+      "name" : "delete"
+   },
+   {
+      "doc_lines" : [
+         [
+            283,
+            331
+         ]
+      ],
+      "first_line" : "sub combine_where {",
+      "lines" : [
+         [
+            395,
+            408
+         ]
+      ],
+      "name" : "combine_where"
+   },
+   {
+      "doc_lines" : [
+         [
+            410,
+            434
+         ]
+      ],
+      "first_line" : "sub sqla {",
+      "lines" : [
+         [
+            436,
+            441
+         ]
+      ],
+      "name" : "sqla"
+   },
+   {
+      "doc_lines" : [
+         [
+            443,
+            491
+         ]
+      ],
+      "first_line" : "sub convert_where {",
+      "lines" : [
+         [
+            493,
+            497
+         ]
+      ],
+      "name" : "convert_where"
+   },
+   {
+      "first_line" : "sub _convert_where {",
+      "lines" : [
+         [
+            500,
+            530
+         ]
+      ],
+      "name" : "_convert_where"
+   },
+   {
+      "first_line" : "sub _check {",
+      "lines" : [
+         [
+            532,
+            537
+         ]
+      ],
+      "name" : "_check"
+   },
+   {
+      "first_line" : "sub _from {",
+      "lines" : [
+         [
+            539,
+            556
+         ]
+      ],
+      "name" : "_from"
+   },
+   {
+      "first_line" : "sub _where_clause {",
+      "lines" : [
+         [
+            560,
+            572
+         ]
+      ],
+      "name" : "_where_clause"
+   },
+   {
+      "first_line" : "sub _fields {",
+      "lines" : [
+         [
+            574,
+            589
+         ]
+      ],
+      "name" : "_fields"
+   },
+   {
+      "first_line" : "sub _expr {",
+      "lines" : [
+         [
+            591,
+            597
+         ]
+      ],
+      "name" : "_expr"
+   },
+   {
+      "first_line" : "sub _having_computed {",
+      "lines" : [
+         [
+            599,
+            611
+         ]
+      ],
+      "name" : "_having_computed"
+   },
+   {
+      "first_line" : "sub _computed_sqla {",
+      "lines" : [
+         [
+            613,
+            633
+         ]
+      ],
+      "name" : "_computed_sqla"
+   },
+   {
+      "first_line" : "sub _name {",
+      "lines" : [
+         [
+            635,
+            639
+         ]
+      ],
+      "name" : "_name"
+   },
+   {
+      "first_line" : "sub _count_arg {",
+      "lines" : [
+         [
+            641,
+            647
+         ]
+      ],
+      "name" : "_count_arg"
+   },
+   {
+      "first_line" : "sub _value {",
+      "lines" : [
+         [
+            649,
+            654
+         ]
+      ],
+      "name" : "_value"
+   },
+   {
+      "first_line" : "sub _group {",
+      "lines" : [
+         [
+            657,
+            665
+         ]
+      ],
+      "name" : "_group"
+   },
+   {
+      "doc_lines" : [
+         [
+            674,
+            678
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            679,
+            686
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            687,
+            694
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            695,
+            704
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "f55c4bb1b22ef5d1519d91e2c89837310d217f60",
+         "lines" : [
+            [
+               451,
+               465
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/SQLBuilder/SQLAbstract.pm"
+      }
+   ],
+   "detail" : "RULINGS.md, \"arrays as IN, subqueries, typed binds, and qorm_deflate()\", items 1 and 5 (ledger items 28 and 41). The yath-ui migration hit SQLite's expression depth limit with OR chains of about 1000 values. new(arrays_as => ...) sets the ORM default and arrays_as_in()/arrays_as_or() switch a handle, last call wins. One SQL::Abstract object is kept per quote character and arrays_as setting. No guard beyond injection_guard (operator names with \";\" or starting with GO) is added, matching DBIx::Class. The docs now warn that hashes from JSON or request parameters become SQL operators.",
+   "kind" : "other",
+   "sentence" : "Owner ruling: arrayrefs under a field render as IN by default (SQL::Abstract 2.000003 array_as_in), and SQL::Abstract's injection_guard stays on.",
+   "time" : 1796373494
+}

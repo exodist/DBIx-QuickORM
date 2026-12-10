@@ -1,0 +1,152 @@
+[
+   {
+      "first_line" : "sub in_child {",
+      "lines" : [
+         [
+            13,
+            22
+         ]
+      ],
+      "name" : "in_child (1)"
+   },
+   {
+      "first_line" : "sub count { $_[0]->handle('things')->count }",
+      "lines" : [
+         [
+            24,
+            24
+         ]
+      ],
+      "name" : "count"
+   },
+   {
+      "first_line" : "sub kill_session {",
+      "lines" : [
+         [
+            27,
+            49
+         ]
+      ],
+      "name" : "kill_session"
+   },
+   {
+      "first_line" : "subtest arguments => sub {",
+      "lines" : [
+         [
+            64,
+            69
+         ]
+      ],
+      "name" : "arguments"
+   },
+   {
+      "first_line" : "subtest memory_sqlite => sub {",
+      "lines" : [
+         [
+            71,
+            79
+         ]
+      ],
+      "name" : "memory_sqlite"
+   },
+   {
+      "first_line" : "subtest disconnect => sub {",
+      "lines" : [
+         [
+            90,
+            111
+         ]
+      ],
+      "name" : "disconnect"
+   },
+   {
+      "first_line" : "subtest reconnect => sub {",
+      "lines" : [
+         [
+            113,
+            122
+         ]
+      ],
+      "name" : "reconnect"
+   },
+   {
+      "first_line" : "subtest dbh_form => sub {",
+      "lines" : [
+         [
+            124,
+            130
+         ]
+      ],
+      "name" : "dbh_form"
+   },
+   {
+      "first_line" : "subtest txn_ended_elsewhere => sub {",
+      "lines" : [
+         [
+            132,
+            149
+         ]
+      ],
+      "name" : "txn_ended_elsewhere"
+   },
+   {
+      "first_line" : "subtest in_child => sub {",
+      "lines" : [
+         [
+            151,
+            161
+         ]
+      ],
+      "name" : "in_child (2)"
+   },
+   {
+      "first_line" : "subtest live_transactions => sub {",
+      "lines" : [
+         [
+            163,
+            225
+         ]
+      ],
+      "name" : "live_transactions"
+   },
+   {
+      "first_line" : "subtest killed_in_block => sub {",
+      "lines" : [
+         [
+            229,
+            246
+         ]
+      ],
+      "name" : "killed_in_block"
+   },
+   {
+      "first_line" : "subtest killed_held_txn => sub {",
+      "lines" : [
+         [
+            248,
+            263
+         ]
+      ],
+      "name" : "killed_held_txn"
+   },
+   {
+      "first_line" : "subtest async_pending => sub {",
+      "lines" : [
+         [
+            265,
+            278
+         ]
+      ],
+      "name" : "async_pending"
+   },
+   {
+      "first_line" : "subtest ping_after => sub {",
+      "lines" : [
+         [
+            280,
+            325
+         ]
+      ],
+      "name" : "ping_after"
+   }
+]

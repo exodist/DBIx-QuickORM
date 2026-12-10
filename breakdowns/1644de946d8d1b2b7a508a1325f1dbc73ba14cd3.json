@@ -1,0 +1,82 @@
+[
+   {
+      "first_line" : "sub new          { my ($class, $v)      = @_; bless {v => $v}, $class }",
+      "lines" : [
+         [
+            11,
+            11
+         ]
+      ],
+      "name" : "new"
+   },
+   {
+      "first_line" : "sub qorm_deflate { my ($self,  %params) = @_; $self->{v} }",
+      "lines" : [
+         [
+            12,
+            12
+         ]
+      ],
+      "name" : "qorm_deflate (1)"
+   },
+   {
+      "first_line" : "sub bytes { pack('H*', $_[0] =~ s/-//gr) }",
+      "lines" : [
+         [
+            25,
+            25
+         ]
+      ],
+      "name" : "bytes"
+   },
+   {
+      "first_line" : "subtest arrays => sub {",
+      "lines" : [
+         [
+            46,
+            54
+         ]
+      ],
+      "name" : "arrays"
+   },
+   {
+      "first_line" : "subtest subqueries => sub {",
+      "lines" : [
+         [
+            56,
+            68
+         ]
+      ],
+      "name" : "subqueries"
+   },
+   {
+      "first_line" : "subtest injection_guard => sub {",
+      "lines" : [
+         [
+            70,
+            73
+         ]
+      ],
+      "name" : "injection_guard"
+   },
+   {
+      "first_line" : "subtest uuid_lower_case => sub {",
+      "lines" : [
+         [
+            75,
+            78
+         ]
+      ],
+      "name" : "uuid_lower_case"
+   },
+   {
+      "first_line" : "subtest qorm_deflate => sub {",
+      "lines" : [
+         [
+            80,
+            96
+         ]
+      ],
+      "name" : "qorm_deflate (2)"
+   }
+]

@@ -1,0 +1,82 @@
+[
+   {
+      "first_line" : "subtest claims => sub {",
+      "lines" : [
+         [
+            19,
+            31
+         ]
+      ],
+      "name" : "claims"
+   },
+   {
+      "first_line" : "subtest convert => sub {",
+      "lines" : [
+         [
+            33,
+            61
+         ]
+      ],
+      "name" : "convert"
+   },
+   {
+      "first_line" : "subtest missing_keys => sub {",
+      "lines" : [
+         [
+            63,
+            86
+         ]
+      ],
+      "name" : "missing_keys"
+   },
+   {
+      "first_line" : "subtest canonical_key_value => sub {",
+      "lines" : [
+         [
+            88,
+            94
+         ]
+      ],
+      "name" : "canonical_key_value"
+   },
+   {
+      "first_line" : "subtest through_the_orm => sub {",
+      "lines" : [
+         [
+            96,
+            115
+         ]
+      ],
+      "name" : "through_the_orm"
+   },
+   {
+      "first_line" : "subtest text_form => sub {",
+      "lines" : [
+         [
+            118,
+            130
+         ]
+      ],
+      "name" : "text_form"
+   },
+   {
+      "first_line" : "subtest validate_raw => sub {",
+      "lines" : [
+         [
+            133,
+            143
+         ]
+      ],
+      "name" : "validate_raw"
+   },
+   {
+      "first_line" : "subtest db_type_for => sub {",
+      "lines" : [
+         [
+            145,
+            151
+         ]
+      ],
+      "name" : "db_type_for"
+   }
+]

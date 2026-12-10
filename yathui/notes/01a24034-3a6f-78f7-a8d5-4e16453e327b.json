@@ -1,0 +1,38 @@
+{
+   "anchors" : [
+      {
+         "blob" : "b7a5391d2f5bd2f6eee9777cd4d2a164e6f34acf",
+         "lines" : [
+            [
+               883,
+               908
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      },
+      {
+         "blob" : "03190481a5ffd8261734bae804c31cb8e8908c4d",
+         "lines" : [
+            [
+               883,
+               908
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      },
+      {
+         "blob" : "47a7137facf762f27191a1c80316f7ac38218c26",
+         "lines" : [
+            [
+               883,
+               908
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      }
+   ],
+   "detail" : "RULINGS.md, \"disconnect(), reconnect(), and an opt-in idle ping\". The owner chose option B, a public reconnect() plus an optional idle ping as DBIx::Class has, and asked for disconnect() too. Before a query, outside a transaction, a connection idle ping_after seconds is pinged and replaced when the ping fails. The ping never replaces a connection while a transaction or an async query is open, because the rest of the transaction would run outside one. Retries, backoff and reconnect callbacks are ruled out. Revisit if users need retries or a reconnect hook.",
+   "kind" : "other",
+   "sentence" : "Owner ruling 2026-12-03: disconnect(), reconnect(), and the opt-in ping_after idle ping.",
+   "time" : 1796373494
+}

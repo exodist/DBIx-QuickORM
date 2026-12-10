@@ -1,0 +1,1226 @@
+[
+   {
+      "doc_lines" : [
+         [
+            44,
+            51
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            52,
+            58
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            59,
+            102
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            103,
+            141
+         ]
+      ],
+      "name" : "ATTRIBUTES AND METHODS"
+   },
+   {
+      "first_line" : "sub init {",
+      "lines" : [
+         [
+            143,
+            147
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            149,
+            242
+         ]
+      ],
+      "first_line" : "sub where { shift->_modify(where => WHERE(), @_) }",
+      "lines" : [
+         [
+            244,
+            244
+         ]
+      ],
+      "name" : "where"
+   },
+   {
+      "doc_lines" : [
+         [
+            246,
+            290
+         ]
+      ],
+      "first_line" : "sub and { shift->_combine_where(and => @_) }",
+      "lines" : [
+         [
+            293,
+            293
+         ]
+      ],
+      "name" : "and"
+   },
+   {
+      "doc_lines" : [
+         [
+            246,
+            290
+         ]
+      ],
+      "first_line" : "sub or  { shift->_combine_where(or  => @_) }",
+      "lines" : [
+         [
+            294,
+            294
+         ]
+      ],
+      "name" : "or"
+   },
+   {
+      "doc_lines" : [
+         [
+            296,
+            321
+         ]
+      ],
+      "first_line" : "sub order_by { shift->_modify(order_by => ORDER_BY(), @_) }",
+      "lines" : [
+         [
+            323,
+            323
+         ]
+      ],
+      "name" : "order_by"
+   },
+   {
+      "doc_lines" : [
+         [
+            325,
+            355
+         ]
+      ],
+      "first_line" : "sub limit  { shift->_modify(limit  => LIMIT(),  @_) }",
+      "lines" : [
+         [
+            357,
+            357
+         ]
+      ],
+      "name" : "limit"
+   },
+   {
+      "doc_lines" : [
+         [
+            325,
+            355
+         ]
+      ],
+      "first_line" : "sub offset { shift->_modify(offset => OFFSET(), @_) }",
+      "lines" : [
+         [
+            358,
+            358
+         ]
+      ],
+      "name" : "offset"
+   },
+   {
+      "doc_lines" : [
+         [
+            360,
+            499
+         ]
+      ],
+      "first_line" : "sub fields { shift->_modify(fields => FIELDS(), @_) }",
+      "lines" : [
+         [
+            501,
+            501
+         ]
+      ],
+      "name" : "fields"
+   },
+   {
+      "doc_lines" : [
+         [
+            503,
+            563
+         ]
+      ],
+      "first_line" : "sub group_by {",
+      "lines" : [
+         [
+            565,
+            570
+         ]
+      ],
+      "name" : "group_by"
+   },
+   {
+      "doc_lines" : [
+         [
+            503,
+            563
+         ]
+      ],
+      "first_line" : "sub having { shift->_modify(having => HAVING(), @_) }",
+      "lines" : [
+         [
+            571,
+            571
+         ]
+      ],
+      "name" : "having"
+   },
+   {
+      "doc_lines" : [
+         [
+            573,
+            623
+         ]
+      ],
+      "first_line" : "sub row_class {",
+      "lines" : [
+         [
+            625,
+            629
+         ]
+      ],
+      "name" : "row_class"
+   },
+   {
+      "doc_lines" : [
+         [
+            631,
+            696
+         ]
+      ],
+      "first_line" : "sub data_only {",
+      "lines" : [
+         [
+            698,
+            703
+         ]
+      ],
+      "name" : "data_only"
+   },
+   {
+      "doc_lines" : [
+         [
+            705,
+            736
+         ]
+      ],
+      "first_line" : "sub no_cache {",
+      "lines" : [
+         [
+            738,
+            742
+         ]
+      ],
+      "name" : "no_cache"
+   },
+   {
+      "doc_lines" : [
+         [
+            744,
+            756
+         ]
+      ],
+      "first_line" : "sub cache {",
+      "lines" : [
+         [
+            758,
+            762
+         ]
+      ],
+      "name" : "cache"
+   },
+   {
+      "doc_lines" : [
+         [
+            764,
+            792
+         ]
+      ],
+      "first_line" : "sub bare {",
+      "lines" : [
+         [
+            794,
+            798
+         ]
+      ],
+      "name" : "bare"
+   },
+   {
+      "doc_lines" : [
+         [
+            800,
+            837
+         ]
+      ],
+      "first_line" : "sub where_builders {",
+      "lines" : [
+         [
+            839,
+            843
+         ]
+      ],
+      "name" : "where_builders"
+   },
+   {
+      "doc_lines" : [
+         [
+            845,
+            882
+         ]
+      ],
+      "first_line" : "sub arrays_as_in {",
+      "lines" : [
+         [
+            884,
+            888
+         ]
+      ],
+      "name" : "arrays_as_in"
+   },
+   {
+      "doc_lines" : [
+         [
+            845,
+            882
+         ]
+      ],
+      "first_line" : "sub arrays_as_or {",
+      "lines" : [
+         [
+            890,
+            894
+         ]
+      ],
+      "name" : "arrays_as_or"
+   },
+   {
+      "doc_lines" : [
+         [
+            896,
+            1012
+         ]
+      ],
+      "first_line" : "sub join       { shift->_join([caller], join       => @_) }",
+      "lines" : [
+         [
+            1014,
+            1014
+         ]
+      ],
+      "name" : "join"
+   },
+   {
+      "doc_lines" : [
+         [
+            896,
+            1012
+         ]
+      ],
+      "first_line" : "sub inner_join { shift->_join([caller], inner_join => @_) }",
+      "lines" : [
+         [
+            1015,
+            1015
+         ]
+      ],
+      "name" : "inner_join"
+   },
+   {
+      "doc_lines" : [
+         [
+            896,
+            1012
+         ]
+      ],
+      "first_line" : "sub left_join  { shift->_join([caller], left_join  => @_) }",
+      "lines" : [
+         [
+            1016,
+            1016
+         ]
+      ],
+      "name" : "left_join"
+   },
+   {
+      "doc_lines" : [
+         [
+            1018,
+            1050
+         ]
+      ],
+      "first_line" : "sub first { $_[0]->_read('first') }",
+      "lines" : [
+         [
+            1052,
+            1052
+         ]
+      ],
+      "name" : "first"
+   },
+   {
+      "doc_lines" : [
+         [
+            1018,
+            1050
+         ]
+      ],
+      "first_line" : "sub last  { $_[0]->_read('last') }",
+      "lines" : [
+         [
+            1053,
+            1053
+         ]
+      ],
+      "name" : "last"
+   },
+   {
+      "doc_lines" : [
+         [
+            1055,
+            1067
+         ]
+      ],
+      "first_line" : "sub all { $_[0]->_read('all') }",
+      "lines" : [
+         [
+            1069,
+            1069
+         ]
+      ],
+      "name" : "all"
+   },
+   {
+      "doc_lines" : [
+         [
+            1071,
+            1109
+         ]
+      ],
+      "first_line" : "sub one  { $_[0]->_read('first', ONE_ITER(),  1) }",
+      "lines" : [
+         [
+            1111,
+            1111
+         ]
+      ],
+      "name" : "one"
+   },
+   {
+      "doc_lines" : [
+         [
+            1071,
+            1109
+         ]
+      ],
+      "first_line" : "sub only { $_[0]->_read('only',  ONLY_ITER(), 2) }",
+      "lines" : [
+         [
+            1112,
+            1112
+         ]
+      ],
+      "name" : "only"
+   },
+   {
+      "doc_lines" : [
+         [
+            1114,
+            1138
+         ]
+      ],
+      "first_line" : "sub next  { $_[0]->_read('next') }",
+      "lines" : [
+         [
+            1140,
+            1140
+         ]
+      ],
+      "name" : "next"
+   },
+   {
+      "doc_lines" : [
+         [
+            1114,
+            1138
+         ]
+      ],
+      "first_line" : "sub reset { $_[0]->_iter->reset }",
+      "lines" : [
+         [
+            1141,
+            1141
+         ]
+      ],
+      "name" : "reset"
+   },
+   {
+      "doc_lines" : [
+         [
+            1143,
+            1167
+         ]
+      ],
+      "first_line" : "sub ready { $_[0]->_read('ready') }",
+      "lines" : [
+         [
+            1169,
+            1169
+         ]
+      ],
+      "name" : "ready"
+   },
+   {
+      "doc_lines" : [
+         [
+            1171,
+            1193
+         ]
+      ],
+      "first_line" : "sub iter {",
+      "lines" : [
+         [
+            1195,
+            1198
+         ]
+      ],
+      "name" : "iter"
+   },
+   {
+      "doc_lines" : [
+         [
+            1200,
+            1231
+         ]
+      ],
+      "first_line" : "sub clear { delete @{$_[0]}{+ITERATOR, +ONE_ITER, +ONLY_ITER}; return }",
+      "lines" : [
+         [
+            1233,
+            1233
+         ]
+      ],
+      "name" : "clear"
+   },
+   {
+      "doc_lines" : [
+         [
+            1235,
+            1265
+         ]
+      ],
+      "first_line" : "sub count {",
+      "lines" : [
+         [
+            1267,
+            1277
+         ]
+      ],
+      "name" : "count"
+   },
+   {
+      "doc_lines" : [
+         [
+            1279,
+            1334
+         ]
+      ],
+      "first_line" : "sub update {",
+      "lines" : [
+         [
+            1336,
+            1348
+         ]
+      ],
+      "name" : "update"
+   },
+   {
+      "doc_lines" : [
+         [
+            1350,
+            1401
+         ]
+      ],
+      "first_line" : "sub delete {",
+      "lines" : [
+         [
+            1403,
+            1423
+         ]
+      ],
+      "name" : "delete"
+   },
+   {
+      "doc_lines" : [
+         [
+            1425,
+            1454
+         ]
+      ],
+      "first_line" : "sub insert {",
+      "lines" : [
+         [
+            1456,
+            1461
+         ]
+      ],
+      "name" : "insert"
+   },
+   {
+      "doc_lines" : [
+         [
+            1463,
+            1497
+         ]
+      ],
+      "first_line" : "sub insert_many {",
+      "lines" : [
+         [
+            1499,
+            1504
+         ]
+      ],
+      "name" : "insert_many"
+   },
+   {
+      "doc_lines" : [
+         [
+            1506,
+            1566
+         ]
+      ],
+      "first_line" : "sub find {",
+      "lines" : [
+         [
+            1568,
+            1574
+         ]
+      ],
+      "name" : "find"
+   },
+   {
+      "doc_lines" : [
+         [
+            1576,
+            1605
+         ]
+      ],
+      "first_line" : "sub refresh_row {",
+      "lines" : [
+         [
+            1607,
+            1612
+         ]
+      ],
+      "name" : "refresh_row"
+   },
+   {
+      "doc_lines" : [
+         [
+            1614,
+            1649
+         ]
+      ],
+      "first_line" : "sub update_row {",
+      "lines" : [
+         [
+            1651,
+            1656
+         ]
+      ],
+      "name" : "update_row"
+   },
+   {
+      "doc_lines" : [
+         [
+            1658,
+            1686
+         ]
+      ],
+      "first_line" : "sub delete_row {",
+      "lines" : [
+         [
+            1688,
+            1694
+         ]
+      ],
+      "name" : "delete_row"
+   },
+   {
+      "doc_lines" : [
+         [
+            1696,
+            1742
+         ]
+      ],
+      "first_line" : "sub find_or_insert {",
+      "lines" : [
+         [
+            1744,
+            1748
+         ]
+      ],
+      "name" : "find_or_insert"
+   },
+   {
+      "doc_lines" : [
+         [
+            1750,
+            1817
+         ]
+      ],
+      "first_line" : "sub temp_table {",
+      "lines" : [
+         [
+            1819,
+            1825
+         ]
+      ],
+      "name" : "temp_table"
+   },
+   {
+      "doc_lines" : [
+         [
+            1750,
+            1817
+         ]
+      ],
+      "first_line" : "sub temp_view {",
+      "lines" : [
+         [
+            1827,
+            1833
+         ]
+      ],
+      "name" : "temp_view"
+   },
+   {
+      "doc_lines" : [
+         [
+            1835,
+            1903
+         ]
+      ],
+      "first_line" : "sub async  { $_[0]->_run_mode('async') }",
+      "lines" : [
+         [
+            1905,
+            1905
+         ]
+      ],
+      "name" : "async"
+   },
+   {
+      "doc_lines" : [
+         [
+            1835,
+            1903
+         ]
+      ],
+      "first_line" : "sub aside  { $_[0]->_run_mode('aside') }",
+      "lines" : [
+         [
+            1906,
+            1906
+         ]
+      ],
+      "name" : "aside"
+   },
+   {
+      "doc_lines" : [
+         [
+            1835,
+            1903
+         ]
+      ],
+      "first_line" : "sub forked { $_[0]->_run_mode('forked') }",
+      "lines" : [
+         [
+            1907,
+            1907
+         ]
+      ],
+      "name" : "forked"
+   },
+   {
+      "doc_lines" : [
+         [
+            1909,
+            1940
+         ]
+      ],
+      "first_line" : "sub can_async  { $_[0]->_cannot_run('async')  ? 0 : 1 }",
+      "lines" : [
+         [
+            1942,
+            1942
+         ]
+      ],
+      "name" : "can_async"
+   },
+   {
+      "doc_lines" : [
+         [
+            1909,
+            1940
+         ]
+      ],
+      "first_line" : "sub can_aside  { $_[0]->_cannot_run('aside')  ? 0 : 1 }",
+      "lines" : [
+         [
+            1943,
+            1943
+         ]
+      ],
+      "name" : "can_aside"
+   },
+   {
+      "doc_lines" : [
+         [
+            1909,
+            1940
+         ]
+      ],
+      "first_line" : "sub can_forked { $_[0]->_cannot_run('forked') ? 0 : 1 }",
+      "lines" : [
+         [
+            1944,
+            1944
+         ]
+      ],
+      "name" : "can_forked"
+   },
+   {
+      "doc_lines" : [
+         [
+            1946,
+            1976
+         ]
+      ],
+      "first_line" : "sub maybe_async  { $_[0]->_run_mode('async',  1) }",
+      "lines" : [
+         [
+            1978,
+            1978
+         ]
+      ],
+      "name" : "maybe_async"
+   },
+   {
+      "doc_lines" : [
+         [
+            1946,
+            1976
+         ]
+      ],
+      "first_line" : "sub maybe_aside  { $_[0]->_run_mode('aside',  1) }",
+      "lines" : [
+         [
+            1979,
+            1979
+         ]
+      ],
+      "name" : "maybe_aside"
+   },
+   {
+      "doc_lines" : [
+         [
+            1946,
+            1976
+         ]
+      ],
+      "first_line" : "sub maybe_forked { $_[0]->_run_mode('forked', 1) }",
+      "lines" : [
+         [
+            1980,
+            1980
+         ]
+      ],
+      "name" : "maybe_forked"
+   },
+   {
+      "doc_lines" : [
+         [
+            1982,
+            1997
+         ]
+      ],
+      "first_line" : "sub sync {",
+      "lines" : [
+         [
+            1999,
+            2003
+         ]
+      ],
+      "name" : "sync"
+   },
+   {
+      "first_line" : "sub _iter {",
+      "lines" : [
+         [
+            2005,
+            2013
+         ]
+      ],
+      "name" : "_iter"
+   },
+   {
+      "first_line" : "sub _read {",
+      "lines" : [
+         [
+            2017,
+            2033
+         ]
+      ],
+      "name" : "_read"
+   },
+   {
+      "first_line" : "sub _capped_iter {",
+      "lines" : [
+         [
+            2035,
+            2043
+         ]
+      ],
+      "name" : "_capped_iter"
+   },
+   {
+      "first_line" : "sub _send {",
+      "lines" : [
+         [
+            2045,
+            2079
+         ]
+      ],
+      "name" : "_send"
+   },
+   {
+      "first_line" : "sub _primitive {",
+      "lines" : [
+         [
+            2081,
+            2086
+         ]
+      ],
+      "name" : "_primitive"
+   },
+   {
+      "first_line" : "sub _modify {",
+      "lines" : [
+         [
+            2088,
+            2108
+         ]
+      ],
+      "name" : "_modify"
+   },
+   {
+      "first_line" : "sub _combine_where {",
+      "lines" : [
+         [
+            2110,
+            2121
+         ]
+      ],
+      "name" : "_combine_where"
+   },
+   {
+      "first_line" : "sub _join {",
+      "lines" : [
+         [
+            2123,
+            2142
+         ]
+      ],
+      "name" : "_join"
+   },
+   {
+      "first_line" : "sub _run_mode {",
+      "lines" : [
+         [
+            2144,
+            2151
+         ]
+      ],
+      "name" : "_run_mode"
+   },
+   {
+      "first_line" : "sub _cannot_run {",
+      "lines" : [
+         [
+            2153,
+            2167
+         ]
+      ],
+      "name" : "_cannot_run"
+   },
+   {
+      "first_line" : "sub _temp {",
+      "lines" : [
+         [
+            2171,
+            2200
+         ]
+      ],
+      "name" : "_temp"
+   },
+   {
+      "first_line" : "sub _temp_row_class { exists($_[0]->{+ROW_CLASS}) ? (row_class => $_[0]->{+ROW_CLASS}) : () }",
+      "lines" : [
+         [
+            2202,
+            2202
+         ]
+      ],
+      "name" : "_temp_row_class"
+   },
+   {
+      "first_line" : "sub _temp_source {",
+      "lines" : [
+         [
+            2204,
+            2214
+         ]
+      ],
+      "name" : "_temp_source"
+   },
+   {
+      "first_line" : "sub _aside {",
+      "lines" : [
+         [
+            2216,
+            2239
+         ]
+      ],
+      "name" : "_aside"
+   },
+   {
+      "first_line" : "sub _forked {",
+      "lines" : [
+         [
+            2241,
+            2282
+         ]
+      ],
+      "name" : "_forked"
+   },
+   {
+      "first_line" : "sub _results {",
+      "lines" : [
+         [
+            2284,
+            2303
+         ]
+      ],
+      "name" : "_results"
+   },
+   {
+      "first_line" : "sub _select_request {",
+      "lines" : [
+         [
+            2305,
+            2320
+         ]
+      ],
+      "name" : "_select_request"
+   },
+   {
+      "first_line" : "sub _where_request {",
+      "lines" : [
+         [
+            2322,
+            2327
+         ]
+      ],
+      "name" : "_where_request"
+   },
+   {
+      "first_line" : "sub _subquery {",
+      "lines" : [
+         [
+            2332,
+            2350
+         ]
+      ],
+      "name" : "_subquery"
+   },
+   {
+      "first_line" : "sub _computed {",
+      "lines" : [
+         [
+            2352,
+            2356
+         ]
+      ],
+      "name" : "_computed"
+   },
+   {
+      "first_line" : "sub _fields_ok {",
+      "lines" : [
+         [
+            2358,
+            2363
+         ]
+      ],
+      "name" : "_fields_ok"
+   },
+   {
+      "first_line" : "sub _columns {",
+      "lines" : [
+         [
+            2365,
+            2388
+         ]
+      ],
+      "name" : "_columns"
+   },
+   {
+      "first_line" : "sub _column {",
+      "lines" : [
+         [
+            2392,
+            2436
+         ]
+      ],
+      "name" : "_column"
+   },
+   {
+      "first_line" : "sub _field_facts {",
+      "lines" : [
+         [
+            2438,
+            2460
+         ]
+      ],
+      "name" : "_field_facts"
+   },
+   {
+      "first_line" : "sub _column_fk {",
+      "lines" : [
+         [
+            2462,
+            2481
+         ]
+      ],
+      "name" : "_column_fk"
+   },
+   {
+      "first_line" : "sub _is_name { defined($_[1]) && !ref($_[1]) && length($_[1]) ? 1 : 0 }",
+      "lines" : [
+         [
+            2483,
+            2483
+         ]
+      ],
+      "name" : "_is_name"
+   },
+   {
+      "first_line" : "sub _row_class_arg {",
+      "lines" : [
+         [
+            2485,
+            2489
+         ]
+      ],
+      "name" : "_row_class_arg"
+   },
+   {
+      "first_line" : "sub _row {",
+      "lines" : [
+         [
+            2491,
+            2495
+         ]
+      ],
+      "name" : "_row"
+   },
+   {
+      "first_line" : "sub _table {",
+      "lines" : [
+         [
+            2497,
+            2503
+         ]
+      ],
+      "name" : "_table"
+   },
+   {
+      "first_line" : "sub _bulk_table {",
+      "lines" : [
+         [
+            2505,
+            2512
+         ]
+      ],
+      "name" : "_bulk_table"
+   },
+   {
+      "first_line" : "sub _row_table {",
+      "lines" : [
+         [
+            2514,
+            2521
+         ]
+      ],
+      "name" : "_row_table"
+   },
+   {
+      "doc_lines" : [
+         [
+            2529,
+            2533
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            2534,
+            2541
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            2542,
+            2549
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            2550,
+            2559
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

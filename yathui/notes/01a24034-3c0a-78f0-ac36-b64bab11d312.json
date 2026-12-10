@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "d57cdb39abbe738263201e711025d9586f8f2c9d",
+         "lines" : [
+            [
+               556,
+               556
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Type/UUID.pm"
+      }
+   ],
+   "detail" : "RULINGS.md, \"the UUID type writes text UUIDs in lower case\" (ledger item 26). It replaces the 2026-11-23 \"Field format hints\" ruling's \"key values go to the database as given\" for the UUID type only. yath sent upper-case UUIDs that SQLite text columns stored as given, and lower-case lookups missed them. A format hint still applies after text_form(), so a hint always wins. Native uuid columns get lower-case text too.",
+   "kind" : "other",
+   "sentence" : "Owner ruling: the UUID type writes text UUIDs in lower case through text_form(), which a subclass may override.",
+   "time" : 1796373494
+}

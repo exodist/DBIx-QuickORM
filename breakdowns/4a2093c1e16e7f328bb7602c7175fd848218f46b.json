@@ -1,0 +1,152 @@
+[
+   {
+      "first_line" : "subtest insert_and_find => sub {",
+      "lines" : [
+         [
+            31,
+            37
+         ]
+      ],
+      "name" : "insert_and_find"
+   },
+   {
+      "first_line" : "subtest fetch => sub {",
+      "lines" : [
+         [
+            39,
+            58
+         ]
+      ],
+      "name" : "fetch"
+   },
+   {
+      "first_line" : "subtest one_query_per_handle => sub {",
+      "lines" : [
+         [
+            60,
+            96
+         ]
+      ],
+      "name" : "one_query_per_handle"
+   },
+   {
+      "first_line" : "subtest one_and_only => sub {",
+      "lines" : [
+         [
+            98,
+            168
+         ]
+      ],
+      "name" : "one_and_only"
+   },
+   {
+      "first_line" : "subtest string_where => sub {",
+      "lines" : [
+         [
+            170,
+            184
+         ]
+      ],
+      "name" : "string_where"
+   },
+   {
+      "first_line" : "subtest count => sub {",
+      "lines" : [
+         [
+            186,
+            190
+         ]
+      ],
+      "name" : "count"
+   },
+   {
+      "first_line" : "subtest queries => sub {",
+      "lines" : [
+         [
+            192,
+            199
+         ]
+      ],
+      "name" : "queries"
+   },
+   {
+      "first_line" : "subtest bulk => sub {",
+      "lines" : [
+         [
+            201,
+            216
+         ]
+      ],
+      "name" : "bulk"
+   },
+   {
+      "first_line" : "subtest bulk_delete_mark_deleted => sub {",
+      "lines" : [
+         [
+            218,
+            303
+         ]
+      ],
+      "name" : "bulk_delete_mark_deleted"
+   },
+   {
+      "first_line" : "subtest no_cache => sub {",
+      "lines" : [
+         [
+            305,
+            325
+         ]
+      ],
+      "name" : "no_cache"
+   },
+   {
+      "first_line" : "subtest cache => sub {",
+      "lines" : [
+         [
+            327,
+            341
+         ]
+      ],
+      "name" : "cache"
+   },
+   {
+      "first_line" : "subtest data_only_caches => sub {",
+      "lines" : [
+         [
+            343,
+            362
+         ]
+      ],
+      "name" : "data_only_caches"
+   },
+   {
+      "first_line" : "subtest bare => sub {",
+      "lines" : [
+         [
+            364,
+            393
+         ]
+      ],
+      "name" : "bare"
+   },
+   {
+      "first_line" : "subtest binary => sub {",
+      "lines" : [
+         [
+            395,
+            403
+         ]
+      ],
+      "name" : "binary"
+   },
+   {
+      "first_line" : "subtest find_or_insert => sub {",
+      "lines" : [
+         [
+            405,
+            419
+         ]
+      ],
+      "name" : "find_or_insert"
+   }
+]

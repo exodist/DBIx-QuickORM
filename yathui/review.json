@@ -1,0 +1,5 @@
+{
+   "base": "b85ccc594609a2c4ac12000bbd9614b1663d09e5",
+   "head": "9468ec38a654a66c0c293179a6af44bf05dbcade",
+   "title": "yath-ui migration fixes: connections, one/only, query values, insert_many, SQLite identity, dialects"
+}

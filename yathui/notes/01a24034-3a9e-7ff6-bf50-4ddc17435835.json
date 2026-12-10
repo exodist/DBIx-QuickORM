@@ -1,0 +1,38 @@
+{
+   "anchors" : [
+      {
+         "blob" : "b7a5391d2f5bd2f6eee9777cd4d2a164e6f34acf",
+         "lines" : [
+            [
+               887,
+               887
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      },
+      {
+         "blob" : "03190481a5ffd8261734bae804c31cb8e8908c4d",
+         "lines" : [
+            [
+               887,
+               887
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      },
+      {
+         "blob" : "47a7137facf762f27191a1c80316f7ac38218c26",
+         "lines" : [
+            [
+               887,
+               887
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      }
+   ],
+   "detail" : "Without ping_after the fast path still returns on one test (this line). With ping_after set, each call reads the clock. The yath-ui findings ledger (item 32) measured about 15 ns per call, and the disconnect/reconnect ruling records that no benchmark could measure it. Commit 353bede7f keeps connection() and rollback() as fast as before ping_after for ORMs that do not set it.",
+   "kind" : "other",
+   "sentence" : "Ledger item 32: connection() costs about 15 ns more per call than before, which the ruling accepts.",
+   "time" : 1796373494
+}

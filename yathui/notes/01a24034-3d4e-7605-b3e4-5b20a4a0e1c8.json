@@ -1,0 +1,48 @@
+{
+   "anchors" : [
+      {
+         "blob" : "49bf0bae00fd7709fd4794750563693376d449b1",
+         "lines" : [
+            [
+               117,
+               117
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/SQLite.pm"
+      },
+      {
+         "blob" : "b50705d649e462d0253525aff9e528a03aa2060d",
+         "lines" : [
+            [
+               117,
+               117
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/SQLite.pm"
+      },
+      {
+         "blob" : "7f12030de9e5ac6e93f873f728447516b8449487",
+         "lines" : [
+            [
+               117,
+               117
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/SQLite.pm"
+      },
+      {
+         "blob" : "f7e34dc0c6232723d25813ff66eee541632b73cb",
+         "lines" : [
+            [
+               117,
+               117
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/SQLite.pm"
+      }
+   ],
+   "detail" : "The dialect already requires SQLite 3.35 for RETURNING, so 32766 always applies. The ledger lists the old 999 as a fixed QuickORM bug found by the migration. A SQLite built with a lower SQLITE_MAX_VARIABLE_NUMBER would refuse large insert_many batches.",
+   "kind" : "other",
+   "sentence" : "SQLite's bind_limit rises from 999 to 32766, its default since 3.32.",
+   "time" : 1796373495
+}

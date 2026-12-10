@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "b48e850471180d00dbf3a4fd073ec9d41e4d8f56",
+         "lines" : [
+            [
+               2198,
+               2203
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "From the findings ledger, \"Pre-existing, noted\". audit-methods-not-functions flags the _query_raw($field) call in _resolve_binds (added on 2026-12-01 by 108a9cb8e and d01fcd28c, before this branch). audit-test-layout reports TLY200 for lib/DBIx/QuickORM/Map/Table.pm, which has no t/unit/Map/Table.t. Neither file is part of this change. Both fail the project gates until fixed.",
+   "kind" : "other",
+   "sentence" : "Two audit hits predate this branch, a function call to _query_raw and no unit test mirror for Map/Table.pm.",
+   "time" : 1796373495
+}

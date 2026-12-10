@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "b48e850471180d00dbf3a4fd073ec9d41e4d8f56",
+         "lines" : [
+            [
+               2328,
+               2335
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "RULINGS.md, \"a SQLite trigger-numbered column is read after the insert\". SQLite's RETURNING reports the row before AFTER INSERT triggers run, so the row held undef, a value the database never stored. The field record carries db_fills_after_insert, from the scan and from the offline map, and this helper drops those fields from the insert's read-back list. Each such column costs one query on first read, even when the insert gave the value, and two such columns fetch separately. Both are documented. Revisit if SQLite's RETURNING starts reporting trigger changes.",
+   "kind" : "other",
+   "sentence" : "Owner ruling: a trigger-numbered SQLite column is left out of insert RETURNING, and the row fetches it on first read.",
+   "time" : 1796373494
+}

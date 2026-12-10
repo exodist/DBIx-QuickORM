@@ -1,0 +1,218 @@
+[
+   {
+      "doc_lines" : [
+         [
+            14,
+            21
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            22,
+            27
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            28,
+            70
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            75,
+            78
+         ]
+      ],
+      "name" : "ATTRIBUTES AND METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            79,
+            85
+         ]
+      ],
+      "first_line" : "sub base_types                      { ('boolean', 'bool') }",
+      "lines" : [
+         [
+            103,
+            103
+         ]
+      ],
+      "name" : "base_types"
+   },
+   {
+      "doc_lines" : [
+         [
+            86,
+            91
+         ]
+      ],
+      "first_line" : "sub inflated_is_immutable_for_cache { 1 }",
+      "lines" : [
+         [
+            104,
+            104
+         ]
+      ],
+      "name" : "inflated_is_immutable_for_cache"
+   },
+   {
+      "doc_lines" : [
+         [
+            92,
+            101
+         ]
+      ],
+      "first_line" : "sub deflate_in_queries              { 1 }",
+      "lines" : [
+         [
+            105,
+            105
+         ]
+      ],
+      "name" : "deflate_in_queries"
+   },
+   {
+      "doc_lines" : [
+         [
+            107,
+            150
+         ]
+      ],
+      "first_line" : "sub matches {",
+      "lines" : [
+         [
+            152,
+            157
+         ]
+      ],
+      "name" : "matches"
+   },
+   {
+      "doc_lines" : [
+         [
+            159,
+            191
+         ]
+      ],
+      "first_line" : "sub db_type_for { $_[1]->name =~ m/^(?:MySQL|MariaDB)\\z/ ? 'tinyint(1)' : 'boolean' }",
+      "lines" : [
+         [
+            193,
+            193
+         ]
+      ],
+      "name" : "db_type_for"
+   },
+   {
+      "doc_lines" : [
+         [
+            195,
+            219
+         ]
+      ],
+      "first_line" : "sub is_inflated { defined($_[1]) && ($_[1] eq '1' || $_[1] eq '0') ? 0 : 1 }",
+      "lines" : [
+         [
+            221,
+            221
+         ]
+      ],
+      "name" : "is_inflated"
+   },
+   {
+      "doc_lines" : [
+         [
+            223,
+            271
+         ]
+      ],
+      "first_line" : "sub inflate {",
+      "lines" : [
+         [
+            273,
+            280
+         ]
+      ],
+      "name" : "inflate"
+   },
+   {
+      "doc_lines" : [
+         [
+            282,
+            333
+         ]
+      ],
+      "first_line" : "sub deflate {",
+      "lines" : [
+         [
+            335,
+            350
+         ]
+      ],
+      "name" : "deflate"
+   },
+   {
+      "doc_lines" : [
+         [
+            352,
+            378
+         ]
+      ],
+      "first_line" : "sub canonical_key_value {",
+      "lines" : [
+         [
+            380,
+            384
+         ]
+      ],
+      "name" : "canonical_key_value"
+   },
+   {
+      "doc_lines" : [
+         [
+            390,
+            394
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            395,
+            402
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            403,
+            410
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            411,
+            420
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

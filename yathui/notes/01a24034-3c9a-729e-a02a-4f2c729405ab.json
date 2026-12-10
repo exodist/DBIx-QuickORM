@@ -1,0 +1,52 @@
+{
+   "anchors" : [
+      {
+         "blob" : "49bf0bae00fd7709fd4794750563693376d449b1",
+         "lines" : [
+            [
+               268,
+               283
+            ],
+            [
+               640,
+               654
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/SQLite.pm"
+      },
+      {
+         "blob" : "b50705d649e462d0253525aff9e528a03aa2060d",
+         "lines" : [
+            [
+               644,
+               658
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/SQLite.pm"
+      },
+      {
+         "blob" : "7f12030de9e5ac6e93f873f728447516b8449487",
+         "lines" : [
+            [
+               272,
+               287
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/SQLite.pm"
+      },
+      {
+         "blob" : "f7e34dc0c6232723d25813ff66eee541632b73cb",
+         "lines" : [
+            [
+               302,
+               317
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/SQLite.pm"
+      }
+   ],
+   "detail" : "RULINGS.md, \"plain identity numbers SQLite non-key columns with a trigger\" (ledger items 24 and 38). yath-ui's runs.run_ord and events.insert_ord sit beside UUID keys, and a rowid-based trigger reused the number of a deleted newest run. AUTOINCREMENT keeps its high-water mark in sqlite_sequence, so emptying the helper table never lets a number come back. A given value is kept. The per-dialect hash form still croaks when it has no entry for the dialect, which the owner confirmed. Such a column cannot be in the primary key or NOT NULL, since the trigger fills it after the row goes in.",
+   "kind" : "other",
+   "sentence" : "Owner ruling: plain identity on a SQLite column that is not the integer key is numbered by a generated helper table and trigger, so numbers are never reused.",
+   "time" : 1796373494
+}

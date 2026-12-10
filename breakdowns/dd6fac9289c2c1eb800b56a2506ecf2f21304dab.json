@@ -1,0 +1,132 @@
+[
+   {
+      "first_line" : "subtest for_dbh => sub {",
+      "lines" : [
+         [
+            12,
+            24
+         ]
+      ],
+      "name" : "for_dbh"
+   },
+   {
+      "first_line" : "subtest defaults => sub {",
+      "lines" : [
+         [
+            26,
+            38
+         ]
+      ],
+      "name" : "defaults"
+   },
+   {
+      "first_line" : "subtest text_columns => sub {",
+      "lines" : [
+         [
+            40,
+            50
+         ]
+      ],
+      "name" : "text_columns"
+   },
+   {
+      "first_line" : "subtest begin_sql => sub {",
+      "lines" : [
+         [
+            52,
+            56
+         ]
+      ],
+      "name" : "begin_sql"
+   },
+   {
+      "first_line" : "subtest version_number => sub {",
+      "lines" : [
+         [
+            58,
+            74
+         ]
+      ],
+      "name" : "version_number"
+   },
+   {
+      "first_line" : "subtest namespace_and_release => sub {",
+      "lines" : [
+         [
+            76,
+            85
+         ]
+      ],
+      "name" : "namespace_and_release"
+   },
+   {
+      "first_line" : "subtest scan_cache_key => sub {",
+      "lines" : [
+         [
+            87,
+            97
+         ]
+      ],
+      "name" : "scan_cache_key"
+   },
+   {
+      "first_line" : "subtest binds => sub {",
+      "lines" : [
+         [
+            99,
+            106
+         ]
+      ],
+      "name" : "binds"
+   },
+   {
+      "first_line" : "subtest error_kind => sub {",
+      "lines" : [
+         [
+            108,
+            122
+         ]
+      ],
+      "name" : "error_kind"
+   },
+   {
+      "first_line" : "subtest field_facts => sub {",
+      "lines" : [
+         [
+            124,
+            151
+         ]
+      ],
+      "name" : "field_facts"
+   },
+   {
+      "first_line" : "subtest grouping => sub {",
+      "lines" : [
+         [
+            153,
+            196
+         ]
+      ],
+      "name" : "grouping"
+   },
+   {
+      "first_line" : "subtest scan => sub {",
+      "lines" : [
+         [
+            198,
+            229
+         ]
+      ],
+      "name" : "scan"
+   },
+   {
+      "first_line" : "subtest unsupported => sub {",
+      "lines" : [
+         [
+            231,
+            244
+         ]
+      ],
+      "name" : "unsupported"
+   }
+]

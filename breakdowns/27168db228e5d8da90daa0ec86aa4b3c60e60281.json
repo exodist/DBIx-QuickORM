@@ -1,0 +1,22 @@
+[
+   {
+      "first_line" : "sub new          { my ($class, $id)     = @_; bless {id => $id}, $class }",
+      "lines" : [
+         [
+            102,
+            102
+         ]
+      ],
+      "name" : "My::UserId->new"
+   },
+   {
+      "first_line" : "sub qorm_deflate { my ($self,  %params) = @_; $self->{id} }",
+      "lines" : [
+         [
+            103,
+            103
+         ]
+      ],
+      "name" : "My::UserId->qorm_deflate"
+   }
+]

@@ -1,0 +1,28 @@
+{
+   "anchors" : [
+      {
+         "blob" : "399cd8bdd68ac85e5fd939c2c2d441ba549ab839",
+         "lines" : [
+            [
+               2697,
+               2715
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect.pm"
+      },
+      {
+         "blob" : "83944c03e3229a99962ecb5faae1255e8c92ab16",
+         "lines" : [
+            [
+               2702,
+               2720
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect.pm"
+      }
+   ],
+   "detail" : "From the yath-ui migration's first round (commit e02a6b5af). Schema building and temporary tables now resolve a column through this one method. The temporary table path used to send a collate hashref straight into the SQL, a bug the ledger lists as fixed. The owner confirmed the croak for a missing identity entry (ledger item 24).",
+   "kind" : "other",
+   "sentence" : "identity and collate now take one value per dialect, where undef collate means none and a missing entry croaks.",
+   "time" : 1796373495
+}

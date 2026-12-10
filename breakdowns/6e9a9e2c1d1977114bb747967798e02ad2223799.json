@@ -1,0 +1,42 @@
+[
+   {
+      "first_line" : "sub fake_dbh {",
+      "lines" : [
+         [
+            9,
+            18
+         ]
+      ],
+      "name" : "fake_dbh"
+   },
+   {
+      "first_line" : "subtest namespace_and_scan_key => sub {",
+      "lines" : [
+         [
+            34,
+            64
+         ]
+      ],
+      "name" : "namespace_and_scan_key"
+   },
+   {
+      "first_line" : "subtest release_inherited => sub {",
+      "lines" : [
+         [
+            76,
+            80
+         ]
+      ],
+      "name" : "release_inherited"
+   },
+   {
+      "first_line" : "subtest binary_bind_attrs => sub {",
+      "lines" : [
+         [
+            82,
+            86
+         ]
+      ],
+      "name" : "binary_bind_attrs"
+   }
+]

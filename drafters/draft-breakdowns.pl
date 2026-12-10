@@ -12,12 +12,13 @@ my $json = JSON::PP->new->pretty->canonical->utf8;
 my (%stats);
 
 for my $path (@paths) {
-    chomp(my $blob = `git rev-parse $rev:$path 2>/dev/null`);
+    my $blob = git_out(1, qw/rev-parse --verify --quiet/, "$rev:$path");
+    chomp($blob) if defined $blob;
     unless ($blob) { $stats{missing}++; next }
     my $out = "$outdir/$blob.json";
     if (-e $out) { $stats{exists}++; next }
 
-    my @lines = split /\n/, decode('UTF-8', scalar `git cat-file -p $blob`), -1;
+    my @lines = split /\n/, decode('UTF-8', git_out(0, qw/cat-file -p/, $blob)), -1;
     pop @lines if @lines && $lines[-1] eq '';
 
     my $blocks;
@@ -34,6 +35,23 @@ for my $path (@paths) {
     print "$path $blob " . scalar(@$blocks) . "\n";
 }
 print STDERR join(' ', map { "$_=$stats{$_}" } sort keys %stats), "\n";
+
+# Run git with a list of arguments, never through a shell. Returns its
+# output, or undef when it fails and $quiet is set.
+sub git_out {
+    my ($quiet, @args) = @_;
+    my $pid = open(my $fh, '-|') // die "fork: $!";
+    unless ($pid) {
+        open(STDERR, '>', '/dev/null') if $quiet;
+        exec('git', @args) or die "exec git: $!";
+    }
+    local $/;
+    my $out = <$fh>;
+    close($fh);
+    return undef if $? && $quiet;
+    die "git @args failed\n" if $?;
+    return $out;
+}
 
 sub is_perl_script { my ($l) = @_; return @$l && $l->[0] =~ m{^#!.*perl} }
 

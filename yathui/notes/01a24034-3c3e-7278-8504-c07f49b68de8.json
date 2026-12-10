@@ -1,0 +1,22 @@
+{
+   "anchors" : [
+      {
+         "blob" : "b48e850471180d00dbf3a4fd073ec9d41e4d8f56",
+         "lines" : [
+            [
+               667,
+               669
+            ],
+            [
+               787,
+               796
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "RULINGS.md, \"insert_many respects MySQL's packet size, and can skip its savepoint\". DBD::MariaDB writes the binds into one packet, and yath-ui event facets or job output could pass a 16 MB or 64 MB packet at 65,535 binds. max_allowed_packet is read once per connection inside the select that already reads the version (Dialect/MySQL.pm _dialect_and_facts), and halved. A row is estimated at twice its characters plus 4 per value, which with the halved packet allows 4 bytes per character. A row too big alone is sent alone and the database complains. Other dialects have no byte limit. Commit 0970758b7 measures a row with one join rather than a length() per value.",
+   "kind" : "other",
+   "sentence" : "Owner ruling: insert_many splits statements by estimated size on MySQL and MariaDB, against half of max_allowed_packet.",
+   "time" : 1796373494
+}

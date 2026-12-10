@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "b48e850471180d00dbf3a4fd073ec9d41e4d8f56",
+         "lines" : [
+            [
+               722,
+               722
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "RULINGS.md, insert_many entry (ledger item 27). The yath-ui importer grouped rows into large calls to avoid one savepoint per small chunk. The docs say it is safe only when a failure rolls back the whole transaction, since some rows may stay and PostgreSQL aborts the transaction. The same ruling declines a per-process cache of finished maps (ledger item 30, about 1.3 to 2.5 ms per new ORM), because reconnecting is already cheap and one ORM per process is the recommended pattern.",
+   "kind" : "other",
+   "sentence" : "Owner ruling: insert_many(savepoint => 0) skips the savepoint inside a transaction, for callers that roll back the whole transaction on failure.",
+   "time" : 1796373494
+}

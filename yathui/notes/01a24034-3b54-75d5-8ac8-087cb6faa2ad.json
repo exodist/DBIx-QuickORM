@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "45a1738b5d10d7a2bdfd9e46ee2cb6fb99010b2a",
+         "lines" : [
+            [
+               1111,
+               1112
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Handle.pm"
+      }
+   ],
+   "detail" : "RULINGS.md, \"first() and last() stay iterator reads, one() and only() fetch one row\" (ledger item 21). The yath-ui migration found where()->order_by()->first loading every run of a project to return one. The owner kept first() and last() as reads of the cached result set and added one() instead, documented beside only(). one() and only() keep separate caches because \"a row\" and \"the only row\" are different facts. If the full result set is cached they read it. Ruled out: first() adding LIMIT 1, a reversed LIMIT 1 for last(), and ifirst()/ilast(). Revisit if callers need a cheap ordered last row often.",
+   "kind" : "other",
+   "sentence" : "Owner ruling: one() sends LIMIT 1 and only() LIMIT 2, each with its own cache, while first() and last() still read the full result set.",
+   "time" : 1796373494
+}

@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "b48e850471180d00dbf3a4fd073ec9d41e4d8f56",
+         "lines" : [
+            [
+               2558,
+               2563
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "Ledger item 22, confirmed 2026-12-03. The first draft returned what the block returned, which hid that the statements after the reconnect had been autocommitted outside any transaction. The croak names the reason the transaction ended, and points at the block's caller.",
+   "kind" : "other",
+   "sentence" : "Owner ruling: a txn() block whose transaction was ended inside it by disconnect() or reconnect() croaks when the block returns.",
+   "time" : 1796373494
+}
