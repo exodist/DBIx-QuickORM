@@ -98,7 +98,7 @@ L<DBIx::QuickORM::Manual::SchemaBuilding>.
 
 =cut
 
-my @COLUMNS = qw/column db_type type not_null primary_key identity unique default check collate generated references indexed enum foreign_key add_index/;
+my @COLUMNS = qw/column db_type type not_null primary_key identity unique default check collate generated references indexed enum foreign_key add_index table_options/;
 my @TABLE   = qw/omit default_fields type fk pk row_class elective/;
 my @SCHEMA  = (qw/schema schema_sql view_sql/, @COLUMNS);
 # What each block's own keywords are.
@@ -1487,6 +1487,52 @@ sub add_index {
 
 =pod
 
+=over 4
+
+=item table_options dialect => $sql, ...
+
+Adds SQL to put after the closing parenthesis of the table's C<CREATE TABLE>,
+keyed as for C<schema_sql>. C<table_options()> in
+L<DBIx::QuickORM::SchemaBuilder::Table> describes it.
+
+B<Arguments:>
+
+=over 4
+
+=item * dialect => $sql - Required: The SQL for a dialect. If a dialect has no entry, or an undef one, nothing is added there.
+
+=back
+
+    table posts => schema {
+        column id    => sub { db_type 'integer'; primary_key };
+        column title => sub { db_type 'text';    not_null };
+        table_options any_mysql => 'ROW_FORMAT=COMPRESSED';    # nothing elsewhere
+    };
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+A table given by C<schema_sql> takes no C<table_options>. Put the options in its SQL.
+
+=back
+
+=back
+
+=cut
+
+sub table_options {
+    croak "'table_options' is for the table. Call it outside the column"                                                   if $BUILDING && $BUILDING->{column};
+    croak "'table_options' goes in the table's 'schema' block. A table given by 'schema_sql' puts its options in that SQL" if $BUILDING && $BUILDING->{block} eq 'table';
+    my @args = @_;
+    _in_call([caller], 'table_options()', sub { _table_building('table_options')->{builder}->table_options(@args) });
+    return;
+}
+
+=pod
+
 =head2 ENUMS
 
 =over 4
@@ -1796,7 +1842,7 @@ sub table_schema {
         croak "$package is a view, so its 'schema' block gives its query with 'view_sql'"                                                               if $is_view          && !$BUILDING->{view};
 
         if (my $view = $BUILDING->{view}) {
-            my $empty = !@{$spec->{columns}} && !@{$spec->{indexes}} && !@{$spec->{checks}} && !@{$spec->{uniques}} && !@{$spec->{foreign_keys}} && !$spec->{pk};
+            my $empty = !@{$spec->{columns}} && !@{$spec->{indexes}} && !@{$spec->{checks}} && !@{$spec->{uniques}} && !@{$spec->{foreign_keys}} && !$spec->{pk} && !$spec->{table_options};
             croak "The 'schema' block in $package gives 'view_sql' and also describes a table. Give one or the other" unless $empty;
             +{view => $view->spec};
         }

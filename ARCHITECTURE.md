@@ -1771,6 +1771,12 @@ differ, `RULINGS.md` wins.
   dialect, then `any_mysql`, then `any`). A missing entry croaks for a table
   or view, and an undef one leaves it out, which needs the class to be
   elective (checked when the schema is built, in `ORM->_schema_process`).
+- `table_options` (builder method and schema keyword) adds `dialect => $sql`
+  entries to the spec's `table_options` list, kept only once called. The
+  dialect's `create_table_sql` picks each entry (as `schema_footer` does: no
+  entry or undef adds nothing) and appends them after the closing
+  parenthesis, so temporary tables share it. A table given by `schema_sql`
+  takes none: the keyword croaks in a table sub.
 - `table NAME => sub { elective }` (and `new`'s `elective => \@tables`, unioned across
   table classes, `override`, and `new`) lets a table be absent: `init`'s
   `_drop_absent_elective` drops the per-table arguments naming it, the ORM

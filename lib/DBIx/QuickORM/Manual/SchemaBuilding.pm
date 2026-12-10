@@ -369,6 +369,45 @@ On MySQL and MariaDB, indexes go inside C<CREATE TABLE>, except whole statements
 
 =back
 
+=head2 Table options
+
+    table events => schema {
+        column id   => sub { db_type 'integer'; primary_key };
+        column body => sub { db_type 'text' };
+        table_options
+            any_mysql  => 'ROW_FORMAT=COMPRESSED',
+            postgresql => 'WITH (fillfactor = 70)';
+    };
+
+C<table_options> adds SQL after the closing parenthesis of C<CREATE TABLE>,
+per dialect. On MySQL and MariaDB this table is created as:
+
+=for highlighter language=sql
+
+    CREATE TABLE `events` (
+        `id`      integer,
+
+        `body`    text,
+
+        PRIMARY KEY (`id`)
+    ) ROW_FORMAT=COMPRESSED;
+
+=for highlighter language=perl
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+If a dialect has no entry, or an undef one, the table gets no options there.
+
+=item 2.
+
+A table given as SQL takes no C<table_options>. Put the options in its SQL.
+
+=back
+
 =head2 Per-database values
 
     column body => {
