@@ -42,27 +42,29 @@ do_for_pg {
     is($count,                                                         2,                                       "count gives how many rows went in");
     is($dbh->selectcol_arrayref("SELECT name FROM users ORDER BY id"), [qw/Ann Bob Cy Di Gus Hal Ida Eve Fay/], "the rows are in");
 
-    # ALL OR NOTHING
-    my $before     = $orm->handle('users')->count;
-    my $statements = 0;
-    local $dbh->{Callbacks} = {prepare => sub { $statements++ if $_[1] =~ m/^INSERT/; return }};
+    # ALL OR NOTHING, in its own scope since the example declares $count again
+    {
+        my $before     = $orm->handle('users')->count;
+        my $statements = 0;
+        local $dbh->{Callbacks} = {prepare => sub { $statements++ if $_[1] =~ m/^INSERT/; return }};
 
-    # more binds than one statement holds, so this takes two statements
-    my @many = map { {name => "User $_", email => "user$_\@example.com"} } 1 .. 40_000;
+        # more binds than one statement holds, so this takes two statements
+        my @many = map { {name => "User $_", email => "user$_\@example.com"} } 1 .. 40_000;
 
-    $many[-1]->{email} = 'user1@example.com';    # a duplicate, in the last row
+        $many[-1]->{email} = 'user1@example.com';    # a duplicate, in the last row
 
-    # this fails, and no row goes in, not even from the first statement
-    my $ok = eval { $orm->insert_many(users => \@many); 1 };
+        # this fails, and no row goes in, not even from the first statement
+        my $ok = eval { $orm->insert_many(users => \@many); 1 };
 
-    my $count = $orm->handle('users')->count;    # the same as before the call
+        my $count = $orm->handle('users')->count;    # the same as before the call
 
-    ok(!$ok, "the duplicate makes insert_many fail");
-    is($@->kind,                     'unique_violation', "with the database's error");
-    is($statements,                  2,                  "two statements");
-    is($count,                       $before,            "and no row went in");
+        ok(!$ok, "the duplicate makes insert_many fail");
+        is($@->kind,    'unique_violation', "with the database's error");
+        is($statements, 2,                  "two statements");
+        is($count,      $before,            "and no row went in");
 
-    delete $dbh->{Callbacks};
+        delete $dbh->{Callbacks};
+    }
 
     # WITHOUT THE SAVEPOINT, in its own scope since the example declares $ok again
     {
