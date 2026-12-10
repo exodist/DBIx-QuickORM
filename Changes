@@ -1,4 +1,6 @@
 {{$NEXT}}
+
+0.000036  2026-12-10 10:40:41-08:00 America/Los_Angeles
     - Rows have a TO_JSON() method that converts typed fields with the new TO_JSON() on their type, so DateTime values, lazy or not, become ISO 8601 text.
     - Infinite DateTime values, parsed from PostgreSQL, DuckDB, or SQLite 'infinity' text, now stringify and encode to JSON as infinity or -infinity instead of garbled text.
     - New table_options keyword and SchemaBuilder::Table method add per-dialect SQL after a table's CREATE TABLE, as in table_options any_mysql => 'ROW_FORMAT=COMPRESSED'.
