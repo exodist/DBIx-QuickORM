@@ -2,7 +2,7 @@ package DBIx::QuickORM::Manual::ForeignKeys;
 use strict;
 use warnings;
 
-our $VERSION = '0.000036';
+our $VERSION = '0.000037';
 
 =pod
 
