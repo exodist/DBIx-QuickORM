@@ -18,6 +18,277 @@ See `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-12-04 — identity helper names end with a hash of the table and column
+
+**Ruling: every name QuickORM generates for an identity column ends with a
+hash: SQLite's helper table `<table>_<column>_seq_<h>` and trigger
+`<table>_<column>_identity_<h>`, and DuckDB's sequence
+`<table>_<column>_seq_<h>`. `<h>` is the first 8 lowercase hex digits of the
+SHA-1 of the table name, a NUL byte, and the column name. Every name is
+hashed, not only clashing ones, so the same table and column always give the
+same name. No compatibility code reads the old names.**
+
+Evidence: the underscore that joins the parts can also sit inside a name, so
+table `run` with column `x_ord` and table `run_x` with column `ord` both got
+`run_x_ord_seq`, and building the second table failed with "already exists".
+The SQLite scan could not tell the two apart either.
+
+Rules out: hashing only names that clash (a name would then depend on the
+other tables), and croaking at build time on a clash.
+
+Revisit if: a database's name length limit makes the suffix a problem.
+
+---
+
+## 2026-12-03 — a SQLite trigger-numbered column is read after the insert
+
+**Ruling: on SQLite, `insert()` and `insert_many()` leave a column the
+identity trigger numbers out of `RETURNING`, and the row does not hold it, so
+the first read fetches the real number. The field record carries a fact for
+this, `db_fills_after_insert`, from the scan and the offline map. As for any
+value the database generates, the row knows it only when the write returned
+trusted data, and here it did not.**
+
+Evidence: SQLite's `RETURNING` reports the row before `AFTER INSERT`
+triggers run, so the inserted row held the column as undef until
+`refresh()`, a value the database never stored.
+
+Rules out: keeping the undef `RETURNING` reports, and copying a value the
+database did not return into the row.
+
+The column stays out of `RETURNING` even when the insert gives its value, and
+a table with two such columns fetches each on its own first read. Both cost a
+query and are documented. Handling them would need per-row checks for undef
+and `sql()` values, which these rare cases do not justify.
+
+Revisit if: SQLite's `RETURNING` starts reporting trigger changes.
+
+---
+
+## 2026-12-03 — the SQLite scan leaves out QuickORM's identity helper tables
+
+**Ruling: a scan of a SQLite database leaves out each helper table QuickORM
+writes for an identity column, matched by its names: a table
+`<table>_<column>_seq` when a trigger `<table>_<column>_identity` exists on
+`<table>`. A scanned map and an offline map then list the same tables.**
+
+Evidence: the helper tables appeared in scanned maps only, so a scanned map
+and an offline map of the same schema listed different tables.
+
+Rules out: matching helper tables by structure or by the trigger's body.
+
+*Amended 2026-12-04: the names end with a hash of the table and column
+(`<table>_<column>_seq_<h>` and `<table>_<column>_identity_<h>`), and the scan
+matches a helper to a trigger with the same hash. See "identity helper names
+end with a hash of the table and column".*
+
+---
+
+## 2026-12-03 — subquery fields, qorm_deflate() under raw, and strict Boolean values
+
+**Ruling:**
+
+1. A handle used as a subquery selects exactly the fields an arrayref
+   `fields()` names, without adding the primary key.
+2. `qorm_deflate()` runs under `raw => 1` too.
+3. The `raw => 1` fast path sends the values untouched only when none is a
+   reference, so an object with `qorm_deflate()` among raw values is still
+   deflated.
+4. The Boolean type's `validate_raw()` stays strict (1 or 0). A
+   `qorm_deflate()` returning `''` for a Boolean field croaks, because the
+   value goes to the database as it is.**
+
+Evidence: the owner confirmed these after the arrays, subqueries, and
+`qorm_deflate()` work built them this way.
+
+Rules out: accepting other false values for Boolean fields from
+`qorm_deflate()`, and skipping `qorm_deflate()` under `raw`.
+
+---
+
+## 2026-12-03 — plain identity numbers SQLite non-key columns with a trigger
+
+**Ruling: plain `identity` on a SQLite column that is not the integer primary
+key is numbered by a trigger QuickORM generates with the table, so numbers
+are never reused (not `MAX(col) + 1`). The per-dialect hash form
+(`identity {sqlite => 0, any => 1}`) stays, and still croaks when it has no
+entry for the dialect. The owner confirmed that croak.**
+
+Evidence: yath-ui's `runs.run_ord` and `events.insert_ord` sit beside UUID
+keys. They needed the hash form plus hand-written SQLite triggers, and a
+rowid-based trigger reused the number of a deleted newest run.
+
+Rules out: inferring a missing hash entry, and reusing numbers on SQLite.
+
+---
+
+## 2026-12-03 — insert_many respects MySQL's packet size, and can skip its savepoint
+
+**Ruling: `insert_many` splits statements by estimated size as well as by bind
+count on MySQL and MariaDB, where DBD::MariaDB writes the binds into one packet
+that must stay under `max_allowed_packet` (read once per connection, inside a
+select QuickORM already sends, and kept at half of it as a margin). A row too
+big on its own is sent alone and the database complains. Other dialects have
+no byte limit. `insert_many` also takes a per-call option to skip the savepoint
+it takes inside a transaction, for callers that handle a failure by rolling
+back the whole transaction. A per-process cache of finished maps is not built:
+reconnecting an ORM is already cheap, and one ORM per process is the
+recommended pattern.**
+
+Evidence: the yath-ui import path kept its own byte cap (master's half of
+`max_allowed_packet`) because 65,535 binds of event facets, blobs, or job
+output can exceed a 16 MB or 64 MB packet, and grouped rows into large calls to
+avoid one savepoint per small chunk.
+
+Rules out: splitting by bytes on dialects without a packet limit, and caching
+finished maps per process (until a caller that builds many ORMs needs it).
+
+---
+
+## 2026-12-03 — arrays as IN, subqueries, typed binds, and qorm_deflate()
+
+**Ruling:**
+
+1. QuickORM builds its SQL::Abstract objects with `array_as_in` (SQL::Abstract
+   2.000003 or later), so `{id => \@ids}` renders `id IN (...)`. A handle can
+   switch with `arrays_as_or()` and back with `arrays_as_in()` (the last call
+   wins), and `new(arrays_as => 'in' | 'or')` sets the default (`in`).
+2. A handle given as a `where()` value renders as a subquery with its own
+   binds. Nothing checks that it fits the comparison: the database complains
+   if it does not.
+3. Binds inside `sql()` go as given, because no type is known there. Callers
+   deflate inflated values themselves, except for objects with
+   `qorm_deflate()`.
+4. Any blessed object with a `qorm_deflate(field => $field, connection =>
+   $conn)` method (named parameters, `field` undef in `sql()` binds) is
+   deflated by calling it, wherever QuickORM sends a value: inserts, updates,
+   `where()` values, and `sql()` binds, on typed and untyped fields alike. On a
+   typed field `qorm_deflate()` wins, and the type's `validate_raw()`, when it
+   has one, checks the result and croaks if it does not fit the field (such as
+   a text UUID for a binary(16) field).
+5. No guard against untrusted structures reaching `where()` beyond the one
+   DBIx::Class has: SQL::Abstract's default `injection_guard` (operator names
+   containing `;` or starting with `GO`), which QuickORM keeps on and must not
+   turn off. The docs warn clearly that hashes from JSON or request parameters
+   become SQL operators, and that input must be checked at the boundary.**
+
+Evidence: the yath-ui migration hit SQLite's expression depth limit with
+arrayref OR chains, needed subquery deletes it could not write with typed
+UUID binds, and introduced a SQL injection through a JSON hash in `where()`.
+DBIx::Class has no guard for that either beyond SQL::Abstract's
+`injection_guard`, which only rejects `;` and `GO`.
+
+Rules out: validating subqueries or `sql()` binds, a strict `where()` mode or
+operator allowlist, and types overriding `qorm_deflate()`.
+
+---
+
+## 2026-12-03 — the UUID type writes text UUIDs in lower case
+
+**Ruling: the UUID type turns text UUIDs into their canonical lower-case form
+when it deflates them, in writes and in query values, through one small
+method (`text_form()`) that a subclass can override (an upper-case subclass is
+a three-line override). A `format` hint still applies, after `text_form()`, so
+a hint always wins. This replaces the 2026-11-23 "Field format hints" ruling's
+"key values go to the database as given" for the UUID type only.**
+
+Evidence: the yath-ui migration stored upper-case UUIDs from yath in SQLite
+text columns, where lower-case lookups missed them, while PostgreSQL and MySQL
+native and binary columns return lower case. Case-insensitive columns
+(`citext`, MySQL `_ci`, SQLite `NOCASE`) already matched in the database, but
+still handed back mixed case to Perl comparisons, the row cache, and
+cross-table joins. RFC 9562 makes lower case the canonical output.
+
+Rules out: storing text UUIDs in the case the caller gave by default.
+
+---
+
+## 2026-12-03 — first() and last() stay iterator reads, one() and only() fetch one row
+
+**Ruling: `first()`, `last()`, `all()`, and `next()` stay pure reads of the
+handle's cached result set: the first read sends the whole query, later reads
+use the cache. A new `one()` returns a row of the query by sending `LIMIT 1`
+(keeping any `offset`; with `limit(0)` it returns undef without a query), and
+caches that row on the handle so calling it again sends nothing. If the full
+result set is already cached, `one()` takes its first row. `only()` sends
+`LIMIT 2`, which is enough to croak when there is more than one row, and keeps
+its own cache, separate from `one()`'s, because "a row" and "the only row" are
+different facts. `clear()` drops every cache. The docs say loudly that
+`first()` fetches the whole result set, and point to `one()` for a single row.**
+
+Neither `one()` nor `first()` implies which row comes back unless the query
+has an `order_by`. Calling `one()` and then `first()`/`all()` on one handle
+sends two queries. The reverse sends one.
+
+Rules out: `first()` or `last()` adding `LIMIT 1`, reversing the sort for
+`last()`, and `ifirst()`/`ilast()` methods. The owner: "we are not here to copy
+DBIC, we are here to make something better that is free to do things
+differently." The name `one()` was chosen over `any()` (reads as a boolean in
+Perl) and `pick()`, and is documented next to `only()`.
+
+Evidence: the yath-ui migration found `$h->where(...)->order_by(...)->first`
+loading every run of a project to return one, a trap every DBIC migrant
+falls into.
+
+Revisit if: callers show they need a cheap ordered last row often enough to
+justify a reversed `LIMIT 1`.
+
+---
+
+## 2026-12-03 — disconnect(), reconnect(), and an opt-in idle ping
+
+**Ruling: the ORM has public `disconnect()` and `reconnect()`, and a `new()`
+setting `ping_after => $seconds` (default off): before a query, outside a
+transaction, a connection idle that long is pinged and replaced if the ping
+fails. Both methods close the Connection through the same path the fork case
+uses (`_connect_like`), so the next Connection is built the same way. They
+always work, even inside a transaction: the transaction is rolled back (a
+failure is ignored when the handle is dead), every open Txn is marked failed
+and taken off the stack, `commit()` on one croaks, and `rollback()` on one
+does nothing. A `txn()` block whose transaction ended this way croaks when the
+block returns, saying its work after that point ran outside any transaction.
+The ping never replaces a connection while a transaction is open. If any
+statement fails, even inside a transaction, the idle clock resets, so the next
+query outside a transaction pings. The ORM never pings or reconnects on its own
+inside a transaction.**
+
+The owner, choosing option B (a public `reconnect` plus an optional idle ping,
+as DBIx::Class does) for users whose long-lived processes lose connections:
+"B, also add explicit disconnect() as well as the reconnect()". Then, on a
+deadlock in the first draft (disconnect croaked inside a transaction, and a
+dead connection's transaction could not be closed): disconnect and reconnect
+always work and end the open transactions. A failed rollback, including the
+one `commit()` runs on a transaction that already failed, now still takes the
+transaction off the stack before the error is rethrown. Before this, a refused
+explicit rollback left the transaction open for another try.
+
+The owner confirmed, later the same day, three choices made while building
+this: the block croaks (the first version returned what the block returned,
+which hid that the statements after the reconnect were not part of the
+transaction and had already been autocommitted), a refused rollback ends the
+transaction, and every failed statement resets the idle clock (`connection()`
+already refuses to ping inside a transaction, so the reset cannot reconnect
+there, and skipping it cost one more failed query after a transaction lost its
+connection). `new()` accepts `ping_after` on DuckDB and in-memory SQLite, where
+a failed ping croaks because the database cannot be opened again. That is
+documented, not refused. The ping check costs about 15 ns per `connection()`
+call, which no benchmark could measure.
+
+Rules out: `disconnect()` or `reconnect()` croaking inside a transaction, an
+automatic reconnect inside a transaction (the rest of it would run outside
+one), retry counts, backoff, or reconnect callbacks, and a `txn()` block
+returning normally after its transaction was ended under it.
+
+*Amended 2026-12-04: both methods still croak for an ORM given a dbh, an
+offline ORM, DuckDB, and in-memory SQLite. "Always work" means a transaction's
+state never blocks them, and a refused rollback still ends the transaction,
+so a transaction can never leave the ORM stuck. The refusals cover only ORMs
+that cannot open a fresh connection, where closing the handle would leave the
+ORM unusable. The POD says so.*
+
+Revisit if: users need retries or a reconnect hook, or the owner prefers the
+block to return normally.
+
 ## 2026-12-01 — A Boolean type
 
 **Ruling: `DBIx::QuickORM::Type::Boolean` reads a boolean as

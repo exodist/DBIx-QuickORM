@@ -86,7 +86,7 @@ joins, collapsing join results into nested structures.
 Prerequisite tiers:
 
 - Runtime requires: `DBI`, `Importer` (the DSL), `Object::HashBase`,
-  `Role::Tiny`, `SQL::Abstract` 2.000001+, `DBD::SQLite` 1.70+ (required so
+  `Role::Tiny`, `SQL::Abstract` 2.000003+, `DBD::SQLite` 1.70+ (required so
   one backend always works, 1.70+ for RETURNING), `Cpanel::JSON::XS`, `UUID`,
   `DateTime`, `DateTime::Format::Pg`, `DateTime::Format::MySQL` 0.08+,
   `DateTime::Format::ISO8601`, `Atomic::Pipe` 0.033+.
@@ -293,6 +293,22 @@ builds the new Connection through the same path, passing the finished map and
 the old Connection's settings, so there is one handle-preparation path. The
 settings live only on the Connection.
 
+Addendum (2026-12-03, `RULINGS.md`): `disconnect()` and `reconnect()` close the
+current Connection (its pid becomes 0) and the ORM builds the next one through
+the same `_connect_like` path, lazily after `disconnect()`. Closing rolls back
+open transactions when the handle still works, marks every open Txn failed,
+and takes them off the stack, so a held one's `commit()` croaks and its
+`rollback()` does nothing. A `txn()` block whose transaction ended this way
+croaks when it returns. With `ping_after`, `connection()` pings a handle
+idle that long, outside a transaction and with no async query pending, and
+replaces the Connection when the ping fails, through the same checks as
+`disconnect()` (`new()` refuses `ping_after` with the `dbh` form). If a
+statement fails, even inside a transaction, the ORM sets its last-use time to 0
+(it wraps the handle's `HandleError`), so the next `connection()` outside a
+transaction pings. The ORM never pings or reconnects on its own inside a
+transaction. A rollback that fails, as on a lost connection, still takes the
+transaction off the stack.
+
 ---
 
 ## 5. The map
@@ -346,7 +362,9 @@ the ORM's arguments (`types`, `type_options`).
 - `db_fills` (1, or absent) marks a column the database fills when an insert
   leaves it out: a default (domain defaults too), identity, serial,
   auto-increment, the SQLite rowid alias, a DuckDB sequence default, or a
-  generated column. `db_refuses_value` (1, or absent) marks one that rejects
+  generated column. `db_fills_after_insert` (1, or absent) marks one filled
+  after the insert, too late for `RETURNING` (a SQLite trigger-numbered
+  identity). `db_refuses_value` (1, or absent) marks one that rejects
   an explicit value: PostgreSQL `GENERATED ALWAYS AS IDENTITY` and generated
   columns (DuckDB cannot report these, and allows no key on one). Key
   generation reads both (section 8.2). No default expression is stored. A
@@ -382,9 +400,13 @@ clone (section 5.3).
 
 - Tables and views (PostgreSQL materialized views too). A view gets no
   primary key, foreign keys, or fill facts (a base table's default shows
-  through it). Temporary objects are left out. System objects are excluded: `sqlite_*`,
-  PostgreSQL `pg_catalog` and `information_schema`, MySQL-family system
-  databases, DuckDB internal schemas.
+  through it). Temporary objects are left out, and so are SQLite's identity
+  helper tables (`<table>_<column>_seq_<h>` beside a
+  `<table>_<column>_identity_<h>` trigger on `<table>`, with the same `<h>`),
+  so a scan lists the tables an offline map does.
+  System objects are excluded: `sqlite_*`, PostgreSQL `pg_catalog` and
+  `information_schema`, MySQL-family system databases, DuckDB internal
+  schemas.
 - Each kind of metadata (tables, columns, primary keys, unique keys, foreign
   keys) is one query per namespace, grouped in Perl, never one query per
   table. Slurp each result before the next query.
@@ -395,9 +417,11 @@ clone (section 5.3).
   and later), and `attgenerated` (12 and later). The MySQL family reads
   `EXTRA` for auto-increment, `GENERATION_EXPRESSION`, and `COLUMN_DEFAULT`
   (MariaDB reports a nullable column's missing default as the text `NULL`).
-  SQLite reads `dflt_value`, generated `hidden` values, and the rowid alias (a
-  key column of a table with no `pk` origin index). DuckDB reads
-  `column_default`.
+  SQLite reads `dflt_value`, generated `hidden` values, the rowid alias (a
+  key column of a table with no `pk` origin index), and the
+  `<table>_<column>_identity_<h>` trigger that numbers an identity column other
+  than the rowid alias, returned in a seventh column as
+  `db_fills_after_insert`. DuckDB reads `column_default`.
 - SQLite columns come from `pragma_table_xinfo` (`pragma_table_info` omits
   generated columns). Unique keys come from `pragma_index_list` and
   `pragma_index_info`, and foreign keys from `pragma_foreign_key_list`.
@@ -813,6 +837,12 @@ objects.
   (not necessarily an object) and returns a copy sharing nothing changeable.
   Role default: a plain value as it is, a reference through
   `Storable::dclone`, croaking when that cannot copy it.
+- `validate_raw($raw, field => \%field, connection => $conn)`: optional. True
+  when `$raw` is in the field's database form. The ORM calls it only on what
+  an object's `qorm_deflate()` returned (section 7.4). UUID wants 16 bytes for
+  binary affinity, otherwise the text `deflate` writes (`text_form()`, then
+  the `format` hint). JSON wants valid JSON text, DateTime text the dialect's
+  parser reads as the field's kind, and Boolean 1 or 0.
 - `inflate_on_each_read`: false by default. True when inflating the raw value
   again is cheaper than copying an inflated one: rows then inflate on every
   read and cache nothing for the field. JSON is true (decoding beats
@@ -854,7 +884,11 @@ field a type.
 - **JSON:** a reference is inflated, and a plain scalar is taken as already
   encoded.
 - **UUID:** chooses 16-byte storage for `binary` affinity, text otherwise. 36-character text
-  going to a binary column is inflated, so `is_inflated` is true for it.
+  going to a binary column is inflated, so `is_inflated` is true for it. Text
+  goes through `text_form()`, lower case (RFC 9562's canonical form), in
+  writes and query values. A subclass overrides it (an upper-case one is
+  `sub text_form { uc $_[1] }`), and a `format` hint applies after it
+  (`RULINGS.md`, 2026-12-03).
 - **DateTime:** auto-attaches to date, timestamp/datetime, and timestamp with
   time zone. `time` and `interval` stay raw (a MySQL `TIME` is a duration).
   Values inflate to `DBIx::QuickORM::Type::DateTime::Lazy` (`RULINGS.md`): a
@@ -915,6 +949,15 @@ The ORM deflates, and rows inflate (`RULINGS.md`).
 - Applies to insert values, update `changes`, compare-and-swap values, and
   primary key values in lookups. A Handle's `where` is passed to its builder
   untouched.
+- A blessed object with a `qorm_deflate` method deflates itself wherever a
+  value is sent (inserts, updates, `where` values, `sql()` binds, query
+  sources' binds), under `raw` too: the Connection's one deflate path calls
+  `$obj->qorm_deflate(field => $field_or_undef, connection => $conn)` (`field`
+  is undef for a bind tied to no field). On a typed field it wins over the
+  type, and the type's `validate_raw()`, when it has one, checks the result:
+  a false answer confesses, naming the class, the field, and its `db_type`. A
+  `raw()` marker sends the object itself. `sql()` binds are otherwise sent as
+  given (`RULINGS.md`, 2026-12-03).
 - A plain scalar cannot always be classified (JSON `123`, a DateTime string).
   It is sent as given. Round-trip tests are the caller's safeguard.
   Documented.
@@ -927,6 +970,7 @@ The ORM deflates, and rows inflate (`RULINGS.md`).
   `format` must be a code reference.
 - Key values go to the database as passed (deflated). Only the cache matches
   canonical values. On a text column, pass the stored form or give a `format`.
+  The UUID type is the exception: its `text_form()` lowers text UUIDs.
 - The ORM never inflates.
 
 ---
@@ -1039,7 +1083,9 @@ runs a Handle's bulk `UPDATE` or `DELETE`. `mark_deleted => 1` (and, without
   new canon hash is a fresh row. `refresh` (a `refresh_row` with no `fields`)
   likewise reads the default fields plus those the row holds.
 - Without `RETURNING`, the new hash holds only the primary key. Every other
-  field is "not fetched" and loads on demand.
+  field is "not fetched" and loads on demand. A field with
+  `db_fills_after_insert` (SQLite's trigger-numbered identity) is left out of
+  an insert's `RETURNING` the same way, since it would come back unfilled.
 - Sent values are never copied into row data: defaults, generated columns,
   triggers, `ON UPDATE`, and deflation can all change them. The one exception
   is asked for: `insert(..., as_given => 1)` (`RULINGS.md`, "insert as_given")
@@ -1089,21 +1135,25 @@ the ingest rules.
 ### 8.4 Bulk insert
 
 `insert_many` sends multi-row `INSERT` statements, batched under the dialect's
-bind limit, atomically: a single statement is atomic by itself, and more than
-one runs in one transaction. Inside an open transaction it always takes a
-savepoint, even for one statement, so a caught failure never aborts the
-caller's transaction (PostgreSQL aborts a transaction on any failed
-statement). DuckDB has no savepoints and relies on the outer transaction. A
-multi-statement call outside a transaction begins a root transaction, which
-layers over the cache like any root transaction (section 6.2), so unrelated
-cached rows stay canon. Every row must have the same keys. Outside void
-context it ingests the `RETURNING` rows and returns them as an arrayref in the
-order the database gives. On MySQL that croaks unless every row carries its
-full primary key (yielding primary-key-only row data), pointing at
-`count => 1`. `count => 1` returns the summed statement row counts and never
-adds `RETURNING`. Void context returns nothing. Neither caches anything. An
-empty list sends nothing and returns `[]` (0 with `count`). No forked staging
-(`RULINGS.md`).
+bind limit and, where it has one, its `byte_limit`, atomically: a single
+statement is atomic by itself, and more than one runs in one transaction. On
+MySQL and MariaDB, `byte_limit` is half of `max_allowed_packet`, read in the
+version query on connect. A row's estimated size is twice its value lengths
+plus its SQL, and a row too big to share a statement goes alone. Inside an
+open transaction it takes a savepoint, even for one statement, so a caught
+failure never aborts the caller's transaction (PostgreSQL aborts a transaction
+on any failed statement), unless the call passes `savepoint => 0` (for callers
+that roll back the whole transaction on failure). DuckDB has no savepoints and
+relies on the outer transaction. A multi-statement call outside a transaction
+begins a root transaction, which layers over the cache like any root
+transaction (section 6.2), so unrelated cached rows stay canon. Every row must
+have the same keys. Outside void context it ingests the `RETURNING` rows and
+returns them as an arrayref in the order the database gives. On MySQL that
+croaks unless every row carries its full primary key (yielding
+primary-key-only row data), pointing at `count => 1`. `count => 1` returns the
+summed statement row counts and never adds `RETURNING`. Void context returns
+nothing. Neither caches anything. An empty list sends nothing and returns `[]`
+(0 with `count`). No forked staging (`RULINGS.md`).
 
 ### 8.5 Following foreign keys
 
@@ -1210,8 +1260,11 @@ $orm->txn(isolation => 'serializable', sub { ... }); # root only
   - A refused commit attempts a rollback. When that succeeds, the original
     database error is rethrown unchanged, so its `kind` and `retriable`
     survive (a serialization failure at COMMIT is retried).
-  - A refused explicit `rollback` leaves the transaction open, so the caller
-    can try again.
+  - A refused rollback, explicit or the one `commit()` runs on a transaction
+    that already failed, still drops the levels, as below, and its error
+    reaches the caller: on a lost connection no retry could succeed, and the
+    stack must not keep a dead frame (`RULINGS.md`, 2026-12-03). This replaced
+    leaving the transaction open for another try.
   - When the outcome is unknown (commit and rollback both refused, or the
     rollback of a block or an out-of-scope transaction refused), the failed
     levels are dropped from the stack anyway, so later transactions are not
@@ -1252,7 +1305,8 @@ my $n  = $h->count;                     # SELECT COUNT(*), nothing ingested
 my $it = $h->iter;                      # a new iterator every call, own position
 my $row = $it->next;
 my @all = $h->all;                      # the handle's one cached query
-my $one = $h->only;
+my $any = $h->one;                      # LIMIT 1, kept apart
+my $one = $h->only;                     # LIMIT 2, kept apart; croaks on two rows
 my $nxt = $h->next;  $h->reset;         # the handle's own iterator
 $h->clear;                              # forget the cached query, in place
 $h->update(\%changes);                  # bulk
@@ -1270,15 +1324,24 @@ my @data = $h->data_only->all;          # row_class(undef)
   since the clone would be lost. One that takes a value returns its setting
   when called without one.
 - A handle is stateless until its query is sent. Then the results are cached
-  on it until `clear`. The first read (`first`, `last`, `all`, `only`,
-  `ready`, `next`, `reset`, or `iter`) sends the query once, into a query
-  hashref the handle's iterators share (section 10.6). `first`, `last`, `all`,
-  `only`, `ready`, `next`, and `reset` delegate to the handle's own iterator
-  over it. `iter` returns a new iterator over it every call, with its own
-  position, and never sends a second query.
-- `clear` drops the cached query and the handle's own position in place, so
-  the next read sends the query again. It returns nothing. Iterators already
-  returned keep the old rows. The lookup table is untouched (`clear_cache`).
+  on it until `clear`. The first read (`first`, `last`, `all`, `ready`,
+  `next`, `reset`, or `iter`) sends the query once, into a query hashref the
+  handle's iterators share (section 10.6). `first`, `last`, `all`, `ready`,
+  `next`, and `reset` delegate to the handle's own iterator over it. `iter`
+  returns a new iterator over it every call, with its own position, and never
+  sends a second query.
+- `one` and `only` read the handle's own iterator when it exists. Otherwise
+  they send the query capped at `LIMIT 1` or `LIMIT 2` (a smaller `limit`
+  stays, `offset` is kept, `limit(0)` returns undef with no query) through the
+  same send path, so modes, row classes, and computed rows behave as for the
+  full read. Each keeps its capped iterator in its own slot, so repeat calls
+  send nothing and one never answers for the other: "a row" and "the only row"
+  are different facts. `first` and `last` never add a limit (`RULINGS.md`,
+  2026-12-03).
+- `clear` drops the cached query, the `one` and `only` slots, and the handle's
+  own position in place, so the next read sends the query again. It returns
+  nothing. Iterators already returned keep the old rows. The lookup table is
+  untouched (`clear_cache`).
 - A table handle delegates `insert`, `insert_many`, `find`, `update_row`,
   `delete_row`, and `refresh_row` to the CRUD operations, and `find_or_insert`
   to the ORM's, filling in the table.
@@ -1304,7 +1367,8 @@ my @data = $h->data_only->all;          # row_class(undef)
   (`RULINGS.md`).
 - The MVP modifiers are exactly `where`, `and`, `or`, `order_by`, `limit`,
   `offset`, `fields`, `row_class`, `data_only`, `group_by`, `having`,
-  `no_cache`, `cache`, `bare`, `where_builders` (section 10.4), the joins
+  `no_cache`, `cache`, `bare`, `where_builders` (section 10.4),
+  `arrays_as_in` and `arrays_as_or` (section 10.4), the joins
   (section 10.7), the background modes and `sync` (section 12), plus `count`,
   `temp_table`, and `temp_view` (section 10.9).
   `distinct` is post-MVP.
@@ -1374,6 +1438,22 @@ syntax.
   handle modifier. A plain-string `where` is raw SQL.
   `WhereBuilder::SQLAbstract` delegates to the builder's public `sqla` and
   `convert_where`.
+- SQL::Abstract objects are built with `array_as_in`, so `{id => \@ids}`
+  renders `id IN (...)` (`RULINGS.md`, 2026-12-03). The request key
+  `arrays_as` (`'in'` or `'or'`) chooses, from the handle's `arrays_as_in()` /
+  `arrays_as_or()` (last call wins) or the ORM's `new(arrays_as => ...)`
+  (default `in`). The builder passes it to `build_where` as a named argument
+  and uses it for `having`. `sqla($dialect, arrays_as => $as)` caches one
+  object per quote character and setting. The default `injection_guard` stays
+  on, and nothing may turn it off. It is the only guard against untrusted
+  hashes in `where`, and the docs say so.
+- A Handle given as a `where` value is a subquery (`convert_where`): directly
+  under a field `IN (SELECT ...)`, under `-in`/`-not_in` that operator, under
+  any other operator in parentheses. The inner handle's private `_subquery`
+  builds its SELECT (listed `fields` without the added primary key) and
+  deflates its binds through its own source's fields, handing them on tied to
+  no field (binary values as `binary()` markers). Nothing checks the
+  subquery's shape: the database complains.
 
 ### 10.5 Value markers
 
@@ -1571,13 +1651,22 @@ my @names = $orm->temp_tables;  $orm->temp($name)->drop;
 - The dialect writes the DDL: `CREATE TEMPORARY TABLE` / `VIEW` in the base,
   with hooks only where SQL differs (identity, generated columns, MySQL's
   indexes inside the `CREATE`, `DROP TEMPORARY TABLE`, DuckDB's temporary
-  sequences). The created object is read back with the dialect's
-  `scan_temp` (the scan queries narrowed to one temporary name, MySQL's
-  `SHOW COLUMNS` / `SHOW INDEX`), then adjusted with only what concerns it:
-  autotyping, the builder's column `type`, `row_class`, and `references` and
-  `foreign_keys` (map-only links, so actions croak in the builder), a
-  view's `pk`, then key types and passthrough. ORM-wide `types`, `omit`,
-  `row_namespace` and the like do not apply.
+  sequences, SQLite's identity triggers). On SQLite an identity column that is
+  not the rowid alias gets an `AUTOINCREMENT` helper table
+  (`<table>_<column>_seq_<h>`) and an `AFTER INSERT` trigger that sets the column
+  from the helper's next rowid when it is NULL, so numbers are never reused.
+  `<h>` is the first 8 hex digits of the SHA-1 of the table and column names
+  joined by a NUL byte, so `run.x_ord` and `run_x.ord` get different names.
+  DuckDB's identity sequences are named `<table>_<column>_seq_<h>` the same way.
+  SQLite's `RETURNING` reports the row before that trigger runs, so the
+  column's field has `db_fills_after_insert`, inserts leave it out of
+  `RETURNING`, and the row fetches it on first read. The created object
+  is read back with the dialect's `scan_temp` (the scan queries narrowed to
+  one temporary name, MySQL's `SHOW COLUMNS` / `SHOW INDEX`), then adjusted
+  with only what concerns it: autotyping, the builder's column `type`,
+  `row_class`, and `references` and `foreign_keys` (map-only links, so actions
+  croak in the builder), a view's `pk`, then key types and passthrough.
+  ORM-wide `types`, `omit`, `row_namespace` and the like do not apply.
 - A column's type: a `db_type` string, else a hash keyed by dialect
   (the dialect's `db_type_keys`: its own name, then `any_mysql` for the MySQL
   family, then `any`. `mysql` is MySQL's alone), else the type's
@@ -1707,7 +1796,10 @@ differ, `RULINGS.md` wins.
 - `qorm-generate-sql` (`scripts/`, with Getopt::Yath, its work in
   `Command::GenerateSQL`) prints an ORM class's `build_sql` for a dialect.
   `pretty` lays tables out a line per column (`create_table_sql`), and in the
-  string separates `Process::BuildSchema->groups` with blank lines.
+  string separates `Process::BuildSchema->groups` with blank lines, and puts
+  one before each statement that spans lines. Leading key columns get their
+  own block (`_pretty_table_body`). Other identity columns stay with the
+  rest, in declared order.
 - A `schema` block inside the `orm` block (its keywords `setting`,
   `extension`, `schema_header`, and `schema_footer` are in the `:orm` tag,
   and `schema_sql` croaks there: it is a table's or view's raw SQL only) is
