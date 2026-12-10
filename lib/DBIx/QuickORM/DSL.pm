@@ -1492,8 +1492,8 @@ sub add_index {
 =item table_options dialect => $sql, ...
 
 Adds SQL to put after the closing parenthesis of the table's C<CREATE TABLE>,
-keyed as for C<schema_sql>. C<table_options()> in
-L<DBIx::QuickORM::SchemaBuilder::Table> describes it.
+keyed as for C<schema_sql>. See C<table_options()> in
+L<DBIx::QuickORM::SchemaBuilder::Table>.
 
 B<Arguments:>
 
@@ -1515,7 +1515,7 @@ B<NOTES:>
 
 =item 1.
 
-A table given by C<schema_sql> takes no C<table_options>. Put the options in its SQL.
+You cannot use C<table_options()> on a table given by C<schema_sql>. Put the options in its SQL.
 
 =back
 
@@ -1524,8 +1524,8 @@ A table given by C<schema_sql> takes no C<table_options>. Put the options in its
 =cut
 
 sub table_options {
-    croak "'table_options' is for the table. Call it outside the column"                                                   if $BUILDING && $BUILDING->{column};
-    croak "'table_options' goes in the table's 'schema' block. A table given by 'schema_sql' puts its options in that SQL" if $BUILDING && $BUILDING->{block} eq 'table';
+    croak "'table_options' is for the table. Call it outside the column"                                                       if $BUILDING && $BUILDING->{column};
+    croak "Call 'table_options' in the table's 'schema' block. For a table given by 'schema_sql', put the options in that SQL" if $BUILDING && $BUILDING->{block} eq 'table';
     my @args = @_;
     _in_call([caller], 'table_options()', sub { _table_building('table_options')->{builder}->table_options(@args) });
     return;

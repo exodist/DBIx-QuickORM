@@ -656,12 +656,12 @@ subtest table_options => sub {
     EOT
     is($spec->{table_options}, [{any_mysql => 'ROW_FORMAT=COMPRESSED', postgresql => undef}, {mysql => \'ENGINE=InnoDB'}], "table_options adds an entry per call");
 
-    like(dies { schema_spec(q{column 'a' => sub { db_type 'int'; table_options any => 'x' }}) }, qr/^'table_options' is for the table\. Call it outside the column/, "Inside a column it croaks");
-    like(dies { schema_spec(q{column 'a' => {db_type => 'int'}; table_options oracle => 'x'}) }, qr/^table_options\(\) got 'oracle', which is not a dialect/,        "Its keys are dialects");
+    like(dies { schema_spec(q{column 'a' => sub { db_type 'int'; table_options any => 'x' }}) }, qr/^'table_options' is for the table\. Call it outside the column/, "table_options croaks inside a column");
+    like(dies { schema_spec(q{column 'a' => {db_type => 'int'}; table_options oracle => 'x'}) }, qr/^table_options\(\) got 'oracle', which is not a dialect/,        "table_options croaks on a key that is not a dialect");
     like(
         dies { load(q{package DSLT::OptsRaw; use DBIx::QuickORM::DSL qw/:table/; table opts_raw => sub { schema_sql any => 'CREATE TABLE opts_raw (a int)'; table_options any_mysql => 'ROW_FORMAT=COMPRESSED' };}) },
-        qr/^'table_options' goes in the table's 'schema' block\. A table given by 'schema_sql' puts its options in that SQL/,
-        "A table given by schema_sql takes none",
+        qr/^Call 'table_options' in the table's 'schema' block\. For a table given by 'schema_sql', put the options in that SQL/,
+        "table_options croaks in a table given by schema_sql",
     );
     load(q{package DSLT::OptsView; use DBIx::QuickORM::DSL qw/:view/; view opts_view => schema { view_sql any => 'SELECT 1 AS a'; table_options any => 'x' };});
     like(dies { $DSL->table_schema('DSLT::OptsView') }, qr/gives 'view_sql' and also describes a table/, "nor does a view");

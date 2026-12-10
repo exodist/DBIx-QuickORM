@@ -300,6 +300,33 @@ A rollback undoes the deletes and inserts made inside it (L<DBIx::QuickORM::Manu
 
 =back
 
+=head1 JSON
+
+    use JSON::PP;
+
+    my $ann  = $orm->insert(users => {name => 'Ann'});
+    my $data = $ann->TO_JSON;    # {id => 1, name => 'Ann', created => '2024-02-03T04:05:06Z', ...}
+    my $text = JSON::PP->new->convert_blessed->encode([$orm->handle('users')->all]);
+
+C<TO_JSON()> returns a hashref of the fields the row has loaded and their
+values. Values are the raw values from the database, except for typed fields.
+For a typed field, the value is what C<TO_JSON()> on the field's type returns
+for the raw value. See each type for what C<TO_JSON()> on that type returns,
+and L<DBIx::QuickORM::Role::Type> to change it. Override C<TO_JSON()> in a row
+class for a form of your own:
+
+    package My::User;
+    use parent 'DBIx::QuickORM::Row';
+
+    # created as epoch seconds, and prefs left out
+    sub TO_JSON {
+        my $self = shift;
+        my $json = $self->SUPER::TO_JSON();
+        delete $json->{prefs};
+        $json->{created} = $self->field('created')->datetime_ref->epoch if defined $json->{created};
+        return $json;
+    }
+
 =head1 THE ROLE
 
     package My::RawRow;

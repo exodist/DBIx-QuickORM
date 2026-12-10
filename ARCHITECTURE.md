@@ -847,6 +847,29 @@ objects.
   again is cheaper than copying an inflated one: rows then inflate on every
   read and cache nothing for the field. JSON is true (decoding beats
   deep-copying the decoded data at every size measured, 23 bytes to 6 KB).
+- `TO_JSON($field, $conn, $raw)`: converts a non-NULL raw value (as read, or
+  deflated and not yet written) for `TO_JSON` on a row. The raw value comes
+  last, and `TO_JSON` on every type converts its last argument, so
+  `$obj->TO_JSON` on a blessed value works too. The context comes first
+  because the raw text alone can be ambiguous: MySQL and MariaDB `TIMESTAMP`
+  and `DATETIME` read back alike, and the zone is the connection's
+  `time_zone`. The role default returns the last argument unchanged. UUID
+  returns the lowercase string for 16 binary bytes and anything else
+  unchanged, Boolean returns `JSON::PP` true or false, and JSON returns its
+  decoded data (a reference is returned unchanged). DateTime returns ISO 8601
+  text: `YYYY-MM-DD` for a date, the UTC instant ending in `Z` for a value
+  with a zone (on every database), and the wall clock with no suffix for a
+  floating value. Fractional seconds appear only when they are non-zero. The
+  last argument may be text, a lazy value, or a DateTime, and all three go
+  through one formatter. Without the field and connection, the result is a
+  best effort: text is read with `DateTime::Format::Pg` and
+  `DateTime::Format::ISO8601` only, not `datetime_parsers`. Text of the form
+  `YYYY-MM-DD` is a date, and other text has a zone only if it carries an
+  offset. If text does not parse, it is returned unchanged with no croak. The
+  lazy value has its own `TO_JSON`, which calls `TO_JSON` on the type with
+  itself, so JSON encoders accept it. `TO_JSON` on a row calls `TO_JSON` on
+  the type of every non-NULL typed field, so a class outside the role must
+  provide it. Apps change the JSON form of a type by subclassing it.
 
 The custom-type contract (`RULINGS.md`): inflate to immutable values, or to
 objects that hand out copies to change (like a Handle or a lazy DateTime), and
@@ -1772,11 +1795,12 @@ differ, `RULINGS.md` wins.
   or view, and an undef one leaves it out, which needs the class to be
   elective (checked when the schema is built, in `ORM->_schema_process`).
 - `table_options` (builder method and schema keyword) adds `dialect => $sql`
-  entries to the spec's `table_options` list, kept only once called. The
-  dialect's `create_table_sql` picks each entry (as `schema_footer` does: no
-  entry or undef adds nothing) and appends them after the closing
-  parenthesis, so temporary tables share it. A table given by `schema_sql`
-  takes none: the keyword croaks in a table sub.
+  entries to the spec's `table_options` list, kept only once called.
+  `create_table_sql` on the dialect takes the SQL for its own dialect from
+  each entry and appends it after the closing parenthesis, so temporary
+  tables share it. As for `schema_footer`, if a dialect has no entry or an
+  undef one, nothing is added. A table given by `schema_sql` cannot use
+  `table_options`, and the keyword croaks in a table sub.
 - `table NAME => sub { elective }` (and `new`'s `elective => \@tables`, unioned across
   table classes, `override`, and `new`) lets a table be absent: `init`'s
   `_drop_absent_elective` drops the per-table arguments naming it, the ORM
@@ -1956,6 +1980,15 @@ my $ns = $row->insert_many_fk($other_table, %opts, @fields);
   Documented.
 - `update`, `cas_update`, `delete`, and `refresh` croak on a row without a
   primary key, and so does `is_canon` on a row in the database.
+- `TO_JSON` returns a hashref of the fields in the row data (never fetching).
+  NULL stays undef. A typed field's value is what
+  `TO_JSON($field, $conn, $raw)` on its type returns for the raw value
+  (section 7.1), with the connection looked up once, lazily. An untyped
+  field's value is its raw value. The field records come from the private
+  `_field_records` (the table's, or an aggregate row's columns, undef with no
+  table, so values pass as they are). It never inflates, and `passthrough`
+  fields call their type like any other. Apps override `TO_JSON` for another
+  form.
 - A row with no table (a query-source row, or a computed row given a row
   class) returns its row data's values as they are, in every form: no field
   check, no inflation, and no fetch. Its `pk` is undef, and its `follow_fk`,

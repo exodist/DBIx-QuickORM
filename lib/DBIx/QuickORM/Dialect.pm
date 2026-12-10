@@ -1350,7 +1350,7 @@ When tables reference each other, add their keys afterwards with C<add_foreign_k
 
 =item 6.
 
-A spec's C<table_options> is a list of C<< {dialect => $sql} >> hashes, as C<table_options()> on L<DBIx::QuickORM::SchemaBuilder::Table> adds them. The entry each one gives for this dialect follows the closing parenthesis.
+A spec's C<table_options> is a list of C<< {dialect => $sql} >> hashes, as C<table_options()> on L<DBIx::QuickORM::SchemaBuilder::Table> adds them. For each one, the SQL for this dialect is added after the closing parenthesis.
 
 =back
 

@@ -379,7 +379,7 @@ On MySQL and MariaDB, indexes go inside C<CREATE TABLE>, except whole statements
             postgresql => 'WITH (fillfactor = 70)';
     };
 
-C<table_options> adds SQL after the closing parenthesis of C<CREATE TABLE>,
+C<table_options()> adds SQL after the closing parenthesis of C<CREATE TABLE>,
 per dialect. On MySQL and MariaDB this table is created as:
 
 =for highlighter language=sql
@@ -404,7 +404,7 @@ If a dialect has no entry, or an undef one, the table gets no options there.
 
 =item 2.
 
-A table given as SQL takes no C<table_options>. Put the options in its SQL.
+You cannot use C<table_options()> on a table given as SQL. Put the options in its SQL.
 
 =back
 

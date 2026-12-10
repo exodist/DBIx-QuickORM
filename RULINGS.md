@@ -18,6 +18,43 @@ See `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-12-09 — rows and types convert to JSON through TO_JSON() on the type
+
+**Ruling:**
+
+1. `TO_JSON()` on a row calls `TheType->TO_JSON(\%field, $conn, $raw)` for
+   every typed field that is not NULL, `passthrough` fields included.
+   Untyped fields use their raw value.
+2. The raw value comes last, so `$obj->TO_JSON` and a call with only the raw
+   value both work. The role default returns its last argument. This is
+   an exception to the 2026-11-21 ruling that optional arguments are
+   named.
+3. UUID returns the string for 16 binary bytes. Boolean returns JSON true
+   or false. JSON returns the decoded structure, not the string, and returns
+   a reference unchanged.
+4. DateTime is lossless where it can be and a best effort where it cannot.
+   An instant is UTC ending in `Z`, a floating value has no suffix, and a
+   date stays a date. If text does not parse, it is returned unchanged
+   with no croak. The lazy value has its own `TO_JSON()`, which croaks
+   like its other methods when its text does not parse, and returns the base
+   DateTime form even when the field's type is a subclass.
+5. JoinRow has no `TO_JSON()` for now.
+
+Evidence: this replaced a `json_value()` hook on inflated values and a
+DateTime form that kept the database's offset, which gave local offsets on
+DuckDB. The owner on DateTime: "We should try to be lossless, as in not
+return less granularity and accuracy than the database does, but we also
+want to balance allowing $datetime->TO_JSON to work (without the database
+info always available)." On JoinRow: "we do not need it for now".
+
+Rules out: croaking on unparseable DateTime text given as text, and a field
+kind for which `TO_JSON()` on a row skips `TO_JSON()` on the type.
+
+Revisit if: JoinRow needs JSON, or the DateTime form without the field and
+connection misreads real values.
+
+---
+
 ## 2026-12-04 — identity helper names end with a hash of the table and column
 
 **Ruling: every name QuickORM generates for an identity column ends with a

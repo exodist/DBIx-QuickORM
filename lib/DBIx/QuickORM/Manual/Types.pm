@@ -302,6 +302,8 @@ In a DSL ORM use C<type>, C<autotype>, and C<append_autotype> (L<DBIx::QuickORM:
 
 =item * C<generate_key_value> - Optional. It returns a value for a key that an insert leaves out.
 
+=item * C<TO_JSON> - Converts a raw value into a form suitable for JSON. The default C<TO_JSON()> on rows calls it as C<< $type->TO_JSON(\%field, $conn, $raw) >>. If a type does not override it, C<TO_JSON()> returns its last argument unchanged. To change the JSON form of a type, subclass the type and override it.
+
 =item * C<validate_raw> - Optional. It returns true if a value is in the field's database form. The ORM uses it to check what an object's C<qorm_deflate()> returned (L<DBIx::QuickORM::Manual::Values/"OBJECTS THAT DEFLATE THEMSELVES">).
 
 =back

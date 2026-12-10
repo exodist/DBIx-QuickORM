@@ -244,6 +244,41 @@ sub string {
     return $out;
 }
 
+=pod
+
+=over 4
+
+=item $text = $lazy->TO_JSON
+
+Converts the value into ISO 8601 text, as C<TO_JSON()> in
+L<DBIx::QuickORM::Type::DateTime> does for the lazy value's kind. JSON
+encoders with C<convert_blessed> call it.
+
+    my $json = $at->TO_JSON;    # 2024-02-03T04:05:06Z
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+Croaks if the value does not parse, as C<datetime_ref()> does.
+
+=item 2.
+
+Returns the form from L<DBIx::QuickORM::Type::DateTime>, even when the field's type is a subclass that overrides C<TO_JSON()>. To get the subclass's form, call C<TO_JSON()> on the row.
+
+=back
+
+=back
+
+=cut
+
+sub TO_JSON {
+    require DBIx::QuickORM::Type::DateTime;
+    return DBIx::QuickORM::Type::DateTime->TO_JSON($_[0]);
+}
+
 sub _compare {
     my ($self, $other, $swap) = @_;
     $other = $other->() if blessed($other) && $other->isa(__PACKAGE__);

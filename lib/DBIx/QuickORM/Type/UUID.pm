@@ -313,6 +313,40 @@ sub inflate {
 
 =over 4
 
+=item $text = $type->TO_JSON(\%field, $conn, $raw)
+
+Converts 16 binary bytes into the lowercase UUID string. Any other value is
+returned unchanged.
+
+    my $type  = 'DBIx::QuickORM::Type::UUID';
+    my $bytes = $type->deflate('0190a6e8-1d2c-7c3b-9f00-123456789abc', {affinity => 'binary'});
+
+    my $text = $type->TO_JSON($bytes);    # '0190a6e8-1d2c-7c3b-9f00-123456789abc'
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+C<TO_JSON()> uses only its last argument, the raw value.
+
+=back
+
+=back
+
+=cut
+
+sub TO_JSON {
+    my $class = shift;
+    my $raw   = $_[-1];
+    return length($raw) == 16 ? $class->inflate($raw, {affinity => 'binary'}) : $raw;
+}
+
+=pod
+
+=over 4
+
 =item $bool = $type->inflate_is_identity(\%field)
 
 Returns true for a text field, since C<inflate()> returns its value as stored.

@@ -40,6 +40,18 @@ do_for_pg {
         is($orm->handle('posts')->count, 0,                 "delete");
     }
 
+    # TO_JSON
+    {
+        use JSON::PP;
+
+        my $ann  = $orm->insert(users => {name => 'Ann', prefs => {theme => 'dark'}});
+        my $data = $ann->TO_JSON;                                                        # {id => 1, name => 'Ann', prefs => {theme => 'dark'}, created => '2024-02-03T04:05:06Z', ...}
+        my $text = JSON::PP->new->convert_blessed->encode($ann);                         # calls TO_JSON()
+
+        like($data, {name => 'Ann', prefs => {theme => 'dark'}, created => qr/Z\z/}, "TO_JSON()");
+        like($text, qr/"theme":"dark"/,                                              "through an encoder");
+    }
+
     # SYNOPSIS: a row class of your own
     {
 

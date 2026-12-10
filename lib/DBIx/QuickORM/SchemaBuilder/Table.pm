@@ -549,7 +549,7 @@ If a dialect has no entry, or an undef one, nothing is added for it.
 
 =item 3.
 
-Several calls add up, in the order given, each picking its own entry.
+Several calls add up, in the order given. The entry for each dialect is chosen separately from each call's arguments.
 
 =item 4.
 

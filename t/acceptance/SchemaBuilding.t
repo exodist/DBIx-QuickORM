@@ -248,7 +248,7 @@ do_for_all_dbs {
 
     subtest table_options => sub {
         my $dbh = $orm->connection->dbh;
-        ok($orm->handle('packed')->insert({id => 1}), "The table with options is built and takes rows");
+        ok($orm->handle('packed')->insert({id => 1}), "The table with options is built and accepts rows");
 
         if ($FAMILY eq 'MySQL' || $FAMILY eq 'MariaDB') {
             my ($format) = $dbh->selectrow_array(q{SELECT row_format FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'packed'});

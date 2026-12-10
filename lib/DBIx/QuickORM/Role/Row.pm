@@ -1031,6 +1031,74 @@ sub insert_many_fk {
 
 =over 4
 
+=item \%json = $row->TO_JSON
+
+Returns a hashref of the fields the row has loaded and their values, ready for
+a JSON encoder. Values are the raw values, as C<raw_field()> returns them,
+except for typed fields. For a typed field, the value is what C<TO_JSON()> on
+the field's type returns for the raw value. See each type for what
+C<TO_JSON()> on that type returns.
+
+    use JSON::PP;
+
+    my $ann  = $orm->insert(users => {name => 'Ann', prefs => {theme => 'dark'}});
+    my $data = $ann->TO_JSON;    # {id => 1, name => 'Ann', prefs => {theme => 'dark'}, created => '2024-02-03T04:05:06Z', ...}
+    my $text = JSON::PP->new->convert_blessed->encode($ann);    # calls TO_JSON()
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+Fields the row has not loaded, such as omitted ones, are left out. C<TO_JSON()> never fetches them.
+
+=item 2.
+
+NULL is undef.
+
+=item 3.
+
+C<TO_JSON()> calls C<< $type->TO_JSON(\%field, $conn, $raw) >> for each typed field that is not NULL (L<DBIx::QuickORM::Role::Type>). If a value was set on the row but not yet written, the type receives it in the form the row will write.
+
+=item 4.
+
+With the built-in types, a UUID becomes its text, a Boolean becomes C<JSON::PP::true> or C<JSON::PP::false>, a JSON field becomes its data, and a DateTime becomes ISO 8601 text (see L<DBIx::QuickORM::Type::DateTime>).
+
+=item 5.
+
+If the row has no table, the hashref has its raw values. An aggregate row is the exception: the types of its columns convert its typed values (L<DBIx::QuickORM::AggregateRow>).
+
+=item 6.
+
+Override C<TO_JSON()> in a row class for another form.
+
+=back
+
+=back
+
+=cut
+
+sub TO_JSON {
+    my $self    = shift;
+    my $data    = $self->row_data;
+    my $records = $self->_field_records;
+
+    my ($conn, %json);
+    for my $name (keys %$data) {
+        my $raw    = $data->{$name};
+        my $record = defined($raw) && $records ? $records->{$name}   : undef;
+        my $type   = $record                   ? $record->{orm_type} : undef;
+        $json{$name} = $type ? $type->TO_JSON($record, $conn //= $self->orm->connection, $raw) : $raw;
+    }
+
+    return \%json;
+}
+
+=pod
+
+=over 4
+
 =item $bool = $class->fast_bless
 
 Returns true when the ORM may build rows of the class by blessing
@@ -1055,6 +1123,13 @@ Each ORM calls C<fast_bless()> once per row class.
 =cut
 
 sub fast_bless { 0 }
+
+# The field records of the row's fields, or undef if the row has no table.
+sub _field_records {
+    my $self  = shift;
+    my $table = $self->table;
+    return defined($table) ? $self->_qorm_fields($table) : undef;
+}
 
 sub _require_pk {
     my $self = shift;

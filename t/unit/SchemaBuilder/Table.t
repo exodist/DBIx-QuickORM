@@ -216,7 +216,7 @@ subtest table_options => sub {
     $b->table_options(postgresql => \'WITH (fillfactor = 70)');
     is($b->spec->{table_options}, [{any_mysql => 'ROW_FORMAT=COMPRESSED', sqlite => undef}, {postgresql => \'WITH (fillfactor = 70)'}], "Each call adds its entries, in order");
 
-    like(dies { $new->()->table_options() }, qr/table_options\(\) takes dialect => \$sql pairs, and got none/, "It needs pairs");
+    like(dies { $new->()->table_options() }, qr/table_options\(\) takes dialect => \$sql pairs, and got none/, "table_options() croaks without dialect and SQL pairs");
     like(dies { $new->()->table_options(oracle => 'x') },             qr/table_options\(\) got 'oracle', which is not a dialect/, "keyed by dialect");
     like(dies { $new->()->table_options(any    => {a => 1}) },        qr/table_options\(\): the 'any' entry must be SQL/,         "each SQL or undef");
     like(dies { $new->()->table_options(any    => 'a', any => 'b') }, qr/table_options\(\) gives 'any' twice/,                    "and each dialect once");
