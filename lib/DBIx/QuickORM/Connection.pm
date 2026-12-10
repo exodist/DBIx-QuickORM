@@ -2177,6 +2177,9 @@ sub _row_bytes {
     return $size;
 }
 
+# Keyed by type class: whether its deflate_in_queries() is true.
+my %DEFLATES_IN_QUERIES;
+
 sub _resolve_binds {
     my $self = shift;
     my ($source, $binds) = @_;
@@ -2186,20 +2189,13 @@ sub _resolve_binds {
     return [
         map {
             my ($name, $value) = @$_;
-            my $field = defined($name) ? $fields->{$name} : undef;
-            [$name, $self->_deflate_value($table, $name // '', $field, $value, _query_raw($field))]
+            my $field    = defined($name) ? $fields->{$name}   : undef;
+            my $type     = $field         ? $field->{orm_type} : undef;
+            my $deflates = $type && ($DEFLATES_IN_QUERIES{$type} //= $type->can('deflate_in_queries') && $type->deflate_in_queries ? 1 : 0);
+            my $raw      = $deflates ? 0 : 1;
+            [$name, $self->_deflate_value($table, $name // '', $field, $value, $raw)]
         } @{$binds // []}
     ];
-}
-
-# Keyed by type class: whether its deflate_in_queries() is true.
-my %DEFLATES_IN_QUERIES;
-
-sub _query_raw {
-    my ($field) = @_;
-    my $type = $field ? $field->{orm_type} : undef;
-    return 1 unless $type;
-    return ($DEFLATES_IN_QUERIES{$type} //= $type->can('deflate_in_queries') && $type->deflate_in_queries ? 1 : 0) ? 0 : 1;
 }
 
 sub _check_params {
