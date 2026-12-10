@@ -226,6 +226,12 @@ Fractional seconds appear only when there are any.
 
 Croaks if the value does not parse, as C<datetime_ref()> does.
 
+=item 3.
+
+If the value is infinite, it returns C<infinity> or C<-infinity>, whatever the
+kind. PostgreSQL, DuckDB, and SQLite C<infinity> text parses to an infinite
+value.
+
 =back
 
 =back
@@ -235,6 +241,8 @@ Croaks if the value does not parse, as C<datetime_ref()> does.
 sub string {
     my $self = shift;
     my $dt   = $self->();
+    return $dt->isa('DateTime::Infinite::Past') ? '-infinity' : 'infinity' if $dt->is_infinite;
+
     my $kind = $self->('kind');
     return $dt->ymd if $kind eq 'date';
 
@@ -265,6 +273,10 @@ B<NOTES:>
 Croaks if the value does not parse, as C<datetime_ref()> does.
 
 =item 2.
+
+If the value is infinite, it returns C<infinity> or C<-infinity>.
+
+=item 3.
 
 Returns the form from L<DBIx::QuickORM::Type::DateTime>, even when the field's type is a subclass that overrides C<TO_JSON()>. To get the subclass's form, call C<TO_JSON()> on the row.
 

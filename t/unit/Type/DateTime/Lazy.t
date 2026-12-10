@@ -55,6 +55,17 @@ subtest TO_JSON => sub {
     is(JSON::PP->new->convert_blessed->encode([lazy('timestamp')]),                   '["2024-02-03T04:00:00"]', "A JSON encoder calls it");
 };
 
+subtest infinite => sub {
+    for my $kind (qw/date timestamp timestamptz/) {
+        my $future = $LAZY->new(sub { DateTime::Infinite::Future->new }, $kind);
+        my $past   = $LAZY->new(sub { DateTime::Infinite::Past->new },   $kind);
+        is($future->string,  'infinity',  "An infinite future $kind is 'infinity'");
+        is($past->string,    '-infinity', "An infinite past $kind is '-infinity'");
+        is($future->TO_JSON, 'infinity',  "TO_JSON() gives 'infinity' for a $kind");
+        is($past->TO_JSON,   '-infinity', "TO_JSON() gives '-infinity' for a $kind");
+    }
+};
+
 subtest compare => sub {
     my $early = lazy('timestamp', month => 1);
     my $late  = lazy('timestamp', month => 12);

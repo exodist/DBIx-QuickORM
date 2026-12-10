@@ -259,6 +259,25 @@ subtest TO_JSON_without_context => sub {
     ok($floating->time_zone->is_floating, "without changing it");
 };
 
+subtest TO_JSON_infinite => sub {
+    my $conn = conn()->connection;
+
+    for my $field (\%DATE, \%TS, \%TZ) {
+        my $kind = $field->{type};
+        is($T->TO_JSON($field, $conn, 'infinity'),                      'infinity',  "Text 'infinity' in a $kind field is 'infinity'");
+        is($T->TO_JSON($field, $conn, '-infinity'),                     '-infinity', "Text '-infinity' in a $kind field is '-infinity'");
+        is($T->TO_JSON($field, $conn, DateTime::Infinite::Future->new), 'infinity',  "An infinite future DateTime in a $kind field is 'infinity'");
+        is($T->TO_JSON($field, $conn, DateTime::Infinite::Past->new),   '-infinity', "An infinite past DateTime in a $kind field is '-infinity'");
+        is($T->TO_JSON($T->inflate('infinity', $field, $conn)),         'infinity',  "A lazy infinite future $kind is 'infinity'");
+        is($T->TO_JSON($T->inflate('-infinity', $field, $conn)),        '-infinity', "A lazy infinite past $kind is '-infinity'");
+    }
+
+    is($T->TO_JSON('infinity'),                      'infinity',  "Text 'infinity' without the field and connection is 'infinity'");
+    is($T->TO_JSON('-infinity'),                     '-infinity', "Text '-infinity' without the field and connection is '-infinity'");
+    is($T->TO_JSON(DateTime::Infinite::Future->new), 'infinity',  "An infinite future DateTime alone is 'infinity'");
+    is($T->TO_JSON(DateTime::Infinite::Past->new),   '-infinity', "An infinite past DateTime alone is '-infinity'");
+};
+
 subtest db_type_for => sub {
     my %d = map {
         $_ => do { require "DBIx/QuickORM/Dialect/$_.pm"; "DBIx::QuickORM::Dialect::$_"->new(server_version => $_ eq 'MariaDB' ? 10_007_000 : $_ eq 'PostgreSQL' ? 170000 : 1) }

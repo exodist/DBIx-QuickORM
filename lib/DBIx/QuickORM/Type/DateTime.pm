@@ -449,6 +449,10 @@ If the text does not parse, it is returned unchanged. C<undef> is returned uncha
 
 A lazy value is formatted according to its own kind. A DateTime is formatted as a timestamp unless the field's record and the connection are given and the field's C<type> is a date or a timestamp with time zone.
 
+=item 8.
+
+If the value is infinite, it returns C<infinity> or C<-infinity>, even for a date. PostgreSQL, DuckDB, and SQLite C<infinity> text parses to an infinite value.
+
 =back
 
 =back
@@ -462,7 +466,8 @@ sub TO_JSON {
 
     my ($dt, $kind) = $class->_json_datetime($value, @_);
     return $value unless $dt;
-    return $dt->ymd if $kind eq 'date';
+    return DBIx::QuickORM::Type::DateTime::Lazy->new(sub { $dt }, $kind)->string if $dt->is_infinite;
+    return $dt->ymd                                                              if $kind eq 'date';
 
     my $zoned = $kind eq 'timestamptz' || !$dt->time_zone->is_floating;
     $dt = $dt->clone->set_time_zone('UTC') if $zoned;
