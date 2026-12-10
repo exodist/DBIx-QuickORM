@@ -2,7 +2,7 @@ package DBIx::QuickORM::Exception::DB;
 use strict;
 use warnings;
 
-our $VERSION = '0.000035';
+our $VERSION = '0.000036';
 
 use Object::HashBase qw{
     <kind
