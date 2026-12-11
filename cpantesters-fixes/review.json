@@ -1,0 +1,5 @@
+{
+   "base": "e435045715c6d2b1ab846e0997dcbf2c80a6a26f",
+   "head": "fb3d206b88c5dd9c0b1ee6e185c56a5365ea3a33",
+   "title": "Give test database servers 60s to start (CPAN Testers MariaDB timeouts)"
+}

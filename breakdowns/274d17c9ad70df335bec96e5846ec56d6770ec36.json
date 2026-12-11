@@ -1,0 +1,181 @@
+[
+   {
+      "doc_lines" : [
+         [
+            16,
+            23
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            24,
+            38
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            39,
+            52
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            53,
+            56
+         ],
+         [
+            164,
+            173
+         ]
+      ],
+      "name" : "EXPORTS"
+   },
+   {
+      "doc_lines" : [
+         [
+            57,
+            65
+         ]
+      ],
+      "first_line" : "sub do_for_all_dbs(&) {",
+      "lines" : [
+         [
+            67,
+            83
+         ]
+      ],
+      "name" : "do_for_all_dbs"
+   },
+   {
+      "doc_lines" : [
+         [
+            85,
+            92
+         ]
+      ],
+      "first_line" : "sub skip_dbs {",
+      "lines" : [
+         [
+            94,
+            104
+         ]
+      ],
+      "name" : "skip_dbs"
+   },
+   {
+      "doc_lines" : [
+         [
+            106,
+            114
+         ]
+      ],
+      "first_line" : "sub pg_extension_works {",
+      "lines" : [
+         [
+            116,
+            126
+         ]
+      ],
+      "name" : "pg_extension_works"
+   },
+   {
+      "doc_lines" : [
+         [
+            128,
+            137
+         ]
+      ],
+      "first_line" : "sub db_sets {",
+      "lines" : [
+         [
+            150,
+            162
+         ]
+      ],
+      "name" : "db_sets"
+   },
+   {
+      "first_line" : "sub on_execute(&) {",
+      "lines" : [
+         [
+            175,
+            186
+         ]
+      ],
+      "name" : "on_execute"
+   },
+   {
+      "first_line" : "sub _reap {",
+      "lines" : [
+         [
+            188,
+            203
+         ]
+      ],
+      "name" : "_reap"
+   },
+   {
+      "first_line" : "sub _run_set {",
+      "lines" : [
+         [
+            205,
+            230
+         ]
+      ],
+      "name" : "_run_set"
+   },
+   {
+      "doc_lines" : [
+         [
+            236,
+            250
+         ]
+      ],
+      "name" : "ENVIRONMENT"
+   },
+   {
+      "doc_lines" : [
+         [
+            251,
+            255
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            256,
+            263
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            264,
+            271
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            272,
+            281
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

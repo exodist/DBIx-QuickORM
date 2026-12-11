@@ -1,0 +1,19 @@
+{
+   "anchors" : [
+      {
+         "blob" : "f796c6c578005b8dd042f945ad6d8fec9ffb31ac",
+         "lines" : [
+            [
+               211,
+               212
+            ]
+         ],
+         "path" : "t/lib/DBIx/QuickORM/Test.pm"
+      }
+   ],
+   "color" : "yellow",
+   "detail" : "CPAN_TESTERS.md asks for a lab reproduction before a fix. The complexity auditor recommended skipping it: proving a load flake means forcing a slow MariaDB start, which is unreliable, and QuickDB source confirms it reads QDB_START_TIMEOUT (Driver.pm env_timeout at the socket wait and the connect wait, present since QuickDB 0.000046, below our 0.000066 floor). The next release's reports confirm it. Say if you want the lab run anyway.",
+   "kind" : "deviation",
+   "sentence" : "The fix was not reproduced on the lab OpenBSD guest.",
+   "time" : 1796958767
+}

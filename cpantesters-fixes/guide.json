@@ -1,0 +1,16 @@
+[
+   {
+      "commentary" : "Every recent CPAN Testers failure is the same thing. MariaDB is still starting when the database helper gives up after ten seconds, on slow smokers running several servers at once. The fix gives it a minute.",
+      "target" : {}
+   },
+   {
+      "commentary" : "Here is the whole fix. Each database child sets the start timeout to sixty seconds, unless the environment already set one. It runs in the child, so the parent never loads the database helper.",
+      "highlight" : [[211, 212]],
+      "target" : { "block" : "_run_set", "path" : "t/lib/DBIx/QuickORM/Test.pm", "view" : "diff" }
+   },
+   {
+      "commentary" : "The helper documents the new default beside the other environment settings. Notice it names the helper's own default of ten, so nobody wonders where sixty came from.",
+      "highlight" : [[253, 256]],
+      "target" : { "block" : "ENVIRONMENT", "path" : "t/lib/DBIx/QuickORM/Test.pm", "view" : "diff" }
+   }
+]

@@ -1,0 +1,6 @@
+{
+   "detail" : "Reports read: 0.000036 4fac7ace-f4cd-11f1-aa6b-e6d912acb8a5 (OpenBSD 5.24, Identity.t), 55fbc088-f4cd-11f1-aa6b-e6d912acb8a5 (OpenBSD 5.44, InsertMany.t), 5ab08c58-f4cd-11f1-aa6b-e6d912acb8a5 (Android 5.44, Session.t). 0.000035 555764ac-f432-11f1-9582-9150b78c2c4c (linux), a47a147a-f433-11f1-a277-f7a9e56309af (android). 0.000033 ac869dd0-ed50-11f1-acc5-d7460b3c725b (android). All say \"Timed out waiting for server to start after 10s; server process is alive\", each in a different test file. The 0.000034 failures were other bugs, already fixed on master: DSL.t on perl 5.45 blead (b85ccc594) and an InsertManyPaths.t second-boundary race (b1a7e54d9).",
+   "kind" : "note",
+   "sentence" : "Every CPAN Testers failure of 0.000033, 0.000035 and 0.000036 is MariaDB still starting when QuickDB gives up after 10s.",
+   "time" : 1796958767
+}

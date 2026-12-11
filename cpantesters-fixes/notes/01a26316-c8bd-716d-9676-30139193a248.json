@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "f796c6c578005b8dd042f945ad6d8fec9ffb31ac",
+         "lines" : [
+            [
+               212,
+               212
+            ]
+         ],
+         "path" : "t/lib/DBIx/QuickORM/Test.pm"
+      }
+   ],
+   "detail" : "From the code review (minor, left as is). The //= fills only an unset variable, and QuickDB falls back to 10 for a bad value. It needs a deliberately broken setting, so no change was made.",
+   "kind" : "self-review",
+   "sentence" : "A set but empty or malformed QDB_START_TIMEOUT keeps QuickDB's 10s, not 60.",
+   "time" : 1796958767
+}
