@@ -1,4 +1,6 @@
 {{$NEXT}}
+
+0.000037  2026-12-10 19:24:23-08:00 America/Los_Angeles
     - Rows have a load() method that fetches the missing default fields, or the fields listed, in one query. update() and cas_update() take a load option that calls it after the write.
     - The new() documentation for DBIx::QuickORM and DBIx::QuickORM::Connection moves to a CONSTRUCTION section with a heading per option.
 
