@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Added as note 4 on load() in 103b8cb7e: a bare load() takes its default fields from the database map, so for a temp table that was dropped or created again with other columns it may load nothing or croak.",
+   "parent" : "01a26312-af43-785b-b30e-e51eb8e02ebd",
+   "time" : 1796958713
+}

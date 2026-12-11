@@ -1,0 +1,118 @@
+[
+   {
+      "target": {},
+      "commentary": "On MySQL and MariaDB, an update leaves a row holding only its key, so code that sends the row on as JSON loses the fields it just changed. This branch adds a way to fill them back in, and it costs no query on databases that already return them."
+   },
+   {
+      "target": {
+         "path": "lib/DBIx/QuickORM/Role/Row.pm",
+         "block": "load",
+         "view": "diff"
+      },
+      "highlight": [
+         [
+            714,
+            720
+         ]
+      ],
+      "commentary": "Here is the new method. It refuses a row that is not in the database, then fills in whatever default fields are missing, or the fields you name. All the real work is the existing lazy fetch, so nothing new talks to the database."
+   },
+   {
+      "target": {
+         "path": "lib/DBIx/QuickORM/Role/Row.pm",
+         "block": "update",
+         "view": "diff"
+      },
+      "highlight": [
+         [
+            476,
+            484
+         ]
+      ],
+      "commentary": "The update gains a load option. Notice the option is checked after the row checks but before the write, so a typo in a field name fails without changing anything. The load runs only when the write returned a row."
+   },
+   {
+      "target": {
+         "path": "lib/DBIx/QuickORM/Role/Row.pm",
+         "block": "_load_option",
+         "view": "diff"
+      },
+      "highlight": [
+         [
+            1217,
+            1230
+         ]
+      ],
+      "commentary": "This helper turns the option into what load needs. True means the default fields, and an empty list means load nothing. Field names are checked against the table here, which is the fix from the first review."
+   },
+   {
+      "target": {
+         "path": "lib/DBIx/QuickORM/Role/Row.pm",
+         "block": "cas_update",
+         "view": "diff"
+      },
+      "highlight": [
+         [
+            566,
+            574
+         ]
+      ],
+      "commentary": "The compare and swap update takes the same option. On a conflict it returns nothing, so nothing is loaded and the row stays as it was."
+   },
+   {
+      "target": {
+         "path": "lib/DBIx/QuickORM/Role/Row.pm",
+         "block": "_fetch_missing",
+         "mode": "asis"
+      },
+      "highlight": [
+         [
+            1268,
+            1280
+         ]
+      ],
+      "commentary": "This is worth knowing. For a canonical row, the lazy fetch asks for the fields it already holds too, so they take the database's current values. The documentation of load now says so."
+   },
+   {
+      "target": {
+         "path": "t/acceptance/AutoOmit.t",
+         "block": "load",
+         "view": "diff"
+      },
+      "highlight": [
+         [
+            204,
+            212
+         ]
+      ],
+      "commentary": "The tests run on every database. A query counter proves load makes no query where the update already returned the fields, and exactly one where it did not."
+   },
+   {
+      "target": {
+         "path": "t/acceptance/AutoOmit.t",
+         "block": "load",
+         "view": "diff"
+      },
+      "highlight": [
+         [
+            227,
+            237
+         ]
+      ],
+      "commentary": "This pair uses a fresh ORM so one row is canonical and the other is not. Only the canonical one picks up a change made behind its back, which matches the documentation."
+   },
+   {
+      "target": {
+         "path": "t/acceptance/AutoOmit.t",
+         "block": "load",
+         "view": "diff"
+      },
+      "highlight": [
+         [
+            256,
+            263
+         ]
+      ],
+      "commentary": "Here both update methods croak on an unknown field, and the test reads the table directly to prove nothing was written first."
+   }
+]

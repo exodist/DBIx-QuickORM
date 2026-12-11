@@ -1,0 +1,16 @@
+{
+   "anchor" : {
+      "blob" : "9cae996ccdb96ce23b8de5770bfa79099be4a87d",
+      "lines" : [
+         [
+            437,
+            437
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM/Role/Row.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "On a database with RETURNING load() is effectively a no-op since no additional query is needed to fetch the results.",
+   "kind" : "comment",
+   "time" : 1796958431
+}

@@ -1,0 +1,16 @@
+{
+   "anchor" : {
+      "blob" : "9cae996ccdb96ce23b8de5770bfa79099be4a87d",
+      "lines" : [
+         [
+            428,
+            428
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM/Role/Row.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "This would be better as 2 items, one for $bool, and one for \\@fields. $bool_or_\\@fields is not valid perl.",
+   "kind" : "comment",
+   "time" : 1796958373
+}

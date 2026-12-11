@@ -1,0 +1,162 @@
+[
+   {
+      "first_line" : "subtest read => sub {",
+      "lines" : [
+         [
+            25,
+            65
+         ]
+      ],
+      "name" : "read"
+   },
+   {
+      "first_line" : "subtest adopt_changed_row => sub {",
+      "lines" : [
+         [
+            67,
+            78
+         ]
+      ],
+      "name" : "adopt_changed_row"
+   },
+   {
+      "first_line" : "subtest fetch_keeps_present_fields => sub {",
+      "lines" : [
+         [
+            80,
+            86
+         ]
+      ],
+      "name" : "fetch_keeps_present_fields"
+   },
+   {
+      "first_line" : "subtest non_canon_fetch_skips_cache => sub {",
+      "lines" : [
+         [
+            88,
+            105
+         ]
+      ],
+      "name" : "non_canon_fetch_skips_cache"
+   },
+   {
+      "first_line" : "subtest update => sub {",
+      "lines" : [
+         [
+            107,
+            139
+         ]
+      ],
+      "name" : "update"
+   },
+   {
+      "first_line" : "subtest cas_update => sub {",
+      "lines" : [
+         [
+            141,
+            183
+         ]
+      ],
+      "name" : "cas_update"
+   },
+   {
+      "first_line" : "subtest mysql_family_json_cas => sub {",
+      "lines" : [
+         [
+            185,
+            202
+         ]
+      ],
+      "name" : "mysql_family_json_cas"
+   },
+   {
+      "first_line" : "subtest update_auto_cas => sub {",
+      "lines" : [
+         [
+            204,
+            217
+         ]
+      ],
+      "name" : "update_auto_cas"
+   },
+   {
+      "first_line" : "subtest cas_retry_under_a_competing_write => sub {",
+      "lines" : [
+         [
+            219,
+            254
+         ]
+      ],
+      "name" : "cas_retry_under_a_competing_write"
+   },
+   {
+      "first_line" : "subtest refresh => sub {",
+      "lines" : [
+         [
+            256,
+            262
+         ]
+      ],
+      "name" : "refresh"
+   },
+   {
+      "first_line" : "subtest narrower_read_in_txn => sub {",
+      "lines" : [
+         [
+            264,
+            276
+         ]
+      ],
+      "name" : "narrower_read_in_txn"
+   },
+   {
+      "first_line" : "subtest changed_read_in_txn => sub {",
+      "lines" : [
+         [
+            278,
+            291
+         ]
+      ],
+      "name" : "changed_read_in_txn"
+   },
+   {
+      "first_line" : "subtest delete => sub {",
+      "lines" : [
+         [
+            293,
+            313
+         ]
+      ],
+      "name" : "delete"
+   },
+   {
+      "first_line" : "subtest no_primary_key => sub {",
+      "lines" : [
+         [
+            315,
+            326
+         ]
+      ],
+      "name" : "no_primary_key"
+   },
+   {
+      "first_line" : "subtest no_table => sub {",
+      "lines" : [
+         [
+            328,
+            342
+         ]
+      ],
+      "name" : "no_table"
+   },
+   {
+      "first_line" : "subtest hashrefs => sub {",
+      "lines" : [
+         [
+            344,
+            349
+         ]
+      ],
+      "name" : "hashrefs"
+   }
+]

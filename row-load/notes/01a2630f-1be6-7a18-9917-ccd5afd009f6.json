@@ -1,0 +1,38 @@
+{
+   "kind": "note",
+   "sentence": "On a canonical row, a query by load() reads the held fields again too.",
+   "detail": "This is _fetch_missing's existing behavior, so a changed row's new data holds every field. The first review found the POD promised held fields keep their values; the POD now says when they are read again, and the test checks a canonical row and one that is not canonical.",
+   "anchors": [
+      {
+         "path": "lib/DBIx/QuickORM/Role/Row.pm",
+         "blob": "9cae996ccdb96ce23b8de5770bfa79099be4a87d",
+         "lines": [
+            [
+               1276,
+               1280
+            ]
+         ]
+      },
+      {
+         "path": "t/acceptance/AutoOmit.t",
+         "blob": "e8b0b55ff8032339a4aba15cf479e05ad5af01a1",
+         "lines": [
+            [
+               227,
+               237
+            ]
+         ]
+      },
+      {
+         "path": "lib/DBIx/QuickORM/Role/Row.pm",
+         "blob": "0dac9e2ccb5b136f5116b2ebe8c45dc367eb77d3",
+         "lines": [
+            [
+               1287,
+               1291
+            ]
+         ]
+      }
+   ],
+   "time": 1796958264
+}

@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Reworded in 103b8cb7e to your phrasing: on a database with RETURNING, load is effectively a no-op, since no additional query is needed to fetch the fields.",
+   "parent" : "01a26311-aa86-71fe-a529-021e9b50a972",
+   "time" : 1796958712
+}

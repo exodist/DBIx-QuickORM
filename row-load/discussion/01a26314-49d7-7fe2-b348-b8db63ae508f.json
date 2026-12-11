@@ -1,0 +1,12 @@
+{
+   "anchor" : {
+      "note" : "01a2630f-1be2-7d1c-8a28-558404c109cd"
+   },
+   "archived" : {
+      "by" : "Claude",
+      "time" : 1796958713
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "not a concern, overengineering, it is unlikely anyone will use a JSON boolean here.",
+   "time" : 1796958603
+}

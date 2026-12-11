@@ -1,0 +1,33 @@
+{
+   "anchors" : [
+      {
+         "blob" : "9cae996ccdb96ce23b8de5770bfa79099be4a87d",
+         "lines" : [
+            [
+               1217,
+               1230
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Role/Row.pm"
+      },
+      {
+         "blob" : "0dac9e2ccb5b136f5116b2ebe8c45dc367eb77d3",
+         "lines" : [
+            [
+               1228,
+               1241
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Role/Row.pm"
+      }
+   ],
+   "detail" : "_load_option accepts a plain true scalar as 'the default fields' and an ARRAY ref as a field list. Any other reference croaks, so a JSON::PP::Boolean from decoded request data croaks with 'takes a boolean or an arrayref'. The second review raised it; it was not taken because options come from code. Accepting blessed booleans is a one-line change if wanted.",
+   "kind" : "deviation",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Owner: not a concern, overengineering; nobody is likely to pass a JSON boolean here.",
+      "time" : 1796958713
+   },
+   "sentence" : "A JSON true object passed as load croaks instead of counting as a boolean.",
+   "time" : 1796958264
+}

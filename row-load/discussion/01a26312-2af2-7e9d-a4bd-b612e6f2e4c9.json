@@ -1,0 +1,16 @@
+{
+   "anchor" : {
+      "blob" : "9cae996ccdb96ce23b8de5770bfa79099be4a87d",
+      "lines" : [
+         [
+            515,
+            515
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM/Role/Row.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "2 items, or whatever fix we do for update goes here too",
+   "kind" : "comment",
+   "time" : 1796958464
+}

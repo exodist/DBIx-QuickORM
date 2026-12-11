@@ -1,0 +1,33 @@
+{
+   "anchors" : [
+      {
+         "blob" : "9cae996ccdb96ce23b8de5770bfa79099be4a87d",
+         "lines" : [
+            [
+               714,
+               720
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Role/Row.pm"
+      },
+      {
+         "blob" : "0dac9e2ccb5b136f5116b2ebe8c45dc367eb77d3",
+         "lines" : [
+            [
+               713,
+               731
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Role/Row.pm"
+      }
+   ],
+   "detail" : "The field-name check uses the row's qorm_table record when it has one, but the default list comes from the connection's map. They differ only for a temp-table row whose table was dropped (load() then does nothing) or replaced with other columns. The second review raised it; it was not taken as speculative.",
+   "kind" : "deviation",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Documented as note 4 on load() in 103b8cb7e, as the owner asked; no code change.",
+      "time" : 1796958713
+   },
+   "sentence" : "A bare load() takes its default fields from the live database map, not the row's own table record.",
+   "time" : 1796958264
+}

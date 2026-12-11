@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Split into two items, load => $bool and load => \\@fields, in 103b8cb7e. The croak on a bad value stays documented on the arrayref item, as 'any other kind of reference'.",
+   "parent" : "01a26310-c532-75fe-8b42-c1f717d0499b",
+   "time" : 1796958712
+}
