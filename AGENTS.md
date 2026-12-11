@@ -9,7 +9,7 @@ authoritative for project-specific rules and design.
 - Default location: `~/projects/Agents`
 - This project's location: as declared in `AGENTS_OVERRIDE.md` under "Agents
   repository location", when that section is present.
-- Last synced: 1d6d7f2c105ddf8bb19f0abaaf89faa268e5e46c (2026-12-01)
+- Last synced: 155ce1bc21d4a64b533eeede577c481bee047e8c (2026-12-10)
 
 Use the declared location when there is one, otherwise the default. If no
 checkout is there, **stop and ask the user** whether to clone it and where.

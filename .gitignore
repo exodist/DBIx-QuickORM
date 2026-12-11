@@ -50,6 +50,7 @@ test-logs/
 
 # Agent working state
 /worktrees/
+/PROSE_DECISIONS.md
 /TEST_TIMING.md
 scratch
 
