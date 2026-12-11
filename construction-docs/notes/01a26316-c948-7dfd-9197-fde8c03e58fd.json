@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "ff4e2400cfe7cc33c31eff0a10ec7c91c18a73cd",
+         "lines" : [
+            [
+               126,
+               215
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "Its options are plain scalars and users seldom build a Connection directly, so the implementer added none. The new(dbh => $dbh) signature was dropped because new(dbh => $dbh, %OPTS) covers it, per your \"all have %OPTS\". Say if you want examples here.",
+   "kind" : "note",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Owner accepted it as is in review.",
+      "time" : 1796959216
+   },
+   "sentence" : "Connection got the same layout with no new examples, and one signature line instead of two.",
+   "time" : 1796958767
+}

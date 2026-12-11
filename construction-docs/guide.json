@@ -1,0 +1,33 @@
+[
+   {
+      "commentary" : "This change gives the constructor's long option list room to breathe. Each option gets its own heading in a new construction section, so it can carry detail and an example. A ruling records when to do this.",
+      "target" : {}
+   },
+   {
+      "commentary" : "Here is the top of the new section. Three signatures, one per way to connect, then the one line summary and the two examples, small first. Notice the old notes stay right after the examples.",
+      "highlight" : [[643, 722]],
+      "target" : { "block" : "new", "path" : "lib/DBIx/QuickORM.pm", "mode" : "asis" }
+   },
+   {
+      "commentary" : "Each option is now a heading with its description below. The wording is the old one-liner, barely touched. The three ways to connect now link to their quickstart sections.",
+      "highlight" : [[725, 737]],
+      "target" : { "block" : "new", "path" : "lib/DBIx/QuickORM.pm", "mode" : "asis" }
+   },
+   {
+      "commentary" : "Only two options gained examples, foreign keys and the row class name hook. This one is flagged. The docs schema already declares this key, so the comment says when you would actually need it.",
+      "highlight" : [[772, 779]],
+      "target" : { "block" : "new", "path" : "lib/DBIx/QuickORM.pm", "mode" : "asis" }
+   },
+   {
+      "commentary" : "Both new examples run in the author test that mirrors this module's documentation. The row class name test checks that users rows land in the singular class.",
+      "target" : { "path" : "t/acceptance/examples/QuickORM.t", "view" : "diff" }
+   },
+   {
+      "commentary" : "The connection gets the same shape, with no new examples. Its options are simple, and few people build one by hand.",
+      "target" : { "block" : "CONSTRUCTION", "path" : "lib/DBIx/QuickORM/Connection.pm", "view" : "diff" }
+   },
+   {
+      "commentary" : "Finally, the ruling. It applies only to constructors with many options, quoting your words, and notes it is an exception to the shared one line rule for named arguments.",
+      "target" : { "block" : "2026-12-10 — constructors with many options get a CONSTRUCTION section", "path" : "RULINGS.md" }
+   }
+]

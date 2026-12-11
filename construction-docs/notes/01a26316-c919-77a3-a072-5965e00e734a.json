@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "7b16ae41e9a84c1fd6f5c1c51f43f265c5a2f847",
+         "lines" : [
+            [
+               772,
+               779
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      }
+   ],
+   "detail" : "Code review cycle 1 caught that the example contradicted \"Foreign keys the database does not declare\". DocSchema, the schema these docs use, has only users and posts, and that link is declared, so no undeclared link exists to show. Restating an identical key is a no-op, so the example runs. The comment now says the option is only needed where the database lacks the key (7e35994c2). The alternative was moving the example to the extended schema (comments.user_id, as ScanOverrides does).",
+   "kind" : "note",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Owner accepted it as is in review.",
+      "time" : 1796959216
+   },
+   "sentence" : "The fks example restates a foreign key DocSchema already declares, with a comment saying so.",
+   "time" : 1796958767
+}

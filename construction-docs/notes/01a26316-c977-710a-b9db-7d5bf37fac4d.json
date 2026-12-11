@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "7b16ae41e9a84c1fd6f5c1c51f43f265c5a2f847",
+         "lines" : [
+            [
+               95,
+               95
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      }
+   ],
+   "detail" : "No other module linked to the old location of new(). The CONSTRUCTION POD ends in =cut directly above sub new, keeping the split layout.",
+   "kind" : "note",
+   "sentence" : "QUICKSTART now links new to CONSTRUCTION, and ATTRIBUTES AND METHODS opens after sub init.",
+   "time" : 1796958767
+}

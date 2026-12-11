@@ -1,0 +1,23 @@
+{
+   "anchors" : [
+      {
+         "blob" : "7b16ae41e9a84c1fd6f5c1c51f43f265c5a2f847",
+         "lines" : [
+            [
+               705,
+               722
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      }
+   ],
+   "detail" : "You gave the order as signature items, description, small and large examples, then the option headings. The constructor also had NOTES and a ScanOverrides link. After the last =head2 they would render as part of like_aggregates, so they stay right after the examples.",
+   "kind" : "deviation",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Owner accepted it as is in review.",
+      "time" : 1796959216
+   },
+   "sentence" : "The existing NOTES sit before the option headings, which your order did not mention.",
+   "time" : 1796958767
+}
