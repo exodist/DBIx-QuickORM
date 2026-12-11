@@ -425,7 +425,9 @@ B<Arguments:>
 
 =item * auto_cas => $bool - Optional: Write only if each changed field still holds what the row read.
 
-=item * load => $bool_or_\@fields - Optional: After the write, call C<load()> to fetch the default fields, or the fields listed, that the row does not hold. With an empty list, nothing is loaded. C<update()> croaks before the write on a bad value or a field that the table lacks.
+=item * load => $bool - Optional: When true, call C<load()> after the write to fetch the default fields that the row does not hold.
+
+=item * load => \@fields - Optional: After the write, call C<load()> to fetch the fields listed that the row does not hold. With an empty list, nothing is loaded. C<update()> croaks before the write on a field that the table lacks, or on any other kind of reference.
 
 =back
 
@@ -434,7 +436,8 @@ B<Arguments:>
 On MySQL and MariaDB, an update leaves only the primary key in the row data, so
 the row no longer holds the fields the update changed, for example when you send
 it on as JSON. With C<load> the row holds those fields again. On a database with
-RETURNING, the update already returned them, so C<load> makes no query.
+RETURNING, C<load> is effectively a no-op, since no additional query is needed to
+fetch the fields.
 
     $user->update({name => 'Ann Lee'}, load => 1);
 
@@ -512,7 +515,9 @@ B<Arguments:>
 
 =item * cas => \@fields - Optional: The fields to compare, in place of the changed ones.
 
-=item * load => $bool_or_\@fields - Optional: After a successful write, call C<load()> as C<update()> does. Nothing is loaded on a conflict. C<cas_update()> croaks before the write on a bad value or a field that the table lacks.
+=item * load => $bool - Optional: When true, call C<load()> after a successful write, as C<update()> does. Nothing is loaded on a conflict.
+
+=item * load => \@fields - Optional: After a successful write, call C<load()> for the fields listed, as C<update()> does. Nothing is loaded on a conflict. C<cas_update()> croaks before the write on a field that the table lacks, or on any other kind of reference.
 
 =back
 
@@ -704,6 +709,12 @@ Croaks if the row is gone from the database, after marking a canonical row as de
 =item 3.
 
 Croaks if the row is not in the database, or has no usable primary key.
+
+=item 4.
+
+With no fields given, the default fields come from the database map, not from
+the row's own table record. For a row of a temp table that was dropped, or
+created again with other columns, a bare C<load()> may load nothing or croak.
 
 =back
 
