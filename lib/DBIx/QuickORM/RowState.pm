@@ -2,7 +2,7 @@ package DBIx::QuickORM::RowState;
 use strict;
 use warnings;
 
-our $VERSION = '0.000037';
+our $VERSION = '0.000038';
 
 use Hash::Util::FieldHash qw/fieldhash/;
 use Scalar::Util qw/refaddr/;
