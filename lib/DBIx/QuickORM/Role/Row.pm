@@ -425,9 +425,18 @@ B<Arguments:>
 
 =item * auto_cas => $bool - Optional: Write only if each changed field still holds what the row read.
 
+=item * load => $bool_or_\@fields - Optional: After the write, call C<load()> to fetch the default fields, or the fields listed, that the row does not hold. With an empty list, nothing is loaded. C<update()> croaks before the write on a bad value or a field that the table lacks.
+
 =back
 
     $user->update({name => 'Ann Smith'});
+
+On MySQL and MariaDB, an update leaves only the primary key in the row data, so
+the row no longer holds the fields the update changed, for example when you send
+it on as JSON. With C<load> the row holds those fields again. On a database with
+RETURNING, the update already returned them, so C<load> makes no query.
+
+    $user->update({name => 'Ann Lee'}, load => 1);
 
 For a compare-and-swap, the update writes only if the database still holds what
 this row read. On a conflict it returns undef and leaves the row as it was.
@@ -462,14 +471,17 @@ sub update {
     my ($changes, %params) = @_;
     croak "update() needs a hashref of changes" unless ref($changes) eq 'HASH';
     croak "update() always returns the row. Call update_row() on the ORM for row data" if exists $params{data};
-    croak "update() always returns the row itself, so it takes no row_class"         if exists $params{row_class};
+    croak "update() always returns the row itself, so it takes no row_class"           if exists $params{row_class};
 
     $self->_require_in_db('update');
     my $table = $self->_require_pk('update');
+    my $load  = $self->_load_option(update => delete $params{load});
     my $orm   = $self->orm;
     my $debug = $orm->debug;
     local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};
-    return $orm->update_row($table, $self, $orm->connection->deflate($table, $changes), %params, raw => 1);
+    my $row = $orm->update_row($table, $self, $orm->connection->deflate($table, $changes), %params, raw => 1);
+    $row->load(@$load) if $row && $load;
+    return $row;
 }
 
 =pod
@@ -479,6 +491,8 @@ sub update {
 =item $row = $row->cas_update(\%changes)
 
 =item $row = $row->cas_update(\%changes, cas => \@fields)
+
+=item $row = $row->cas_update(\%changes, load => 1)
 
 Writes the changes only if the database still holds the row's values for
 the changed fields, or for the C<cas> fields. Returns the row, or undef on a
@@ -497,6 +511,8 @@ B<Arguments:>
 =over 4
 
 =item * cas => \@fields - Optional: The fields to compare, in place of the changed ones.
+
+=item * load => $bool_or_\@fields - Optional: After a successful write, call C<load()> as C<update()> does. Nothing is loaded on a conflict. C<cas_update()> croaks before the write on a bad value or a field that the table lacks.
 
 =back
 
@@ -523,7 +539,7 @@ C<cas_update()> compares with C<=>, which does not suit floats or JSON.
 
 =item 2.
 
-On MySQL and MariaDB, a successful write leaves only the primary key in the row data. Call C<refresh()> before another C<cas_update()>.
+On MySQL and MariaDB, a successful write leaves only the primary key in the row data. Before another C<cas_update()>, call C<refresh()>, or pass C<< load => 1 >> to this one.
 
 =item 3.
 
@@ -545,14 +561,17 @@ sub cas_update {
     croak "cas_update() needs a hashref of changes" unless ref($changes) eq 'HASH';
     croak "Odd number of options to cas_update()" if @args % 2;
     my %params = @args;
-    croak "cas_update() takes only the 'cas' option" if grep { $_ ne 'cas' } keys %params;
+    croak "cas_update() takes only the 'cas' and 'load' options" if grep { $_ ne 'cas' && $_ ne 'load' } keys %params;
 
     $self->_require_in_db('cas_update');
     my $table = $self->_require_pk('cas_update');
+    my $load  = $self->_load_option(cas_update => delete $params{load});
     my $orm   = $self->orm;
     my $debug = $orm->debug;
     local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};
-    return $orm->cas_update($table, $self, $changes, %params);
+    my $row = $orm->cas_update($table, $self, $changes, %params);
+    $row->load(@$load) if $row && $load;
+    return $row;
 }
 
 =pod
@@ -648,6 +667,57 @@ sub refresh {
     my $debug = $self->orm->debug;
     local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};
     return $self->orm->refresh_row($table, $self, cache => 0, raw => 1) // croak "The row is no longer in the table '$table'";
+}
+
+=pod
+
+=over 4
+
+=item $row = $row->load
+
+=item $row = $row->load(@fields)
+
+Fetches the default fields, or the fields listed, that the row does not hold,
+in one query. When the row holds them all, no query is made and its values
+stay as they are. When a query is made for a canonical row, it reads the
+fields the row holds again too, so they take the database's current values.
+Returns the row.
+
+The default fields are the fields that are not omitted. An omitted field loads
+only when it is listed.
+
+    $user->load;             # every missing field that is not omitted
+    $user->load('prefs');    # a field that the row lacks, omitted or not
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+Croaks if a listed field is not in the table.
+
+=item 2.
+
+Croaks if the row is gone from the database, after marking a canonical row as deleted.
+
+=item 3.
+
+Croaks if the row is not in the database, or has no usable primary key.
+
+=back
+
+=back
+
+=cut
+
+sub load {
+    my $self = shift;
+
+    $self->_require_in_db('load');
+    my $table = $self->_require_pk('load');
+    $self->_fetch_missing(@_ ? @_ : @{$self->orm->connection->_default_fields($table)});
+    return $self;
 }
 
 =pod
@@ -1141,6 +1211,22 @@ sub _require_pk {
     croak "Cannot $action a row without a primary key" . (defined($table) ? " (table '$table')" : '') unless $ok;
 
     return $table;
+}
+
+# Returns the arguments for load(): undef to load nothing, an empty arrayref for the default fields.
+sub _load_option {
+    my $self = shift;
+    my ($action, $load) = @_;
+    return undef                                                               unless $load;
+    return []                                                                  unless ref($load);
+    croak "$action() takes a boolean or an arrayref of field names for 'load'" unless ref($load) eq 'ARRAY';
+    return undef                                                               unless @$load;
+
+    # Check the names before the write, so a bad name croaks before anything is written.
+    my $table  = $self->_require_table($action);
+    my $fields = $self->_qorm_fields($table);
+    $fields->{$_} or croak "The table '$table' has no field '$_'" for @$load;
+    return [@$load];
 }
 
 sub _require_in_db {
