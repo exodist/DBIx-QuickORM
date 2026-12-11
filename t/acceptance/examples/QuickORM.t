@@ -469,7 +469,7 @@ do_for_pg {
     {
         my $orm = DBIx::QuickORM->new(
             credentials => \%credentials,
-            fks         => {posts => {users => [{user_id => 'id'}]}},    # posts.user_id holds a users.id
+            fks         => {posts => {users => [{user_id => 'id'}]}},    # only needed where the database lacks this foreign key
         );
 
         is($orm->follow_fk(posts => $post, 'users')->only->field('id'), $id, "fks");

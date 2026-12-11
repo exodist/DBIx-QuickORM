@@ -127,8 +127,6 @@ process.
 
 =over 4
 
-=item $conn = DBIx::QuickORM::Connection->new(dbh => $dbh)
-
 =item $conn = DBIx::QuickORM::Connection->new(dbh => $dbh, %OPTS)
 
 =back

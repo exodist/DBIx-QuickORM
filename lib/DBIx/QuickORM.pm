@@ -775,7 +775,7 @@ Optional. Foreign keys the database does not declare.
 
     my $orm = DBIx::QuickORM->new(
         credentials => \%credentials,
-        fks         => {posts => {users => [{user_id => 'id'}]}},    # posts.user_id holds a users.id
+        fks         => {posts => {users => [{user_id => 'id'}]}},    # only needed where the database lacks this foreign key
     );
 
 =head2 pks => {$table => \@fields}
@@ -814,7 +814,8 @@ when one exists.
 
 =head2 row_class_name => sub { my ($table) = @_; ... }
 
-Optional. Returns a table's class name under C<row_namespace>.
+Optional. Returns a table's class name under C<row_namespace>. See
+L<DBIx::QuickORM::Manual::RowClasses>.
 
     my $orm = DBIx::QuickORM->new(
         credentials    => \%credentials,
