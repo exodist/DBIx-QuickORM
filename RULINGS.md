@@ -18,6 +18,27 @@ See `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-12-10 — constructors with many options get a CONSTRUCTION section
+
+**Ruling: a complicated constructor with many options is documented in a
+`CONSTRUCTION` `=head1` above `ATTRIBUTES AND METHODS`.** It holds the
+signature `=item` lines, the one-line description, the examples, then one
+heading per option in its full form, such as
+`=head2 credentials => {dsn => $dsn, user => $user, pass => $pass, attrs => \%attrs}`,
+with the description in the body. An option gets an example when one would
+help. Examples are favored over words.
+
+This is an exception to the shared rule that named arguments are one-line
+`=item *` entries. It applies to any constructor with many options, today
+`DBIx::QuickORM` and `DBIx::QuickORM::Connection`. Simple constructors keep
+the `=item` list.
+
+Evidence: the owner's words, "not for all objects but any with a
+complicated constructor with many options". One-line entries left long
+option descriptions no room for detail or examples.
+
+---
+
 ## 2026-12-09 — rows and types convert to JSON through TO_JSON() on the type
 
 **Ruling:**
