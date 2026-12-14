@@ -6,7 +6,7 @@ out=${1:?usage: run_all OUTDIR [ITERS] [PASSES]}
 iters=${2:-9}
 passes=${3:-2}
 here=$(dirname "$0")
-DBS=${DBS:-$(perl -I"$here" -MBenchLib=db_names -e 'print join " ", db_names')}    # override with DBS="pg sqlite"
+DBS=$(perl -I"$here" -MBenchLib=db_list -e 'print join " ", db_list')    # override with DBS="pg sqlite"
 mkdir -p "$out"
 {
     echo "started: $(date -Iseconds)"

@@ -11,19 +11,21 @@ use Time::HiRes qw/time/;
 use List::Util qw/sum/;
 
 use Exporter 'import';
-our @EXPORT_OK = qw/context measure db_names db_info summarize/;
+our @EXPORT_OK = qw/context measure db_list db_info summarize/;
 
-# The databases the benchmarks run on, in report order (MariaDB first). A family groups the servers that share SQL
-# (column types, date parsing). MySQL and MariaDB both connect through DBD::MariaDB, as the test suite does.
-my @DBS = qw/mariadb-12.3 mariadb-13.1 mysql-8.4 mysql-26.10 pg sqlite/;
-my %DB  = (
-    'mariadb-12.3' => {family => 'mariadb', label => 'MariaDB 12.3',  driver => 'MariaDB',    bin => "$ENV{HOME}/dbs/mariadb-12.3/bin"},
-    'mariadb-13.1' => {family => 'mariadb', label => 'MariaDB 13.1',  driver => 'MariaDB',    bin => "$ENV{HOME}/dbs/mariadb-13.1/bin"},
-    'mysql-8.4'    => {family => 'mysql',   label => 'MySQL 8.4',     driver => 'MySQLCom',   bin => "$ENV{HOME}/dbs/mysql-8.4/bin"},
-    'mysql-26.10'  => {family => 'mysql',   label => 'MySQL 26.10',   driver => 'MySQLCom',   bin => "$ENV{HOME}/dbs/mysql-26.10/bin"},
-    'pg'           => {family => 'pg',      label => 'PostgreSQL 18', driver => 'PostgreSQL', bin => "$ENV{HOME}/dbs/postgresql-18/bin"},
-    'sqlite'       => {family => 'sqlite',  label => 'SQLite'},
+# Every server the benchmarks know, in report order (MariaDB first). The default ones run when DBS is not set: one
+# long-term release of each MySQL-family server (owner, 2026-12-13). A family groups the servers that share SQL (column
+# types, date parsing). MySQL and MariaDB both connect through DBD::MariaDB, as the test suite does.
+my @SERVERS = (
+    ['mariadb-12.3' => {default => 1, family => 'mariadb', label => 'MariaDB 12.3',  driver => 'MariaDB',    bin => "$ENV{HOME}/dbs/mariadb-12.3/bin"}],
+    ['mariadb-13.1' => {default => 0, family => 'mariadb', label => 'MariaDB 13.1',  driver => 'MariaDB',    bin => "$ENV{HOME}/dbs/mariadb-13.1/bin"}],
+    ['mysql-8.4'    => {default => 1, family => 'mysql',   label => 'MySQL 8.4',     driver => 'MySQLCom',   bin => "$ENV{HOME}/dbs/mysql-8.4/bin"}],
+    ['mysql-26.10'  => {default => 0, family => 'mysql',   label => 'MySQL 26.10',   driver => 'MySQLCom',   bin => "$ENV{HOME}/dbs/mysql-26.10/bin"}],
+    ['pg'           => {default => 1, family => 'pg',      label => 'PostgreSQL 18', driver => 'PostgreSQL', bin => "$ENV{HOME}/dbs/postgresql-18/bin"}],
+    ['sqlite'       => {default => 1, family => 'sqlite',  label => 'SQLite'}],
 );
+my %DB   = map { @$_ } @SERVERS;
+my %RANK = map { ($SERVERS[$_]->[0] => $_) } 0 .. $#SERVERS;
 
 # A run_all results directory summarized once, for every report: {env, dbs => {db => server}, order => [scenario
 # names], scenarios => {name => {what, order => [impls], impls => {impl => {db => {per_op, spread, passes, load}}}}}}.
@@ -59,9 +61,21 @@ sub summarize {
     return {env => $env // '', dbs => \%server, order => \@order, scenarios => \%sc};
 }
 
-# The database names in report order, and one database's record ({family, label, driver, bin}).
-sub db_names { @DBS }
-sub db_info  { $DB{$_[0]} // croak "Unknown database '" . ($_[0] // '') . "', one of: @DBS" }
+# The databases to run and report, in report order: the names in $ENV{DBS} (space-separated), else the default servers.
+# The runners and the reports both use it, so one setting decides what runs and what is reported. A name given twice
+# counts once, and an unknown name croaks before anything runs.
+sub db_list {
+    my %seen;
+    my @want = grep { !$seen{$_}++ } split ' ', $ENV{DBS} // '';
+    return map { $_->[1]->{default} ? $_->[0] : () } @SERVERS unless @want;
+    db_info($_) for @want;
+    return sort { $RANK{$a} <=> $RANK{$b} } @want;
+}
+
+# One database's record ({family, label, driver, bin}).
+sub db_info {
+    $DB{$_[0]} // croak "Unknown database '" . ($_[0] // '') . "', one of: " . join(' ', map { $_->[0] } @SERVERS);
+}
 
 my $USERS = 1000;
 my $POSTS = 10;     # per user
@@ -218,6 +232,25 @@ sub measure {
     __PACKAGE__->register_class(User => 'BenchDBIC::Result::User');
     __PACKAGE__->register_class(Post => 'BenchDBIC::Result::Post');
     __PACKAGE__->register_class(Doc  => 'BenchDBIC::Result::Doc');
+
+    # Posts again, with retrieve_on_insert on every column, for DBIx::Class's form of read_back 'returning'. DBIx::Class
+    # 0.082844 sends INSERT ... RETURNING for it only on PostgreSQL. Elsewhere it reads the row with a SELECT after.
+    package BenchDBICReturning::Result::Post;
+    use base 'DBIx::Class::Core';
+    __PACKAGE__->load_components('InflateColumn::DateTime');
+    __PACKAGE__->table('posts');
+    __PACKAGE__->add_columns(
+        id      => {data_type => 'integer',   is_auto_increment  => 1, retrieve_on_insert => 1},
+        user_id => {data_type => 'integer',   retrieve_on_insert => 1},
+        title   => {data_type => 'varchar',   retrieve_on_insert => 1},
+        views   => {data_type => 'integer',   retrieve_on_insert => 1},
+        created => {data_type => 'timestamp', retrieve_on_insert => 1},
+    );
+    __PACKAGE__->set_primary_key('id');
+
+    package BenchDBICReturning;
+    use base 'DBIx::Class::Schema';
+    __PACKAGE__->register_class(Post => 'BenchDBICReturning::Result::Post');
 }
 
 1;

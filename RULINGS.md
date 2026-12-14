@@ -38,6 +38,29 @@ read-only, and left a `cas_update()` miss inside a transaction without a
 Revisit if: a measurement over a real network link and under load shows
 `load_txn` ahead.
 
+## 2026-12-13 — benchmarks run one long-term release of each server
+
+**Ruling: the benchmarks run MariaDB 12.3 and MySQL 8.4, the long-term
+releases, plus PostgreSQL and SQLite.** The owner: "agree, long term release
+for each for benchmarking". The test suite is unchanged and still runs both
+versions of each.
+
+Evidence: in the odin run at f15a406b4, MariaDB 13.1 against 12.3 had a median
+ratio of 1.00, with 4 of 82 cells past 10%, all of them noisy cells. MySQL
+26.10 against 8.4 had a median ratio of 1.05. Single writes were 1.2x to 1.75x
+faster on 26.10 for QuickORM and DBIx::Class alike, and reads were level.
+
+Coordinator choice, not part of the ruling: a second MariaDB version comes back
+once MDEV-41113 is fixed and UPDATE RETURNING turns on by server version.
+
+## 2026-12-13 — the bench runs each scenario in a fresh process
+
+**Ruling: the comparison benchmark runs each scenario in its own process,
+with glibc's default allocator.** glibc's heap trimming made a scenario's
+timings depend on which scenarios ran before it in the same process, and
+master showed the same. Re-executing with a changed trim threshold was the
+fallback, and is not used.
+
 ## 2026-12-13 — never croak after a committed write
 
 **Ruling: a write the database has run does not croak over what its read
