@@ -601,7 +601,7 @@ B<NOTES:>
 
 =item 1.
 
-Every row holding the same row data is marked deleted too.
+C<was_deleted()> also returns true for other row objects holding the same row data.
 
 =item 2.
 
@@ -640,7 +640,7 @@ B<NOTES:>
 
 =item 1.
 
-If the row is gone from the database, marks it deleted and croaks.
+Croaks if the row is no longer in the database. C<was_deleted()> then returns true for this row object.
 
 =item 2.
 
@@ -704,7 +704,7 @@ Croaks if a listed field is not in the table.
 
 =item 2.
 
-Croaks if the row is gone from the database, after marking a canonical row as deleted.
+Croaks if the row is no longer in the database. If this row object holds the cached copy, C<was_deleted()> then returns true for it.
 
 =item 3.
 

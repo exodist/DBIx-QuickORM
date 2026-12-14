@@ -475,7 +475,7 @@ B<What each cause means:>
 
 =over 4
 
-=item * C<deleted> - The row was deleted or found gone. When the call that marked it is known, C<by> names it.
+=item * C<deleted> - The row was deleted, or a read found that it no longer exists.
 
 =item * C<key_lost> - The primary key is unknown. Either you set the key with C<sql()> and the database could not return it, or an insert reported no row. After an insert that reported no row, the row may or may not be in the database.
 
@@ -489,9 +489,11 @@ B<What each cause means:>
 
 =item * C<cache_cleared> - The hash's key was cleared by itself, not with its whole table.
 
-=item * C<not_cached> - No entry holds the hash. It was read around the cache, rolled back, or its table was cleared. When known, C<last_clear> names the last call that cleared its table or everything.
+=item * C<not_cached> - No entry holds the hash. It was read around the cache, rolled back, or its table was cleared.
 
 =back
+
+With debug enabled, the hashref also reports the problematic call when it is known. The C<by> key holds it for C<deleted>, C<key_lost>, C<replaced> and C<cache_cleared>, and the C<last_clear> key holds it for C<not_cached>.
 
 B<NOTES:>
 

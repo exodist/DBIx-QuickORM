@@ -371,9 +371,38 @@ B<Arguments:>
 
 =item retain_cache $bool
 
-Sets the C<retain_cache> argument to C<new()>.
+Keeps every cached row in memory until you call C<clear_cache()>. Use it when
+your code looks up the same rows again and again, so that repeated C<find()>
+calls can skip the database.
 
     orm { retain_cache 1 };
+
+The default is false. By default a row is only cached while your code holds
+it. When the last copy is gone, the next C<find()> for that row sends a query.
+With C<retain_cache> on, the row stays cached and the next C<find()> returns it
+without a query.
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+Memory use grows with every row read, until you call C<clear_cache()>. A row is also removed when it is deleted, when a bulk write changes its table, or when a transaction that read or wrote it rolls back.
+
+=item 2.
+
+A cached row can be out of date if another program changes the database. C<find()> returns the cached copy without checking.
+
+=item 3.
+
+C<retain_cache> needs a lookup table that caches rows, such as the default C<Identity>. C<new()> croaks with C<Scoped> or C<Unchecked>.
+
+=item 4.
+
+The keyword sets the C<retain_cache> argument to C<new()>. See L<DBIx::QuickORM::Manual::Caching/HOW LONG ROWS ARE HELD>.
+
+=back
 
 =item read_back @entries
 

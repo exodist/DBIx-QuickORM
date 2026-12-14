@@ -84,7 +84,7 @@ For more details see L<DBIx::QuickORM::Manual::Caching>.
 
 =item $debug = $rs->debug
 
-Returns the L<DBIx::QuickORM::Debug> object given to C<new()>, or undef if none was given.
+Returns the L<DBIx::QuickORM::Debug> object given to C<new()>, or undef if it was not given.
 
 B<NOTES:>
 

@@ -1332,7 +1332,7 @@ Croaks if the handle has an order, limit, offset, C<group_by()>, or C<having()>,
 
 =item 3.
 
-The ORM cannot tell which rows changed, so it drops every cached row of the table.
+The ORM cannot tell which rows changed, so afterward C<update()> and C<delete()> croak on row objects you already fetched from the table until you call C<refresh()> on them. C<find()> also queries the database again for rows from the table. The croaks apply with the default lookup table and C<enforce_canon> on. C<cas_update()> is not affected.
 
 =back
 
@@ -1369,13 +1369,13 @@ B<Arguments:>
 
 =over 4
 
-=item * mark_deleted => $bool - Optional: Mark the rows it deletes, so held rows report C<was_deleted()>.
+=item * mark_deleted => $bool - Optional: Tells row objects you already fetched that their row was deleted, so C<< $row->was_deleted >> returns true.
 
 =back
 
     my $deleted = $orm->handle('posts')->where({views => 0})->delete;
 
-With C<mark_deleted>, rows already held learn they are gone:
+With C<mark_deleted>, row objects you already fetched know that their row was deleted:
 
     my $held = $orm->find(posts => $post_id);
     $orm->handle('posts')->where({views => 0})->delete(mark_deleted => 1);
@@ -1391,7 +1391,7 @@ Without a condition it deletes every row of the table.
 
 =item 2.
 
-C<delete()> croaks as C<update()> does, and drops the table's cached rows.
+Croaks if the handle has an order, limit, offset, C<group_by()>, or C<having()>. Afterward, C<update()> and C<delete()> croak on row objects you already fetched from the table until you call C<refresh()> on them. This applies with the default lookup table and C<enforce_canon> on. C<cas_update()> is not affected.
 
 =item 3.
 

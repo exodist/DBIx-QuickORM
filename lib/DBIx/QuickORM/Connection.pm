@@ -165,7 +165,7 @@ Croaks if the handle has no current schema or database.
 
 =item 4.
 
-Croaks if given C<retain_cache> with a lookup table class that does not cache.
+Croaks if C<retain_cache> is true and the lookup table class does not cache.
 
 =back
 
@@ -199,7 +199,7 @@ Optional. Parsers for the DateTime type. Default none.
 
 =head2 retain_cache => $bool
 
-Optional. Passed to the lookup table as C<retain>. Default 0.
+Optional. When true, cached rows are kept even when your code no longer holds them. The default is 0. See C<retain_cache> under L<DBIx::QuickORM/CONSTRUCTION>.
 
 =head2 lookup_class => $class
 
@@ -276,11 +276,11 @@ The connection holds its own C<shallow_copy()> of the map, so its temporary tabl
 
 =item $tz = $conn->time_zone
 
-Returns the session time zone as a string, C<UTC> unless another was given.
+Returns the session time zone as a string. The default is C<UTC>.
 
 =item \@parsers = $conn->datetime_parsers
 
-Returns an arrayref of the parsers the DateTime type tries, empty unless some were given.
+Returns an arrayref of the parsers tried by the DateTime type. The default is an empty arrayref.
 
 =item $bool = $conn->retain_cache
 
@@ -288,7 +288,7 @@ Returns true if the lookup table keeps canon rows outside a transaction after no
 
 =item $class = $conn->lookup_class
 
-Returns the name of the lookup table class as a string, L<DBIx::QuickORM::LookupTable::Identity> unless another was given.
+Returns the name of the lookup table class as a string. The default is L<DBIx::QuickORM::LookupTable::Identity>.
 
 =item $bool = $conn->enforce_canon
 
@@ -314,7 +314,7 @@ Returns the C<read_back> list used for tables that do not set it. The default is
 
 =item $level = $conn->isolation
 
-Returns the level a root transaction opens at as a lowercase string, or undef if none was given.
+Returns the isolation level used to open a root transaction, as a lowercase string, or undef if it was not set.
 
 B<NOTES:>
 
@@ -328,7 +328,7 @@ When no level was given, a root transaction opens at C<read committed> if the di
 
 =item $debug = $conn->debug
 
-Returns the L<DBIx::QuickORM::Debug> given to C<new()>, or undef if none was given.
+Returns the L<DBIx::QuickORM::Debug> object given to C<new()>, or undef if it was not given.
 
 =item $dialect = $conn->dialect
 

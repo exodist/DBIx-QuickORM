@@ -197,7 +197,7 @@ Without C<debug>, C<canon_status()> gives only the cause, and the croak message 
 
 =item 3.
 
-The call named is the outermost public method. For example, it names C<refresh()> on the row, not the C<refresh_row()> call inside it.
+The call reported is the outermost public method. For example, the report shows C<refresh()> on the row, not the C<refresh_row()> call inside it.
 
 =item 4.
 
@@ -231,6 +231,10 @@ By default a canonical copy is held only while your code holds a row object or t
 Inside a transaction, every copy is held until the transaction ends.
 
 =item 3.
+
+With C<< retain_cache => 1 >>, every cached row is held until you call C<clear_cache()>. A row is also removed when it is deleted, when a bulk write changes its table, or when a transaction that read or wrote it rolls back. Memory use grows with every row read.
+
+=item 4.
 
 With C<< db => 0 >>, C<refresh_row()> asks only the cache.
 

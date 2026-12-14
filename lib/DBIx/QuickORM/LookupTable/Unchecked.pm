@@ -55,7 +55,7 @@ Every method of L<DBIx::QuickORM::Role::LookupTable> does nothing. Reads and wri
 
 =item 4.
 
-Row state still applies. C<is_in_db()> and C<was_deleted()> still follow deletes and rolled-back inserts.
+The row object you act on still tracks what happened to its row. After C<< $row->delete >>, C<was_deleted()> returns true and C<is_in_db()> returns false for that row object. After its insert rolls back, C<is_in_db()> returns false. With C<< $h->delete(mark_deleted => 1) >>, C<was_deleted()> stays false for row objects you already fetched.
 
 =item 5.
 
@@ -67,7 +67,7 @@ C<update()>, C<delete()>, and C<refresh()> still croak if the row is not in the 
 
 =item 7.
 
-The ORM croaks if C<retain_cache> is set, and C<cache> options always miss.
+The ORM croaks if C<retain_cache> is true, and C<cache> options always miss.
 
 =back
 

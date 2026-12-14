@@ -293,7 +293,7 @@ B<NOTES:>
 
 =item 1.
 
-If it returns false, C<lookup()> and C<lookup_value()> must return undef. C<cache> options then always miss, and the ORM croaks if C<retain_cache> is set.
+If it returns false, C<lookup()> and C<lookup_value()> must return undef. C<cache> options then always miss, and the ORM croaks if C<retain_cache> is true.
 
 =back
 

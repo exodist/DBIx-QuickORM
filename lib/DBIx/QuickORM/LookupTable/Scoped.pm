@@ -78,7 +78,7 @@ The lookup table does not catch raw row data from another connection, or from a 
 
 =item 9.
 
-The ORM croaks if C<retain_cache> is set, and C<cache> options always miss.
+The ORM croaks if C<retain_cache> is true, and C<cache> options always miss.
 
 =item 10.
 

@@ -295,7 +295,7 @@ B<NOTES:>
 
 =item 1.
 
-A commit keeps what the transaction read, wrote, and deleted in the cache, held weakly unless C<retain_cache> is on. A rollback forgets it.
+After a commit, the rows read or written in the transaction stay in the cache. They are dropped once your code no longer holds them, unless C<retain_cache> is on. Rows deleted in the transaction are not cached. After a rollback, every row read or written in the transaction is removed from the cache.
 
 =item 2.
 

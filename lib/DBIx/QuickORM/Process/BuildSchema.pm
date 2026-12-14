@@ -83,7 +83,7 @@ Returns true if each column and constraint is written on a line of its own.
 
 =item $class = $build->types
 
-Returns the name of the class whose C<require_type()> loads field types, which is L<DBIx::QuickORM> unless another was given.
+Returns the name of the class whose C<require_type()> loads field types. The default is L<DBIx::QuickORM>.
 
 =back
 

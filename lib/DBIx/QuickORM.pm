@@ -838,7 +838,7 @@ L<DBIx::QuickORM::LookupTable>).
 
 =head2 retain_cache => $bool
 
-Optional. Keep cached rows until you call C<clear_cache()>.
+Optional. When true, every cached row is kept in memory until you call C<clear_cache()>, so repeated C<find()> calls for the same row send no query. A row is also removed when it is deleted, when a bulk write changes its table, or when a transaction that read or wrote it rolls back. The default is false, which keeps a row cached only while your code holds it. See L<DBIx::QuickORM::Manual::Caching/HOW LONG ROWS ARE HELD>.
 
 =head2 enforce_canon => $bool
 
@@ -1180,7 +1180,7 @@ Returns the full name of the lookup table class as a string, L<DBIx::QuickORM::L
 
 =item $bool = $orm->retain_cache
 
-Returns true if cached rows are kept until you call C<clear_cache()>.
+Returns true if cached rows are kept even when your code no longer holds them.
 
 =item $bool = $orm->enforce_canon
 
@@ -1196,7 +1196,7 @@ Returns the L<DBIx::QuickORM::Debug> object if you passed C<< debug => 1 >> to C
 
 =item $level = $orm->isolation
 
-Returns the isolation level of outermost transactions as a lowercase string, or undef if none was given.
+Returns the isolation level of outermost transactions as a lowercase string, or undef if it was not set.
 
 =item $setting = $orm->multi_statements
 
@@ -1376,7 +1376,7 @@ C<txn> - The row data was read before the open transaction began.
 
 =item 4.
 
-C<deleted> - The row was deleted, or found gone.
+C<deleted> - The row was deleted, or a read found that it no longer exists.
 
 =item 5.
 
@@ -1396,7 +1396,7 @@ C<rolled_back> - The row data was read or written in a transaction that rolled b
 
 =item 9.
 
-With C<< debug => 1 >>, C<by> (or C<last_clear> for C<not_cached>) names the call that did it.
+With debug enabled, the hashref also reports the problematic call when it is known. The C<by> key holds it for C<deleted>, C<key_lost>, C<replaced> and C<cache_cleared>, and the C<last_clear> key holds it for C<not_cached>.
 
 =back
 
@@ -1870,7 +1870,7 @@ B<NOTES:>
 
 =item 1.
 
-The row data is marked deleted, even when no row matched.
+C<was_deleted()> returns true for row objects holding this row data, even when no row matched.
 
 =back
 
@@ -2010,8 +2010,8 @@ sub find {
 
 =item $row = $orm->find_or_insert($table => \%fields, %OPTS)
 
-Returns the row whose C<by> fields hold these values, inserting it when there
-is none.
+Create the row if it does not exist, otherwise fetch it. The row is looked up
+by its C<by> fields.
 
 B<Arguments:>
 
@@ -2640,11 +2640,11 @@ Returns the C<row_classes> hashref given to C<new()>, mapping table names to row
 
 =item $namespace = $orm->row_namespace
 
-Returns the C<row_namespace> package name given to C<new()> as a string, or undef if none was given.
+Returns the C<row_namespace> package name given to C<new()> as a string, or undef if it was not given.
 
 =item $code = $orm->row_class_name
 
-Returns the C<row_class_name> code reference given to C<new()>, or undef if none was given.
+Returns the C<row_class_name> code reference given to C<new()>, or undef if it was not given.
 
 =item \%omit = $orm->omit
 
