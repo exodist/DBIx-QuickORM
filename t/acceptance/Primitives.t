@@ -539,12 +539,14 @@ do_for_all_dbs {
         is($plain->{id},                                                 80,  "'by' defaults to the primary key");
         is($orm->find_or_insert(plain => {id => 80, val => 'b'})->{val}, 'a', "and finds by it");
 
-        like(dies { $orm->find_or_insert(widgets => {name => 'x'}) },                                qr/^find_or_insert\(\) finds by \(id\), which the fields do not give/,   "A 'by' field missing from the fields croaks");
-        like(dies { $orm->find_or_insert(widgets => {name => 'x'}, by => 'name') },                  qr/^'by' must be a non-empty arrayref of field names/,                   "'by' must be an arrayref");
-        like(dies { $orm->find_or_insert(widgets => {name => 'x'}, by => ['name'], x => 1) },        qr/^Unknown argument\(s\) to find_or_insert\(\): x/,                     "Unknown arguments croak");
-        like(dies { $orm->find_or_insert(nopk => {msg => 'x'}) },                                    qr/^find_or_insert\(\) needs 'by': the table 'nopk' has no primary key/, "A table without a primary key needs 'by'");
-        like(dies { $orm->find_or_insert(widgets => {name => 'foi', bogus => 1}, by => ['name']) },  qr/^The table 'widgets' has no field 'bogus'/,                           "An unknown field croaks when the row exists");
-        like(dies { $orm->find_or_insert(widgets => {name => 'nope', bogus => 1}, by => ['name']) }, qr/^The table 'widgets' has no field 'bogus'/,                           "and when it does not");
+        like(dies { $orm->find_or_insert(widgets => {name => 'x'}) },                         qr/^find_or_insert\(\) finds by \(id\), which the fields do not give/,   "A 'by' field missing from the fields croaks");
+        like(dies { $orm->find_or_insert(widgets => {name => 'x'}, by => 'name') },           qr/^'by' must be a non-empty arrayref of field names/,                   "'by' must be an arrayref");
+        like(dies { $orm->find_or_insert(widgets => {name => 'x'}, by => ['name'], x => 1) }, qr/^Unknown argument\(s\) to find_or_insert\(\): x/,                     "Unknown arguments croak");
+        like(dies { $orm->find_or_insert(nopk => {msg => 'x'}) },                             qr/^find_or_insert\(\) needs 'by': the table 'nopk' has no primary key/, "A table without a primary key needs 'by'");
+        my $line = __LINE__ + 1;
+        like(dies { $orm->find_or_insert(nope    => {name => 'x'}, by => ['name']) }, qr/^The table 'nope' is not in the database map at \Q${\__FILE__}\E line $line\./, "An unknown table croaks at the caller's line");
+        like(dies { $orm->find_or_insert(widgets => {name => 'foi',  bogus => 1}, by => ['name']) }, qr/^The table 'widgets' has no field 'bogus'/, "An unknown field croaks when the row exists");
+        like(dies { $orm->find_or_insert(widgets => {name => 'nope', bogus => 1}, by => ['name']) }, qr/^The table 'widgets' has no field 'bogus'/, "and when it does not");
         is($dbh->selectrow_array("SELECT COUNT(*) FROM widgets WHERE name = 'nope'"), 0, "before anything is inserted");
 
         like(dies { $orm->find_or_insert(widgets => {name => 'nullnote', note => undef}, by => ['note']) },                 qr/^find_or_insert\(\) cannot find by an undef value: \(note\)/, "An undef 'by' value croaks");

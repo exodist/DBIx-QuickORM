@@ -27,6 +27,8 @@
     - canon_status() now gives the rolled_back cause under the Identity lookup table too, for row data that a rolled-back transaction held.
     - New mark_stored() on DBIx::QuickORM::RowState records row data a lookup table hands out inside a transaction, so a rollback blocks its writes.
     - Under the Identity lookup table, a transaction marks the row data it stored only if it rolls back.
+    - update_row() and delete_row() are faster.
+    - find_or_insert() on a table not in the database map now croaks at the caller's line.
     - New DBIx::QuickORM::Manual::ReadBack explains read_back, its entries and order, and what each database supports.
     - An update that sets the primary key with sql() without UPDATE RETURNING is now written instead of croaking, and fetch, update and delete then croak for the returned row, which has no primary key.
     - On MySQL and MariaDB, when the dialect does not support RETURNING, the row is now read back in the same request as the write.

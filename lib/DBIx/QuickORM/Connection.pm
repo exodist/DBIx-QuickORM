@@ -806,7 +806,7 @@ sub insert_many {
         confess "insert_many() into '$table' needs the same fields in every row, but row $i differs from the first" unless keys(%$v) == @names && !grep { !exists $v->{$_} } @names;
     }
 
-    $self->_check_fields($table, @names);
+    $self->_check_fields($table, $t, @names);
     my $fields  = $t->{fields};
     my $dialect = $self->{+DIALECT};
 
@@ -1086,10 +1086,11 @@ sub update_row {
     $self->_refuse_blocked(update => $table, $data) if DBIx::QuickORM::RowState->blocked($data);
     my @set = sort keys %$changes;
 
-    my $pk = $self->_pk_values($table, $data, $params{raw});
+    my $pk = $self->_pk_values($table, $data, $params{raw}, $t);
     $self->_enforce_canon($table, $data, $params{enforce_canon});
-    my $where = {%{$self->deflate($table, {$self->_cas_values($table, $data, $changes, \%params)}, raw => $params{raw})}, %$pk};
-    $changes = $self->deflate($table, $changes, raw => $params{raw});
+    my %cas   = $self->_cas_values($table, $t, $data, $changes, \%params);
+    my $where = %cas ? {%{$self->_deflate($table, $t, \%cas, $params{raw})}, %$pk} : $pk;
+    $changes = $self->_deflate($table, $t, $changes, $params{raw});
 
     my $dialect = $self->{+DIALECT};
     my @sql_pk  = grep { is_sql($changes->{$_}) } keys %$pk;
@@ -1249,7 +1250,7 @@ sub delete_row {
     my $t = $self->_table($table);
     $data = $self->_row_data($data);
     $self->_refuse_blocked(delete => $table, $data) if DBIx::QuickORM::RowState->blocked($data);
-    my $pk = $self->_pk_values($table, $data, $params{raw});
+    my $pk = $self->_pk_values($table, $data, $params{raw}, $t);
     $self->_enforce_canon($table, $data, $params{enforce_canon});
 
     my ($where_sql, $where_binds, $marked) = $self->_where_sql($pk);
@@ -1350,14 +1351,14 @@ sub refresh_row {
         $t = $self->_table($table);
         $given = blessed($data) && $data->can('row_data') ? $data->row_data : ref($data) eq 'HASH' ? $data : undef;
         $self->_refuse_blocked(fetch => $table, $given, 1) if $given && DBIx::QuickORM::RowState->blocked($given);
-        $pk    = $self->_pk_values($table, $data, $params{raw});
+        $pk    = $self->_pk_values($table, $data, $params{raw}, $t);
         $cache = $params{cache} // 1;
         $db    = $params{db}    // 1;
         confess "refresh_row() needs 'cache' or 'db' to be true" unless $cache || $db;
 
         my $fields = $params{fields};
         confess "'fields' must be an arrayref of field names" if defined($fields) && ref($fields) ne 'ARRAY';
-        $self->_check_fields($table, @$fields)                if $fields;
+        $self->_check_fields($table, $t, @$fields)            if $fields;
 
         # Without 'fields', the fields the given row data holds are read too, so a refresh keeps what the row read.
         my %seen;
@@ -2198,10 +2199,16 @@ Croaks for an unknown table or field, before deflating anything.
 sub deflate {
     my $self = shift;
     my ($table, $values, %params) = @_;
-    my $fields = $self->_table($table)->{fields};
-    $self->_check_fields($table, sort keys %$values);
+    return $self->_deflate($table, $self->_table($table), $values, $params{raw});
+}
 
-    my $raw = $params{raw};
+# deflate() for a caller that already holds the table's record.
+sub _deflate {
+    my $self = shift;
+    my ($table, $t, $values, $raw) = @_;
+    my $fields = $t->{fields};
+    $self->_check_fields($table, $t, sort keys %$values);
+
     return $values if $raw && !grep { ref($_) } values %$values;
 
     return {map { $_ => $self->_deflate_value($table, $_, $fields->{$_}, $values->{$_}, $raw) } keys %$values};
@@ -2536,8 +2543,8 @@ sub _table {
 
 sub _check_fields {
     my $self = shift;
-    my ($table, @fields) = @_;
-    my $known = $self->_map->table_ref($table)->{fields};
+    my ($table, $t, @fields) = @_;    # $t is the table's record
+    my $known = $t->{fields};
     for my $field (@fields) {
         confess "The table '$table' has no field '$field'" unless $known->{$field};
     }
@@ -2545,12 +2552,12 @@ sub _check_fields {
 
 sub _pk_values {
     my $self = shift;
-    my ($table, $pk, $raw) = @_;
+    my ($table, $pk, $raw, $t) = @_;    # $t, the table's record, when the caller holds it
 
-    my $map    = $self->_map;
-    my $values = $map->normalize_pk($table, $pk);
-    my $fields = $map->pk($table);
-    my $out    = $self->deflate($table, {map { $fields->[$_] => $values->[$_] } 0 .. $#$fields}, raw => $raw);
+    my $values = $self->_map->normalize_pk($table, $pk);    # croaks for a table not in the map
+    $t //= $self->_map->table_ref($table);
+    my $fields = $t->{pk};
+    my $out    = $self->_deflate($table, $t, {map { $fields->[$_] => $values->[$_] } 0 .. $#$fields}, $raw);
     for my $field (@$fields) {
         confess "sql() cannot be used in a primary key (the field '$field')" if is_sql($out->{$field});
     }
@@ -2600,13 +2607,13 @@ sub _enforce_canon {
 
 sub _cas_values {
     my $self = shift;
-    my ($table, $data, $changes, $params) = @_;
+    my ($table, $t, $data, $changes, $params) = @_;
 
     my $cas = $params->{cas} // [];
     confess "'cas' must be an arrayref of field names" unless ref($cas) eq 'ARRAY';
     my @fields = @$cas;
     push @fields => grep { exists $data->{$_} } keys %$changes if $params->{auto_cas};
-    $self->_check_fields($table, @fields);
+    $self->_check_fields($table, $t, @fields);
 
     for my $field (@fields) {
         confess "The 'cas' field '$field' is not in the row data. Read it first (\$row->field('$field')), or select it with fields()" unless exists $data->{$field};

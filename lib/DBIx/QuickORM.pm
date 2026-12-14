@@ -2756,6 +2756,7 @@ sub _find_or_insert {
     croak_at($frame, "Unknown argument(s) to find_or_insert(): " . join(', ' => @unknown)) if @unknown;
     croak_at($frame, "find_or_insert() needs the fields as a hashref") unless ref($fields) eq 'HASH';
     my $conn  = $self->connection;
+    my $t     = (defined($table) && $conn->db_map->table_ref($table)) || croak_at($frame, "The table '$table' is not in the database map");
     my @write = defined($opts{read_back}) ? (read_back => $opts{read_back}) : ();
     my @build = $self->_row_class_opt(\%opts, $opts{data});
 
@@ -2766,7 +2767,7 @@ sub _find_or_insert {
 
     my $debug = $self->{+DEBUG};
     local $debug->{caller} = $frame if $debug && !$debug->{caller};    # the reads and the insert below can replace row data
-    $conn->_check_fields($table, sort keys %$fields);
+    $conn->_check_fields($table, $t, sort keys %$fields);
     my $where = $conn->deflate($table, {map { $_ => $fields->{$_} } @$by}, raw => $opts{raw});
     my @undef = grep { !defined $where->{$_} } @$by;
     croak_at($frame, "find_or_insert() cannot find by an undef value: (" . join(', ' => @undef) . ")") if @undef;
