@@ -570,7 +570,8 @@ sub insert {
     # A direct caller may pass it, but it skips the checks, so it is not documented.
     my $entry = delete $params{_read_back_entry};
     $self->_check_params(insert => \%INSERT_ARGS, \%params);
-    my $t      = $self->_table($table);
+    my $t = $self->_table($table);
+    if (my $dead = DBIx::QuickORM::RowState->insert_refused($fields)) { croak "Cannot insert a row: " . $self->_blocked_reason($dead) }
     my $values = $self->_row_data($fields);
     confess "insert() into '$table' needs at least one field" unless %$values;
     my $generated = $self->_generate_keys($t, $values);
@@ -838,6 +839,7 @@ sub insert_many {
     confess "insert_many() needs an arrayref of rows" unless ref($rows) eq 'ARRAY';
     my $returning = !$params{void} && !$params{count};
     return $returning ? [] : 0 unless @$rows;
+    if (my $dead = DBIx::QuickORM::RowState->insert_refused(@$rows)) { croak "Cannot insert_many a row: " . $self->_blocked_reason($dead) }
     my @values = map { $self->_row_data($_) } @$rows;
     my @names  = sort keys %{$values[0]};
     confess "insert_many() into '$table' needs at least one field in each row" unless @names;
@@ -2891,10 +2893,9 @@ sub _blocked_reason {
     my ($data, $read) = @_;
     if (my $kind = DBIx::QuickORM::RowState->rolled_back($data)) {
         return 'it was inserted in a transaction that rolled back, so it is not in the database. Build a new row to insert it again.' if $kind eq 'inserted';
-        return undef                                                                                                                  if $read;
         return 'it is gone from the database, and its data came from a transaction that rolled back. Build a new row to insert it.'
-            if (DBIx::QuickORM::RowState->state($data) // '') eq 'deleted';
-        return $self->lookup->canon_reason({cause => 'rolled_back'}) . ' Refresh the row ($row->refresh) before writing it.';
+            if DBIx::QuickORM::RowState->_gone_rolled_back($data);
+        return $read ? undef : $self->lookup->canon_reason({cause => 'rolled_back'}) . ' Refresh the row ($row->refresh) before writing it.';
     }
     my $by = DBIx::QuickORM::RowState->key_lost_by($data) or return undef;
     return $self->lookup->canon_reason({cause => 'key_lost', ref($by) ? (by => $by) : ()});

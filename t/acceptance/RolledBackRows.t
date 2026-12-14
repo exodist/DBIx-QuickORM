@@ -7,12 +7,13 @@ use DBIx::QuickORM::RowState;
 use DBIx::QuickORM::Test;
 
 # Row data that a rolled-back transaction or savepoint held never writes. A row it inserted stays blocked, and any
-# other row is repaired by refresh().
+# other row is repaired by refresh(), unless the refresh finds it gone.
 do_for_all_dbs {
     my ($db, $set) = @_;
 
     my $dbh = $db->connect;
     $dbh->do("CREATE TABLE people (id INTEGER NOT NULL PRIMARY KEY, name VARCHAR(20), note VARCHAR(20))");
+    $dbh->do("CREATE TABLE people_copy (id INTEGER NOT NULL PRIMARY KEY, name VARCHAR(20), note VARCHAR(20))");
     $dbh->do("CREATE TABLE pets (id INTEGER NOT NULL PRIMARY KEY, person_id INTEGER NOT NULL, name VARCHAR(20), FOREIGN KEY (person_id) REFERENCES people (id))");
 
     my $savepoints = DBIx::QuickORM->new(dbh => $dbh)->connection->dialect->supports_savepoints;
@@ -41,7 +42,39 @@ do_for_all_dbs {
             like(dies { $row->refresh },                                   $gone, "refresh() croaks, so nothing repairs it");
             like(dies { $orm->refresh_row(people => $row) },               $gone, "and so does refresh_row() given the row");
             like(dies { $orm->update_row(people => $row, {name => 'x'}) }, $gone, "update_row() croaks");
+
+            # A handle's refusal names the caller's line, not the handle's.
+            my $line;
+            my $err = dies { $line = __LINE__; $orm->handle('people')->insert($row->row_data) };
+            like($err, $gone,                                   "A handle's insert() croaks");
+            like($err, qr/at \Q${\__FILE__}\E line $line\.?$/m, "and names the caller's line");
+            $err = dies { $line = __LINE__; $orm->handle('people')->insert_many([$row->row_data]) };
+            like($err, $gone,                                   "A handle's insert_many() croaks");
+            like($err, qr/at \Q${\__FILE__}\E line $line\.?$/m, "and names the caller's line");
             is($name_of->($id), undef, "Nothing was written");
+        };
+
+        # A handle's option errors name the caller's line, not the handle's.
+        subtest "$lookup: a handle's option errors" => sub {
+            my $line;
+            my $err = dies { $line = __LINE__; $orm->handle('people')->refresh_row({id => 1}, bogus => 1) };
+            like($err, qr/Unknown argument/,                    "A handle's refresh_row() refuses an unknown option");
+            like($err, qr/at \Q${\__FILE__}\E line $line\.?$/m, "and names the caller's line");
+            $err = dies { $line = __LINE__; $orm->handle('people')->update_row({id => 1}, {name => 'x'}, bogus => 1) };
+            like($err, qr/Unknown argument/,                    "A handle's update_row() refuses an unknown option");
+            like($err, qr/at \Q${\__FILE__}\E line $line\.?$/m, "and names the caller's line");
+        };
+
+        # insert() and modify() check for rolled-back row data before they check whether the row is in the database, so
+        # on a rolled-back row that is still there they advise a refresh.
+        subtest "$lookup: insert() and modify() on a rolled-back row still in the database" => sub {
+            my $key = ++$id;
+            $orm->insert(people => {id => $key, name => 'orig'});
+            my $row;
+            $orm->txn(sub { $row = $orm->handle('people')->where({id => $key})->one; $row->update({name => 'rolled back'}); $_[0]->rollback });
+            like(dies { $row->insert },                $blocked, "insert() advises a refresh");
+            like(dies { $row->modify({name => 'x'}) }, $blocked, "and so does modify()");
+            is($name_of->($key), 'orig', "and the database still holds the row as it was");
         };
 
         subtest "$lookup: update" => sub {
@@ -147,22 +180,76 @@ do_for_all_dbs {
             }
         };
 
-        # A refresh that finds the row gone repairs a rolled-back read: the row is deleted and can be inserted again.
+        # A refresh that finds a rolled-back read gone repairs nothing: the row is deleted and stays blocked for good.
         subtest "$lookup: a rolled-back read whose row is then deleted" => sub {
             my $key = ++$id;
             $orm->insert(people => {id => $key, name => 'there'});
             my $row;
-            $orm->txn(sub { $row = $orm->handle('people')->where({id => $key})->one; $_[0]->rollback });
+            $orm->txn(sub { $row = $orm->handle('people')->fields(['id', 'name'])->where({id => $key})->one; $_[0]->rollback });
             $dbh->do("DELETE FROM people WHERE id = ?", undef, $key);
             like(dies { $row->refresh }, qr/no longer in the table 'people'/, "refresh() croaks that the row is gone");
             is(DBIx::QuickORM::RowState->state($row->row_data), 'deleted', "and marks it deleted");
-            my $gone = qr/gone from the database, and its data came from a transaction that rolled back\. Build a new row/;
-            like(dies { $row->insert }, $gone, "insert() still croaks, and says to build a new row");
-            like(dies { $row->modify({id   => $key + 1000}) }, $gone, "and so does modify()");
-            like(dies { $row->update({name => 'x'}) },         $gone, "and so does update()");
-            unlike(dies { $row->insert }, qr/refresh/i, "with no advice to refresh");
+            my $gone  = qr/gone from the database, and its data came from a transaction that rolled back\. Build a new row/;
+            my $data  = $row->row_data;
+            my %calls = (
+                'insert()'                            => sub { $row->insert },
+                'modify()'                            => sub { $row->modify({id   => $key + 1000}) },
+                'update()'                            => sub { $row->update({name => 'x'}) },
+                'cas_update()'                        => sub { $row->cas_update({name => 'x'}, cas => ['name']) },
+                'delete()'                            => sub { $row->delete },
+                'refresh()'                           => sub { $row->refresh },
+                'load()'                              => sub { $row->load('note') },
+                'load_all()'                          => sub { $row->load_all },
+                'field() of a missing field'          => sub { $row->field('note') },
+                'the ORM\'s insert() of the row'      => sub { $orm->insert(people => $row) },
+                'the ORM\'s insert() of its row data' => sub { $orm->insert(people => $data) },
+                'insert_many()'                       => sub { $orm->insert_many(people => [$row]) },
+                'a handle\'s insert()'                => sub { $orm->handle('people')->insert($data) },
+                'the connection\'s insert()'          => sub { $orm->connection->insert(people => $data) },
+                'the connection\'s insert_many()'     => sub { $orm->connection->insert_many(people => [$data]) },
+                'insert_fk()'                         => sub { $row->insert_fk(pets => {id => $key, name => 'p'}) },
+                'find_or_insert()'                    => sub { $orm->find_or_insert(people => $data) },
+                'the ORM\'s cas_update()'             => sub { $orm->cas_update(people => $row, {name => 'x'}, cas => ['name']) },
+            );
+            for my $call (sort keys %calls) {
+                my $err = dies { $calls{$call}->() };
+                like($err, $gone, "$call croaks, and says to build a new row");
+                unlike($err, qr/Refresh the row/, "$call gives no advice to refresh");
+            }
             is($name_of->($key), undef, "and the row stays gone");
         };
+
+        # Row data from a rolled-back transaction is not marked gone when its row is deleted without a refresh. Every
+        # insert path refuses it with advice to refresh, until a refresh finds it gone.
+        for my $how ('a raw delete', 'a bulk delete with mark_deleted') {
+            subtest "$lookup: a rolled-back write whose row $how removed" => sub {
+                my $key = ++$id;
+                $orm->insert(people => {id => $key, name => 'orig'});
+                my $row;
+                $orm->txn(sub { $row = $orm->handle('people')->where({id => $key})->one; $row->update({name => 'rolled back'}); $_[0]->rollback });
+                if ($how eq 'a raw delete') { $dbh->do("DELETE FROM people WHERE id = ?", undef, $key) }
+                else                        { $orm->handle('people')->where({id => $key})->delete(mark_deleted => 1) }
+
+                my $data  = $row->row_data;
+                my %calls = (
+                    'insert()'                            => sub { $row->insert },
+                    'the ORM\'s insert() of the row'      => sub { $orm->insert(people => $row) },
+                    'the ORM\'s insert() of its row data' => sub { $orm->insert(people => $data) },
+                    'insert_many()'                       => sub { $orm->insert_many(people => [$row]) },
+                    'a handle\'s insert()'                => sub { $orm->handle('people')->insert($data) },
+                    'the connection\'s insert()'          => sub { $orm->connection->insert(people => $data) },
+                    'the connection\'s insert_many()'     => sub { $orm->connection->insert_many(people => [$data]) },
+                    'find_or_insert()'                    => sub { $orm->find_or_insert(people => $data) },
+                    'an insert into another table'        => sub { $orm->insert(people_copy => $data) },
+                );
+                like(dies { $calls{$_}->() }, $blocked, "$_ croaks, and advises a refresh") for sort keys %calls;
+                ok(lives { $orm->insert(people_copy => {%$data}) }, "A copy of the row data inserts");
+
+                like(dies { $row->refresh },                 qr/no longer in the table 'people'/,         "A refresh finds the row gone");
+                like(dies { $orm->insert(people => $data) }, qr/gone from the database.*Build a new row/, "and then an insert says to build a new row");
+                is($name_of->($key), undef, "The rolled-back values were never written");
+            };
+        }
 
         # The same refresh inside a transaction that rolls back: the rollback undoes the deleted mark, so the row is
         # blocked again.

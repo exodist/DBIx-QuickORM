@@ -131,11 +131,11 @@ Records each hash as stored by the innermost level, so rolling back that level m
 
     $rs->mark_stored($row_data);
 
-=item $hash = DBIx::QuickORM::RowState->inserted_rolled_back(@row_data)
+=item $hash = DBIx::QuickORM::RowState->insert_refused(@row_data)
 
-Returns the first hash that a rolled-back level inserted, or undef. A row object in C<@row_data> counts as its row data.
+Returns the first hash that must not be inserted, or undef. A hash must not be inserted if it was inserted, read or written in a level that rolled back. A row object in C<@row_data> counts as its row data.
 
-    my $dead = DBIx::QuickORM::RowState->inserted_rolled_back(@rows);
+    my $dead = DBIx::QuickORM::RowState->insert_refused(@rows);
 
 =item $bool = DBIx::QuickORM::RowState->blocked(\%row_data)
 
@@ -191,16 +191,20 @@ sub rolled_back {
 
 sub blocked { my $state = $STATE{$_[1]} or return undef; $state->{key_lost} || $_[0]->rolled_back($_[1]) }
 
-sub inserted_rolled_back {
+sub insert_refused {
     my $class = shift;
     for my $item (@_) {
         # A plain hash costs one lookup. A copy, since @_ aliases the caller's rows.
-        my $data = ref($item) eq 'HASH' ? $item : blessed($item) && $item->can('row_data') ? $item->row_data : next;
-        next unless ref($data) eq 'HASH' && $STATE{$data} && $STATE{$data}->{inserted};
-        return $data if ($class->rolled_back($data) // '') eq 'inserted';
+        my $data  = ref($item) eq 'HASH' ? $item : blessed($item) && $item->can('row_data') ? $item->row_data : next;
+        my $state = ref($data) eq 'HASH'                          && $STATE{$data} or next;
+        return $data if ($state->{inserted} || $state->{stored} || $state->{stored_via}) && $class->rolled_back($data);
     }
     return undef;
 }
+
+# Row data that a rolled-back level stored, and that a refresh then found gone, stays blocked for good (build a
+# new row).
+sub _gone_rolled_back { ($_[0]->state($_[1]) // '') eq 'deleted' && ($_[0]->rolled_back($_[1]) // '') eq 'stored' }
 
 # Records the hash as stored by the innermost level, as mark_stored() does, but with no token until that level rolls
 # back: the level keeps a weak reference by address, and only a rollback or clear_levels() walks them. Until then

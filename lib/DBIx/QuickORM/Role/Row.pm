@@ -648,7 +648,7 @@ Croaks if the row is not in the database, has lost its key (see C<update_row()> 
 
 =item 3.
 
-A row read or written in a transaction that rolled back cannot be written until C<refresh()> reads it again. A row inserted in such a transaction cannot be refreshed.
+A row read or written in a transaction that rolled back cannot be written until C<refresh()> reads it again. If the refresh finds the row gone, the row stays blocked for good. Build a new row instead. A row inserted in such a transaction cannot be refreshed.
 
 =item 4.
 
@@ -936,7 +936,23 @@ B<NOTES:>
 
 =item 1.
 
-Croaks if the row has no table, if it is already in the database, if its insert rolled back, or if given another option.
+Croaks in these cases:
+
+=over 4
+
+=item * The row has no table.
+
+=item * The row is already in the database. Use C<update()>.
+
+=item * You pass an option other than C<read_back>.
+
+=item * The row data came from a transaction that rolled back. If the row was inserted in that transaction, build a new row instead. Otherwise call C<refresh()>. If it finds the row, use C<update()>. If it finds no row, build a new row.
+
+=back
+
+=item 2.
+
+With C<< lookup => 'Unchecked' >>, a row that was only read or updated in a rolled-back transaction is not refused.
 
 =back
 
@@ -951,8 +967,8 @@ sub insert {
     croak "insert() takes only the 'read_back' option" if grep { $_ ne 'read_back' } keys %params;
 
     my $table = $self->_require_table('insert');
-    croak "Cannot insert a row that is already in the database (table '$table')" if $self->is_in_db;
     $self->_refuse_rolled_back('insert');
+    croak "Cannot insert a row that is already in the database (table '$table')" if $self->is_in_db;
     my $debug = $self->orm->debug;
     local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};
     $self->set_row_data($self->orm->_primitive([[caller], 'insert'], insert => $table, $self->row_data, %params, data => 1, canonical => 1, raw => 1));
@@ -988,7 +1004,17 @@ B<NOTES:>
 
 =item 1.
 
-Croaks if the row is in the database. Use C<update()> for such a row. Croaks if its insert rolled back.
+Croaks in these cases:
+
+=over 4
+
+=item * The row has no table.
+
+=item * The row is in the database. Use C<update()> for such a row.
+
+=item * The row data came from a transaction that rolled back. If the row was inserted in that transaction, build a new row instead. Otherwise call C<refresh()>. If it finds the row, use C<update()>. If it finds no row, build a new row.
+
+=back
 
 =item 2.
 
@@ -1009,8 +1035,8 @@ sub modify {
     my ($changes) = @_;
     croak "modify() needs a hashref of changes" unless ref($changes) eq 'HASH';
     my $table = $self->_require_table('modify');
-    croak "Cannot modify a row that is in the database. Use update()" if $self->is_in_db;
     $self->_refuse_rolled_back('modify');
+    croak "Cannot modify a row that is in the database. Use update()" if $self->is_in_db;
 
     my $old = $self->row_data;
     my $new = {%$old, %{$self->orm->connection->deflate($table, $changes)}};
@@ -1294,7 +1320,8 @@ sub _require_pk {
     return $table;
 }
 
-# With $read, row data from a rolled-back transaction passes unless that transaction inserted it.
+# With $read, row data from a rolled-back transaction passes unless that transaction inserted it or a refresh found it
+# gone.
 sub _require_in_db {
     my $self = shift;
     my ($action, $read) = @_;
@@ -1304,13 +1331,12 @@ sub _require_in_db {
         my $reason = $self->orm->connection->_blocked_reason($data, $read) // return;
         croak "Cannot $action the row: $reason";
     }
-    croak "Cannot $action the row: " . $self->orm->connection->_blocked_reason($data)
-        if $state eq 'deleted' && !$read && (DBIx::QuickORM::RowState->rolled_back($data) // '') eq 'stored';
+    croak "Cannot $action the row: " . $self->orm->connection->_blocked_reason($data) if DBIx::QuickORM::RowState->_gone_rolled_back($data);
     croak "Cannot $action a row that is not in the database. Insert it first";
 }
 
-# Row data from a rolled-back transaction is never inserted again, even once a refresh finds the row gone, since it
-# may hold that transaction's changes.
+# Row data from a rolled-back transaction is never inserted, since it may hold that transaction's changes. A refresh
+# repairs a row that is still in the database. Once a refresh finds the row gone, only a new row can be inserted.
 sub _refuse_rolled_back {
     my $self     = shift;
     my ($action) = @_;

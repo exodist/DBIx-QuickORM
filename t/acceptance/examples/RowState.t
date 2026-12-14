@@ -150,7 +150,7 @@ use DBIx::QuickORM::RowState;
     is(DBIx::QuickORM::RowState->state($new), 'rolled_back', "mark_inserted");
 }
 
-# mark_stored / rolled_back / blocked / inserted_rolled_back
+# mark_stored / rolled_back / blocked / insert_refused
 {
     my $rs       = DBIx::QuickORM::RowState->new;
     my $row_data = {id => 4, name => 'Di'};
@@ -164,8 +164,8 @@ use DBIx::QuickORM::RowState;
     my $kind = DBIx::QuickORM::RowState->rolled_back($row_data);
     is($kind, 'stored', "rolled_back");
 
-    my $dead = DBIx::QuickORM::RowState->inserted_rolled_back(@rows);
-    ref_is($dead, $rows[0], "inserted_rolled_back");
+    my $dead = DBIx::QuickORM::RowState->insert_refused(@rows);
+    ref_is($dead, $rows[0], "insert_refused");
 
     my $blocked = DBIx::QuickORM::RowState->blocked($row_data);
     ok($blocked, "blocked");

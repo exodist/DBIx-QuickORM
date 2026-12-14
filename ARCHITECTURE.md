@@ -719,9 +719,20 @@ only when it applies (`RULINGS.md`):
   not in the database. `refresh` repairs `'stored'` by handing the row a new
   hash. A refresh that finds the row gone marks the hash deleted and repairs
   nothing (`RULINGS.md`, "2026-12-12 — row data from a rolled-back
-  transaction never writes", item 7). `insert`, `modify` and every write
-  then croak, and `_blocked_reason()` says to build a new row, not to
-  refresh.
+  transaction never writes", item 7). `insert`, `modify`, every write, and
+  every read that needs the database then croak, and `_blocked_reason()`
+  says to build a new row, not to refresh. `insert_refused()` refuses any
+  `rolled_back` hash, into any table, on the ORM's `insert()`,
+  `insert_many()` and `find_or_insert()`, and on the Connection's
+  `insert()` and `insert_many()` (`RULINGS.md`, item 8 of the same entry).
+  Its message is the row's: advice to refresh, or to build a new row for an
+  inserted or gone hash. Only a hash with row state pays more than one
+  lookup, and a copy of it has none, so a copy inserts. A raw SQL delete
+  marks nothing. A bulk `delete(mark_deleted => 1)` marks only the hashes
+  the lookup table holds, and the lookup table no longer holds a
+  rolled-back hash. So neither marks the hash gone. Until a refresh finds
+  it gone, every insert path refuses it with advice to refresh. After that,
+  the message says to build a new row. No path writes it.
 - `key_lost`: an insert or update set the primary key with `sql()` and the
   database could not return the key (section 8.2). Holds the frame of the user's
   call, taken from the Debug object's `caller` slot with `debug` on, or 1

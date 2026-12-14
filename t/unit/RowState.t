@@ -201,8 +201,9 @@ subtest rolled_back => sub {
     is($RS->state($read),                                 'rolled_back',                      "which state() reports");
     ok($RS->blocked($read), "and blocked() reports");
     ok(!$RS->blocked($out), "Unmarked row data is not blocked");
-    ref_is($RS->inserted_rolled_back($read, $out, $ins), $ins, "inserted_rolled_back() finds the inserted hash");
-    is($RS->inserted_rolled_back($read), undef, "and only that");
+    ref_is($RS->insert_refused($out, $ins, $read), $ins, "insert_refused() finds the first rolled-back hash, inserted");
+    ref_is($RS->insert_refused($out, $read), $read, "or only read");
+    is($RS->insert_refused($out), undef, "and not unmarked row data");
 
     $rs->push_level;
     $rs->push_level;

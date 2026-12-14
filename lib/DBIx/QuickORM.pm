@@ -1798,7 +1798,8 @@ sub _cas_update {
 
     my $data = blessed($row) && $row->can('row_data') ? $row->row_data : $row;
     if (my $state = ref($data) eq 'HASH' && DBIx::QuickORM::RowState->state($data)) {
-        $FAIL->($frame, "Cannot cas_update the row: " . $self->connection->_blocked_reason($data)) if $state eq 'key_lost' || $state eq 'rolled_back';
+        $FAIL->($frame, "Cannot cas_update the row: " . $self->connection->_blocked_reason($data))
+            if $state eq 'key_lost' || $state eq 'rolled_back' || DBIx::QuickORM::RowState->_gone_rolled_back($data);
         $FAIL->($frame, "Cannot cas_update a row that is not in the database. Insert it first");
     }
 
@@ -2719,9 +2720,9 @@ sub _primitive {
         $opts{_read_back_entry} = $entry;
     }
 
-    # Row data whose insert rolled back is not inserted again, from the row or from its hash.
+    # Row data from a rolled-back transaction is not inserted, from the row or from its hash.
     if ($method eq 'insert' || $method eq 'insert_many') {
-        my $dead = DBIx::QuickORM::RowState->inserted_rolled_back($method eq 'insert' ? $arg : ref($arg) eq 'ARRAY' ? @$arg : ());
+        my $dead = DBIx::QuickORM::RowState->insert_refused($method eq 'insert' ? $arg : ref($arg) eq 'ARRAY' ? @$arg : ());
         $FAIL->($frame, "Cannot $name a row: " . $conn->_blocked_reason($dead)) if $dead;
     }
 
@@ -3013,7 +3014,8 @@ sub _insert_fk {
     $data = $data->row_data if blessed($data) && $data->can('row_data');
     croak_at($frame, "$name() needs row data (a hashref) or a row object") unless ref($data) eq 'HASH';
     if (my $state = DBIx::QuickORM::RowState->state($data)) {
-        croak_at($frame, "Cannot insert rows linked to a '$table' row: " . $conn->_blocked_reason($data)) if $state eq 'key_lost' || $state eq 'rolled_back';
+        croak_at($frame, "Cannot insert rows linked to a '$table' row: " . $conn->_blocked_reason($data))
+            if $state eq 'key_lost' || $state eq 'rolled_back' || DBIx::QuickORM::RowState->_gone_rolled_back($data);
         croak_at($frame, "Cannot insert rows linked to a '$table' row that is not in the database");
     }
     if (my @missing = grep { !exists $data->{$_} } sort keys %$link) {

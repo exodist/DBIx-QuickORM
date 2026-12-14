@@ -2081,11 +2081,14 @@ sub _send {
     return {pending => {%$pending, collect => $take, blocked => $blocked}, debug => $orm->debug};
 }
 
+# Called straight from the public method, so caller(1) is the user's call, and a refusal croaks there.
 sub _primitive {
     my $self = shift;
     my ($method, $arg, @args) = @_;
     my @changes = $method eq 'update_row' ? (shift @args) : ();
-    return $self->{+ORM}->_primitive($method, $self->_row_table($method), $arg, @changes, $self->_row_class_arg, @args);
+    my $orm     = $self->{+ORM};
+    my $frame   = $orm->debug ? [(caller(1))[0 .. 3]] : [(caller(1))[0 .. 2]];
+    return $orm->_primitive([$frame, $method], $method, $self->_row_table($method), $arg, @changes, $self->_row_class_arg, @args);
 }
 
 sub _modify {

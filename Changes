@@ -14,6 +14,7 @@
     - find_or_insert() applies read_back only to a row it inserts, but checks before the find that it can apply, so the same call works or fails whatever the data.
     - insert() in void context, and insert() on the connection with void => 1, now croak before the write if given read_back, since they return no row.
     - Option errors from delete_row() on the ORM or a handle, and from insert_fk() and insert_many_fk(), now report at the caller's line.
+    - Option errors from insert(), insert_many(), refresh_row() and update_row() on a handle now report at the caller's line.
     - A write now croaks before writing if the read_back list you pass reaches a 'load_txn', 'load' or 'key_only' that cannot apply, such as on a table without a primary key.
     - In a configured read_back list, 'as_given' replaces a 'load_txn', 'load' or 'key_only' that cannot apply, but new() croaks if a list set for a table without a primary key holds any of them.
     - Rows have a load_all() method that fetches every missing field in one query, including omitted fields.
@@ -25,6 +26,7 @@
     - On the MySQL family, an identity field in a declared schema is now known to be AUTO_INCREMENT, so its key is read back after an insert that sets it with sql().
     - The MySQL-family scan now records auto_increment, 1 or 0, for every field.
     - After a rollback, a row inserted in that transaction can still be read, but fetching other fields, insert() and every write now croak, so build a new row instead.
+    - Every insert path now croaks when given a row, or its row data, from a rolled-back transaction.
     - Writes now croak for row data read or written in a rolled-back transaction or savepoint until you call refresh(), even with enforce_canon off, except under the Unchecked lookup table.
     - If refresh() finds that such a row is gone, insert(), modify() and every write still croak, and the error tells you to build a new row.
     - canon_status() now reports the rolled_back cause under the Identity lookup table too.
