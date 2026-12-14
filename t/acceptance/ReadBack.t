@@ -133,14 +133,22 @@ sub run_checks {
     my $tag   = 0;
 
     subtest default_list => sub {
-        is($orm->read_back,             [qw/returning batch as_given/], "The default list is returning, batch, as_given");
-        is($orm->connection->read_back, [qw/returning batch as_given/], "and the connection takes it");
+        is($orm->read_back,             [qw/returning batch load_txn/], "The default list is returning, batch, load_txn");
+        is($orm->connection->read_back, [qw/returning batch load_txn/], "and the connection takes it");
 
+        # Without RETURNING or the batch (MySQL with multi_statements => 0), load_txn reads the row with a SELECT ... FOR UPDATE.
         my $row;
-        is($selects->(sub { $row = $orm->insert(items => {name => 'def'}) }), 0,                                   "The default insert makes no second query");
-        is($keys->($row),                                                     $ret_ins || $batch ? $full : $given, "and reads the row with RETURNING or the batch, else holds the values given");
-        is($selects->(sub { $row->update({name => 'def2'}) }),                0,                                   "The default update makes no second query either");
-        is($keys->($row),                                                     $ret_upd || $batch ? $full : $given, "and reads the row the same way");
+        my $sql = $sent->(sub { $row = $orm->insert(items => {name => 'def'}) });
+        is(scalar(grep { m/^\s*SELECT\b.*\bFOR UPDATE\b/is } @$sql), $ret_ins || $batch ? 0 : 1, "The default insert reads with RETURNING or the batch, else with load_txn");
+        is($keys->($row),                                            $full,                      "and the row holds every default field");
+        $sql = $sent->(sub { $row->update({name => 'def2'}) });
+        is(scalar(grep { m/^\s*SELECT\b.*\bFOR UPDATE\b/is } @$sql), $ret_upd || $batch ? 0 : 1, "The default update reads the same way");
+        is($keys->($row),                                            $full,                      "and the row holds every default field");
+
+        # A table with no primary key has nothing for load_txn to read by, so the default list falls back to as_given.
+        my $nopk;
+        ok(lives { $nopk = $orm->insert(logs => {msg => 'np'}) }, "The default list on a table with no primary key does not croak");
+        is([sort keys %{$nopk->row_data}], ['msg'], "and the row holds the values given") if $nopk;
     };
 
     subtest entries => sub {
@@ -850,9 +858,11 @@ sub run_checks {
             return;
         }
 
-        my $row  = $orm->insert(amounts => {id => 1, amount => '1.5'});
+        is($orm->insert(amounts => {id => 2, amount => '1.5'})->row_data->{amount}, '1.50', "Without the batch, the default list reads the value back as stored with load_txn");
+
+        my $row  = $orm->insert(amounts => {id => 1, amount => '1.5'}, read_back => ['as_given']);
         my $data = $row->row_data;
-        is($data->{amount}, '1.5', "As the last resort, as_given leaves the row holding the value given");
+        is($data->{amount}, '1.5', "as_given leaves the row holding the value given");
 
         is($row->field('extra'),     'x',    "Reading a field the row lacks fetches it");
         is($row->row_data->{amount}, '1.50', "and reads back the stored value too");

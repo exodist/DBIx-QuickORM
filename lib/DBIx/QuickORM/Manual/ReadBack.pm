@@ -65,7 +65,13 @@ them.
 
 =back
 
-The default list is C<[qw/returning batch as_given/]>.
+The default list is C<[qw/returning batch load_txn/]>. Each of these reads
+back exactly the row stored by the write. If no entry in the list applies,
+C<'as_given'> is used. With the default list, that happens only for a write
+that has no C<RETURNING> on that database, such as an update on MariaDB, and
+only for a table with no primary key or a key that QuickORM cannot know. The
+C<'load'> entry is not in the default list, because it can read a change made
+by another writer, or find that the row no longer exists.
 
 =head1 SETTING THE LIST
 
@@ -74,7 +80,7 @@ The default list is C<[qw/returning batch as_given/]>.
     my $orm = DBIx::QuickORM->new(
         credentials => \%credentials,
         read_back   => {
-            '-default' => [qw/returning batch as_given/],
+            '-default' => [qw/returning batch load_txn/],
             posts      => ['load_txn'],    # an AFTER trigger changes posts as they are written
         },
     );
@@ -340,7 +346,14 @@ Under C<'returning'>, C<'load'>, C<'as_given'> and C<'key_only'>, a write outsid
 
 =item 8.
 
-Under C<'batch'> and C<'load_txn'>, an error inside their own transaction rolls the write back. Such errors include the ORM's own checks after the read, and a C<die> from a signal handler or DBI callback while the row is read. Nothing is cached until the C<COMMIT> succeeds.
+Outside a transaction, C<'batch'> and C<'load_txn'> run the write and the read in a transaction of their own. If an error is raised inside it, such as a C<die> from a signal handler or DBI callback while the row is read, the write is rolled back. Nothing is cached until the C<COMMIT> succeeds.
+
+A successful write never croaks because the read-back failed. Instead,
+the row object you get back may need fixing before you can use it: it
+may report C<was_deleted()> as true, or have no primary key. See
+L</LOAD AND LOAD_TXN> and L</READING THE KEY> for what to do in each case.
+
+Two of the ORM's checks come after the C<COMMIT>, so the write stays committed and the call croaks. One is a read by the primary key that finds no row, which a trigger that changes the key can cause. The other is a batch insert that gave no key, where the database generated none.
 
 =item 9.
 

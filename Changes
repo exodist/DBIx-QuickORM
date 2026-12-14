@@ -8,6 +8,7 @@
     - An insert that reports no row, as a trigger can make it do, no longer returns an earlier insert's key, and reads the row by a known key instead.
     - Without a known key, such an insert returns a key_lost row that holds the values given.
     - Dialects have a supports_select_for_update() method, true on PostgreSQL and the MySQL family.
+    - The default read_back is [qw/returning batch load_txn/], so when neither RETURNING nor the batch is available, the row is read back in a transaction with the write.
     - update() and cas_update() on a row no longer take a load option, so pass read_back => ['load'] or call load() after the write.
     - insert() on the ORM and the connection, and insert_fk(), no longer take as_given, so pass read_back => ['as_given'] instead.
     - Every write takes read_back, including insert() on a row, find_or_insert() and insert_fk().

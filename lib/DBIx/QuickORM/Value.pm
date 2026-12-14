@@ -271,7 +271,7 @@ The field's new value comes back through C<RETURNING>, or on MySQL through the b
 
 =item 3.
 
-When the write reads nothing back, the first read of the field from the row runs one more query. A write reads nothing back under the C<'as_given'> and C<'key_only'> entries of C<read_back>. By default a write uses C<'as_given'> when the connection has neither C<RETURNING> nor the batch for it, which happens on MySQL and for MariaDB updates when C<multi_statements> is 0 or the C<'auto'> check failed.
+With the C<'as_given'> and C<'key_only'> entries of C<read_back>, nothing is read back after the write. The first time you read the field from the row, one more query is sent. With the default list, C<'as_given'> is used only for a write that has no C<RETURNING> on that database, and only when the row has no key to read it back by.
 
 =item 4.
 

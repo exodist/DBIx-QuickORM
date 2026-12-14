@@ -103,7 +103,7 @@ subtest cannot_apply => sub {
 subtest connection_attribute => sub {
     my $conn = bless {}, 'DBIx::QuickORM::Connection';
     ok(lives { $conn->_init_settings }, "Without read_back, the settings check passes");
-    is($conn->read_back, [qw/returning batch as_given/], "and it defaults to returning, batch, as_given");
+    is($conn->read_back, [qw/returning batch load_txn/], "and it defaults to returning, batch, load_txn");
 
     $conn = bless {read_back => 'load'}, 'DBIx::QuickORM::Connection';
     like(dies { $conn->_init_settings }, qr/^'read_back' must be a non-empty arrayref/, "A bad value croaks at construction");

@@ -227,9 +227,9 @@ kept for the ORM's warning.
 
 =head2 read_back => \@entries
 
-Optional, C<[qw/returning batch as_given/]> by default. How the row is
-filled in after a write, for tables that set no list of their own. See
-L<DBIx::QuickORM::Manual::ReadBack>.
+Optional, C<[qw/returning batch load_txn/]> by default. Controls how a row
+gets updated data after a write, for tables that do not set their own list.
+See L<DBIx::QuickORM::Manual::ReadBack>.
 
 =head1 ATTRIBUTES AND METHODS
 
@@ -289,7 +289,7 @@ Returns the C<multi_statements> setting, C<1>, C<0>, or C<'auto'>.
 
 =item \@entries = $conn->read_back
 
-Returns the C<read_back> list used for tables that set none. It is C<[qw/returning batch as_given/]> unless another list was given. C<read_back> is how the row is filled in after a write. See L<DBIx::QuickORM::Manual::ReadBack>.
+Returns the C<read_back> list used for tables that do not set it. The default is C<[qw/returning batch load_txn/]>. C<read_back> controls how a row gets updated data after a write. See L<DBIx::QuickORM::Manual::ReadBack>.
 
 =item $level = $conn->isolation
 
@@ -2315,7 +2315,7 @@ sub release_inherited {
 # The read_back entries, and the list a write uses when nothing names one. A final entry (2) always applies, or
 # croaks, so no entry may follow it.
 my %READ_BACK_ENTRY = (returning => 1, batch => 1, load_txn => 2, load => 2, as_given => 2, key_only => 2);
-sub _default_read_back { [qw/returning batch as_given/] }
+sub _default_read_back { [qw/returning batch load_txn/] }
 
 # The one check of a read_back value, for the ORM, the DSL and rows too. Returns the error, or undef for a good
 # value, so each caller croaks at its own level.

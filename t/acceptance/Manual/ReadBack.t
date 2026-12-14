@@ -19,7 +19,7 @@ do_for_pg {
     my $orm = DBIx::QuickORM->new(
         credentials => \%credentials,
         read_back   => {
-            '-default' => [qw/returning batch as_given/],
+            '-default' => [qw/returning batch load_txn/],
             posts      => ['load_txn'],                     # an AFTER trigger changes posts as they are written
         },
     );

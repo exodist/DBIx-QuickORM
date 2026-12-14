@@ -1219,8 +1219,9 @@ runs a Handle's bulk `UPDATE` or `DELETE`. `mark_deleted => 1` (and, without
 - How a write reads its row back is decided in one place, `_read_back()` on
   the Connection (`RULINGS.md`, "2026-12-11 — read_back is an ordered list
   of entries"). `read_back` is an ordered list, by default
-  `[qw/returning batch as_given/]`. The write uses the first entry that
-  applies:
+  `[qw/returning batch load_txn/]`, each of which reads the exact row this
+  write stored (`RULINGS.md`, "2026-12-13 — the default read_back reads the
+  stored row"). The write uses the first entry that applies:
   - `returning`: applies where the dialect has `RETURNING` for this kind of
     write. The row holds what the database stored, read by the write itself.
   - `batch`: applies where the connection has the batch and the write can

@@ -153,7 +153,7 @@ SQLite binds values as text (L</SQL YOU WRITE>).
     });
     $ann->update({name => 'Ann B'});
 
-    # every field, unless multi_statements => 0 on MySQL or MariaDB: then by default only id and name
+    # every field, on every database
     my @have = sort keys %{$ann->row_data};
 
     # 'Ann B' everywhere, since a field the row lacks is fetched when read
@@ -171,9 +171,8 @@ transaction it is the write and the C<SELECT>.
 With C<multi_statements> set to 0, or under C<'auto'> on a server that
 refuses multi-statements (C<multi_statements> under
 L<DBIx::QuickORM/CONSTRUCTION>), the C<'batch'> entry of C<read_back> does
-not apply. Under the default list the written row then holds its primary key
-and the values written, and fetches a missing field when your code reads it
-(C<< $row->fields(@names) >> fetches several in one query).
+not apply. The default list then uses C<'load_txn'>: the write and the
+C<SELECT ... FOR UPDATE> run in one transaction, as separate statements.
 
 B<NOTES:>
 
@@ -197,7 +196,11 @@ On MySQL, C<insert()> needs the whole compound key. UUID key fields the ORM gene
 
 =item 5.
 
-On MySQL, C<insert()> without the key takes a single-field key from the last insert id, which only C<AUTO_INCREMENT> sets. Without C<AUTO_INCREMENT>, the insert croaks after the row is written. With the key given, the batch reads the row by that key. If the key is set with C<sql()>, the insert sends no batch, and the key comes from the insert id only when the map says the field is C<AUTO_INCREMENT>. The scan records that, and so does C<identity> in a declared schema. When the map says the field is not C<AUTO_INCREMENT>, that insert croaks before it writes. When the map does not say, the insert is written and the row loses its key (L<DBIx::QuickORM::Manual::ReadBack>). A key written as 0 gives no insert id, so that row loses its key too.
+On MySQL, C<insert()> without the key takes a single-field key from the last insert id, which only C<AUTO_INCREMENT> sets. Without C<AUTO_INCREMENT>, the insert croaks. Under C<'batch'> the row stays written. Under C<'load_txn'>, the default when C<multi_statements> is 0, the insert is rolled back. With the key given, the batch reads the row by that key.
+
+If the key is set with C<sql()>, the insert sends no batch. When the map says the field is C<AUTO_INCREMENT>, the default reads the row with C<'load_txn'>, by the insert id. The scan records that, and so does C<identity> in a declared schema. When the map says the field is not C<AUTO_INCREMENT>, that insert croaks before it writes. When the map does not say, the insert is written and the row loses its key (L<DBIx::QuickORM::Manual::ReadBack>).
+
+A key written as 0 gives no insert id. Under the default, that insert croaks and writes nothing. Under C<'as_given'>, it is written and the row loses its key.
 
 =item 6.
 
@@ -770,9 +773,9 @@ not use it.
 
 QuickORM sends the write and a C<SELECT ... FOR UPDATE> of the row as one
 multi-statement batch, and reads the row back by the given key or by
-C<LAST_INSERT_ID()>. With C<< multi_statements => 0 >>, the row takes the
-values written under the default C<read_back>, and fetches any other field
-when your code reads it. QuickORM generates a UUID key that the
+C<LAST_INSERT_ID()>. With C<< multi_statements => 0 >>, the default
+C<read_back> sends the same write and C<SELECT> as separate statements in one
+transaction (C<'load_txn'>). QuickORM generates a UUID key that the
 database would otherwise fill (L<DBIx::QuickORM::Manual::Keys>).
 On MySQL and Percona, deleting with C<mark_deleted> adds a query.
 L</RETURNING> lists what still differs.

@@ -18,6 +18,52 @@ See `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-12-13 — in-transaction updates keep the batch read-back
+
+**Ruling: MySQL-family updates inside a transaction read back with `batch`,
+as every other write does. The default list does not switch them to
+`load_txn`.** The owner: "3, most real world use will be over network and on
+load, batch will probably win there, even if it does not the added
+complication is not worth it."
+
+Evidence: a prototype (branch `txn-readback`, archived) used `load_txn` for
+updates inside a transaction under the default list. On odin, six alternating
+passes, it read back updates in a transaction about 20% faster on MySQL 8.4,
+and about 9% faster on MariaDB 12.3, inside that cell's noise. On Abydos under
+load it was 6% to 7% slower. It cost a second round trip per update, made the
+default list behave unlike the same entries written out, made the default list
+read-only, and left a `cas_update()` miss inside a transaction without a
+`FOR UPDATE` lock.
+
+Revisit if: a measurement over a real network link and under load shows
+`load_txn` ahead.
+
+## 2026-12-13 — the default read_back reads the stored row
+
+**Ruling: the default read_back is `[qw/returning batch load_txn/]`, with
+`as_given` as the fallback only when the database cannot be consistent.**
+The owner: "Consider speed secondary to correctness and consistency with
+as-given a fallback when we cannot be consistent due to db capabilities".
+The owner then chose the list `returning`, `batch`, `load_txn`, `as_given`,
+with `as_given` as the fallback. Point 2 says why the code leaves it out.
+
+1. The default list promises the exact row this write stored. `returning`,
+   `batch` and `load_txn` all give that. `load` does not, since it can read
+   another writer's change or find the row gone, so it stays out of the
+   default.
+2. `as_given` is reached only when no consistent entry applies: a table with
+   no primary key, or a key QuickORM cannot know. The list is written
+   without it, since a configured list that reaches an entry that cannot
+   apply already falls back to `as_given`.
+3. This amends point 3 of "2026-12-12 — the final read_back entries".
+
+Evidence: the owner's decision on 2026-12-13. On MySQL and MariaDB with
+`multi_statements => 0`, the default write now reads its row back with a
+second statement in a transaction, where before it held only the values
+written. A MySQL insert that sets an AUTO_INCREMENT key with `sql()` never
+uses the batch, so it now reads its row back with `load_txn` even with
+multi-statements on.
+
 ## 2026-12-12 — updates in a transaction keep their lookup
 
 **Ruling: drop the change that skipped the canonical-copy lookup on each

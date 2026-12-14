@@ -846,8 +846,8 @@ Optional. Refuse writes of rows that are not canonical. Default 1.
 
 =head2 read_back => \@entries | {'-default' => \@entries, $table => \@entries}
 
-Optional, C<[qw/returning batch as_given/]> by default. How the row is
-filled in after a write. See L<DBIx::QuickORM::Manual::ReadBack>.
+Optional, C<[qw/returning batch load_txn/]> by default. Controls how a row
+gets updated data after a write. See L<DBIx::QuickORM::Manual::ReadBack>.
 
 When C<insert()> or C<update_row()> writes a row, the ORM updates the Perl
 copy with the new values. It can read them with C<RETURNING> (PostgreSQL,
@@ -864,7 +864,7 @@ each entry.
     my $orm = DBIx::QuickORM->new(
         credentials => \%credentials,
         read_back   => {
-            '-default' => [qw/returning batch as_given/],
+            '-default' => [qw/returning batch load_txn/],
             posts      => ['load_txn'],    # an AFTER trigger changes posts as they are written
         },
     );
@@ -885,8 +885,10 @@ C<SELECT ... FOR UPDATE> by its key go to the server as one multi-statement
 batch. A root transaction also sends its C<SET TRANSACTION> and C<BEGIN> in
 one call. For this, the ORM turns multi-statements on for each connection it
 opens, and runs C<SELECT 1; SELECT 2> to check that they work. Without them,
-each root transaction costs one more round trip. Other databases ignore this
-setting.
+each root transaction costs one more round trip. A default write on MySQL, or
+a default update on MariaDB, then reads its row back with C<'load_txn'>, which
+sends C<BEGIN>, the write, the C<SELECT ... FOR UPDATE> and C<COMMIT> as
+separate statements. Other databases ignore this setting.
 
 =over 4
 
@@ -913,10 +915,6 @@ Reasons to turn it off:
 =item * A host or proxy refuses multi-statements, as Vitess and PlanetScale do.
 
 =item * L<DBD::MariaDB> is older than 1.23. Older releases cannot turn them on for a connected handle.
-
-=item * Your code makes many writes, never reads the rows they return, and opens few transactions.
-
-=item * The rows are large, so reading each one back costs more than it is worth.
 
 =item * Your site's policy forbids multi-statements.
 
@@ -2631,7 +2629,7 @@ Returns the C<default_fields> hashref given to C<new()>, mapping table names to 
 
 =item \@entries = $orm->read_back
 
-Returns the C<-default> list of the C<read_back> given to C<new()>, or the default list, C<[qw/returning batch as_given/]>, if none was given. The tables' own lists are in the database map. C<read_back> is how the row is filled in after a write. See L<DBIx::QuickORM::Manual::ReadBack>.
+Returns the C<-default> list of C<read_back>. The default is C<[qw/returning batch load_txn/]>. Lists set for single tables are stored in the database map. C<read_back> controls how a row gets updated data after a write. See L<DBIx::QuickORM::Manual::ReadBack>.
 
 =item \%auto_omit = $orm->auto_omit
 
