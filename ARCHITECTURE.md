@@ -1722,6 +1722,10 @@ syntax.
   parentheses. Nothing inside a side is touched. A handle never passes an
   empty `left`: its `and` and `or` croak without a `where` (section 10.2).
 - Each call returns new SQL and a new bind list. It executes nothing.
+- The default builder quotes a plain field list once per dialect and keeps
+  the result. The cache grows with each distinct field list and has no cap,
+  since handles send only the few lists that come from the schema and from
+  calls to `fields()`.
 - The default builder renders `WHERE` through the request's `where_builders`:
   the first whose `can_build_where($where)` is true builds it with
   `build_where($where, $source, $dialect)`. If none can, it croaks. `HAVING`
