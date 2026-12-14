@@ -135,6 +135,10 @@ B<NOTES:>
 
 Without C<SESSION>, the level applies to the next transaction only.
 
+=item 2.
+
+When multi-statements are on, the Connection sends both statements in one call.
+
 =back
 
 =item $bool = $dialect->having_uses_alias

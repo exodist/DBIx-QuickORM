@@ -220,7 +220,8 @@ Optional. The level a root transaction opens at, as C<txn()> takes it.
 =head2 multi_statements => 1 | 0 | 'auto'
 
 Optional, C<'auto'> by default. Whether writes without C<RETURNING> read
-their row back in a multi-statement batch, as for C<new()> on
+their row back in a multi-statement batch, and whether a root transaction
+sends its C<SET TRANSACTION> and C<BEGIN> in one call, as for C<new()> on
 L<DBIx::QuickORM>. With C<'auto'> a failed check is quiet, and the reason is
 kept for the ORM's warning.
 
@@ -3067,6 +3068,23 @@ sub _check_idle {
 
 sub _do { $_[0]->_run({}, $_[1], []) }
 
+# Runs several statements in one call, and reads every result so the next call is in sync.
+sub _do_batch {
+    my $self = shift;
+    my ($sql) = @_;
+    my $sth;
+    my $ok = eval {
+        $sth = $self->_run({}, $sql, [], $self->{+DIALECT}->batch_prepare_attrs);
+        1 while $sth->more_results;
+        1;
+    };
+    return if $ok;
+
+    my $err = $@;
+    $self->_end_batch($sth, 0);
+    die $err;
+}
+
 sub _fetch {
     my $self = shift;
     my ($fields, $sth) = @_;
@@ -3130,7 +3148,11 @@ sub _begin {
     }
     else {
         $level //= $self->{+ISOLATION} // ($dialect->supports_isolation ? 'read committed' : 'server');
-        $self->_do($_) for $dialect->begin_sql($level eq 'server' ? undef : uc $level);
+        my @sql = $dialect->begin_sql($level eq 'server' ? undef : uc $level);
+
+        # With multi-statements on (only the MySQL family turns them on), the steps go in one call.
+        if (@sql > 1 && $self->{+BATCH}) { $self->_do_batch(join '; ' => @sql) }
+        else                             { $self->_do($_) for @sql }
         $self->lookup->begin_root;
         $self->row_states->push_level;
     }

@@ -31,6 +31,7 @@
     - If refresh() finds that such a row is gone, insert(), modify() and every write still croak, and the error tells you to build a new row.
     - canon_status() now reports the rolled_back cause under the Identity lookup table too.
     - New mark_stored() on DBIx::QuickORM::RowState lets a lookup table record row data that it returns inside a transaction, so writes with that data croak after a rollback.
+    - On MySQL and MariaDB with multi-statements on, a root transaction sends its isolation level and BEGIN in one call instead of two.
     - update_row() and delete_row() are faster.
     - find_or_insert() on a table not in the database map now croaks at the caller's line.
     - New DBIx::QuickORM::Manual::ReadBack explains read_back, its entries and order, and what each database supports.

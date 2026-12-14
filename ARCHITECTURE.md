@@ -1571,12 +1571,15 @@ $orm->txn(isolation => 'serializable', sub { ... }); # root only
   `repeatable read`, `serializable` (any case), or `'server'`, which sends a
   plain `BEGIN` at the database's default. Anything else croaks, and so does
   `isolation` on a nested transaction. Savepoints inherit. The dialect's
-  `begin_sql($level)` gives the root's opening statements: PostgreSQL
-  `BEGIN ISOLATION LEVEL ...`, the MySQL family
-  `SET TRANSACTION ISOLATION LEVEL ...` (next transaction only) then `BEGIN`.
-  SQLite and DuckDB cannot set a level, so by default they send `BEGIN` alone
-  and an explicit level croaks when the transaction opens. Each retry begins
-  at the same level.
+  `begin_sql($level)` gives the root's opening statements: PostgreSQL `BEGIN
+  ISOLATION LEVEL ...`, the MySQL family `SET TRANSACTION ISOLATION LEVEL
+  ...` (next transaction only) then `BEGIN`. With multi-statements on,
+  `_begin()` joins the MySQL steps into one call through `_do_batch()`, which
+  reads every result and cleans up with `_end_batch()` on an error
+  (`RULINGS.md`, "2026-12-12 — MySQL states the level and BEGIN in one
+  call"). SQLite and DuckDB cannot set a level, so by default they send
+  `BEGIN` alone and an explicit level croaks when the transaction opens. Each
+  retry begins at the same level.
 - Commits and rollbacks also move or end the Connection's temporary tables
   and views (section 10.9). The owner accepted this one addition to
   transaction management beyond commit ordering and lookup levels

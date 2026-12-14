@@ -33,6 +33,21 @@ for no measured gain.
 Revisit if: a profile shows that the lookup costs a measurable share of an
 update inside a transaction.
 
+## 2026-12-12 — MySQL states the level and BEGIN in one call
+
+**Ruling: on MySQL and MariaDB with multi-statements on, a root transaction
+sends `SET TRANSACTION ISOLATION LEVEL <level>; BEGIN` as one call.** Two
+calls cost an extra round trip per transaction.
+
+1. The per-connection multi-statements check decides whether the two
+   statements go in one call. Without multi-statements they go in two
+   calls, as before.
+2. The 2026-11-24 ruling stands: every root transaction states its level.
+   `server` still sends a plain `BEGIN`.
+3. The call reads every result, as the write batch does, so the next call
+   is in sync. An error from either part croaks as before, and leaves no
+   transaction open: a refused `SET` stops the call before `BEGIN`.
+
 ## 2026-12-12 — stored marks wait for a rollback
 
 **Ruling: under the Identity lookup table, a transaction marks the hashes it

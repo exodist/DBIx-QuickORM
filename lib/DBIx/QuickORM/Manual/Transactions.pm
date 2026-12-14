@@ -173,7 +173,7 @@ default.
 
 =item * PostgreSQL - The ORM sends C<BEGIN ISOLATION LEVEL READ COMMITTED>. The server default is C<read committed>. C<read uncommitted> runs as C<read committed>.
 
-=item * MySQL, MariaDB - The ORM sends C<SET TRANSACTION ISOLATION LEVEL READ COMMITTED>, then C<BEGIN>. The server default is C<repeatable read>.
+=item * MySQL, MariaDB - The ORM sends C<SET TRANSACTION ISOLATION LEVEL READ COMMITTED>, then C<BEGIN>, in one call when multi-statements are on. The server default is C<repeatable read>.
 
 =item * SQLite - The ORM sends C<BEGIN>. SQLite has no levels and is always serializable.
 

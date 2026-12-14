@@ -882,9 +882,11 @@ Optional. The isolation level of outermost transactions.
 Optional, C<'auto'> by default. On MySQL, Percona and MariaDB, a write without
 C<RETURNING> reads its row back in the same round trip. The write and a
 C<SELECT ... FOR UPDATE> by its key go to the server as one multi-statement
-batch. For this, the ORM turns multi-statements on for each connection it
-opens, and runs C<SELECT 1; SELECT 2> to check that they work. Other
-databases ignore this setting.
+batch. A root transaction also sends its C<SET TRANSACTION> and C<BEGIN> in
+one call. For this, the ORM turns multi-statements on for each connection it
+opens, and runs C<SELECT 1; SELECT 2> to check that they work. Without them,
+each root transaction costs one more round trip. Other databases ignore this
+setting.
 
 =over 4
 
@@ -912,7 +914,7 @@ Reasons to turn it off:
 
 =item * L<DBD::MariaDB> is older than 1.23. Older releases cannot turn them on for a connected handle.
 
-=item * Your code makes many writes and never reads the rows they return.
+=item * Your code makes many writes, never reads the rows they return, and opens few transactions.
 
 =item * The rows are large, so reading each one back costs more than it is worth.
 
