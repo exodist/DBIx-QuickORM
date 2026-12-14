@@ -116,7 +116,7 @@ Keep the set small. Add a module only when a real need appears.
 | `DBIx::QuickORM::LookupTable::Scoped` | No cache, canon only within the transaction boundary (section 6). |
 | `DBIx::QuickORM::LookupTable::Unchecked` | No cache and no canon checks (section 6). |
 | `DBIx::QuickORM::Debug` | What `debug => 1` records: the caller slot, why hashes stopped being canon, the last clears (section 6.8). |
-| `DBIx::QuickORM::RowState` | Whether a row hash is stored (deleted, vivified), and the per-transaction undo of those marks (section 6.7). |
+| `DBIx::QuickORM::RowState` | Whether a row hash is stored (deleted, vivified, rolled_back, key_lost), and the per-transaction undo of those marks (section 6.7). |
 | `DBIx::QuickORM::Txn` | A transaction or savepoint: commit, rollback. |
 | `DBIx::QuickORM::Map` | The database map: one object over plain data, each table behind a `Map::Table`. |
 | `DBIx::QuickORM::Map::Table` | One table of the map: a blessed closure over its record, which rows keep. |
@@ -521,17 +521,16 @@ takes the connection, weakens it, and takes `db_map`, `retain`, `debug`, and
 so an implementation composes the role in its root class only.
 
 `Scoped` caches nothing (`caches` is false) and guards only the transaction
-boundary. Row data read or written inside a transaction is tagged with its
-level's token in an instance fieldhash. A savepoint commit forwards the token
-to its parent's, a root commit marks it outside, and a rollback marks it dead
-(`rolled_back`), as does `clear_txn_levels` for every open level, which then
-get fresh tokens. Untagged row data is outside: canon outside a transaction,
-`txn` inside one. Outside rows are never tagged, so outside a transaction a
+boundary. Row data read or written inside a transaction is marked stored with
+the RowState level token (section 6.7). A rolled-back token reads as
+`rolled_back` through the row state. Row data with no token, or with a live
+token that a root commit marked outside, counts as outside data. Outside a
+transaction it is canon. Inside one its status is `txn`. Scoped keeps only the
+transaction depth. Outside rows are never marked, so outside a transaction a
 read costs only returning the row. Its documented risks (`RULINGS.md`): no
 check at all outside a transaction (stale copies, rows inherited across a
 fork, raw hashes from another connection), and row data from before a
-transaction is canon again after it, even after a commit that changed the
-row.
+transaction is canon again after it, even after a commit that changed the row.
 
 `Unchecked` caches nothing and checks nothing: every method of the role does
 nothing, `is_canon` is true, and `canon_status` is undef. Row state still
@@ -702,8 +701,23 @@ only when it applies (`RULINGS.md`):
   keep `is_in_db` true until refreshed. A modified copy of a deleted hash
   holds the hash it follows instead of 1, and follows that hash's whole
   state, so unmarking that hash unmarks the copy.
-- `vivified`: built by `$orm->vivify`, never read from the database, or its
-  insert was rolled back.
+- `vivified`: built by `$orm->vivify`, never read from the database.
+- `stored` and `inserted`: the level token of the transaction or savepoint
+  that last stored the hash (a read or a write) and of the one that inserted
+  it. A level token is the RowState level record itself. A rollback turns it
+  into `{dead => 1}`, a savepoint commit into `{into => $parent}`, and a root
+  commit into `{outside => 1}`. `rolled_back($data)` follows each token to its
+  end and returns `'inserted'` or `'stored'` for a dead one. A rollback walks
+  only the hashes `_defer_stored` recorded (below). A new mark
+  (`mark_stored`, `mark_inserted`, or `carry_inserted`) replaces the hash's
+  token, with two exceptions. A dead token is never replaced, so a
+  rolled-back hash stored again stays `rolled_back`. `carry_inserted` copies
+  no token that a root commit made outside, so it never replaces the new
+  hash's own token with one. `rolled_back()` drops a token that resolves
+  outside. `state` reports either as `rolled_back`. Writes croak on either.
+  Fetches and `insert` croak on `'inserted'`, which `is_in_db` reports as
+  not in the database. `refresh` repairs `'stored'` by handing the row a new
+  hash.
 - `key_lost`: an insert or update set the primary key with `sql()` and the
   database could not return the key (section 8.2). Holds the frame of the user's
   call, taken from the Debug object's `caller` slot with `debug` on, or 1
@@ -716,22 +730,47 @@ was marked deleted, are `debug` notes the Debug object keeps (section 6.8).
 Row state follows the transaction. Each Connection holds a RowState instance
 (`row_states`) whose levels its transaction code pushes and pops directly,
 beside the lookup table's, so this works the same under any lookup table. Each
-level records the hashes it marked deleted (a list), the old hashes it marked
-`key_lost` (a list), and the hashes it inserted (a set keyed by address). `mark_inserted(@hashes)` records inserts. `insert`, and `insert_many` outside void context and without `count`,
-call it. Outside a transaction it records nothing. A write or refresh that
-gives an inserted row new row data (`update_row`, so `cas_update`, and
-`refresh_row` given a row) calls `carry_inserted($old, $new)`, which records
-the new hash in every open level that holds the old one. The Connection marks
-and carries the row data it is given. The lookup table marks the hashes only
-it holds (below, and an entry an ingest or an update replaces) through the same
-instance. A rollback of a level
-unmarks its deletes and its `key_lost` marks, then marks its inserted hashes vivified, so a row
-inserted and then deleted in it ends up vivified. A savepoint commit carries
-its records to its parent, and a root commit drops them. Inside a
-transaction, a delete or a row found gone also marks the hash the outside
-level holds for that key, recorded in the current level. A row's `is_in_db`
-and `was_deleted` read the state, so rows gain no attribute and `fast_bless`
-is unaffected. `is_canon` is false for a row not in the database. `update`,
+level records the hashes it marked deleted (a list) and the old hashes it
+marked `key_lost` (a list), and is the token above. `mark_inserted(@hashes)`
+records inserts. `insert`, and `insert_many` outside void context and without
+`count`, call it. A lookup table records what it hands out inside a
+transaction. Identity calls `_defer_stored($hash)` from `_store()`, and when a
+read merges into an entry. That entry then moves to the top level and out of
+the levels below, so a rollback leaves no level that holds a dead hash.
+`_defer_stored()` puts a weak reference in the level's stored set, keyed by the
+hash's address, and sets no token, so a transaction walks the hashes only when
+it rolls back (`RULINGS.md`, "2026-12-12 — stored marks wait for a
+rollback"). A live hash stored again adds nothing, and a freed hash leaves an
+undef value that a new hash at that address replaces. The level drops the undef
+values each time its key count has doubled since the last drop, so memory
+follows the distinct rows stored, not the stores. `rollback_level()` and
+`clear_levels()` walk the set and give each live hash the dead token. A
+savepoint commit merges its set into the parent's by the same rule, or moves it
+when the parent has none, and a root commit drops it. `copy` records
+`stored_via` on a copy of a hash with no stored token that is not vivified. It
+names the hash first copied, never a copy, so `rolled_back` follows one hop.
+That link outlasts the transaction, so a copy made outside one still follows a
+later rollback of its original. The owner accepted this limit (`RULINGS.md`,
+the stored-set entry, item 5). Scoped calls `mark_stored(@hashes)` from every
+read and write, since its `canon_status` reads the token mid-transaction.
+Unchecked never calls it, so under it only inserts become `rolled_back`
+(RULINGS.md, the 2026-12-12 entry, item 6). Outside a transaction neither
+records anything. A write or refresh that gives an inserted row new row data
+(`update_row`, so `cas_update`, and `refresh_row` given a row) calls
+`carry_inserted($old, $new)`, which gives the new hash the old one's `inserted`
+token unless that token resolves outside. The Connection marks and carries the
+row data it is given. The lookup table marks the hashes only it holds (below,
+and an entry an ingest or an update replaces) through the same instance. A
+rollback of a level unmarks its deletes and its `key_lost` marks, then kills
+its token. `clear_levels` kills every open level's token and gives each level a
+fresh one. A row inserted and then deleted in a rolled-back level ends up
+`rolled_back`. Every write refusal reads one predicate, `RowState->blocked`
+(`key_lost` or `rolled_back`), whatever `enforce_canon` says. A savepoint
+commit carries its records to its parent, and a root commit drops them. Inside
+a transaction, a delete or a row found gone also marks the hash the outside
+level holds for that key, recorded in the current level. A row's `is_in_db` and
+`was_deleted` read the state, so rows gain no attribute and `fast_bless` is
+unaffected. `is_canon` is false for a row not in the database. `update`,
 `cas_update`, `delete`, and `refresh` croak on such a row, and `insert` and
 `modify` croak on a stored one.
 
@@ -2148,8 +2187,8 @@ my $ns = $row->insert_many_fk($other_table, %opts, @fields);
 - A field missing from the row data is fetched (one `refresh_row` for the
   fields asked for), in either form. If that shows the row changed, the row
   adopts the new canon hash, like `refresh`. A field not in the table, a row
-  without a usable primary key, or a row not in the database (vivified or
-  deleted) croaks. Reading an omitted field in a loop queries once per row.
+  without a usable primary key, or a row not in the database (vivified,
+  deleted, or inserted in a rolled-back transaction) croaks. Reading an omitted field in a loop queries once per row.
   Documented.
 - `update`, `cas_update`, `delete`, and `refresh` croak on a row without a
   primary key, and so does `is_canon` on a row in the database.

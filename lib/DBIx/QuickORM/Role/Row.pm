@@ -457,7 +457,7 @@ C<cas> compares with C<=>, which does not suit floats or JSON.
 
 =item 3.
 
-Croaks if the row is not in the database, has lost its key to a write (see C<update_row()> in L<DBIx::QuickORM>), or has no usable primary key.
+Croaks if the row is not in the database, has lost its key (see C<update_row()> in L<DBIx::QuickORM>), is from a transaction that rolled back (see C<refresh()>), or has no usable primary key.
 
 =back
 
@@ -544,7 +544,7 @@ If the row did not fetch a compared field, read that field first.
 
 =item 4.
 
-Croaks if the row is not in the database, has lost its key to a write, has no usable primary key, or is given an empty C<cas> list.
+Croaks if the row is not in the database, has lost its key, is from a transaction that rolled back, has no usable primary key, or is given an empty C<cas> list.
 
 =back
 
@@ -605,7 +605,7 @@ Every row holding the same row data is marked deleted too.
 
 =item 2.
 
-Croaks if the row is not in the database, has lost its key to a write (see C<update_row()> in L<DBIx::QuickORM>), or has no usable primary key.
+Croaks if the row is not in the database, has lost its key (see C<update_row()> in L<DBIx::QuickORM>), is from a transaction that rolled back (see C<refresh()>), or has no usable primary key.
 
 =back
 
@@ -648,6 +648,10 @@ Croaks if the row is not in the database, has lost its key (see C<update_row()> 
 
 =item 3.
 
+A row read or written in a transaction that rolled back cannot be written until C<refresh()> reads it again. A row inserted in such a transaction cannot be refreshed.
+
+=item 4.
+
 C<refresh()> fetches all of the row's fields, and C<load()> fetches only the missing fields. After a write, a field changed by a trigger can be undef in the row, or still have its value from before the trigger, until you call C<refresh()>. See C<insert()> in L<DBIx::QuickORM>.
 
 =back
@@ -660,7 +664,7 @@ sub refresh {
     my $self = shift;
     croak "refresh() takes no arguments" if @_;
 
-    $self->_require_in_db('refresh');
+    $self->_require_in_db('refresh', 1);
     my $table = $self->_require_pk('refresh');
     my $debug = $self->orm->debug;
     local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};
@@ -725,7 +729,7 @@ created again with other columns, a bare C<load()> may load nothing or croak.
 sub load {
     my $self = shift;
 
-    $self->_require_in_db('load');
+    $self->_require_in_db('load', 1);
     my $table = $self->_require_pk('load');
     $self->_fetch_missing(@_ ? @_ : @{$self->orm->connection->_default_fields($table)});
     return $self;
@@ -767,7 +771,7 @@ sub load_all {
     my $self = shift;
     croak "load_all() takes no arguments" if @_;
 
-    $self->_require_in_db('load_all');
+    $self->_require_in_db('load_all', 1);
     my $table = $self->_require_pk('load_all');
     $self->_fetch_missing(sort keys %{$self->_qorm_fields($table)});
     return $self;
@@ -854,8 +858,8 @@ sub canon_status {
 =item $bool = $row->was_deleted
 
 C<is_in_db()> returns true unless C<vivify()> built the row and it was not
-inserted, or the row was marked deleted. C<was_deleted()> returns true when the
-row was marked deleted.
+inserted, its insert rolled back, or the row was marked deleted.
+C<was_deleted()> returns true when the row was marked deleted.
 
     my $draft = $orm->vivify(users => {name => 'Draft'});
     my $in_db = $draft->is_in_db;    # 0
@@ -882,7 +886,7 @@ C<delete()> on a row, C<delete_row()>, and a C<refresh()> or C<find()> that find
 
 =item 3.
 
-If the transaction that inserted or deleted the row rolls back, both methods report the state from before it.
+If the transaction that deleted the row rolls back, both methods report the state from before it.
 
 =back
 
@@ -892,7 +896,9 @@ If the transaction that inserted or deleted the row rolls back, both methods rep
 
 sub is_in_db {
     my $state = DBIx::QuickORM::RowState->state($_[0]->row_data) or return 1;
-    return $state eq 'key_lost' ? 1 : 0;
+    return 1 if $state eq 'key_lost';
+    return 0 unless $state eq 'rolled_back';
+    return DBIx::QuickORM::RowState->rolled_back($_[0]->row_data) eq 'inserted' ? 0 : 1;
 }
 
 sub was_deleted {
@@ -930,7 +936,7 @@ B<NOTES:>
 
 =item 1.
 
-Croaks if the row has no table, if it is already in the database, or if given another option.
+Croaks if the row has no table, if it is already in the database, if its insert rolled back, or if given another option.
 
 =back
 
@@ -946,6 +952,7 @@ sub insert {
 
     my $table = $self->_require_table('insert');
     croak "Cannot insert a row that is already in the database (table '$table')" if $self->is_in_db;
+    $self->_refuse_rolled_back('insert');
     my $debug = $self->orm->debug;
     local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};
     $self->set_row_data($self->orm->_primitive([[caller], 'insert'], insert => $table, $self->row_data, %params, data => 1, canonical => 1, raw => 1));
@@ -981,11 +988,15 @@ B<NOTES:>
 
 =item 1.
 
-Croaks if the row is in the database. Use C<update()> for such a row.
+Croaks if the row is in the database. Use C<update()> for such a row. Croaks if its insert rolled back.
 
 =item 2.
 
-Croaks if the table does not have a given field, or if the row has no table.
+With C<< lookup => 'Unchecked' >>, a row that was only read or updated in a rolled-back transaction is not refused.
+
+=item 3.
+
+Croaks if the table does not have a given field.
 
 =back
 
@@ -999,6 +1010,7 @@ sub modify {
     croak "modify() needs a hashref of changes" unless ref($changes) eq 'HASH';
     my $table = $self->_require_table('modify');
     croak "Cannot modify a row that is in the database. Use update()" if $self->is_in_db;
+    $self->_refuse_rolled_back('modify');
 
     my $old = $self->row_data;
     my $new = {%$old, %{$self->orm->connection->deflate($table, $changes)}};
@@ -1282,12 +1294,26 @@ sub _require_pk {
     return $table;
 }
 
+# With $read, row data from a rolled-back transaction passes unless that transaction inserted it.
 sub _require_in_db {
+    my $self = shift;
+    my ($action, $read) = @_;
+    my $data  = $self->row_data;
+    my $state = DBIx::QuickORM::RowState->state($data) or return;
+    if ($state eq 'key_lost' || $state eq 'rolled_back') {
+        my $reason = $self->orm->connection->_blocked_reason($data, $read) // return;
+        croak "Cannot $action the row: $reason";
+    }
+    croak "Cannot $action a row that is not in the database. Insert it first";
+}
+
+# A row that its rolled-back insert left out of the database is not inserted again.
+sub _refuse_rolled_back {
     my $self     = shift;
     my ($action) = @_;
-    my $state    = DBIx::QuickORM::RowState->state($self->row_data) or return;
-    croak "Cannot $action the row: " . $self->orm->connection->_key_lost_reason($self->row_data) if $state eq 'key_lost';
-    croak "Cannot $action a row that is not in the database. Insert it first";
+    my $data     = $self->row_data;
+    return unless DBIx::QuickORM::RowState->rolled_back($data);
+    croak "Cannot $action the row: " . $self->orm->connection->_blocked_reason($data);
 }
 
 sub _require_table {
@@ -1311,7 +1337,7 @@ sub _fetch_missing {
     my $data = $self->row_data;
     return unless grep { !exists $data->{$_} } @names;
     return if (DBIx::QuickORM::RowState->state($data) // '') eq 'vivified';
-    $self->_require_in_db('fetch missing fields of');
+    $self->_require_in_db('fetch missing fields of', 1);
 
     $self->_require_pk('fetch missing fields of');
 

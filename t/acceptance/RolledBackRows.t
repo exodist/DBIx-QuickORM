@@ -1,0 +1,244 @@
+# Test origin: AI
+use Test2::V0;
+use lib 't/lib';
+
+use DBIx::QuickORM;
+use DBIx::QuickORM::RowState;
+use DBIx::QuickORM::Test;
+
+# Row data that a rolled-back transaction or savepoint held never writes. A row it inserted stays blocked, and any
+# other row is repaired by refresh().
+do_for_all_dbs {
+    my ($db, $set) = @_;
+
+    my $dbh = $db->connect;
+    $dbh->do("CREATE TABLE people (id INTEGER NOT NULL PRIMARY KEY, name VARCHAR(20), note VARCHAR(20))");
+    $dbh->do("CREATE TABLE pets (id INTEGER NOT NULL PRIMARY KEY, person_id INTEGER NOT NULL, name VARCHAR(20), FOREIGN KEY (person_id) REFERENCES people (id))");
+
+    my $savepoints = DBIx::QuickORM->new(dbh => $dbh)->connection->dialect->supports_savepoints;
+    my $name_of    = sub { scalar $dbh->selectrow_array("SELECT name FROM people WHERE id = ?", undef, $_[0]) };
+    my $blocked    = qr/it was read or written in a transaction that rolled back\. Refresh the row/;
+    my $gone       = qr/it was inserted in a transaction that rolled back, so it is not in the database\. Build a new row/;
+    my $id         = 0;
+
+    for my $lookup (qw/Identity Scoped/) {
+        my $orm = DBIx::QuickORM->new(dbh => $dbh, lookup => $lookup);
+
+        subtest "$lookup: insert" => sub {
+            my $row;
+            $orm->txn(sub {
+                $row = $orm->insert(people => {id => ++$id, name => 'ins'}, read_back => ['as_given']);
+                $_[0]->rollback;
+            });
+            ok(!$row->is_in_db, "A row inserted in a rolled-back transaction is not in the database");
+            is($row->field('name'), 'ins', "Its held fields can be read");
+            like(dies { $row->field('note') },                             $gone, "Fetching a field it does not hold croaks");
+            like(dies { $row->insert },                                    $gone, "insert() croaks");
+            like(dies { $row->modify({name => 'x'}) },                     $gone, "modify() croaks");
+            like(dies { $row->update({name => 'x'}) },                     $gone, "update() croaks");
+            like(dies { $row->cas_update({name => 'x'}) },                 $gone, "cas_update() croaks");
+            like(dies { $row->delete },                                    $gone, "delete() croaks");
+            like(dies { $row->refresh },                                   $gone, "refresh() croaks, so nothing repairs it");
+            like(dies { $orm->refresh_row(people => $row) },               $gone, "and so does refresh_row() given the row");
+            like(dies { $orm->update_row(people => $row, {name => 'x'}) }, $gone, "update_row() croaks");
+            is($name_of->($id), undef, "Nothing was written");
+        };
+
+        subtest "$lookup: update" => sub {
+            my $row = $orm->insert(people => {id => ++$id, name => 'before'});
+            $orm->txn(sub {
+                $row->refresh->update({name => 'during'});
+                $_[0]->rollback;
+            });
+            ok($row->is_in_db, "A row updated in a rolled-back transaction is still in the database");
+            like(dies { $row->update({name => 'x'}) },                                         $blocked, "but update() croaks");
+            like(dies { $row->delete },                                                        $blocked, "and delete() croaks");
+            like(dies { $orm->update_row(people => $row, {name => 'x'}, enforce_canon => 0) }, $blocked, "even with enforce_canon => 0");
+            ok(lives { $row->refresh }, "refresh() works");
+            is($row->field('name'), 'before', "and reads the value from before");
+            ok(lives { $row->update({name => 'after'}) }, "after which the row writes");
+            is($name_of->($id), 'after', "and the write is there");
+        };
+
+        subtest "$lookup: read" => sub {
+            my $held = $orm->insert(people => {id => ++$id, name => 'read'});
+            my $row;
+            $orm->txn(sub {
+                $row = $orm->find(people => $id);
+                $_[0]->rollback;
+            });
+            like(dies { $row->update({name => 'x'}) }, $blocked, "A row only read in a rolled-back transaction cannot write");
+            ok(lives { $row->refresh->update({name => 'fixed'}) }, "until refresh()");
+            is($name_of->($id), 'fixed', "and the write is there");
+        };
+
+        # A level that stored a hash and then dropped it still makes it rolled_back. cas_update() passes
+        # enforce_canon => 0, so only the rolled-back refusal stops it.
+        subtest "$lookup: hashes a level dropped" => sub {
+            my %case = (
+                'a sibling updated' => sub { my ($r1, $r2) = @_; $r1->update({name => 'upd'}) },
+                'deleted'           => sub { $orm->delete_row(people => {id => $_[0]->field('id')}, enforce_canon => 0) },
+                'cache cleared'     => sub { $orm->clear_cache },
+            );
+            for my $name (sort keys %case) {
+                $orm->insert(people => {id => ++$id, name => $name});
+                my ($r1, $r2);
+                $orm->txn(sub {
+                    $r1 = $orm->find(people => $id);
+                    $r2 = $orm->find(people => $id);
+                    $case{$name}->($r1, $r2);
+                    $_[0]->rollback;
+                });
+                like(dies { $r2->cas_update({name => 'x'}) }, $blocked, "$name: a row read in the rolled-back transaction cannot cas_update()");
+                is($name_of->($id), $name, "$name: nothing was written");
+            }
+        };
+
+        subtest "$lookup: inserting again, and linked rows" => sub {
+            my $row;
+            $orm->txn(sub {
+                $row = $orm->insert(people => {id => ++$id, name => 'again'});
+                $_[0]->rollback;
+            });
+            like(dies { my $r = $orm->insert(people => $row) },           $gone, "insert() given the row croaks");
+            like(dies { my $r = $orm->insert(people => $row->row_data) }, $gone, "and given its hash");
+            like(dies { my $r = $orm->insert_many(people => [$row]) },    $gone, "and so does insert_many()");
+            like(dies { my $r = $row->insert_fk('pets', {id => $id}) },   $gone, "A row it inserted cannot take linked rows");
+
+            $orm->insert(people => {id => ++$id, name => 'parent'});
+            my $parent;
+            $orm->txn(sub {
+                $parent = $orm->find(people => $id);
+                $_[0]->rollback;
+            });
+            like(dies { my $r = $parent->insert_fk('pets', {id => $id}) }, $blocked, "A parent only read in it cannot either, until refreshed");
+            ok(lives { $parent->refresh->insert_fk('pets', {id => $id}) }, "after which it can");
+        };
+
+        subtest "$lookup: savepoints" => sub {
+            return pass("No savepoints on $set->{name}") unless $savepoints;
+
+            my $row = $orm->insert(people => {id => ++$id, name => 'sp'});
+            $orm->txn(sub {
+                $orm->txn(sub { $row->refresh->update({name => 'inner'}) });
+                $_[0]->rollback;
+            });
+            like(dies { $row->update({name => 'x'}) }, $blocked, "A savepoint commit, then a root rollback, blocks the row");
+            $row->refresh;
+
+            $orm->txn(sub {
+                $orm->txn(sub { $row->refresh->update({name => 'inner'}); $_[0]->rollback });
+                like(dies { $row->update({name => 'x'}) }, $blocked, "An inner savepoint rollback blocks the row in the outer transaction");
+                ok(lives { $row->refresh->update({name => 'outer'}) }, "until refresh()");
+            });
+            is($name_of->($id), 'outer', "and the outer transaction commits the write");
+        };
+    }
+
+    # Identity moves an entry a savepoint reads again from the database out of the enclosing level, so a savepoint
+    # rollback drops it and the next read builds new row data. A savepoint commit hands it back.
+    subtest "Identity: entries a savepoint reads again" => sub {
+        return pass("No savepoints on $set->{name}") unless $savepoints;
+        my $orm = DBIx::QuickORM->new(dbh => $dbh, lookup => 'Identity');
+
+        $orm->insert(people => {id => ++$id, name => 'kept'});
+        my $row;
+        $orm->txn(sub {
+            $row = $orm->find(people => $id);
+            $orm->txn(sub { $orm->find(people => $id, cache => 0) });
+        });
+        ok($row->is_canon,                            "A row the savepoint read again, and committed, stays canonical");
+        ok(lives { $row->update({name => 'kept2'}) }, "and writable");
+
+        $orm->insert(people => {id => ++$id, name => 'dropped'});
+        my ($blocked_inside, $after);
+        $orm->txn(sub {
+            $row = $orm->find(people => $id);
+            $orm->txn(sub { $orm->find(people => $id, cache => 0); $_[0]->rollback });
+            $blocked_inside = DBIx::QuickORM::RowState->blocked($row->row_data) ? 1 : 0;
+            $after          = $orm->find(people => $id);
+        });
+        is($blocked_inside, 1, "A row the savepoint read again, then rolled back, is blocked");
+        ok($after->row_data != $row->row_data,          "and the next read builds new row data");
+        ok(lives { $after->update({name => 'fresh'}) }, "which can write");
+        like(dies { $row->update({name => 'x'}) }, $blocked, "while the old row cannot");
+    };
+
+    # A savepoint update stores a new hash. The enclosing level keeps its earlier copy, which a savepoint rollback
+    # leaves canonical and writable, while the savepoint's own hash cannot write.
+    subtest "Identity: a savepoint write that rolls back" => sub {
+        return pass("No savepoints on $set->{name}") unless $savepoints;
+        my $orm = DBIx::QuickORM->new(dbh => $dbh, lookup => 'Identity');
+
+        $orm->insert(people => {id => ++$id, name => 'before'});
+        my ($held, $inner, $same, $state, $name, $wrote);
+        $orm->txn(sub {
+            my $row = $orm->find(people => $id);
+            $held = $row->row_data;
+            $orm->txn(sub { $row->update({name => 'inside'}); $inner = $row->row_data; $_[0]->rollback });
+            my $after = $orm->find(people => $id);
+            $same  = $after->row_data == $held;
+            $state = DBIx::QuickORM::RowState->state($after->row_data);
+            $name  = $after->field('name');
+            $wrote = lives { $after->update({name => 'after'}) };
+        });
+        ok($same, "The next read returns the enclosing level's copy");
+        is($state, undef,    "with no row state");
+        is($name,  'before', "and the value from before the savepoint");
+        ok($wrote, "and it can write");
+        is(DBIx::QuickORM::RowState->state($inner), 'rolled_back', "The savepoint's own hash is rolled back");
+    };
+
+    # Each modify() copies the last copy. A copy follows at most one hash for the stored mark, so a long run of them
+    # costs nothing per state check.
+    subtest "Identity: many modify() calls on a vivified row" => sub {
+        my $orm    = DBIx::QuickORM->new(dbh => $dbh, lookup => 'Identity');
+        my $row    = $orm->vivify(people => {id => ++$id, name => 'a'});
+        my $warned = warns {
+            $row->modify({name => "n$_"}) for 1 .. 300;
+            $row->insert;
+        };
+        is($warned, 0, "No deep recursion warnings");
+        ok($row->is_in_db, "and the row is in the database");
+    };
+
+    # An update in a transaction carries the inserted mark from the canonical copy to a bare hash only when that
+    # transaction inserted a row. Without one, nothing is carried, even for a key an earlier rolled-back insert used.
+    subtest "Identity: a bare hash updated in a transaction" => sub {
+        my $orm = DBIx::QuickORM->new(dbh => $dbh, lookup => 'Identity');
+
+        $orm->txn(sub { my $out = $orm->insert(people => {id => ++$id, name => 'gone'}); $_[0]->rollback });
+        my $row = $orm->insert(people => {id => $id, name => 'again'});
+        my $out;
+        $orm->txn(sub { $out = $orm->update_row(people => {id => $id, name => 'again'}, {name => 'bare'}, enforce_canon => 0) });
+        is(DBIx::QuickORM::RowState->state($out), undef,  "With no insert in the transaction, the bare hash's update carries no mark");
+        is($name_of->($id),                       'bare', "and is written");
+        ok(lives { $row->refresh->update({name => 'after'}) }, "and the row writes after it");
+
+        my $bare;
+        $orm->txn(sub {
+            my $new = $orm->insert(people => {id => ++$id, name => 'new'});
+            $bare = $orm->update_row(people => {id => $id, name => 'new'}, {name => 'x'}, enforce_canon => 0);
+            $_[0]->rollback;
+        });
+        like(dies { $orm->update_row(people => $bare, {name => 'y'}) }, $gone, "After an insert in the transaction, the bare hash carries the inserted mark, so a rollback blocks it");
+    };
+
+    subtest "Unchecked is exempt" => sub {
+        my $orm = DBIx::QuickORM->new(dbh => $dbh, lookup => 'Unchecked');
+        my $row = $orm->insert(people => {id => ++$id, name => 'un'});
+        my ($read, $ins);
+        $orm->txn(sub {
+            $row->refresh->update({name => 'during'});
+            $read = $orm->find(people => $id);
+            $ins  = $orm->insert(people => {id => $id + 1, name => 'gone'});
+            $_[0]->rollback;
+        });
+        ok(lives { $row->update({name => 'kept'}) }, "A row updated in a rolled-back transaction still writes");
+        ok(lives { $read->update({name => 'kept'}) }, "and so does a row read in it");
+        like(dies { $ins->update({name => 'x'}) }, $gone, "but a row it inserted is still blocked");
+        $id++;
+    };
+};
+
+done_testing;

@@ -583,6 +583,8 @@ sub insert {
     my $given_pk  = $pk && !grep { !defined($values->{$_}) || is_sql($values->{$_}) } @$pk;
     confess "insert() into '$table' needs every primary key field, since the database cannot return a compound key it generates" if $pk && !$given_pk && @$pk > 1 && !$returning && !$void;
 
+    # The default list on a database with INSERT RETURNING is resolved inline, as _read_back() would.
+    $entry //= 'returning' if !defined($params{read_back}) && $returning && ($t->{read_back} // $self->{+READ_BACK})->[0] eq 'returning';
     unless (defined $entry) {
         ($entry, my $refused) = $self->_read_back(insert => $t, \%params, $values);
         croak $refused if $refused;
@@ -650,8 +652,7 @@ sub _insert_key_read {
 # An insert set the key with sql(), and no insert id can be trusted for it (none came back, or the map does not say
 # the field is AUTO_INCREMENT), so the key written is not known. As after an update that loses its key, the row
 # keeps the plain values given, stays out of the lookup table, and is marked, so a later use croaks. The row is also
-# recorded as inserted, and its key_lost mark is one that a rollback removes, so a rollback marks it vivified, as
-# for any other insert.
+# recorded as inserted, so a rollback marks it rolled_back, as for any other insert.
 sub _insert_lost_key {
     my $self = shift;
     my ($table, $values, $names) = @_;
@@ -659,7 +660,7 @@ sub _insert_lost_key {
     my $debug  = $self->{+DEBUG};
     my $states = $self->row_states;
     $states->mark_inserted($new);
-    $states->mark_key_lost($debug ? $debug->caller : undef, $new, $new);
+    $states->mark_key_lost($debug ? $debug->caller : undef, $new);
     return $new;
 }
 
@@ -1082,7 +1083,7 @@ sub update_row {
     my $t = $self->_table($table);
     $data = $self->_row_data($data);
     confess "update_row() needs a hashref of at least one change" unless ref($changes) eq 'HASH' && %$changes;
-    $self->_refuse_key_lost(update => $table, $data) if DBIx::QuickORM::RowState->key_lost_by($data);
+    $self->_refuse_blocked(update => $table, $data) if DBIx::QuickORM::RowState->blocked($data);
     my @set = sort keys %$changes;
 
     my $pk = $self->_pk_values($table, $data, $params{raw});
@@ -1247,7 +1248,7 @@ sub delete_row {
     $self->_check_params(delete_row => \%DELETE_ARGS, \%params);
     my $t = $self->_table($table);
     $data = $self->_row_data($data);
-    $self->_refuse_key_lost(delete => $table, $data) if DBIx::QuickORM::RowState->key_lost_by($data);
+    $self->_refuse_blocked(delete => $table, $data) if DBIx::QuickORM::RowState->blocked($data);
     my $pk = $self->_pk_values($table, $data, $params{raw});
     $self->_enforce_canon($table, $data, $params{enforce_canon});
 
@@ -1348,7 +1349,7 @@ sub refresh_row {
         $self->_check_params(refresh_row => \%REFRESH_ARGS, \%params);
         $t = $self->_table($table);
         $given = blessed($data) && $data->can('row_data') ? $data->row_data : ref($data) eq 'HASH' ? $data : undef;
-        $self->_refuse_key_lost(fetch => $table, $given) if $given && DBIx::QuickORM::RowState->key_lost_by($given);
+        $self->_refuse_blocked(fetch => $table, $given, 1) if $given && DBIx::QuickORM::RowState->blocked($given);
         $pk    = $self->_pk_values($table, $data, $params{raw});
         $cache = $params{cache} // 1;
         $db    = $params{db}    // 1;
@@ -2827,20 +2828,27 @@ sub _lose_key {
     return \%new;
 }
 
-# Returns why the row data cannot be used, when an update lost its key, or undef.
-sub _key_lost_reason {
-    my $self   = shift;
-    my ($data) = @_;
-    my $by     = DBIx::QuickORM::RowState->key_lost_by($data) or return undef;
+# Returns why the row data cannot be written, or undef. Row data from a rolled-back transaction cannot be written
+# until a refresh, and if that transaction inserted it, it is not in the database, so it cannot be fetched or
+# inserted either. With $read the reason is given only when the row data cannot be read by its key.
+sub _blocked_reason {
+    my $self = shift;
+    my ($data, $read) = @_;
+    if (my $kind = DBIx::QuickORM::RowState->rolled_back($data)) {
+        return 'it was inserted in a transaction that rolled back, so it is not in the database. Build a new row to insert it again.' if $kind eq 'inserted';
+        return $read ? undef : $self->lookup->canon_reason({cause => 'rolled_back'}) . ' Refresh the row ($row->refresh) before writing it.';
+    }
+    my $by = DBIx::QuickORM::RowState->key_lost_by($data) or return undef;
     return $self->lookup->canon_reason({cause => 'key_lost', ref($by) ? (by => $by) : ()});
 }
 
-# A row whose key an update lost has no key to write or read by, whatever enforce_canon says.
-# Callers check RowState->key_lost_by() first, so the common write pays one lookup and no method call here.
-sub _refuse_key_lost {
+# A row whose key a write lost has no key to write or read by, whatever enforce_canon says, and a row from a
+# rolled-back transaction must not write. Callers check RowState->blocked() first, so the common write pays one
+# lookup and no method call here.
+sub _refuse_blocked {
     my $self = shift;
-    my ($action, $table, $data) = @_;
-    my $reason = $self->_key_lost_reason($data) // return;
+    my ($action, $table, $data, $read) = @_;
+    my $reason = $self->_blocked_reason($data, $read) // return;
     confess "Cannot $action the row data for '$table': $reason";
 }
 

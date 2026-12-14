@@ -233,7 +233,9 @@ do_for_all_dbs {
         $txn = $orm->txn;
         ref_is($orm->refresh_row('t', {id => 60}), $before, "Read again in another transaction");
         $txn->rollback;
-        ok($canon->($before) && $canon->($other), "rows held from before are canon after a root rollback");
+        ok(!$canon->($before), "A row held from before and read in a transaction that rolls back is not canon after it");
+        like(dies { $orm->update_row('t', $before, {name => 'x'}, enforce_canon => 0) }, qr/read or written in a transaction that rolled back/, "and writing it croaks, even with enforce_canon => 0");
+        ok($canon->($other), "A row the transaction did not touch is canon after the root rollback");
 
         $txn = $orm->txn;
         my $updated = $orm->update_row('t', {id => 61}, {name => 'changed'}, enforce_canon => 0);

@@ -1373,7 +1373,7 @@ C<not_cached> - The row is not in the cache. It was read with the cache skipped,
 
 =item 8.
 
-C<rolled_back> - With C<< lookup => 'Scoped' >>, the row data was read or written in a transaction that rolled back.
+C<rolled_back> - The row data was read or written in a transaction that rolled back, or whose outcome is unknown.
 
 =item 9.
 
@@ -1798,7 +1798,7 @@ sub _cas_update {
 
     my $data = blessed($row) && $row->can('row_data') ? $row->row_data : $row;
     if (my $state = ref($data) eq 'HASH' && DBIx::QuickORM::RowState->state($data)) {
-        $FAIL->($frame, "Cannot cas_update the row: " . $self->connection->_key_lost_reason($data)) if $state eq 'key_lost';
+        $FAIL->($frame, "Cannot cas_update the row: " . $self->connection->_blocked_reason($data)) if $state eq 'key_lost' || $state eq 'rolled_back';
         $FAIL->($frame, "Cannot cas_update a row that is not in the database. Insert it first");
     }
 
@@ -2719,6 +2719,12 @@ sub _primitive {
         $opts{_read_back_entry} = $entry;
     }
 
+    # Row data whose insert rolled back is not inserted again, from the row or from its hash.
+    if ($method eq 'insert' || $method eq 'insert_many') {
+        my $dead = DBIx::QuickORM::RowState->inserted_rolled_back($method eq 'insert' ? $arg : ref($arg) eq 'ARRAY' ? @$arg : ());
+        $FAIL->($frame, "Cannot $name a row: " . $conn->_blocked_reason($dead)) if $dead;
+    }
+
     my $row = $TAKES_ROW{$method} && blessed($arg) && $arg->can('row_data') ? $arg : undef;
     $FAIL->($frame, "A row object passed to $name() must take new data with set_row_data(). Pass \$row->row_data instead")
         if $row && (!$row->can('set_row_data') || $row->isa('DBIx::QuickORM::AggregateRow'));
@@ -2766,7 +2772,8 @@ sub _find_or_insert {
     croak_at($frame, "find_or_insert() cannot find by an undef value: (" . join(', ' => @undef) . ")") if @undef;
 
     # Refused before the find, even when a row is found. As in _primitive(), an insert without RETURNING is checked
-    # too, for a key set with sql() that the database cannot return.
+    # too, for a key set with sql() that the database cannot return. The raw fields are enough for the check, since it
+    # reads only the sql() markers, and deflating keeps those.
     my $entry;
     if (defined($opts{read_back}) || !$conn->dialect->supports_returning_insert) {
         ($entry, my $refused) = $conn->_read_back(insert => $table, \%opts, $fields);
@@ -3004,7 +3011,7 @@ sub _insert_fk {
     $data = $data->row_data if blessed($data) && $data->can('row_data');
     croak_at($frame, "$name() needs row data (a hashref) or a row object") unless ref($data) eq 'HASH';
     if (my $state = DBIx::QuickORM::RowState->state($data)) {
-        croak_at($frame, "Cannot insert rows linked to a '$table' row: " . $conn->_key_lost_reason($data)) if $state eq 'key_lost';
+        croak_at($frame, "Cannot insert rows linked to a '$table' row: " . $conn->_blocked_reason($data)) if $state eq 'key_lost' || $state eq 'rolled_back';
         croak_at($frame, "Cannot insert rows linked to a '$table' row that is not in the database");
     }
     if (my @missing = grep { !exists $data->{$_} } sort keys %$link) {

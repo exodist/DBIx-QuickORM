@@ -59,9 +59,13 @@ Row state still applies. C<is_in_db()> and C<was_deleted()> still follow deletes
 
 =item 5.
 
-C<update()>, C<delete()>, and C<refresh()> still croak if the row is not in the database.
+Rows read or updated in a transaction that rolled back can still be written, because this lookup table records nothing. Writes will still croak for rows inserted by that transaction.
 
 =item 6.
+
+C<update()>, C<delete()>, and C<refresh()> still croak if the row is not in the database.
+
+=item 7.
 
 The ORM croaks if C<retain_cache> is set, and C<cache> options always miss.
 

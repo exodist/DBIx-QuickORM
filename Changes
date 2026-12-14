@@ -19,9 +19,14 @@
     - insert() under 'as_given' now caches the row it returns when the primary key is known.
     - On MySQL, insert() into a table without a primary key now returns the values written instead of croaking.
     - On MySQL, an insert that sets a key field with sql() now croaks before writing, instead of after, when the scan shows the field is not AUTO_INCREMENT.
-    - On MySQL, when the map does not say that a key field set with sql() is AUTO_INCREMENT, the insert is written and the row is marked key_lost.
-    - On the MySQL family, identity on a field of a declared schema sets its auto_increment fact, so an insert with that key set by sql() reads it back.
-    - The MySQL-family scan gives every field an auto_increment fact, 1 or 0.
+    - On MySQL, if the ORM does not know whether a key field set with sql() is AUTO_INCREMENT, the insert is written and the returned row has no primary key.
+    - On the MySQL family, an identity field in a declared schema is now known to be AUTO_INCREMENT, so its key is read back after an insert that sets it with sql().
+    - The MySQL-family scan now records auto_increment, 1 or 0, for every field.
+    - After a rollback, a row inserted in that transaction can still be read, but fetching other fields, insert() and every write now croak, so build a new row instead.
+    - Row data that a rolled-back transaction or savepoint read or wrote now croaks on any write until refresh(), whatever enforce_canon says, except under the Unchecked lookup table.
+    - canon_status() now gives the rolled_back cause under the Identity lookup table too, for row data that a rolled-back transaction held.
+    - New mark_stored() on DBIx::QuickORM::RowState records row data a lookup table hands out inside a transaction, so a rollback blocks its writes.
+    - Under the Identity lookup table, a transaction marks the row data it stored only if it rolls back.
     - New DBIx::QuickORM::Manual::ReadBack explains read_back, its entries and order, and what each database supports.
     - An update that sets the primary key with sql() without UPDATE RETURNING is now written instead of croaking, and fetch, update and delete then croak for the returned row, which has no primary key.
     - On MySQL and MariaDB, when the dialect does not support RETURNING, the row is now read back in the same request as the write.

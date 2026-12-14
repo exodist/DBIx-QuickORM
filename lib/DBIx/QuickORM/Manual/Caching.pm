@@ -256,7 +256,9 @@ With C<< db => 0 >>, C<refresh_row()> asks only the cache.
 
 If you read a row before a transaction, it is not canonical inside the
 transaction until you read it again.
-A commit keeps what the transaction held, and a rollback forgets it. See
+After a commit, the rows held by the transaction stay cached. After a rollback
+they are dropped from the cache. Row data held by a rolled-back transaction
+cannot be written until you refresh it. See
 L<DBIx::QuickORM::Manual::Transactions/"CANONICAL ROWS ACROSS TRANSACTIONS">.
 
 =head1 LOOKUP TABLES
@@ -276,8 +278,7 @@ One canonical copy per row, as this page describes.
 =item * C<Scoped>
 
 The ORM keeps no cache, and every copy is canonical, as in L<DBIx::Class>. Row data from
-outside a transaction cannot write in it, and row data from a rolled back
-one cannot write anywhere (L<DBIx::QuickORM::LookupTable::Scoped>).
+outside a transaction cannot write in it (L<DBIx::QuickORM::LookupTable::Scoped>).
 
 =item * C<Unchecked>
 

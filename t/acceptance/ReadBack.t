@@ -529,8 +529,13 @@ sub run_checks {
 
         my $undone;
         $declared->txn(sub { $undone = $declared->insert(tags => {id => sql('40 + 5'), val => 'u'}); $_[0]->rollback });
-        is(DBIx::QuickORM::RowState->state($undone->row_data),               'vivified', "A rollback leaves that row vivified, as for any insert");
-        is($dbh->selectrow_array('SELECT COUNT(*) FROM tags WHERE id = 45'), 0,          "and the insert is undone");
+        is(DBIx::QuickORM::RowState->state($undone->row_data),               'rolled_back', "A rollback marks that row rolled_back, as for any insert");
+        is($dbh->selectrow_array('SELECT COUNT(*) FROM tags WHERE id = 45'), 0,             "and the insert is undone");
+        like(dies { $undone->insert }, qr/inserted in a transaction that rolled back/, "so it cannot be inserted again, with or without its sql() values");
+
+        my $kept;
+        $declared->txn(sub { $kept = $declared->insert(tags => {id => sql('40 + 6'), val => 'k'}) });
+        is(DBIx::QuickORM::RowState->state($kept->row_data), 'key_lost', "A key_lost insert stays key_lost after a commit");
 
         # Another field of seqs is AUTO_INCREMENT, so an insert id comes back, but it is not the key.
         $dbh->do("DROP TABLE IF EXISTS seqs");
@@ -595,9 +600,9 @@ sub run_checks {
                 die "rollback\n";
             });
         };
-        is($err,            "rollback\n", "An update that loses the key, in a transaction that rolls back");
-        is($inside,         'key_lost',   "marks the old row data key_lost inside the transaction");
-        is($state->($data), undef,        "Another reference to the old row data is no longer key_lost");
+        is($err,            "rollback\n",  "An update that loses the key, in a transaction that rolls back");
+        is($inside,         'key_lost',    "marks the old row data key_lost inside the transaction");
+        is($state->($data), 'rolled_back', "Another reference to the old row data is rolled_back, no longer key_lost");
         ok(lives { $orm->refresh_row(moves => $data) }, "and the row can be fetched with it") or note $@;
     };
 

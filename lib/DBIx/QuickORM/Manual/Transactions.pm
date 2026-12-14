@@ -303,7 +303,7 @@ Rows from before that the transaction did not touch are canonical again once it 
 
 =item 3.
 
-If the transaction wrote, deleted, or cleared a row, or re-read it with changed data, the row's copy from before is lost, even after a rollback.
+After the transaction ends, a row object you fetched before it may no longer be the cached copy, if the transaction wrote, deleted, cleared, or read that row again. Call C<refresh()> on it before you write with it.
 
 =item 4.
 
@@ -311,11 +311,11 @@ A bulk C<update()> or C<delete()> drops every copy of its table's rows from befo
 
 =item 5.
 
-After a rollback, call C<refresh()> on each row the transaction updated, and insert again each row it inserted.
+A row inserted in a transaction that rolls back keeps the values it holds, and they can be read. Reading any other field will croak, and so will C<insert()> and every write. Build a new row to insert it again.
 
 =item 6.
 
-A rolled-back update leaves the values it wrote in the row until you call C<refresh()>.
+A row read or written in a transaction that rolls back cannot be written until you call C<refresh()>. A rolled-back update leaves the values it wrote in the row until then.
 
 =item 7.
 
@@ -323,7 +323,7 @@ Under C<< read_back => ['key_only'] >>, the row keeps only its key, and reading 
 
 =item 8.
 
-A savepoint rollback restores the cache from before the savepoint. A row object that took the savepoint's data is not canonical. Call C<refresh()> on it.
+A savepoint rollback restores the cache to its state before the savepoint. Row data that was read from the database or written inside the savepoint cannot be written until you call C<refresh()>. A row that came from the cache inside the savepoint is the copy of the enclosing transaction, and it stays writable. If a row was read again from the database inside the savepoint, its earlier cached copy is lost.
 
 =item 9.
 
@@ -335,7 +335,11 @@ When the commit or rollback statement itself fails, the outcome is unknown and t
 
 =item 11.
 
-If a row was inserted in the transaction and then re-read with changed data (not by C<update()> or C<refresh()>), C<is_in_db()> may still return true after the rollback. Call C<refresh()> on it to check.
+If a row was inserted in the transaction and then re-read with changed data (not by C<update()> or C<refresh()>), C<is_in_db()> may still return true after the rollback. Writes to that row will still croak. Call C<refresh()> on it to find out whether it is in the database.
+
+=item 12.
+
+With C<< lookup => 'Unchecked' >>, rows read or updated in a transaction that rolls back can still be written, because that lookup table records nothing. Writes will still croak for rows inserted by that transaction.
 
 =back
 

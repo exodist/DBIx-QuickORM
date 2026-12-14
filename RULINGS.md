@@ -18,6 +18,60 @@ See `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-12-12 — updates in a transaction keep their lookup
+
+**Ruling: drop the change that skipped the canonical-copy lookup on each
+update inside a transaction that had inserted nothing.** An update under
+the Identity lookup table looks up the canonical copy whenever a
+transaction is open, as on master.
+
+Evidence: on odin, `update_rows_txn` moved +2.3% on SQLite and -5.4% on
+PostgreSQL with the skip, inside the bench's noise floor of about 5%. The
+skip added a flag that `mark_inserted()` set and three level ends reset,
+for no measured gain.
+
+Revisit if: a profile shows that the lookup costs a measurable share of an
+update inside a transaction.
+
+## 2026-12-12 — stored marks wait for a rollback
+
+**Ruling: under the Identity lookup table, a transaction marks the hashes it
+stored only if that transaction or savepoint rolls back.** The owner:
+"paying the cost only if there is a rollback is the right call."
+
+1. Identity records each hash it stores inside a transaction in the open
+   level, with no token on the hash. A rollback, or clearing the levels
+   after an unknown outcome, walks the level's stored set and marks the live
+   hashes `rolled_back`. A root commit drops the set.
+2. The owner's ruling on the stored set: each level keeps a hash keyed by the
+   row data's address, whose value is a weak reference to it. A live hash
+   stored again adds no entry. A freed hash leaves an undef value, and a new
+   hash at that address replaces it, which is right, since that hash was
+   stored in the same level. The level drops the undef values each time its
+   key count has doubled since the last drop. A savepoint commit merges its
+   set into the parent's by the same rule (a live entry stays, an undef one
+   is replaced), or moves it when the parent has none. Memory follows the
+   distinct rows stored, not the stores. The owner rejected walking the
+   lookup table at rollback instead: it misses hashes the lookup table no
+   longer holds, such as one an update replaced that another row object still
+   holds. A store costs about 40-120 ns, under 0.3% of an update.
+3. The rolled-back-row rule of "2026-12-12 — row data from a rolled-back
+   transaction never writes" behaves exactly as before.
+4. Scoped keeps marking each hash as it stores it, since its
+   `canon_status()` reads the mark mid-transaction. This item is an
+   implementer choice, not the owner's.
+5. The owner accepted one limit as it stands: a copy's link to its
+   original outlasts the transaction, so a copy made outside a transaction
+   follows a later rollback of its original. The public API cannot reach
+   this case. `modify()` works only on vivified rows, which follow nothing,
+   or on deleted ones, which leave the lookup table. An insert writes a new
+   hash. Only a direct call into DBIx::QuickORM::RowState reproduced the
+   case.
+
+Evidence: transaction bookkeeping fell from about 3 µs to about 1 µs per
+update in the investigation of updates inside a transaction, and the
+update_rows_txn bench rose about 3.5% on SQLite and 8% on PostgreSQL.
+
 ## 2026-12-12 — the final read_back entries
 
 **Ruling: the read_back entries are `returning`, `batch`, `load_txn`,
@@ -67,6 +121,74 @@ odd option list, through the handle as well.**
    shared with `_primitive()`.
    Evidence: review cycle 6 found the Connection only warned on an odd list,
    so `delete_row(t => $row, 'raw')` deleted the row with no error.
+
+## 2026-12-12 — update-defaults costs accepted, savepoint copies stay writable
+
+**Ruling: the MySQL multi-statement probe stays on every new connection, the
+remaining cost of inserts inside transactions is accepted, and copies a
+savepoint rollback leaves behind stay writable.**
+
+1. Keep the MySQL multi-statement probe on every new connection at `new()`.
+   There is no lazy probe and no per-server cache.
+   Evidence: the probe costs about 40 us per connection
+   (`rebuild_in_process` on MySQL 26.10).
+2. The remaining cost of inserts inside transactions, about 0.90-0.95 of
+   master on SQLite and PostgreSQL, is accepted as the cost of the
+   rolled-back rule and the `read_back` checks.
+   Evidence: `agent_scripts/bench/bench.pl` scenarios `insert_rows`,
+   `transactions`, and `savepoints` on SQLite and PostgreSQL, against master.
+3. After a savepoint rollback, a row the savepoint got from the cache, and
+   the enclosing level's copy left behind when the savepoint wrote a new
+   hash, stay writable (Manual/Transactions NOTE 8).
+   Evidence: the RolledBackRows test "Identity: a savepoint write that rolls
+   back".
+
+## 2026-12-12 — row data from a rolled-back transaction never writes
+
+**Ruling: any row hash that a rolled-back transaction or savepoint stored,
+read or written, is blocked for writes. A row that level inserted is not in
+the database and stays blocked for good. Any other row is repaired by
+`refresh()`.**
+
+1. A row whose hash comes from a rolled-back transaction is never canon and
+   must not write. Re-inserting from a rolled-back row is dangerous, so a
+   rolled-back `key_lost` insert does not keep its `sql()` values for a
+   retry. This replaces the 2026-12-11 review fix that let such a row end up
+   vivified.
+2. Rows an insert wrote in a rolled-back transaction (`is_in_db()` false
+   after it): field values already held can be read. Fetching a field not
+   held, `insert()`, and every write croak, permanently. This applies to all
+   inserts and replaces marking rolled-back inserts vivified (the 2026-11-24
+   row state ruling, "Round 3"). The Transactions manual says to build a new row.
+3. Rows an update wrote in a rolled-back transaction: writes croak until
+   `refresh()`, which repairs.
+4. Rows only read inside the rolled-back transaction: the same as item 3.
+   The rule: any hash the rolled-back level stored, read or write, is
+   blocked for writes until `refresh()`.
+5. The rule lands as its own commit on the `update-defaults` branch.
+6. `LookupTable::Unchecked` is exempt by design. It stores nothing, so rows
+   it only read or updated stay writable. Its POD and the Transactions
+   manual say so in one line.
+7. The owner's ruling on a refresh that finds such a row gone: it repairs
+   nothing. The row is marked deleted, and `insert()`, `modify()` and every
+   write croak. The message says that the row is gone, that its data came
+   from a transaction that rolled back, and that the caller should build a
+   new row. It gives no advice to refresh, so a refresh loop cannot start.
+   This covers rows only read in the rolled-back transaction too, since
+   their data may show its uncommitted changes. A row that is not gone keeps
+   the advice to refresh, since a refresh repairs it.
+8. The owner's ruling on inserting such row data: every insert path
+   refuses any hash that a rolled-back transaction or savepoint inserted,
+   read or wrote, not only an inserted or gone one. That covers the ORM's
+   `insert()`, `insert_many()` and `find_or_insert()`, a handle's
+   `insert()`, the Connection's `insert()` and `insert_many()`, and an
+   insert into another table. The messages are the row's: advice to refresh
+   for a hash that is not gone, and to build a new row for an inserted or
+   gone one. A copy of the hash (`{%$data}`) has no row state, so it
+   inserts.
+
+Revisit if: the owner wants rolled-back inserts to be insertable again, or a
+lookup table needs a different rule.
 
 ## 2026-12-11 — read_back is an ordered list of entries
 
