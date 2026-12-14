@@ -356,7 +356,7 @@ sub normalize_pk {
         @values = @$pk;
     }
     else {
-        confess "Primary key must be a value, an arrayref, a hashref, or a row, but got $pk"                                                          if ref($pk) && !blessed($pk);
+        confess "Primary key must be a value, an arrayref, a hashref, or a row, but got $pk"                                                      if ref($pk) && !blessed($pk);
         confess "The table '$table' has a compound primary key ($names). Give a hashref of its fields or an arrayref of its values in that order" if @$fields > 1;
         @values = ($pk);
     }

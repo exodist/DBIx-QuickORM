@@ -157,7 +157,7 @@ sub import {
     if (grep { ref($_) || !(m/^:(\w+)\z/ ? $EXPORT_TAGS{$1} : $OURS{$_}) } @args) {
         Importer->import_into($class, \@caller, @args, sub { push @symbols => [$_[0], $NAME_OF{refaddr($_[1])}] });
     }
-    else {    # only known tags and keywords: what Importer would give, without building its menu
+    else {          # only known tags and keywords: what Importer would give, without building its menu
         my %seen;
         @symbols = map { [$_, $_] } grep { !$seen{$_}++ } map { m/^:(\w+)\z/ ? @{$EXPORT_TAGS{$1}} : $_ } @args;
     }
@@ -1129,14 +1129,18 @@ sub column {
     croak "'column' cannot be used inside another column" if $building->{column};
     croak "'column' takes a name, then a block, a hashref of options, or SQL" unless @_ == 1 || @_ == 2;
     my $opts = $how;
-    _in_call([caller], 'column()', sub {
-        if (ref($how) eq 'CODE') {
-            $opts = {};
-            local $building->{column} = {name => $name, opts => $opts};
-            $how->();
+    _in_call(
+        [caller],
+        'column()',
+        sub {
+            if (ref($how) eq 'CODE') {
+                $opts = {};
+                local $building->{column} = {name => $name, opts => $opts};
+                $how->();
+            }
+            $building->{builder}->add_column($name, defined($opts) ? ($opts) : ());
         }
-        $building->{builder}->add_column($name, defined($opts) ? ($opts) : ());
-    });
+    );
     return;
 }
 
@@ -1217,8 +1221,9 @@ on a dialect.
 
 =cut
 
-sub db_type   { _column_one(db_type => @_) }
-sub not_null  { _column_flag(not_null => @_) }
+sub db_type  { _column_one(db_type => @_) }
+sub not_null { _column_flag(not_null => @_) }
+
 sub identity {
     croak "'identity' takes nothing, or a hashref of dialect => true or false" if @_ > 1;
     _set_column(identity => @_ ? $_[0] : 1);
@@ -1836,10 +1841,10 @@ sub table_schema {
         local $BUILDING = {block => 'schema', package => $package, builder => $builder};
         _in_call($schema->{frame}, 'schema()', sub { $schema->{code}->($builder) });
         my $spec = $builder->spec;
-        croak "The 'schema' block in $package calls fill(), which is for temporary tables only"                                                         if $builder->_fill;
+        croak "The 'schema' block in $package calls fill(), which is for temporary tables only"                                                           if $builder->_fill;
         croak "The 'schema' block in $package calls row_class(), which is for temporary tables only. Set the row class with row_class() in its table sub" if exists $spec->{row_class};
-        croak "$package gives 'view_sql', so it names a view. Declare it with 'view' in place of 'table'"                                               if $BUILDING->{view} && !$is_view;
-        croak "$package is a view, so its 'schema' block gives its query with 'view_sql'"                                                               if $is_view          && !$BUILDING->{view};
+        croak "$package gives 'view_sql', so it names a view. Declare it with 'view' in place of 'table'"                                                 if $BUILDING->{view} && !$is_view;
+        croak "$package is a view, so its 'schema' block gives its query with 'view_sql'"                                                                 if $is_view          && !$BUILDING->{view};
 
         if (my $view = $BUILDING->{view}) {
             my $empty = !@{$spec->{columns}} && !@{$spec->{indexes}} && !@{$spec->{checks}} && !@{$spec->{uniques}} && !@{$spec->{foreign_keys}} && !$spec->{pk} && !$spec->{table_options};
@@ -2043,7 +2048,7 @@ sub _run {
 
 sub _define {
     my ($kind, $frame, $name, @how) = @_;
-    my $package = $frame->[0];
+    my $package   = $frame->[0];
     my ($how)     = @how;
     my $is_schema = blessed($how) && $how->isa('DBIx::QuickORM::DSL::Schema');
     croak "'$kind' takes a name, then optionally a sub or a schema block" unless defined($name) && !ref($name) && length($name) && @how <= 1 && (!@how || $is_schema || ref($how) eq 'CODE');
@@ -2160,7 +2165,6 @@ sub _remove {
 
     mro::method_changed_in($package);
 }
-
 
 no Importer;    # imported functions are not methods
 

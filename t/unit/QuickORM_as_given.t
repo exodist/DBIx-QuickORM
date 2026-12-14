@@ -14,8 +14,8 @@ $dbh->do("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email 
 my $orm = DBIx::QuickORM->new(dbh => $dbh);
 
 my @sql;
-my $guard = on_execute { push @sql => $_[0] };
-my $hal   = $orm->insert(users => {name => 'Hal'}, as_given => 1);
+my $guard  = on_execute { push @sql => $_[0] };
+my $hal    = $orm->insert(users => {name => 'Hal'}, as_given => 1);
 my %given  = %{$hal->row_data};
 my @insert = @sql;
 @sql = ();
@@ -27,8 +27,8 @@ like($insert[0], qr/^\s*INSERT\b.*RETURNING\s+"?id"?\s*$/is, "an insert that ret
 is(\%given, {id => T(), name => 'Hal'}, "The row holds the fields as sent, plus the new key");
 ok(!$orm->is_canon(users => $hal), "and is not canonical");
 
-is($created, 'then', "Reading a field not sent fetches it");
-is(scalar(@sql), 1, "with one query");
+is($created,     'then', "Reading a field not sent fetches it");
+is(scalar(@sql), 1,      "with one query");
 like($sql[0], qr/^\s*SELECT\b.*\bcreated\b/is, "for that field");
 unlike($sql[0], qr/\b(?:email|name)\b/, "and no other field besides the key");
 

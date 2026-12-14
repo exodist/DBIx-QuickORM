@@ -314,7 +314,7 @@ decoded twice.
 =cut
 
 sub text_columns {
-    my $self = shift;
+    my $self  = shift;
     my ($sth) = @_;
     my $types = $sth->{mariadb_type} or return ();
     return grep { ($types->[$_] // 0) == MYSQL_TYPE_JSON } 0 .. $#$types;
@@ -334,7 +334,7 @@ sub supports_isolation        { 1 }
 sub begin_sql                 { $_[1] ? ("SET TRANSACTION ISOLATION LEVEL $_[1]", 'BEGIN') : ('BEGIN') }
 sub having_uses_alias         { 1 }
 sub bind_limit                { 65535 }
-sub byte_limit                { ref($_[0]) ? $_[0]->{byte_limit} : undef }    # also answers on the class, like the base
+sub byte_limit                { ref($_[0]) ? $_[0]->{byte_limit} : undef }                                   # also answers on the class, like the base
 sub datetime_format           { ('DateTime::Format::MySQL', 'DateTime::Format::MySQL', {timestamp => 1}) }
 sub supports_async            { 1 }
 sub supports_temp_views       { 0 }

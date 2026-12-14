@@ -143,7 +143,7 @@ subtest lookup_table => sub {
     like(dies { $orm->clear_cache(users => [1, 2]) }, qr/^The table 'users' has 1 primary key field\(s\) \(id\), but the arrayref holds 2/, "an arrayref of the wrong length croaks");
 
     like(dies { $orm->clear_cache(users => \1) },                              qr/^Primary key must be a value, an arrayref, a hashref, or a row, but got SCALAR/, "an unblessed reference croaks");
-    like(dies { $orm->clear_cache(users => bless({id => 1}, 'Some::Thing')) }, qr/^The field 'id' of 'users' has no type to deflate a reference with/,         "any other object is a value, deflated like find's");
+    like(dies { $orm->clear_cache(users => bless({id => 1}, 'Some::Thing')) }, qr/^The field 'id' of 'users' has no type to deflate a reference with/,             "any other object is a value, deflated like find's");
     $lookup->ingest(users => $bob);
     $orm->clear_cache(users => inflated(1));
     ok(!$orm->is_canon(users => $bob), "a value marker is deflated, then clears its row");
@@ -212,7 +212,7 @@ subtest settable_settings => sub {
 
     my $line = __LINE__ + 1;
     like(dies { $orm->set_datetime_parsers(['No::Such::Parser']) },    qr/^'datetime_parsers' names the class 'No::Such::Parser', which could not be loaded.*\(from set_datetime_parsers\(\) at \Q$file\E line $line\)/s, "A class that cannot be loaded croaks, naming the caller's line");
-    like(dies { $orm->set_datetime_parsers(['DBIx::QuickORM::Row']) }, qr/^'datetime_parsers' names the class 'DBIx::QuickORM::Row', which has no parse_datetime\(\) method/,                                                        "A class without parse_datetime croaks");
+    like(dies { $orm->set_datetime_parsers(['DBIx::QuickORM::Row']) }, qr/^'datetime_parsers' names the class 'DBIx::QuickORM::Row', which has no parse_datetime\(\) method/,                                             "A class without parse_datetime croaks");
     like(dies { $orm->set_datetime_parsers({}) },                      qr/^'datetime_parsers' must be an arrayref of parsers/,                                                                                            "A non-arrayref croaks");
     is(@{$orm->datetime_parsers}, 2, "and a rejected list leaves the parsers as they were");
 
@@ -530,9 +530,9 @@ subtest temp_table_hashref => sub {
 
     my $t = $orm->temp_table({b => {db_type => 'integer', primary_key => 1}, a => {db_type => 'text', not_null => 1}});
     $t->handle->insert({a => 'x', b => 1});
-    is($t->handle->only->field('a'), 'x', "A hashref of columns builds a temporary table");
+    is($t->handle->only->field('a'),                                                                          'x',        "A hashref of columns builds a temporary table");
     is([map { $_->[1] } @{$orm->connection->dbh->selectall_arrayref("PRAGMA table_info(" . $t->name . ")")}], ['a', 'b'], "with its columns in name order");
-    is($orm->connection->db_map->pk($t->name), ['b'], "and the key a column declares");
+    is($orm->connection->db_map->pk($t->name),                                                                ['b'],      "and the key a column declares");
 
     my $pair = $orm->temp_table({x => {db_type => 'integer'}, y => {db_type => 'integer'}}, pk => ['y', 'x']);
     is($orm->connection->db_map->pk($pair->name), ['y', 'x'], "'pk' gives a compound key, in its own order");
@@ -541,21 +541,21 @@ subtest temp_table_hashref => sub {
 
     my $line = __LINE__ + 1;
     like(dies { $orm->temp_table({a => {db_type => 'integer', bogus => 1}}) }, qr/^column 'a' got unknown option\(s\): bogus at \S+ line \d+\.\n    \(from temp_table\(\) at \Q${\__FILE__}\E line $line\)\n\z/, "A column's errors keep their place and add the caller's line");
-    like(dies { $orm->temp_table({a => {}}) }, qr/^The column 'a' has no type for SQLite.*\n    \(from temp_table\(\) at /, "and so do errors while it is built");
+    like(dies { $orm->temp_table({a => {}}) },                                 qr/^The column 'a' has no type for SQLite.*\n    \(from temp_table\(\) at /,                                                      "and so do errors while it is built");
     like(dies { $orm->temp_table('x', pk => ['a']) }, qr/^temp_table\(\) takes its definition first or last/, "An option's arrayref is no definition");
     my $last = $orm->temp_table(pk => ['x', 'y'], {x => {db_type => 'integer'}, y => {db_type => 'integer'}});
     is($orm->connection->db_map->pk($last->name), ['x', 'y'], "The definition may come last");
-    like(dies { $orm->temp_table(['SELECT id FROM t1']) },                   qr/^temp_table\(\) takes a SELECT as \\\[\$sql, \@binds\], not a plain arrayref/, "A plain arrayref says to wrap it");
-    like(dies { $orm->temp_table({x => {db_type => 'integer'}}, 'name') }, qr/^temp_table\(\) takes its definition first or last/,                          "A definition in an even list croaks");
-    like(dies { $orm->temp_table(pk => {}) }, qr/^temp_table\(\): 'pk' must be an arrayref of field names/, "A bad option value gets its own error");
+    like(dies { $orm->temp_table(['SELECT id FROM t1']) },                 qr/^temp_table\(\) takes a SELECT as \\\[\$sql, \@binds\], not a plain arrayref/, "A plain arrayref says to wrap it");
+    like(dies { $orm->temp_table({x => {db_type => 'integer'}}, 'name') }, qr/^temp_table\(\) takes its definition first or last/,                           "A definition in an even list croaks");
+    like(dies { $orm->temp_table(pk => {}) },                              qr/^temp_table\(\): 'pk' must be an arrayref of field names/,                     "A bad option value gets its own error");
     isa_ok($orm->temp_table(undef, name => 'built'), ['DBIx::QuickORM::SchemaBuilder::Table::Temp'], "An undef definition gives the builder");
     my $view = $orm->temp_view(pk => ['id'], $orm->handle('t1'));
     is($view->kind, 'view', "for a view too");
     like(dies { $orm->temp_table({a => {db_type => 'integer'}}, pk => ['nope']) }, qr/names the column 'nope', which was not added.*\n    \(from temp_table\(\) at /s, "'pk' must name a column");
-    like(dies { $orm->handle('t1')->temp_table({a => 1}) }, qr/^temp_table\(\) on a handle takes only name => value options/, "A handle's temp_table takes no columns");
+    like(dies { $orm->handle('t1')->temp_table({a => 1}) },                        qr/^temp_table\(\) on a handle takes only name => value options/,                   "A handle's temp_table takes no columns");
 
-    like(dies { $orm->temp_table({}) },             qr/^temp_table\(\\%columns\) needs at least one column at /,              "No columns croak");
-    like(dies { $orm->temp_table({a => 'text'}) },  qr/^temp_table\(\\%columns\): the column 'a' needs a hashref of its options, \\\$sql, or an sql\(\) marker/, "A column without an options hashref croaks");
+    like(dies { $orm->temp_table({}) },            qr/^temp_table\(\\%columns\) needs at least one column at /,                                                 "No columns croak");
+    like(dies { $orm->temp_table({a => 'text'}) }, qr/^temp_table\(\\%columns\): the column 'a' needs a hashref of its options, \\\$sql, or an sql\(\) marker/, "A column without an options hashref croaks");
     like(
         dies { $orm->temp_table({a => {db_type => 'integer', primary_key => 1}}, pk => ['a']) },
         qr/^temp_table\(\\%columns\) takes the key from 'pk' or from 'primary_key' on columns, not both/,

@@ -27,16 +27,16 @@ package INK::ORM {
 package INK::Run {
     use DBIx::QuickORM::DSL ':table';
     table run => schema {
-        column id    => sub { db_type 'varchar(36)'; primary_key };
-        column x_ord => sub { db_type 'integer';     unique; identity };
+        column id => sub { db_type 'varchar(36)'; primary_key };
+        column x_ord => sub { db_type 'integer'; unique; identity };
     };
 }
 
 package INK::RunX {
     use DBIx::QuickORM::DSL ':table';
     table run_x => schema {
-        column id  => sub { db_type 'varchar(36)'; primary_key };
-        column ord => sub { db_type 'integer';     unique; identity };
+        column id => sub { db_type 'varchar(36)'; primary_key };
+        column ord => sub { db_type 'integer'; unique; identity };
     };
 }
 
@@ -125,7 +125,7 @@ do_for_all_dbs {
 
     $dbh->do('CREATE TABLE "runs_ord_seq_00000000" ("n" integer)');
     my $wrong = DBIx::QuickORM->new(connect => sub { $db->connect }, rescan => 1)->db_map;
-    ok($wrong->table('runs_ord_seq_00000000'), "SQLite: a helper-like table whose hash differs from the real trigger's is scanned");
+    ok($wrong->table('runs_ord_seq_00000000'),  "SQLite: a helper-like table whose hash differs from the real trigger's is scanned");
     ok(!$wrong->table('runs_ord_seq_34b4440c'), "SQLite: the real helper table is still left out");
 
     my $temp = $orm->temp_table(sub {

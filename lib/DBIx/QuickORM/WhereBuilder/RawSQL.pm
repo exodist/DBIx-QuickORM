@@ -143,7 +143,6 @@ sub build_where {
     return length($sql) ? ("( $sql )", \@binds) : ('', []);
 }
 
-
 no Importer;    # imported functions are not methods
 
 1;

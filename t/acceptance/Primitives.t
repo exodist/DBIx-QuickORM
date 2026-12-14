@@ -181,24 +181,24 @@ do_for_all_dbs {
 
         my $stale = {%$w};    # a plain copy: never canonical
         ok($orm->cas_update(widgets => $stale, {note => 'c2'}), "cas_update writes from a plain hashref that is not canonical");
-        is($dbh->selectrow_array('SELECT note FROM widgets WHERE id = ?', undef, $w->{id}), 'c2', "and the change is made");
-        is($orm->cas_update(widgets => $stale, {note => 'c3'}), undef, "It returns undef once the compared field changed");
-        is($dbh->selectrow_array('SELECT note FROM widgets WHERE id = ?', undef, $w->{id}), 'c2', "leaving the row alone");
+        is($dbh->selectrow_array('SELECT note FROM widgets WHERE id = ?', undef, $w->{id}), 'c2',  "and the change is made");
+        is($orm->cas_update(widgets => $stale, {note => 'c3'}),                             undef, "It returns undef once the compared field changed");
+        is($dbh->selectrow_array('SELECT note FROM widgets WHERE id = ?', undef, $w->{id}), 'c2',  "leaving the row alone");
 
         # Without RETURNING for UPDATE the written row data holds only its key, so read it again.
         my $new = $orm->refresh_row('widgets', $w, cache => 0);
-        ok($orm->cas_update(widgets => $new, {qty => 8}, cas => ['note']), "cas names the fields to compare");
+        ok($orm->cas_update(widgets => $new,                             {qty => 8}, cas => ['note']), "cas names the fields to compare");
         is($orm->cas_update(widgets => {id => $w->{id}, note => 'nope'}, {qty => 9}, cas => ['note']), undef, "and misses on another value");
 
         my ($bare) = $orm->handle('widgets')->where({id => $w->{id}})->bare->all;
         my $back = $orm->cas_update(widgets => $bare, {note => 'c4'});
-        is(ref($back), 'HASH', "a bare hashref works, and gives back row data");
-        is($dbh->selectrow_array('SELECT note FROM widgets WHERE id = ?', undef, $w->{id}), 'c4', "with the change made");
+        is(ref($back),                                                                      'HASH', "a bare hashref works, and gives back row data");
+        is($dbh->selectrow_array('SELECT note FROM widgets WHERE id = ?', undef, $w->{id}), 'c4',   "with the change made");
 
-        like(dies { $orm->cas_update(widgets => $bare, {note => 1}, cas => []) },     qr/^cas_update\(\) needs a field to compare/,           "An empty cas list croaks");
+        like(dies { $orm->cas_update(widgets => $bare, {note => 1}, cas => []) }, qr/^cas_update\(\) needs a field to compare/,       "An empty cas list croaks");
         like(dies { $orm->cas_update(widgets => $bare, {note => 1}, data => 1) }, qr/^Unknown argument\(s\) to cas_update\(\): data/, "Unknown options croak");
-        like(dies { $orm->cas_update(widgets => $bare, 'x') },                       qr/^cas_update\(\) needs a hashref of changes/,        "The changes must be a hashref");
-        like(dies { $orm->cas_update(widgets => {id => $w->{id}}, {note => 1}) },    qr/^The 'cas' field 'note' is not in the row data/,     "A compared field missing from the row data croaks");
+        like(dies { $orm->cas_update(widgets => $bare, 'x') },                    qr/^cas_update\(\) needs a hashref of changes/,     "The changes must be a hashref");
+        like(dies { $orm->cas_update(widgets => {id => $w->{id}}, {note => 1}) }, qr/^The 'cas' field 'note' is not in the row data/, "A compared field missing from the row data croaks");
 
         my $viv = $orm->vivify(widgets => {name => 'viv', note => 'c4'});
         like(dies { $orm->cas_update(widgets => $viv, {note => 1}) }, qr/^Cannot cas_update a row that is not in the database/, "Vivified row data croaks, as a row's cas_update does");
@@ -208,7 +208,7 @@ do_for_all_dbs {
         $dbh->do("INSERT INTO widgets (name, note) VALUES ('prefixed', 'v1')");
         my ($snap) = $prefixed->handle('widgets')->where({name => 'prefixed'})->bare->all;
         $dbh->do("UPDATE widgets SET note = 'xv1' WHERE name = 'prefixed'");
-        is($prefixed->cas_update(widgets => $snap, {qty => 1}, cas => ['note']), undef, "A stale snapshot misses although its value deflates to the new one");
+        is($prefixed->cas_update(widgets => $snap, {qty  => 1},   cas => ['note']), undef, "A stale snapshot misses although its value deflates to the new one");
         ok($prefixed->cas_update(widgets => $snap, {note => 'm'}, cas => ['qty']), "The changes are deflated");
         is($dbh->selectrow_array("SELECT note FROM widgets WHERE name = 'prefixed'"), 'xm', "through the field's type");
 

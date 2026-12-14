@@ -395,7 +395,7 @@ subtest schema => sub {
     load('package DSLT::ViewInTable; use DBIx::QuickORM::DSL qw/:table/; table vt => schema { view_sql any => "SELECT 1" };');
     like(dies { $DSL->table_schema('DSLT::ViewInTable') }, qr/DSLT::ViewInTable gives 'view_sql', so it names a view\. Declare it with 'view' in place of 'table'/, "view_sql needs a view");
     load('package DSLT::ViewNoSQL; use DBIx::QuickORM::DSL qw/:view/; view vn => schema { column "a" => {db_type => "int"} };');
-    like(dies { $DSL->table_schema('DSLT::ViewNoSQL') },                                                                                                qr/DSLT::ViewNoSQL is a view, so its 'schema' block gives its query with 'view_sql'/,            "and a view's schema block gives view_sql");
+    like(dies { $DSL->table_schema('DSLT::ViewNoSQL') },                                                                                                qr/DSLT::ViewNoSQL is a view, so its 'schema' block gives its query with 'view_sql'/,             "and a view's schema block gives view_sql");
     like(dies { load('package DSLT::ViewRaw; use DBIx::QuickORM::DSL qw/:view/; view vr => sub { schema_sql any => "CREATE VIEW vr AS SELECT 1" };') }, qr/^'schema_sql' is for tables\. A view gives its query with 'view_sql' inside a 'schema' block/, "not schema_sql");
     is($DSL->table_spec('DSLT::SchemaView')->{kind}, 'view', "A view records its kind");
 
@@ -750,9 +750,9 @@ subtest enums => sub {
     );
     like(dies { load('package DSLE::ORM::Order; use DBIx::QuickORM::DSL "enum"; enum mood => [qw/sad happy/];') }, qr/is already defined with other values/, "in another order too");
 
-    like(dies { $DSL->enum_values('DSLE::ORM', 'nope',                                      "The column 'c' of the table 't'") }, qr/^The column 'c' of the table 't' uses the enum 'nope', which nothing defines for DSLE::ORM/, "An unknown enum croaks");
+    like(dies { $DSL->enum_values('DSLE::ORM', 'nope',                                      "The column 'c' of the table 't'") }, qr/^The column 'c' of the table 't' uses the enum 'nope', which nothing defines for DSLE::ORM/,                                "An unknown enum croaks");
     like(dies { $DSL->enum_values(undef,       'mood',                                      "The column 'c' of the table 't'") }, qr/uses the enum 'mood', but this ORM is no ORM class, so it has no named enums. Give the values instead: enum => \[\.\.\.\]/, "and so does a name without an ORM class");
-    like(dies { $DSL->enum_values('DSLE::ORM', {namespace => 'DSLE::Nope', name => 'mood'}, 'x') },                               qr/^x uses the enum 'mood', which nothing defines for DSLE::Nope/,                              "or a namespace without it");
+    like(dies { $DSL->enum_values('DSLE::ORM', {namespace => 'DSLE::Nope', name => 'mood'}, 'x') },                               qr/^x uses the enum 'mood', which nothing defines for DSLE::Nope/,                                                             "or a namespace without it");
 
     like(dies { load('package DSLE::Bad1; use DBIx::QuickORM::DSL "enum"; enum "mood";') },                         qr/^'enum' defines with a name and an arrayref of values, as enum mood => \[\.\.\.\] or enum 'My::ORM', mood => \[\.\.\.\]/, "A definition needs values");
     like(dies { load('package DSLE::Bad2; use DBIx::QuickORM::DSL "enum"; enum mood => "a";') },                    qr/^'enum' defines with a name and an arrayref of values/,                                                                   "as an arrayref");
