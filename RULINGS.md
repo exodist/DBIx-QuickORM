@@ -18,6 +18,326 @@ See `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-12-12 — ORM option checks on every write, delete_row() refuses odd lists
+
+**Ruling: the ORM checks every write's options itself, and delete_row() refuses an
+odd option list, through the handle as well.**
+
+1. The ORM checks the options of every write and refresh against the
+   Connection's lists before calling it, so an unknown option croaks at the
+   caller's line. The Connection keeps its own check too.
+   Evidence: the extra check costs about 0.14 us, 0.3-0.7% of an update.
+2. `delete_row()` croaks on an odd option list at the caller's line, before
+   deleting. A handle's `delete_row()` goes through the ORM's private
+   `_delete_row()` with its caller's frame, so the ORM's checks run and
+   errors name the caller's line. The two checks stay inline there, not
+   shared with `_primitive()`.
+   Evidence: review cycle 6 found the Connection only warned on an odd list,
+   so `delete_row(t => $row, 'raw')` deleted the row with no error.
+
+## 2026-12-11 — read_back is an ordered list of entries
+
+**Ruling: one option, `read_back => \@entries`, says how every write reads
+its row back. The write uses the first entry in the list that applies. It
+replaces the `as_given` and `load` write options and `read_back_fallback`
+of the 2026-12-10 ruling "call options say how a write reads back,
+read_back_fallback covers the rest" and its earlier amendments.**
+
+1. The entries:
+   - `returning`: applies when the dialect has `RETURNING` for this kind of
+     write. The row holds what the database stored, read by the same
+     statement.
+   - `batch`: applies when the MySQL-family batch is enabled on the
+     connection and the write can use it (not an insert whose key is set
+     with `sql()`, and not an update that sets a key with `sql()`). The row
+     holds what the database stored, read in one round trip.
+   - `as_given`: always applies. The key plus the plain values given.
+     `sql()` values stay absent and are fetched on demand.
+   - `load`: the whole row by a second query by key. When there is no key
+     to read by, item 10 applies.
+   - `key_only`: always applies. The row holds only its key, with no given
+     values and no read. It stays for writes that want neither `load` nor
+     `as_given` when `returning` and `batch` are unavailable.
+   (Amended 2026-12-12 by the owner: `load_txn` joins the entries, and
+   `load` no longer uses the batch. See "2026-12-12 — the final read_back
+   entries".)
+2. `as_given`, `load` and `key_only` are final: `as_given` and `key_only`
+   always apply (but see item 10), and `load` applies or is refused, so
+   nothing after them is ever reached. Entries that cannot apply are skipped. `as_given` is the
+   implicit last resort when none applies. The default is
+   `[qw/returning batch as_given/]`.
+3. Unknown entry names, a value that is not an arrayref, an empty list, or
+   an entry after a final one croak at the caller's line, through one
+   shared validator. `[qw/returning batch load/]` is fine.
+   `[qw/as_given load/]` is an error.
+4. Set by `DBIx::QuickORM->new(read_back => \@entries)` or
+   `{-default => \@entries, $table => \@entries}`, with the table lists in
+   the database map's table records and the default on the ORM, copied to
+   the Connection. DSL keywords in the `orm` block (`-default`) and table
+   blocks. Every write takes it per call: the ORM's `insert()`,
+   `update_row()`, `cas_update()`, `find_or_insert()` and `insert_fk()`,
+   and a row's `update()`, `insert()` and `cas_update()`. The call wins over
+   the table, which wins over the default. `$orm->read_back` returns the
+   default list in effect.
+5. Reading the key back is a separate, always-on step, not an entry.
+   Whenever the chosen entry does not itself bring the key back, the key is
+   read first: by `RETURNING` its columns where the dialect has it (even
+   under `[as_given]`, `[load]` or `[key_only]` on PostgreSQL, SQLite,
+   DuckDB, and MariaDB inserts), else the driver's insert id (MySQL
+   `AUTO_INCREMENT`, with the batch's `LAST_INSERT_ID()` cross-check).
+   Neither `as_given` nor `load` can provide a generated key, since `load`
+   selects by it. When nothing can give the key (a MySQL or MariaDB update
+   that sets the key with `sql()`) the row is `key_lost`.
+6. There is no way to turn off reading the key back, except writes that
+   return no row: a void `insert()` (on any table, it sends no `RETURNING`,
+   and stores and returns nothing) and `insert_many()` in void context or
+   with `count`.
+7. The `as_given` and `load` write options are removed, and an unknown
+   option croaks as unknown. `$row->load(...)` and `refresh()` are the way
+   to fetch fields after a write.
+8. `multi_statements` stays as it is. There are no per-operation lists.
+9. The entry is resolved on each write by walking the list. There is no
+   cache of the result.
+10. Amended 2026-12-11 (review cycle 3): an explicit request the write
+    cannot do croaks, and a configured default that does not apply falls
+    back quietly. For both `key_only` and `load`:
+    - A list given to the write whose chosen entry is `key_only` or `load`
+      on a table with no primary key, or `load` on an update that sets a
+      key with `sql()` where the dialect has no `UPDATE RETURNING` (MySQL,
+      MariaDB), croaks before the write, at the caller's line. Nothing is
+      written.
+    - A table list (`new()` or a DSL table block) that asks for `key_only` or
+      `load` on a table with no primary key croaks in `new()`, naming the
+      table.
+    - In the default list, and in a table list for the `sql()` key update,
+      a `key_only` or `load` that cannot apply falls back quietly to
+      `as_given`. That update marks the row `key_lost` as usual.
+    - The croaks after the write that the first form of this ruling had
+      are gone.
+11. Amended 2026-12-11 (review cycle 3): a new row method, `load_all()`,
+    fetches every field the row does not hold, omitted ones included, in
+    one query. `load()` with no fields is unchanged.
+
+12. Amended 2026-12-11 (review cycle 4): a list given to a write that
+    returns no row is a conflicting ask. `$orm->insert()` in void context
+    with a `read_back` of its own croaks before the write, at the caller's
+    line, on any table. A table list or the default is skipped quietly
+    there. `$row->insert()` never croaks for this, since it takes the new
+    row data. An update in void context still reads back.
+13. Amended 2026-12-11 (review cycle 4): `find_or_insert()` checks a
+    `read_back` of its own before the find, and croaks if it cannot apply,
+    even when a row is found, so the same call always works or always
+    fails whatever the data.
+14. Amended 2026-12-11 (review cycle 8): on MySQL, an insert that sets a
+    single key field with `sql()` learns the key from the insert id. When
+    the map knows the field is not `AUTO_INCREMENT` (the MySQL-family scan
+    records it), the insert croaks before writing, at the caller's line.
+    When the map does not know (a declared schema), the insert is written
+    and the row is marked `key_lost`, as for the `sql()`-key update, with
+    the location recorded only under `debug`. Amended the same day (owner,
+    option 2): the insert id is trusted for an `sql()` key only when the map
+    says the field is `AUTO_INCREMENT`. Without the fact the row is marked
+    `key_lost` even when an id comes back. A declared schema opts in with
+    `identity` on the key field, and a field record given in a `db_map`
+    with `auto_increment => 1` counts too. No new keyword or option.
+15. Amended 2026-12-11 (review cycle 8): the whole `read_back` explanation
+    lives in DBIx::QuickORM::Manual::ReadBack, built from the existing text.
+    Every place `read_back` can be set gets one short description and a link
+    to it, and the "as for `insert()`" phrases go. The CONSTRUCTION entry is
+    rewritten from the owner's own paragraphs.
+
+Evidence: the owner's decision walk of 2026-12-11, and the owner's
+rulings on review cycles 3, 4 and 8.
+
+---
+
+## 2026-12-11 — MySQL-family writes read back through one multi-statement batch
+
+**Ruling: where a dialect has no `RETURNING` for a write but can send a
+multi-statement batch (MySQL and Percona for `INSERT` and `UPDATE`, MariaDB
+for `UPDATE` while MDEV-41113 keeps it off), the exact row comes back in one
+round trip: the write and a `SELECT ... FOR UPDATE` by key in one execute.
+This is the "best path" for those writes, ahead of `read_back_fallback`.**
+
+1. The batch is `BEGIN; <write>; SELECT <fields> ... FOR UPDATE; COMMIT` in
+   autocommit, and `<write>; SELECT <fields> ... FOR UPDATE` inside a
+   transaction or savepoint. QuickORM's transaction API is not used for it.
+   An insert selects by the given key, or by `LAST_INSERT_ID()` for a single
+   AUTO_INCREMENT key it did not give. The write's row count, not the
+   `SELECT`, detects a miss. After an error in the autocommit form a
+   `ROLLBACK` closes the transaction the batch opened, and the original error
+   is rethrown unchanged.
+2. The batch statement is prepared with server-side prepare off, silently,
+   for that statement only. Every other statement keeps the handle's
+   setting.
+3. `multi_statements => 1 | 0 | 'auto'` in `new()`, and a DSL keyword in the
+   `orm` block only. Not given means `'auto'` with a warning.
+   - Multi-statements are turned on only where the dialect will send a
+     batch, never elsewhere.
+   - Each new connection sets the attribute and runs a probe batch
+     (`SELECT 1; SELECT 2`).
+   - `1`: croak if either fails, with a hint naming DBD::MariaDB 1.23 and
+     hosts or proxies that refuse multi-statements, and the driver's error
+     appended.
+   - `0`: never turned on. Writes use `read_back_fallback`.
+   - `'auto'`: multi-statements are used when the probe passes. When it
+     fails, writes fall back to `read_back_fallback` quietly. Not given:
+     the same as `'auto'`, but a failed probe warns once per ORM object.
+4. `dist.ini` suggests DBD::MariaDB 1.23 (runtime suggests and develop
+   requires), the first release that can turn multi-statements on for a
+   connected handle.
+5. Every MySQL-family session appends `NO_AUTO_VALUE_ON_ZERO` to its
+   `sql_mode`, in the `SET` it already sends, so 0 is an ordinary key value
+   there as on every other dialect.
+6. `$h->delete(mark_deleted => 1)` deletes by the keys it selected, in
+   chunks under the bind limit, so the rows deleted always match the rows
+   marked.
+7. MariaDB error 1020 ("Record has changed since last read") is a
+   `serialization_failure`, so `txn(retry => ...)` retries it.
+8. The raw-SQL docs say that text interpolated into `sql()`, `where` or raw
+   statements can now stack statements on these databases. Bound values
+   cannot.
+
+Evidence: the owner's decision walk on 2026-12-10 and 2026-12-11, and
+experiments on six servers, where the batch returned the stored row every
+time, at about the cost of today's second query, while a separate `SELECT`
+read another session's value thousands of times per run. The owner: "If we
+made it so the mysql flavors always use select for update until they have
+returning support", and on 0 keys, "If 0 is a valid value to set on a field
+that can also be auto generated, then we should support it as a value we can set."
+
+Revisit if: MariaDB fixes MDEV-41113 (its updates then use `RETURNING` and
+stop needing the batch), a common host refuses the probe in a way the hint
+does not cover, or `insert_many()` needs rows back (deferred: MySQL does not
+promise consecutive ids for one statement).
+
+---
+
+## 2026-12-10 — call options say how a write reads back, read_back_fallback covers the rest
+
+**Ruling: `as_given` and `load` on a write say exactly what that write
+does, on every database. Without them a write takes the best path to the
+exact row (`RETURNING`, or the MySQL-family batch). `read_back_fallback`
+decides what happens when no such path exists.**
+
+1. `as_given => 1` on a call: read nothing after the write. The row holds
+   the plain values written beside the key. Only the key is ever read back,
+   and only when it cannot otherwise be known (`RETURNING` the key columns
+   for a generated key, `last_insert_id()` on MySQL). `sql()` values stay
+   absent and load on demand by primary key.
+2. `load => 1` on a call: the exact row, by the best means the database has:
+   `RETURNING`, then the batch, then a second query. `load => \@fields`: the
+   key and those fields, by the same means. Both on the call: `as_given`
+   fills the row, then `load` reads what it names or still lacks.
+3. Neither on the call: the best path. Where there is none (no `RETURNING`,
+   no batch, or `multi_statements => 0`), `read_back_fallback` applies:
+   `'as_given'` (the default), `'load'`, `'both'` (`as_given` fills, then
+   one query only if a wanted field is still missing, reading the held
+   fields again), or `'key'` (the key alone). It takes `$value` or
+   `{-default => $value, $table => $value}`, with DSL keywords in the `orm`
+   block (`-default`) and table blocks, merged per key in the existing order.
+4. A written row is canonical when its key is known. (Amended 2026-12-12 by the owner: a row that `load` finds gone at read time is marked deleted and is not canonical. See "2026-12-12 — the final read_back entries".) An insert into a table
+   with no primary key returns a copy that is not, holding the values given
+   when nothing can be read back. Its `sql()` fields stay absent, and reading
+   one croaks as for any row with no key.
+5. An update that sets a key field with `sql()` where the new key cannot be
+   read back: the write runs, then the row leaves the lookup table, its key
+   fields are cleared, and it is marked with the reason and, with `debug`
+   on, the location of the write. A later fetch, update or delete croaks
+   naming both. Without `debug` it says to construct the ORM with
+   `debug => 1` to record the location (amended 2026-12-11 by the owner: no
+   call stack is walked to find it). Where
+   `RETURNING` exists the new key is read back even under `as_given`.
+6. Values read back win over given values. A SQLite trigger-numbered column
+   never takes a given value.
+7. Out of scope: `insert_many()` and split defaults such as
+   `{insert => ..., update => ...}`.
+
+Evidence: the owner's decision walk on 2026-12-10 and 2026-12-11. The
+first version made both options stand-ins that did nothing where
+`RETURNING` exists, with precedence levels between two defaults. Once the
+batch made exact rows cheap on MySQL, the owner reframed them: "these might
+be better as 'do this instead'", and the defaults "become ways enable or
+disable falling back to as_given or load when the better options are not
+available". On the key case: "mark the row non canon, and clear the pk
+fields so there are errors if it is used", and "also record where the write
+that made the row invalid occured".
+
+This replaces the 2026-11-23 "insert as_given" ruling. `as_given`, whether chosen per call or as the fallback, is an exception to
+the 2026-12-03 principle that a row holds a value only when the write
+returned it. The POD names the cases where the database stores something
+else.
+
+Revisit if: trusted values cause bugs in practice, or a new dialect has
+neither `RETURNING` nor a batch.
+
+*Amended 2026-12-11 (owner's decision walk): `read_back_fallback` table
+values live in the database map's table records, as `omit` does, and the map
+holds only those. `-default` stays on the ORM, which copies it to each
+Connection. A write looks up the call's option, then the table's, then the
+Connection's. `read_back_fallback` is a call option on the ORM's
+`insert()`, `update_row()`, `cas_update()` and `find_or_insert()`, and on a
+row's `insert()`, `update()` and `cas_update()`. A row's `insert()` also
+takes `as_given` and `load`, and still croaks on any other argument. A bad
+value croaks at the caller's line. The ORM's
+`read_back_fallback()` returns the default.*
+
+*Amended 2026-12-11 (owner's decision walk, documented behavior):*
+
+- *Void context: an insert reads nothing back, an update still reads back,
+  so `$row->update()` keeps the row current.*
+- *`load => \@fields` reads exactly the key and those fields, and the row
+  data becomes what was read. Fields not read, even ones the update did not
+  touch, are no longer held and load on demand. With `as_given` the plain
+  given values fill in too, `sql()` values never.*
+- *With both options, the given values fill first, a read happens only if a
+  wanted field is still missing, and values read win. Given values are
+  trusted. If a `BEFORE` trigger or a database conversion changes a value,
+  the row holds the value given until `refresh()`.*
+- *`load` (and `RETURNING`) may miss a value a trigger sets, depending on the
+  backend. The docs point to `$row->update(...)->refresh()`.*
+- *An insert into a table with no primary key never croaks because the
+  row cannot be read back. It returns the values given under every `read_back_fallback`.*
+- *Inside a transaction on MySQL, a `cas_update()` miss still holds the
+  batch's `FOR UPDATE` lock until the transaction ends. The docs show
+  `$row->cas_update(\%changes, load => 0) and $row->refresh` to avoid
+  it, unchained, with the `sql()` key caveat.*
+- *Outside a transaction, an error raised after the server ran the write
+  leaves the write committed and still reaches the caller, for `RETURNING`
+  and the batch alike. The docs say to wrap such writes in a transaction.*
+
+*Amended 2026-12-11 (owner's decision walk). This replaces the "exact" call
+options of items 1 to 3 above:*
+
+- *`as_given` and `load` are independent tri-state options. Each sets only
+  its own half: 1 on, 0 off, not given or undef its default.*
+- *A write with a best path (`RETURNING` or the MySQL-family batch)
+  defaults both on, and the values read win where both cover a field.
+  Without a best path, `read_back_fallback` gives the default pair:
+  `'as_given'` (as_given 1, load 0), `'load'` (0, 1), `'both'` (1, 1),
+  `'key'` (0, 0). The default `read_back_fallback` stays `'as_given'`.*
+- *With both off, the row gets only its key. A generated key is still read
+  (`RETURNING` the key columns, or `last_insert_id()`). A key set with
+  `sql()` is read back where `RETURNING` exists, and lost on MySQL and on
+  MariaDB updates.*
+- *`as_given => 1` alone with a best path reads the whole row, since `load`
+  defaults on. `load => 0` alone gives the values given. `load => [x]` with
+  `as_given` on gives the key, the plain values given, and x, with x as
+  read. `load => 1` gives the whole row.*
+- *When both are on, a read happens only if a wanted field is still
+  missing, and the values read win. A void insert still reads nothing.*
+- *Every path that passes the options on keeps a defined false value. Only
+  undef means not given.*
+- *Every write takes `as_given`, `load` and `read_back_fallback`.
+  `find_or_insert()` applies them to its insert, and returns a row it finds
+  as found.*
+- *Errors in options the user gives point at the caller's line.*
+- *Kept as they are: the ORM's `read_back_fallback()` returns the value in
+  effect (`'as_given'` when none was given), and `key_lost_by()` returns 1
+  without `debug`.*
+
+---
+
 ## 2026-12-10 — constructors with many options get a CONSTRUCTION section
 
 **Ruling: a complicated constructor with many options is documented in a
@@ -2321,6 +2641,8 @@ Revisit if: callers trip over the arrayref order, or row-data primitives
 should take key forms too.
 
 ## 2026-11-23 — insert as_given
+
+Superseded by "2026-12-10 — call options say how a write reads back, read_back_fallback covers the rest".
 
 **Ruling: `insert($table => \%fields, as_given => 1)` returns a copy of the
 given fields in database form, `sql()` fields left out (absent, not undef),
