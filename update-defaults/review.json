@@ -1,5 +1,5 @@
 {
-   "base" : "33566ccd28ff1f79eb03b6d679e3dd237b8c28a7",
-   "head" : "d2251e823d1bc7315e0ae446301606046f9921d9",
-   "title" : "update-defaults: changes since the last review (multi-statements, doc rework, prose audit)"
+   "base" : "5c53377301688210d1a5882ac14aac91268a86da",
+   "head" : "49ce2fe2278745e855ff40e57a126f65a7469d59",
+   "title" : "read_back: one ordered list for how writes read their row back, and the MySQL-family write batch"
 }

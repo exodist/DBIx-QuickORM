@@ -1,132 +1,159 @@
 [
    {
-      "commentary" : "These four commits are what changed since your last look. One adds a gentle way to turn on multi-statements and makes MySQL report errors from later statements. The other three rework the docs from your comments and audit the prose against the updated writing guide.",
-      "target" : {}
+      "commentary": "This branch changes how a write gets its row back from the database. One ordered list now names the ways to do it, and MySQL and MariaDB gain a batch that writes and reads in one request. It also makes rows from a rolled-back transaction safe, and speeds up several common reads.",
+      "target": {}
    },
    {
-      "commentary" : "This is the method you asked for. It turns multi-statements on where the database allows it and just answers yes or no, never croaking. Once you call it, the ORM repeats it on every new connection, after a fork or a reconnect.",
-      "highlight" : [
+      "commentary": "Start with the new manual page, which describes the list. Each entry is one way to refresh the row after a write, and the ORM uses the first one that works. Notice that the default list only holds entries that read back exactly the row that was stored.",
+      "highlight": [
+         [
+            39,
+            74
+         ]
+      ],
+      "target": {
+         "block": "ENTRIES",
+         "path": "lib/DBIx/QuickORM/Manual/ReadBack.pm"
+      }
+   },
+   {
+      "commentary": "This loop picks the entry for one write. A list you pass to the write itself is a firm request, so an entry that cannot apply stops the write before anything is sent. A configured list is forgiving and falls back to keeping the values you gave.",
+      "highlight": [
+         [
+            2955,
+            2965
+         ]
+      ],
+      "target": {
+         "block": "_read_back",
+         "path": "lib/DBIx/QuickORM/Connection.pm",
+         "view": "diff"
+      }
+   },
+   {
+      "commentary": "This is the batch, for databases with no way to return the row from the write. The write and a locking select of the row go to the server in one request. Outside a transaction it wraps them in its own begin and commit, so no other session can change the row in between.",
+      "highlight": [
+         [
+            2869,
+            2891
+         ]
+      ],
+      "target": {
+         "block": "_run_batch",
+         "path": "lib/DBIx/QuickORM/Connection.pm",
+         "view": "diff"
+      }
+   },
+   {
+      "commentary": "Here is a rule the owner set. Once the database has run a write, the ORM never croaks over what the read finds, since the caller would get an error for a write that stayed. Instead the row comes back marked as gone, or as having lost its key.",
+      "highlight": [
+         [
+            675,
+            680
+         ]
+      ],
+      "target": {
+         "block": "insert",
+         "path": "lib/DBIx/QuickORM/Connection.pm",
+         "view": "diff"
+      }
+   },
+   {
+      "commentary": "Sometimes an insert succeeds but reports that it wrote no row, usually because a trigger skipped it or sent it elsewhere. So this looks the row up once by its key. If the key is unknown, the row comes back without one and refuses later writes.",
+      "highlight": [
+         [
+            804,
+            823
+         ]
+      ],
+      "target": {
+         "block": "_insert_unsure",
+         "path": "lib/DBIx/QuickORM/Connection.pm",
+         "view": "diff"
+      }
+   },
+   {
+      "commentary": "This blocks rows that a rolled-back transaction touched. A row that transaction inserted is not in the database, so it can never be written or inserted again. A row it only read or updated is blocked until you refresh it.",
+      "highlight": [
+         [
+            179,
+            203
+         ]
+      ],
+      "target": {
+         "block": "insert_refused",
+         "path": "lib/DBIx/QuickORM/RowState.pm",
+         "view": "diff"
+      }
+   },
+   {
+      "commentary": "This new call is the gentle way to allow several statements in your own SQL. It turns them on where the database can, and simply reports when it cannot. The ORM repeats it on every new connection, after a fork or a reconnect.",
+      "highlight": [
          [
             1205,
-            1214
+            1213
          ]
       ],
-      "target" : {
-         "block" : "maybe_enable_multi_statements",
-         "path" : "lib/DBIx/QuickORM.pm",
-         "view" : "diff"
+      "target": {
+         "block": "maybe_enable_multi_statements",
+         "path": "lib/DBIx/QuickORM.pm",
+         "view": "diff"
       }
    },
    {
-      "commentary" : "Here is the MySQL fix. Before, only the first result of your SQL was read, so an error in a later statement was silently lost. Now the rest are drained, and a later statement that returns rows makes it croak, since those rows have nowhere to go.",
-      "highlight" : [
+      "commentary": "With several statements in one string, an error in a later statement used to be lost. Now every result is read, so that error is thrown. When the first statement has nothing to read, the message says why and points at the right tool.",
+      "highlight": [
          [
-            3172,
-            3185
-         ]
-      ],
-      "target" : {
-         "block" : "_more_results",
-         "path" : "lib/DBIx/QuickORM/Connection.pm",
-         "view" : "diff"
-      }
-   },
-   {
-      "commentary" : "This helps when someone reads with SQL that only writes, such as an update passed to select. Instead of the driver's confusing fetch error, you now get a plain message that points at bulk write, with the driver's error kept at the end.",
-      "highlight" : [
-         [
-            3187,
+            3176,
             3198
          ]
       ],
-      "target" : {
-         "block" : "_fetch_failed",
-         "path" : "lib/DBIx/QuickORM/Connection.pm",
-         "view" : "diff"
+      "target": {
+         "block": "_more_results",
+         "path": "lib/DBIx/QuickORM/Connection.pm",
+         "view": "diff"
       }
    },
    {
-      "commentary" : "This new section gathers everything about SQL with several statements in one place. It also answers your question about other databases. PostgreSQL already runs them when there are no binds, SQLite quietly runs only the first, and DuckDB refuses.",
-      "highlight" : [
+      "commentary": "A handle read used to prepare its statement every time. Now a read whose text never changes with its values is prepared once and reused, which saves a planning step on PostgreSQL. Ending a temporary table drops the saved statements that name it, since a new table under that name may differ.",
+      "highlight": [
          [
-            576,
-            650
+            2082,
+            2083
          ]
       ],
-      "target" : {
-         "block" : "SQL WITH SEVERAL STATEMENTS",
-         "path" : "lib/DBIx/QuickORM/Manual/Dialects.pm",
-         "view" : "diff"
+      "target": {
+         "block": "_send",
+         "path": "lib/DBIx/QuickORM/Handle.pm",
+         "view": "diff"
       }
    },
    {
-      "commentary" : "This is the entry layout you designed. Each way of getting the row back says where it works and how many round trips it costs, and the default list is explained right after.",
-      "highlight" : [
+      "commentary": "Following a foreign key by the full primary key now reads the row the way a find does. A row the cache already holds comes back with no query at all. A miss uses the cheaper prepared lookup by key.",
+      "highlight": [
          [
-            29,
-            75
+            2049,
+            2060
          ]
       ],
-      "target" : {
-         "block" : "ENTRIES",
-         "path" : "lib/DBIx/QuickORM/Manual/ReadBack.pm",
-         "view" : "diff"
+      "target": {
+         "block": "_capped_iter",
+         "path": "lib/DBIx/QuickORM/Handle.pm",
+         "view": "diff"
       }
    },
    {
-      "commentary" : "Notice this section now says plainly when the row can hold the wrong value, and what to use instead. The audit also fixed a fact here, since SQLite triggers cannot change the row being written.",
-      "highlight" : [
+      "commentary": "Last, joins. Instead of caching each part of each row one at a time, this hands the cache all of one table's parts in a single call. That lets the default cache take its fast path, and joins ran about forty to fifty-five percent faster.",
+      "highlight": [
          [
-            207,
-            232
+            439,
+            455
          ]
       ],
-      "target" : {
-         "block" : "STORED VALUES AND TRIGGERS",
-         "path" : "lib/DBIx/QuickORM/Manual/ReadBack.pm",
-         "view" : "diff"
-      }
-   },
-   {
-      "commentary" : "These notes on the mark deleted option now say what you get instead of how it works inside. On MySQL every deleted row is reported to rows you already fetched, at any isolation level. The last note is a correction, since the two lighter lookup tables never report it.",
-      "highlight" : [
-         [
-            1396,
-            1406
-         ]
-      ],
-      "target" : {
-         "block" : "delete",
-         "path" : "lib/DBIx/QuickORM/Handle.pm",
-         "view" : "diff"
-      }
-   },
-   {
-      "commentary" : "This note moved here from the read back page, where it was out of place. It explains what happens when a row written as given later fetches a missing field and finds the database stored something different.",
-      "highlight" : [
-         [
-            161,
-            161
-         ]
-      ],
-      "target" : {
-         "block" : "FIELDS LEFT OUT OF A SELECT",
-         "path" : "lib/DBIx/QuickORM/Manual/Caching.pm",
-         "view" : "diff"
-      }
-   },
-   {
-      "commentary" : "Note three was rewritten to say what you will notice. A row object you fetched before a transaction may stop being the cached copy, so refresh it before you write with it.",
-      "highlight" : [
-         [
-            306,
-            306
-         ]
-      ],
-      "target" : {
-         "block" : "CANONICAL ROWS ACROSS TRANSACTIONS",
-         "path" : "lib/DBIx/QuickORM/Manual/Transactions.pm",
-         "view" : "diff"
+      "target": {
+         "block": "results",
+         "path": "lib/DBIx/QuickORM/Source/Join.pm",
+         "view": "diff"
       }
    }
 ]

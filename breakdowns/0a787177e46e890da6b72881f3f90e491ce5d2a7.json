@@ -1,0 +1,259 @@
+[
+   {
+      "doc_lines" : [
+         [
+            15,
+            22
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            23,
+            26
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            27,
+            34
+         ],
+         [
+            89,
+            107
+         ]
+      ],
+      "name" : "ATTRIBUTES AND METHODS"
+   },
+   {
+      "first_line" : "sub init {",
+      "lines" : [
+         [
+            82,
+            87
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            108,
+            124
+         ]
+      ],
+      "first_line" : "sub clone {",
+      "lines" : [
+         [
+            126,
+            129
+         ]
+      ],
+      "name" : "clone"
+   },
+   {
+      "doc_lines" : [
+         [
+            131,
+            151
+         ]
+      ],
+      "first_line" : "sub shallow_copy {",
+      "lines" : [
+         [
+            153,
+            156
+         ]
+      ],
+      "name" : "shallow_copy"
+   },
+   {
+      "doc_lines" : [
+         [
+            158,
+            198
+         ]
+      ],
+      "first_line" : "sub add_table {",
+      "lines" : [
+         [
+            200,
+            206
+         ]
+      ],
+      "name" : "add_table"
+   },
+   {
+      "doc_lines" : [
+         [
+            158,
+            198
+         ]
+      ],
+      "first_line" : "sub remove_table {",
+      "lines" : [
+         [
+            208,
+            213
+         ]
+      ],
+      "name" : "remove_table"
+   },
+   {
+      "doc_lines" : [
+         [
+            215,
+            222
+         ]
+      ],
+      "first_line" : "sub table { $_[0]->{+TABLES}->{$_[1]} }",
+      "lines" : [
+         [
+            247,
+            247
+         ]
+      ],
+      "name" : "table"
+   },
+   {
+      "doc_lines" : [
+         [
+            223,
+            245
+         ]
+      ],
+      "first_line" : "sub table_ref {",
+      "lines" : [
+         [
+            249,
+            252
+         ]
+      ],
+      "name" : "table_ref"
+   },
+   {
+      "doc_lines" : [
+         [
+            35,
+            80
+         ]
+      ],
+      "first_line" : "sub dump {",
+      "lines" : [
+         [
+            254,
+            258
+         ]
+      ],
+      "name" : "dump"
+   },
+   {
+      "doc_lines" : [
+         [
+            223,
+            245
+         ]
+      ],
+      "first_line" : "sub field {",
+      "lines" : [
+         [
+            260,
+            265
+         ]
+      ],
+      "name" : "field"
+   },
+   {
+      "doc_lines" : [
+         [
+            267,
+            287
+         ]
+      ],
+      "first_line" : "sub pk {",
+      "lines" : [
+         [
+            289,
+            294
+         ]
+      ],
+      "name" : "pk"
+   },
+   {
+      "doc_lines" : [
+         [
+            296,
+            338
+         ]
+      ],
+      "first_line" : "sub normalize_pk {",
+      "lines" : [
+         [
+            340,
+            369
+         ]
+      ],
+      "name" : "normalize_pk"
+   },
+   {
+      "first_line" : "sub _wrap {",
+      "lines" : [
+         [
+            372,
+            379
+         ]
+      ],
+      "name" : "_wrap"
+   },
+   {
+      "first_line" : "sub _copy {",
+      "lines" : [
+         [
+            381,
+            390
+         ]
+      ],
+      "name" : "_copy"
+   },
+   {
+      "doc_lines" : [
+         [
+            396,
+            400
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            401,
+            408
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            409,
+            416
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            417,
+            426
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]
