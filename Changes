@@ -50,6 +50,9 @@
     - On MySQL, after delete(mark_deleted => 1), was_deleted() is true for exactly the rows deleted, even when another session adds a matching row during the delete.
     - MariaDB error 1020 (record has changed since last read) is now a serialization_failure, so txn(retry => ...) retries it.
     - DBD::MariaDB 1.23 is now the suggested version, the first that can turn multi-statements on for a connected handle.
+    - The ORM, connections and dialects have a maybe_enable_multi_statements() method, which turns multi-statements on for your own SQL where possible and returns 1 or 0.
+    - On MySQL, Percona and MariaDB, QuickORM now croaks if a later statement in multi-statement SQL fails or returns rows, instead of losing the error or the rows.
+    - On MySQL, Percona, MariaDB and PostgreSQL, select() and handle reads now croak with a clear message when the SQL is not a query (an UPDATE, for example).
 
 0.000037  2026-12-10 19:24:23-08:00 America/Los_Angeles
     - Rows have a load() method that fetches the missing default fields, or the fields listed, in one query. update() and cas_update() take a load option that calls it after the write.

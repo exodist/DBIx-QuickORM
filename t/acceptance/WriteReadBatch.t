@@ -45,6 +45,9 @@ do_for_all_dbs {
         is(scalar(@{$sent->(sub { $row->update({qty => sql('qty + 1')}) })}),         1,                                    "An update sends one statement");
         is($row->row_data->{qty},                                                     8,                                    "and reads back the value sql() computed");
 
+        my $multi = $orm->connection->dialect->maybe_enable_multi_statements($db->connect);
+        is($multi, $mysql ? 1 : 0, "maybe_enable_multi_statements() returns " . ($mysql ? 1 : 0) . " on $family");
+
         return unless $mysql;
         my $off = DBIx::QuickORM->new(dbh => $dbh, multi_statements => 0, read_back => [qw/returning batch load/]);
         my $ret = $off->connection->dialect->supports_returning_insert;
@@ -243,6 +246,10 @@ do_for_all_dbs {
         my ($quiet, $warned);
         is(warnings { $quiet = DBIx::QuickORM->new(dbh => $db->connect, multi_statements => 'auto', read_back => [qw/returning batch load/]) }, [], "'auto' is quiet when the check fails");
         is($setting->($quiet),                                                                                                                  0,  "and turns multi-statements off again");
+
+        my $refused = $db->connect;
+        is($quiet->connection->dialect->maybe_enable_multi_statements($refused), 0, "maybe_enable_multi_statements() returns 0 when the check fails");
+        ok(!$refused->{mariadb_multi_statements}, "and leaves multi-statements off");
         my $row = $quiet->insert(items => {name => 'oli'});
         is(scalar(@{$sent->(sub { $row->update({qty => 5}) })}), 2, "Writes then skip 'batch' for the next read_back entry");
 

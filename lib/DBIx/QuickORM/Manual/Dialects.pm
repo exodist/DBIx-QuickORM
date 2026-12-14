@@ -98,7 +98,7 @@ a DBD::SQLite built against an older system library.
 
 PostgreSQL, SQLite, and DuckDB support it on every statement, MariaDB on
 C<INSERT> and C<DELETE>, and MySQL on none. Where it is missing, MySQL and
-MariaDB read a written row back in a multi-statement batch (L</RETURNING>).
+MariaDB read a written row back with the batch (L</The batch>).
 
 =item * Savepoints (nested transactions)
 
@@ -139,6 +139,10 @@ Croaks on SQLite and DuckDB.
 PostgreSQL gives a SQLSTATE. MySQL, MariaDB, and SQLite give a native code,
 and DuckDB gives only a message (L</ERRORS>).
 
+=item * SQL with several statements
+
+MySQL, Percona and MariaDB run them all when multi-statements are on. So does PostgreSQL when the SQL has no binds. SQLite runs the first, and DuckDB croaks (L</SQL WITH SEVERAL STATEMENTS>).
+
 =item * Values bound as text
 
 SQLite binds values as text (L</SQL YOU WRITE>).
@@ -160,19 +164,9 @@ SQLite binds values as text (L</SQL YOU WRITE>).
     my $name = $ann->field('name');
 
 With C<RETURNING>, C<insert()> and C<update()> on a row read back the default
-fields and the fields written. An update also reads back the fields the row
-held. Where C<RETURNING> is missing (MySQL, and MariaDB for updates), the
-write and a C<SELECT ... FOR UPDATE> of the same fields by the row's key go to
-the server as one multi-statement batch, so the row comes back in the same
-round trip. In autocommit the batch is C<BEGIN>, the write, the C<SELECT> and
-C<COMMIT>, so no other session can change the row before it is read. Inside a
-transaction it is the write and the C<SELECT>.
-
-With C<multi_statements> set to 0, or under C<'auto'> on a server that
-refuses multi-statements (C<multi_statements> under
-L<DBIx::QuickORM/CONSTRUCTION>), the C<'batch'> entry of C<read_back> does
-not apply. The default list then uses C<'load_txn'>: the write and the
-C<SELECT ... FOR UPDATE> run in one transaction, as separate statements.
+fields and the fields that were written. An update also reads back the fields
+already in the row. Where C<RETURNING> is not supported, the row is read back
+with the batch (L</The batch>).
 
 B<NOTES:>
 
@@ -575,9 +569,84 @@ SQL built with no connection (C<build_sql()>) escapes with backslashes, as MySQL
 
 =item 7.
 
-On MySQL and MariaDB, multi-statements can be on unless C<multi_statements> is 0 (see L<DBIx::QuickORM/CONSTRUCTION>), so text interpolated into the SQL can add statements of its own. Bound values cannot. This covers C<sql()>, C<where()> text, and SQL given to C<select()> or C<bulk_write()> on the connection.
+On MySQL, Percona, MariaDB and PostgreSQL, text interpolated into the SQL can add statements of its own (L</SQL WITH SEVERAL STATEMENTS>). Bound values cannot. This covers C<sql()>, C<where()> text, and SQL given to C<select()> or C<bulk_write()> on the connection.
 
 =back
+
+=head1 SQL WITH SEVERAL STATEMENTS
+
+Multi-statements let the ORM send several SQL statements in one request. When
+the dialect does not support C<RETURNING>, this is used to read back the row
+in the same request as the write, saving round trips. It is also used to send
+C<SET TRANSACTION> and C<BEGIN> together when a root transaction starts. Only
+MySQL, Percona and MariaDB use it.
+
+The C<multi_statements> setting controls it. With C<1>, the ORM croaks if
+multi-statements cannot be turned on. With C<0> the ORM does not turn them on,
+though C<maybe_enable_multi_statements()> can still do so for your own SQL.
+With C<'auto'> they are turned on if the server allows it, and the ORM works
+without them if not. C<'auto'> is the default when not provided.
+
+When you write SQL with several statements, the result depends on the database:
+
+=over 4
+
+=item * MySQL, Percona and MariaDB
+
+Every statement runs when multi-statements are on, as they are by default (C<multi_statements> in L<DBIx::QuickORM/CONSTRUCTION>).
+
+When QuickORM has turned them on, it reads every result of SQL that you pass to C<handle()>, C<select()>, C<bulk_write()> or C<temp_table()>. If a later statement fails, or returns a result set (even an empty one), the ORM croaks, since only the first statement's rows can be returned. C<bulk_write()> on the connection returns the first statement's row count.
+
+QuickORM reads only the first result of a write that it builds around a
+C<sql()> value. If a later statement in that value fails, you may get no
+error, and the statements before it are not undone. A write read back with
+the batch usually reports the error, and outside a transaction the write is
+then rolled back.
+
+=item * PostgreSQL
+
+If the SQL has no binds, every statement runs in one implicit transaction, so a failure undoes them all. Only the last statement's rows come back. If the SQL has binds, the query croaks.
+
+=item * SQLite
+
+Only the first statement runs. The rest are ignored without an error.
+
+=item * DuckDB
+
+The query croaks.
+
+=back
+
+=head2 The batch
+
+MySQL does not support C<RETURNING>, and QuickORM does not use MariaDB's for
+updates. On those databases the ORM reads the row back in the same request as
+the write. That request is called the batch.
+
+The batch needs multi-statements. If C<multi_statements> is 0, or the server
+refuses them, the C<'batch'> entry of C<read_back> is skipped. With the
+default list the row is then read back with C<'load_txn'>, which sends the
+same statements one at a time.
+
+See L<DBIx::QuickORM::Manual::ReadBack/THE MULTI-STATEMENT BATCH> for the
+statements in the batch.
+
+An error while reading the batch's results can leave the write done in
+the database, but not reflected in the ORM. To rule that out, make the
+write inside C<txn()>.
+
+Outside a transaction, the batch runs in a transaction of its own. If a
+statement in the batch fails, the server stops there, the write is
+rolled back, and you get the error.
+
+There is one exception. The server can finish the whole batch,
+including its C<COMMIT>, before Perl has read the results. If Perl then
+fails while reading them, such as a C<die> in a signal handler, the write
+is committed in the database, but the ORM never gets the row, and you
+get the error.
+
+Inside a transaction or savepoint, the error is handled like any other
+failed statement (L<DBIx::QuickORM::Manual::Transactions/A FAILED STATEMENT>).
 
 =head1 BULK INSERTS
 
@@ -764,10 +833,8 @@ not use it.
 =item * QuickORM
 
 QuickORM sends the write and a C<SELECT ... FOR UPDATE> of the row as one
-multi-statement batch, and reads the row back by the given key or by
-C<LAST_INSERT_ID()>. With C<< multi_statements => 0 >>, the default
-C<read_back> sends the same write and C<SELECT> as separate statements in one
-transaction (C<'load_txn'>). QuickORM generates a UUID key that the
+multi-statement batch (L</The batch>), and reads the row back by the given key or by
+C<LAST_INSERT_ID()>. QuickORM generates a UUID key that the
 database would otherwise fill (L<DBIx::QuickORM::Manual::Keys>).
 On MySQL and Percona, deleting with C<mark_deleted> adds a query.
 L</RETURNING> lists what still differs.

@@ -995,6 +995,42 @@ If the check fails, multi-statements are turned off again before it croaks.
 
 =back
 
+=item $bool = $dialect->maybe_enable_multi_statements($dbh)
+
+Turns multi-statements on for the handle where the dialect and server allow
+it. Returns 1 if they are now on, 0 if not. It never croaks.
+
+    my $multi = $dialect->maybe_enable_multi_statements($dbh);    # 1 on MySQL
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+If C<enable_multi_statements()> croaks, this returns 0, discards the error, and leaves C<$@> as it was. To see the error, call C<enable_multi_statements()> in an C<eval>.
+
+=item 2.
+
+For a dialect that does not provide its own C<enable_multi_statements()>, this always returns 0.
+
+=back
+
+=back
+
+=cut
+
+sub maybe_enable_multi_statements {
+    my $self = shift;
+    my ($dbh) = @_;
+    local $@;
+    return eval { $self->enable_multi_statements($dbh); 1 } ? 1 : 0;
+}
+
+=pod
+
+=over 4
+
 =item $attrs = $dialect->batch_prepare_attrs
 
 Returns the attributes to pass to C<prepare()> for a multi-statement batch.

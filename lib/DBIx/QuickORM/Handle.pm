@@ -215,7 +215,7 @@ B<NOTES:>
 
 =item 1.
 
-A string is used as written. Never put untrusted input in it: pass values as binds with C<sql('... ?', $value)>. On MySQL, Percona and MariaDB, multi-statements can be on unless C<multi_statements> is 0 (see L<DBIx::QuickORM/CONSTRUCTION>), so text interpolated into the SQL can add statements of its own. Bound values cannot.
+A string is used as written. Never put untrusted input in it: pass values as binds with C<sql('... ?', $value)>. On MySQL, Percona, MariaDB and PostgreSQL, text interpolated into the SQL can add statements of its own. Bound values cannot. See L<DBIx::QuickORM::Manual::Dialects/SQL WITH SEVERAL STATEMENTS>.
 
 =item 2.
 

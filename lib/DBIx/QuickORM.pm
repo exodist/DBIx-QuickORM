@@ -879,22 +879,25 @@ Optional. The isolation level of outermost transactions.
 
 =head2 multi_statements => 1 | 0 | 'auto'
 
-Optional, C<'auto'> by default. On MySQL, Percona and MariaDB, a write without
-C<RETURNING> reads its row back in the same round trip. The write and a
-C<SELECT ... FOR UPDATE> by its key go to the server as one multi-statement
-batch. A root transaction also sends its C<SET TRANSACTION> and C<BEGIN> in
-one call. For this, the ORM turns multi-statements on for each connection it
-opens, and runs C<SELECT 1; SELECT 2> to check that they work. Without them,
-each root transaction costs one more round trip. A default write on MySQL, or
-a default update on MariaDB, then reads its row back with C<'load_txn'>, which
-sends C<BEGIN>, the write, the C<SELECT ... FOR UPDATE> and C<COMMIT> as
-separate statements. Other databases ignore this setting.
+Optional. Most code can leave this alone. It only matters on MySQL, Percona
+and MariaDB, where sending several SQL statements in one request saves round
+trips. Other databases ignore it.
+
+When the dialect does not support C<RETURNING>, this is used to read back the
+row in the same request as the write, saving round trips. It is also used to
+send C<SET TRANSACTION> and C<BEGIN> together when a root transaction starts.
+L<DBIx::QuickORM::Manual::Dialects/SQL WITH SEVERAL STATEMENTS> explains
+multi-statements and the batch.
+
+Set it to C<0> if your server, or a proxy in front of it, refuses
+multi-statement requests. Set it to C<1> if you want the ORM to croak when
+they cannot be turned on.
 
 =over 4
 
 =item * C<1> - Croak if multi-statements cannot be turned on.
 
-=item * C<0> - Never turn them on. The C<'batch'> entry of C<read_back> then never applies.
+=item * C<0> - Do not turn them on. C<maybe_enable_multi_statements()> can still turn them on for your own SQL. The C<'batch'> entry of C<read_back> is always skipped.
 
 =item * C<'auto'> - Use them if the server allows them. If not, the C<'batch'> entry of C<read_back> is skipped. C<'auto'> is the default when not provided.
 
@@ -934,7 +937,11 @@ Without multi-statements, each root transaction costs one more round trip. With 
 
 =item 3.
 
-With multi-statements on, SQL text you build by interpolating strings into C<sql()>, C<where> text, or raw statements can carry more than one statement. Bound values cannot.
+Under C<'auto'>, the ORM checks again for each new connection, such as after a fork or a reconnect. A connection where multi-statements do not work skips the C<'batch'> entry of C<read_back>, even if other connections use it.
+
+=item 4.
+
+With multi-statements on, SQL text you build by interpolating strings into C<sql()>, C<where> text, or raw statements can carry more than one statement. Bound values cannot. L<DBIx::QuickORM::Manual::Dialects/SQL WITH SEVERAL STATEMENTS> says what each database does with such SQL.
 
 =back
 
@@ -1195,6 +1202,16 @@ Returns the isolation level of outermost transactions as a lowercase string, or 
 
 Returns the C<multi_statements> setting, which is C<1>, C<0>, or C<'auto'>. The default is C<'auto'>.
 
+=item $bool = $orm->maybe_enable_multi_statements
+
+Turns multi-statements on for the connection, so your own SQL can hold more than one statement. Returns 1 if they are now on, 0 if not.
+
+    my $multi = $orm->maybe_enable_multi_statements;    # 1 on MySQL, 0 on PostgreSQL
+
+On databases other than MySQL, Percona and MariaDB it returns 0, but PostgreSQL still runs every statement of SQL that has no binds. L<DBIx::QuickORM::Manual::Dialects/SQL WITH SEVERAL STATEMENTS> says what each database does with such SQL.
+
+The ORM repeats the call on each new connection it opens, after a fork or a reconnect. C<maybe_enable_multi_statements()> in L<DBIx::QuickORM::Connection> has the details.
+
 =item $zone = $orm->time_zone
 
 Returns the session time zone name as a string, C<UTC> by default.
@@ -1230,6 +1247,8 @@ sub isolation         { $_[0]->connection->isolation }
 sub multi_statements  { $_[0]->connection->multi_statements }
 sub time_zone         { $_[0]->connection->time_zone }
 sub datetime_parsers  { $_[0]->connection->datetime_parsers }
+
+sub maybe_enable_multi_statements { $_[0]->connection->maybe_enable_multi_statements }
 
 sub set_datetime_parsers {
     my $self  = shift;
@@ -2414,6 +2433,10 @@ With C<\%columns>, the columns are created in name order. Use a block for anothe
 
 With C<\%columns>, give the key with C<pk> or with C<primary_key> on its columns, not both.
 
+=item 4.
+
+On MySQL, Percona and MariaDB, C<temp_table()> croaks if C<\$create_sql> holds several statements and a later one fails or returns rows. The table it created stays until the connection closes, so drop it yourself to use the name again.
+
 =back
 
 =item $temp = $orm->temp_view(%OPTS, $handle)
@@ -3474,9 +3497,11 @@ sub _close_connection {
 }
 
 sub _connect_like {
-    my $self = shift;
+    my $self   = shift;
     my ($conn) = @_;
-    return $self->_connect(db_map => $self->{+FINISHED_MAP}, dialect => $conn->dialect, map { $_ => $conn->$_ } qw/retain_cache enforce_canon debug isolation time_zone datetime_parsers lookup_class multi_statements/);
+    my $new    = $self->_connect(db_map => $self->{+FINISHED_MAP}, dialect => $conn->dialect, map { $_ => $conn->$_ } qw/retain_cache enforce_canon debug isolation time_zone datetime_parsers lookup_class multi_statements/);
+    $new->maybe_enable_multi_statements if $conn->_multi_asked;
+    return $new;
 }
 
 my @DEFAULT_AUTOTYPE = qw/UUID JSON DateTime Boolean/;

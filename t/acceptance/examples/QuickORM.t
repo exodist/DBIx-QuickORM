@@ -533,6 +533,13 @@ do_for_pg {
         ok($orm->connection != $before, "reconnect");
     }
 
+    # maybe_enable_multi_statements
+    {
+        my $multi = $orm->maybe_enable_multi_statements;    # 1 on MySQL, 0 on PostgreSQL
+
+        is($multi, 0, "maybe_enable_multi_statements() returns 0 on PostgreSQL");
+    }
+
     # is_canon
     my $found = $orm->find(users => $id);
     my $yes   = $orm->is_canon(users => $found);    # true

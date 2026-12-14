@@ -300,6 +300,13 @@ do_for_pg {
         is($mixed,   {name  => 'Ann', prefs => '{"theme":"dark"}'}, "the marked value deflated under raw");
     }
 
+    # maybe_enable_multi_statements
+    {
+        my $multi = $conn->maybe_enable_multi_statements;    # 1 on MySQL, 0 on PostgreSQL
+
+        is($multi, 0, "maybe_enable_multi_statements() returns 0 on PostgreSQL");
+    }
+
     # release_inherited
     {
         my $pid = fork // die "Could not fork: $!";

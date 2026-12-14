@@ -263,7 +263,7 @@ B<NOTES:>
 
 =item 1.
 
-The ORM quotes nothing in the SQL. Pass values as binds, never interpolated into the text. On MySQL, Percona and MariaDB, multi-statements can be on unless C<multi_statements> is 0 (see L<DBIx::QuickORM/CONSTRUCTION>), so text interpolated into the SQL can add statements of its own. Bound values cannot.
+The ORM quotes nothing in the SQL. Pass values as binds, never interpolated into the text. On MySQL, Percona, MariaDB and PostgreSQL, text interpolated into the SQL can add statements of its own. Bound values cannot. See L<DBIx::QuickORM::Manual::Dialects/SQL WITH SEVERAL STATEMENTS>.
 
 =item 2.
 

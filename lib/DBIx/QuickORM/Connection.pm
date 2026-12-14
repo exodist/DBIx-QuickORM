@@ -43,6 +43,8 @@ use Object::HashBase qw{
     <multi_statements
     +batch
     +batch_error
+    +multi
+    +multi_asked
     <read_back
 };
 
@@ -219,11 +221,30 @@ Optional. The level a root transaction opens at, as C<txn()> takes it.
 
 =head2 multi_statements => 1 | 0 | 'auto'
 
-Optional, C<'auto'> by default. Whether writes without C<RETURNING> read
-their row back in a multi-statement batch, and whether a root transaction
-sends its C<SET TRANSACTION> and C<BEGIN> in one call, as for C<new()> on
-L<DBIx::QuickORM>. With C<'auto'> a failed check is quiet, and the reason is
-kept for the ORM's warning.
+Optional. Controls multi-statement requests on MySQL, Percona and MariaDB.
+Other databases ignore it.
+
+=over 4
+
+=item * C<1> - Turn multi-statements on. Croak if that fails.
+
+=item * C<0> - Do not turn them on. C<maybe_enable_multi_statements()> can still turn them on for your own SQL.
+
+=item * C<'auto'> - Turn them on if the server allows it. If not, work without them and do not warn. This is the default when not provided.
+
+=back
+
+When this setting turns multi-statements on, the connection uses them in two places:
+
+=over 4
+
+=item * To read back a row in the same request as the write, when the dialect does not support C<RETURNING>.
+
+=item * To send C<SET TRANSACTION> and C<BEGIN> together when a root transaction starts.
+
+=back
+
+See C<multi_statements> under L<DBIx::QuickORM/CONSTRUCTION> for more.
 
 =head2 read_back => \@entries
 
@@ -396,6 +417,56 @@ sub set_datetime_parsers {
     my ($parsers) = @_;
     $self->{+DATETIME_PARSERS} = $self->_check_datetime_parsers($parsers);
 }
+
+=pod
+
+=over 4
+
+=item $bool = $conn->maybe_enable_multi_statements
+
+Turns multi-statements on for the handle, so your own SQL can hold more than one statement. Returns 1 if they are now on, 0 if not. It never croaks.
+
+    my $multi = $conn->maybe_enable_multi_statements;    # 1 on MySQL, 0 on PostgreSQL
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+C<maybe_enable_multi_statements()> returns 1 at once if multi-statements are already on. By default C<multi_statements> turns them on for MySQL, Percona and MariaDB. On other databases the method always returns 0, but PostgreSQL still runs every statement of SQL that has no binds (L<DBIx::QuickORM::Manual::Dialects/SQL WITH SEVERAL STATEMENTS>).
+
+=item 2.
+
+Calling it does not turn on the C<'batch'> entry of C<read_back>. Under C<< multi_statements => 0 >>, rows are still read back without a batch.
+
+=item 3.
+
+The method returns 0 on a closed connection, in a forked child, or while an async query is pending. If it fails to turn multi-statements on inside a transaction, the transaction is not marked failed.
+
+=item 4.
+
+Multi-statements are turned on for one database handle. Once you have called C<maybe_enable_multi_statements()> on the ORM or its connection, the ORM calls it again on each new connection it opens.
+
+=back
+
+=back
+
+=cut
+
+sub maybe_enable_multi_statements {
+    my $self = shift;
+    $self->{+MULTI_ASKED} = 1;
+    return 0 if $self->{+PID} != $$;
+    return 1 if $self->{+MULTI};
+    return 0 if $self->{+BUSY};
+
+    my $dbh = $self->{+DBH};
+    local $dbh->{HandleError};    # a failed attempt must not fail the caller's transaction
+    return $self->{+MULTI} = $self->{+DIALECT}->maybe_enable_multi_statements($dbh);
+}
+
+sub _multi_asked { $_[0]->{+MULTI_ASKED} }
 
 =pod
 
@@ -1539,7 +1610,7 @@ When an exception or an unfinished L<DBIx::QuickORM::Txn> forces a rollback, the
 
 =item 5.
 
-On MySQL and MariaDB, multi-statements can be on unless C<multi_statements> is 0, so text interpolated into C<$sql> can add statements of its own. Bound values cannot.
+On MySQL, Percona, MariaDB and PostgreSQL, text interpolated into C<$sql> can add statements of its own. Bound values cannot. See L<DBIx::QuickORM::Manual::Dialects/SQL WITH SEVERAL STATEMENTS>.
 
 =back
 
@@ -1559,22 +1630,35 @@ sub select {
 
     my $fields = $source->field_records;
     $binds = $self->_resolve_binds($source, $binds);
-    return $self->_fetch($fields, $self->_run($fields, $sql, $binds)) unless $params{async};
+    unless ($params{async}) {
+        my $sth  = $self->_run($fields, $sql, $binds);
+        my $rows = eval { $self->_fetch($fields, $sth) } // $self->_fetch_failed($sth, $sql, $@);
+        $self->_more_results($sth, $sql);
+        return $rows;
+    }
 
     my ($dbh, $dialect) = @{$self}{+DBH, +DIALECT};
     confess "The " . $dialect->name . " dialect has no async queries" unless $dialect->supports_async;
     my $sth = $self->_run($fields, $sql, $binds, $dialect->async_prepare_attrs);
     weaken($PENDING{refaddr($self)} = $self);
 
-    # The statement is freed as soon as the query is over, before another can start beside it.
+    # The statement is freed as soon as the query is over, before another can start beside it. Unread results after the
+    # first stop the handle from running another statement, so a failed or cancelled query reads them first.
+    my $multi   = $self->{+MULTI} && index($sql, ';') >= 0;
     my $done    = sub { undef $sth; delete $self->{+BUSY}; delete $PENDING{refaddr($self)} };
     my $pending = {
         ready   => sub { $sth ? $dialect->async_ready($dbh, $sth) : 1 },
         collect => sub {
             die "This async query was cancelled when the transaction it ran in was rolled back, or its connection was closed\n" unless $sth;
             my $rows;
-            my $ok  = eval { $dialect->async_result($dbh, $sth); $rows = $self->_fetch($fields, $sth); 1 };
+            my $ok = eval {
+                $dialect->async_result($dbh, $sth);
+                $rows = eval { $self->_fetch($fields, $sth) } // $self->_fetch_failed($sth, $sql, $@);
+                $self->_more_results($sth, $sql);
+                1;
+            };
             my $err = $@;
+            eval { 1 while $sth->more_results } if $multi && !$ok;
             $done->();
             die $err unless $ok;
             return $rows;
@@ -1584,6 +1668,7 @@ sub select {
             # finish(): the statement may be cached, and an active one makes disconnect() warn.
             my $ok  = eval { $dialect->cancel_async($dbh, $sth); 1 };
             my $err = $@;
+            eval { 1 while $sth->more_results } if $multi;
             eval { $sth->finish };
             $done->();
             die $err unless $ok;
@@ -1663,7 +1748,7 @@ When you pass the C<keys> argument, the C<SELECT> runs C<FOR UPDATE>, then C<DEL
 
 =item 3.
 
-On MySQL and MariaDB, multi-statements can be on unless C<multi_statements> is 0, so text interpolated into C<$sql> can add statements of its own. Bound values cannot.
+On MySQL, Percona, MariaDB and PostgreSQL, text interpolated into C<$sql> can add statements of its own. Bound values cannot. See L<DBIx::QuickORM::Manual::Dialects/SQL WITH SEVERAL STATEMENTS>.
 
 =back
 
@@ -1690,22 +1775,30 @@ sub bulk_write {
     unless ($params{mark_deleted}) {
         my $sth = $self->_run($fields, $sql, $binds);
         $lookup->forget($table);
-        return $sth->rows;
+        my $count = $sth->rows;
+        $self->_more_results($sth, $sql);
+        return $count;
     }
 
     my $dialect = $self->{+DIALECT};
     if ($dialect->supports_returning_delete) {
         my $returning = join ', ' => map { $dialect->quote_identifier($_) } @{$self->_table($table)->{pk}};
-        my $keys      = $self->_fetch($fields, $self->_run($fields, "$sql RETURNING $returning", $binds));
+        my $delete    = "$sql RETURNING $returning";
+        my $sth       = $self->_run($fields, $delete, $binds);
+        my $keys      = $self->_fetch($fields, $sth);
         $lookup->gone($table, $_) for @$keys;
         $lookup->forget($table);
+        $self->_more_results($sth, $delete);
         return scalar @$keys;
     }
 
     my $select = $params{keys};
     confess "bulk_write() needs 'keys' to mark deleted rows: the " . $dialect->name . " dialect has no RETURNING on DELETE" unless ref($select) eq 'ARRAY';
     my $run = sub {
-        my $keys  = $self->_fetch($fields, $self->_run($fields, "$select->[0] FOR UPDATE", $self->_resolve_binds($source, $select->[1])));
+        my $lock = "$select->[0] FOR UPDATE";
+        my $sth  = $self->_run($fields, $lock, $self->_resolve_binds($source, $select->[1]));
+        my $keys = $self->_fetch($fields, $sth);
+        $self->_more_results($sth, $lock);
         my $count = $self->_delete_keys($table, $fields, $keys);
         $lookup->gone($table, $_) for @$keys;
         $lookup->forget($table);
@@ -2358,7 +2451,7 @@ sub _init_batch {
 
     my $want = $self->{+MULTI_STATEMENTS};
     return unless $want && $dialect->supports_write_read_batch;
-    return $self->{+BATCH} = 1 if eval { $dialect->enable_multi_statements($dbh); 1 };
+    return $self->{+BATCH} = $self->{+MULTI} = 1 if eval { $dialect->enable_multi_statements($dbh); 1 };
 
     my $err = $@;
     croak "Multi-statements could not be enabled on this connection. DBD::MariaDB 1.23 or later is needed, and some hosts and proxies (such as Vitess and PlanetScale) refuse them. Pass multi_statements => 0 to DBIx::QuickORM->new() to write without them, skipping the 'batch' entry of read_back.\nThe error: $err"
@@ -3077,6 +3170,33 @@ sub _check_idle {
 
 sub _do { $_[0]->_run({}, $_[1], []) }
 
+# After the first result of caller-written SQL is read, reads the rest where multi-statements are on, so an error in a
+# later statement is thrown instead of lost. Rows from a later statement cannot be returned. If there are any, this
+# croaks once every result is read and the handle can run the next statement.
+sub _more_results {
+    my $self = shift;
+    my ($sth, $sql) = @_;
+    return unless $self->{+MULTI} && index($sql, ';') >= 0;
+
+    my $rows;
+    while ($sth->more_results) { $rows ||= $sth->{NUM_OF_FIELDS} }
+    confess "Only the first statement of SQL that holds several can return rows, but a later one returned rows too. Every statement ran" if $rows;
+    return;
+}
+
+# Called when reading the first result of caller-written SQL fails. Later results are read first. If the result has no
+# rows to read, as after an UPDATE, this croaks with a message that says so. The driver's error is appended, and the
+# trace points at the caller's line. Any other error is rethrown as it is.
+sub _fetch_failed {
+    my $self = shift;
+    my ($sth, $sql, $err) = @_;
+    my $rows = eval { $sth->{NUM_OF_FIELDS} };
+    eval { 1 while $sth->more_results } if $self->{+MULTI} && index($sql, ';') >= 0;    # keeps the handle in sync
+    die $err if $rows;
+    chomp(my $why = "$err");
+    confess "The SQL returns no result set to read. With several statements, only the first statement's result is read (the last one's on PostgreSQL), and that statement must be a query. Run SQL that writes with bulk_write() on the connection.\nThe database error: $why";
+}
+
 # Runs several statements in one call, and reads every result so the next call is in sync.
 sub _do_batch {
     my $self = shift;
@@ -3320,9 +3440,9 @@ sub _temps_rolled_back {
 sub _create_statement {
     my $self = shift;
     my ($statement) = @_;
-    return $self->_do($statement) unless ref($statement);
-    my ($source, $sql, $binds) = @$statement;
-    $self->_run($source->field_records, $sql, $self->_resolve_binds($source, $binds));
+    my ($source, $sql, $binds) = ref($statement) ? @$statement : (undef, $statement, []);
+    my $sth = $source ? $self->_run($source->field_records, $sql, $self->_resolve_binds($source, $binds)) : $self->_do($sql);
+    $self->_more_results($sth, $sql);
     return;
 }
 

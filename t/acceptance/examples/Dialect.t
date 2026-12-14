@@ -847,7 +847,7 @@ subtest postgresql => sub {
     };
 };
 
-# supports_write_read_batch, enable_multi_statements, batch_prepare_attrs: on one MySQL-family server
+# supports_write_read_batch, enable_multi_statements, maybe_enable_multi_statements, batch_prepare_attrs: on one MySQL-family server
 {
     my ($name) = map { $_->{name} } grep { $_->{family} eq 'MySQL' || $_->{family} eq 'MariaDB' } db_sets();
     local $ENV{QORM_TEST_SETS} = $name // '';
@@ -863,6 +863,8 @@ subtest postgresql => sub {
 
         $dialect->enable_multi_statements($dbh);
 
+        my $multi = $dialect->maybe_enable_multi_statements($dbh);    # 1 on MySQL
+
         my $sth = $dbh->prepare('SELECT 1; SELECT 2', $dialect->batch_prepare_attrs);
 
         $sth->execute;
@@ -871,6 +873,7 @@ subtest postgresql => sub {
         is($batch, 1,      "the batch is supported");
         is($lock,  1,      "and so is SELECT ... FOR UPDATE");
         is(\@got,  [1, 2], "and a multi-statement batch runs");
+        is($multi, 1,      "maybe_enable_multi_statements() turned them on");
     };
 }
 
