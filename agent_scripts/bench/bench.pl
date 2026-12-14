@@ -278,6 +278,32 @@ my @SCENARIOS = (
         ],
     },
     {
+        name   => 'fk_forward_held',
+        label  => 'follow a key to one held row',
+        what   => 'from 500 posts, follow the key to each author while the authors are held (DBIx::Class has no row cache), read name',
+        ops    => 500,
+        expect => 500,
+        impl   => [
+            qorm => {
+                setup => sub {
+                    $orm->clear_cache;
+                    my $posts = [$orm->handle('posts')->where({id => {'<=' => 500}})->all];
+                    my %ids   = map { ($_->field('user_id') => 1) } @$posts;
+                    [$posts, [$orm->handle('users')->where({id => [keys %ids]})->all]];    # the authors stay held while the code runs
+                },
+                code => sub {
+                    sum0 map { defined($_->follow_fk('users')->only->field('name')) ? 1 : 0 } @{$_[0]->[0]};
+                }
+            },
+            dbic => {
+                setup => sub { [$rs_p->search({id => {'<=' => 500}})->all] },
+                code  => sub {
+                    sum0 map { defined($_->user->name) ? 1 : 0 } @{$_[0]};
+                }
+            },
+        ],
+    },
+    {
         name   => 'fk_reverse',
         label  => 'follow a key back to many rows',
         what   => 'from 100 users, follow the key back to their posts (1000 rows), read views',

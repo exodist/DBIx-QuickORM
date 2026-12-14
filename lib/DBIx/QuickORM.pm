@@ -2156,6 +2156,10 @@ B<NOTES:>
 
 Narrow the handle with C<and()>. C<where()> would replace the link.
 
+=item 2.
+
+C<one()> and C<only()> can return the cached row without a query (see C<follow_fk()> in L<DBIx::QuickORM::Role::Row/follow_fk>). If the primary key has a type and you pass row data (a hashref) holding the link fields, they send a query.
+
 =back
 
 For more details see L<DBIx::QuickORM::Manual::ForeignKeys>.
@@ -2970,16 +2974,18 @@ sub _follow_fk {
     croak_at($frame, "The table '$table' is not in the database map") unless defined($table) && $map->table_ref($table);
     croak_at($frame, "follow_fk() needs the table to follow to")      unless defined($other) && length($other);
 
-    my $link = $self->_link_for($frame, $map, $table, $other, \%params);
-    $data = $data->row_data if blessed($data) && $data->can('row_data');
+    my $link   = $self->_link_for($frame, $map, $table, $other, \%params);
+    my $is_row = blessed($data) && $data->can('row_data');
+    $data = $data->row_data if $is_row;
     croak_at($frame, "follow_fk() needs row data (a hashref) or a row object") unless ref($data) eq 'HASH';
     if (my @missing = grep { !exists $data->{$_} } sort keys %$link) {
         my $debug = $self->{+DEBUG};
         local $debug->{caller} = $frame if $debug && !$debug->{caller};    # the read can replace the row's canonical copy
-        $data = $conn->refresh_row($table, $data, fields => $self->_with_held($table, $data, @missing)) or croak_at($frame, "Cannot follow the foreign key: the row is no longer in the table '$table'");
+        $data   = $conn->refresh_row($table, $data, fields => $self->_with_held($table, $data, @missing)) or croak_at($frame, "Cannot follow the foreign key: the row is no longer in the table '$table'");
+        $is_row = 1;
     }
 
-    return $self->_fk_handle($other, {map { ($link->{$_} => $data->{$_}) } keys %$link});
+    return $self->_fk_handle($other, {map { ($link->{$_} => $data->{$_}) } keys %$link}, $is_row);
 }
 
 my %INSERT_FK_ARGS = (
@@ -3313,7 +3319,7 @@ sub _with_held {
 
 sub _fk_handle {
     my $self = shift;
-    my ($other, $values) = @_;
+    my ($other, $values, $is_row) = @_;
 
     my $map = $self->db_map;
     my $t   = $map->table_ref($other) or croak "The table '$other' is not in the database map";
@@ -3321,11 +3327,17 @@ sub _fk_handle {
     my $theirs = join "\0" => sort keys %$values;
     my $single = grep { join("\0" => sort @$_) eq $theirs } grep { $_ && @$_ } $t->{pk}, @{$t->{unique} // []};
 
+    # A row's data holds plain database values, which find() takes raw. Hand-built data may hold a typed key in its
+    # Perl form, so only an untyped key takes find()'s path, and anything else goes through the query, which deflates.
+    my $by_pk = $t->{pk} && @{$t->{pk}} && join("\0" => sort @{$t->{pk}}) eq $theirs && !grep { !defined || ref } values %$values;
+    $by_pk &&= $is_row || !$t->{pk_types};
+
     return DBIx::QuickORM::Handle->new(
         orm    => $self,
         source => $self->_table_source($other),
         where  => {map { ("$other.$_" => $values->{$_} // sql('IS NULL AND 1 = 0')) } keys %$values},
         state  => $single ? 'single' : 'multi',
+        $by_pk ? (pk_values => {%$values}) : (),
     );
 }
 

@@ -39,6 +39,7 @@ use Object::HashBase qw{
     +one_iter
     +only_iter
     +arrays_as
+    +pk_values
 };
 
 =pod
@@ -1102,6 +1103,10 @@ If the handle already holds every row, from C<first()>, C<all()>, or another rea
 
 Without C<order_by()>, the database picks which row C<one()> returns.
 
+=item 5.
+
+On a C<follow_fk()> handle, C<one()> and C<only()> can return a row from the row cache without a query (L<DBIx::QuickORM::Manual::Caching/READS>). This applies when the link is the other table's full primary key and the handle has no modifier other than C<row_class()> or C<data_only()>. The exception is a handle made by C<follow_fk()> on the ORM from a hashref when the primary key has a type. That handle sends a query (L<DBIx::QuickORM/follow_fk>).
+
 =back
 
 =back
@@ -1203,7 +1208,7 @@ sub iter {
 
 =item $h->clear
 
-Forgets the handle's rows, including those C<one()> and C<only()> kept, so the next read runs the query again.
+Discards the rows kept by the handle, including rows kept by C<one()> and C<only()>, so the next read fetches them again.
 
     my $h      = $orm->handle('users');
     my @before = $h->all;
@@ -2039,6 +2044,19 @@ sub _capped_iter {
     my $self = shift;
     my ($max, $frame) = @_;
 
+    # A follow_fk() handle by the full primary key reads the row as find() does, from the row cache when it is there.
+    # _fk_handle() keeps the values only when they are in database form, so a key with more than one field or a type
+    # is passed raw.
+    if (my $key = $self->{+PK_VALUES}) {
+        my $orm   = $self->{+ORM};
+        my $table = $self->{+SOURCE}->table;
+        my $conn  = $orm->connection;
+        my $debug = $orm->debug;
+        local $debug->{caller} = $frame if $debug && !$debug->{caller};
+        my $canon = $conn->_find_key($table) ? $conn->refresh_row($table, values %$key) : $conn->refresh_row($table, $key, raw => 1);
+        return DBIx::QuickORM::Iterator->new(query => {rows => [$canon // ()], build => $orm->_row_builder($table, $self->_row_class_arg)}, state => $self->{+STATE});
+    }
+
     my $limit = $self->{+LIMIT};
     return undef if defined($limit) && $limit == 0;
     $limit = $max unless defined($limit) && $limit < $max;
@@ -2104,6 +2122,7 @@ sub _modify {
     my %clone = (%$self, $key => $value);
     delete @clone{+ITERATOR, +ONE_ITER, +ONLY_ITER, +TEMP_TABLE, +TEMP_VIEW};
     delete $clone{+CANONICAL} if $key eq ROW_CLASS();
+    delete $clone{+PK_VALUES} if $key ne ROW_CLASS() && $key ne CANONICAL();
     delete $clone{+STATE}     if $key eq WHERE()  || $key eq SOURCE();
     delete $clone{+COLUMNS}   if $key eq FIELDS() || $key eq SOURCE() || $key eq GROUP_BY();
 

@@ -104,7 +104,7 @@ B<NOTES:>
 
 =item 1.
 
-C<find()> and C<refresh_row()> answer from the canonical copy when it holds every field asked for.
+C<find()> and C<refresh_row()> return the canonical copy without a query when it has every field asked for. C<one()> and C<only()> do the same on a C<follow_fk()> handle, when its link is the other table's full primary key and it has no modifier other than C<row_class()> or C<data_only()>.
 
 =item 2.
 
@@ -242,7 +242,7 @@ With C<< db => 0 >>, C<refresh_row()> asks only the cache.
     my $same = $orm->find(users => $id);    # a hit: $ann holds the canonical copy
 
     my $post   = $orm->find(posts => $post_id);
-    my $author = $post->follow_fk('users')->only;    # a query, though $ann holds the user
+    my $author = $post->follow_fk('users')->only;    # a hit too: the link is the user's primary key
 
     undef $_ for $ann, $same, $author;
     my $back = $orm->find(users => $id);    # a query: nothing held the copy
@@ -271,7 +271,7 @@ A C<find()> hits in three cases: while your code holds a row object or the canon
 
 =item 2.
 
-Reading the handle from C<follow_fk()> always sends a query, even when the row it reaches is held.
+C<one()> and C<only()> on a handle from C<follow_fk()> also hit, when the link is the other table's full primary key and the handle has no modifier other than C<row_class()> or C<data_only()>. Other reads of the handle send a query. A handle made by C<follow_fk()> on the ORM from a hashref with a typed key also sends a query.
 
 =item 3.
 

@@ -1,6 +1,7 @@
 {{$NEXT}}
     - Joins under the Identity lookup table run about 40% to 55% faster.
     - Joins and row lookups spend less time reading table metadata from the database map.
+    - one() and only() on a follow_fk() handle linked by the full primary key now read the row as find() does, so a cached row comes back without a query.
     - New read_back option, DSL keyword, and per-write option take an ordered list of 'returning', 'batch', 'load_txn', 'load', 'as_given' and 'key_only', and the ORM uses the first entry that applies.
     - In a read_back list, 'load_txn', 'load', 'as_given' and 'key_only' are final, so an entry after one of them croaks.
     - With the read_back entry 'load', the row is read back by its key in a second query after the write, with no transaction of its own.

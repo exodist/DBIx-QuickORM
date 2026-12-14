@@ -401,7 +401,7 @@ B<NOTES:>
 
 =item 1.
 
-Each handle from C<follow_fk()> sends a query when read. In a loop, use a join to fetch the pairs in one query. C<left_join()> keeps rows with no match (L<DBIx::QuickORM::Manual::Joins>).
+Each handle from C<follow_fk()> sends a query when read, unless C<one()> or C<only()> finds the row in the row cache (L<DBIx::QuickORM::Manual::Caching/"CACHE HITS">). In a loop, use a join to fetch the pairs in one query. C<left_join()> keeps rows with no match (L<DBIx::QuickORM::Manual::Joins>).
 
 =item 2.
 

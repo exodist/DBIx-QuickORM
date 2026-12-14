@@ -156,12 +156,12 @@ do_for_pg {
         my $same = $orm->find(users => $id);                                       # a hit: $ann holds the canonical copy
 
         my $post   = $orm->find(posts => $post_id);
-        my $author = $post->follow_fk('users')->only;                              # a query, though $ann holds the user
+        my $author = $post->follow_fk('users')->only;                              # a hit too: the link is the user's primary key
 
         undef $_ for $ann, $same, $author;
         my $back = $orm->find(users => $id);                                       # a query: nothing held the copy
 
-        is(\@queries, [qw/users posts users users/], "only the second find is a hit, and following the key queries");
+        is(\@queries, [qw/users posts users/], "the second find and the follow are hits");
         undef $watch;
     }
 

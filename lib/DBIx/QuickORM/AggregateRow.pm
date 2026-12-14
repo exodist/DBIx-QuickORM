@@ -340,7 +340,7 @@ sub follow_fk {
         croak "'via' names '$column', which is not a field of the aggregate row"           unless $columns->{$column};
         croak "The table '$other' is not in the database map"                               unless $self->{+ORM}->db_map->table_ref($other);
         croak "'via' names '" . ($field // 'undef') . "', which is not a field of '$other'" unless defined($field) && $self->{+ORM}->db_map->field($other, $field);
-        return $self->{+ORM}->_fk_handle($other, {$field => $self->{+ROW_DATA}->{$column}});
+        return $self->{+ORM}->_fk_handle($other, {$field => $self->{+ROW_DATA}->{$column}}, 1);
     }
 
     my @links = map {
@@ -360,7 +360,7 @@ sub follow_fk {
     croak "More than one field of the aggregate row has a foreign key to '$other'. Choose one with 'link'" if @links > 1;
 
     my ($column, $field) = @{$links[0]};
-    return $self->{+ORM}->_fk_handle($other, {$field => $self->{+ROW_DATA}->{$column}});
+    return $self->{+ORM}->_fk_handle($other, {$field => $self->{+ROW_DATA}->{$column}}, 1);
 }
 
 sub _direct_columns {

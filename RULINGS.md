@@ -38,6 +38,30 @@ read-only, and left a `cas_update()` miss inside a transaction without a
 Revisit if: a measurement over a real network link and under load shows
 `load_txn` ahead.
 
+## 2026-12-13 — a follow by primary key reads from the row cache
+
+**Ruling: `one()` and `only()` on a `follow_fk()` handle whose link is the
+other table's full primary key read the row as `find()` does, so a cached row
+comes back without a query and can be as stale as `find()` returns it.** The
+owner: "I accept the behavior change. Fast from cache instead of queery is
+acceptible."
+
+Implementer notes, not part of the ruling: this rules out a follow that always
+reads the database, so code that needs fresh data calls `no_cache()` on the
+handle, or `find()` with `cache => 0`. A hashref given to `follow_fk()` on the
+ORM with a typed primary key still sends a query, because its key may be in
+Perl form.
+
+Evidence: before this, such a follow always queried and refreshed the cached
+copy. In an investigation run on Abydos (the owner allowed Abydos for it),
+`fk_forward` went from about 15k to 37k follows per second on SQLite (13k to
+32k on PostgreSQL). `fk_forward_held`, run from a scratch copy of the bench
+against both versions in the same session, went from about 15k to 61k (12k to
+63k on PostgreSQL). Odin figures come with the next benchmark refresh.
+
+Revisit if: users report stale parents from follows that they expected to be
+fresh.
+
 ## 2026-12-13 — how the manuals present the lookup tables
 
 **Ruling: the manuals present `Identity` as the safest lookup table, `Scoped`

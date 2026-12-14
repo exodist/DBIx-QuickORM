@@ -1115,6 +1115,10 @@ If the link field is NULL, the handle finds no rows.
 
 Croaks if the row has no table.
 
+=item 5.
+
+C<one()> and C<only()> can return the row from the row cache without a query. This applies when the link is the other table's full primary key and the handle has no modifier other than C<row_class()> or C<data_only()> (L<DBIx::QuickORM::Handle/one>). The cached row can be out of date if the database was changed outside the ORM. To read the database, call C<no_cache()> on the handle, or use C<find()> with C<< cache => 0 >>.
+
 =back
 
 For more details see L<DBIx::QuickORM::Manual::ForeignKeys>.
