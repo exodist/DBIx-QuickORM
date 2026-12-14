@@ -1143,9 +1143,26 @@ come from each field's affinity (PostgreSQL `bytea`, DuckDB blobs).
 
 The single-row CRUD operations build their SQL text once per shape (table and
 field set) on the Connection and run it through `prepare_cached`. SQL holding
-an `sql()` or `binary()` marker, `insert_many`, and Handle SQL are prepared each
-time. Transaction-mode poolers (such as PgBouncer) need server-side prepares
-off (`pg_server_prepare => 0`).
+an `sql()` or `binary()` marker and `insert_many` are prepared each time.
+Handle reads (`one()`, `only()`, `all()`, iterators, `count()`) go through
+`prepare_cached()` when their SQL is the same for any values. That holds when
+the handle:
+
+- has no `limit()` or `offset()` of its own (the limits that `one()` and
+  `only()` add are fixed)
+- has no `group_by`, no `having` and no computed fields
+- does not read from a query source
+- has a `where` that `WhereBuilder::Simple` accepts, or none
+
+Other Handle SQL, and async, aside and forked reads, are prepared each time,
+so values written into the SQL text do not fill the statement cache.
+When a temporary table or view ends, the Connection also deletes DBI's cached
+statements whose SQL names it (matching the name as a word, so a column with
+the same name only causes an extra prepare). A new table under that name may change a column's type, and
+PostgreSQL refuses a statement prepared against the old one ("cached plan must
+not change result type"). The Connection does not notice DDL sent through the `dbh` directly.
+Transaction-mode poolers (such as PgBouncer) need server-side prepares off
+(`pg_server_prepare => 0`).
 
 One query method, `$conn->select($source, $sql, \@binds, %opts)`, runs SQL
 built elsewhere (the Handle) and returns the fetched rows, and the source's

@@ -14,6 +14,7 @@ use DBIx::QuickORM::AggregateRow();
 use DBIx::QuickORM::Iterator();
 use DBIx::QuickORM::Source::Join();
 use DBIx::QuickORM::Value qw/sql binary/;
+use DBIx::QuickORM::WhereBuilder::Simple();
 use DBIx::QuickORM::Util qw/rethrow_at is_sql/;
 
 use Object::HashBase qw{
@@ -1276,8 +1277,9 @@ sub count {
     croak "count() cannot count groups (the handle has a " . CORE::join(', ' => @set) . "). Use fields({n => [count => '*']}) instead" if @set;
 
     my ($orm, $source) = @{$self}{+ORM, +SOURCE};
-    my $conn = $orm->connection;
-    my $row  = $conn->select($source, $orm->sql_builder->count($source, $conn->dialect, $self->_where_request))->[0];
+    my $conn  = $orm->connection;
+    my @query = ($source, $orm->sql_builder->count($source, $conn->dialect, $self->_where_request));
+    my $row   = ($self->_same_sql_where ? $conn->_select_reused(@query) : $conn->select(@query))->[0];
     return (values %$row)[0];
 }
 
@@ -2077,7 +2079,8 @@ sub _send {
     unless ($mode) {
         my $debug = $orm->debug;
         local $debug->{caller} = $frame if $debug && !$debug->{caller};
-        my ($rows, $build) = $results->($conn->select(@query));
+        my $reuse = $self->_same_sql_where && !$self->_computed && !grep { defined $self->{$_} } LIMIT(), OFFSET();
+        my ($rows, $build) = $results->($reuse ? $conn->_select_reused(@query) : $conn->select(@query));
         return {rows => $rows, build => $build};
     }
 
@@ -2372,6 +2375,17 @@ sub _subquery {
     }
 
     return ($sql, \@binds);
+}
+
+# True when the where writes the same SQL whatever values it binds, so the statement can be prepared once and reused.
+# Raw strings, sql(), IN lists, and a query source's own SQL can hold values in their text, and each would add
+# another statement to the cache. The handle's own limit and offset are written into the SQL, so _send() checks them.
+sub _same_sql_where {
+    my $self = shift;
+    return 0 if $self->{+SOURCE}->isa('DBIx::QuickORM::Source::Query');
+    my $where = $self->{+WHERE};
+    return 1 unless defined $where;
+    return DBIx::QuickORM::WhereBuilder::Simple->can_build_where($where);
 }
 
 sub _computed {

@@ -38,6 +38,21 @@ read-only, and left a `cas_update()` miss inside a transaction without a
 Revisit if: a measurement over a real network link and under load shows
 `load_txn` ahead.
 
+## 2026-12-13 — a temp table dropped with raw SQL stays a documented limit
+
+**Ruling: QuickORM drops DBI's cached statements for a temp table it ends,
+and does not guard a temp table dropped behind its back with raw SQL.** The
+owner chose to leave that case documented (TempTables LIFETIME note 7) rather
+than turn off statement reuse for temp-table reads.
+
+Evidence: recreating a temp table under the same name with a changed column
+type made PostgreSQL refuse reused statements ("cached plan must not change
+result type"). Every drop through QuickORM now clears them. A raw-SQL drop
+still fails on the next read, which needs raw DDL on a table QuickORM manages
+plus a retype under the same name.
+
+Revisit if: users report the error after drops made through QuickORM.
+
 ## 2026-12-13 — a follow by primary key reads from the row cache
 
 **Ruling: `one()` and `only()` on a `follow_fk()` handle whose link is the

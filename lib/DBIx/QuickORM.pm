@@ -1476,7 +1476,7 @@ Writes replace the cached canonical copy of the row.
 
 =item 14.
 
-Single-row operations use C<prepare_cached()>. Behind a pooler in transaction mode, turn off server-side prepares.
+Single-row operations, and handle reads whose SQL is the same for any values, use C<prepare_cached()>. Behind a pooler in transaction mode, turn off server-side prepares.
 
 =back
 

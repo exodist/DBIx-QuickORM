@@ -1593,6 +1593,14 @@ sub select {
     return $pending;
 }
 
+# select() for a handle query whose SQL is the same whatever it binds: the statement is prepared once and reused.
+sub _select_reused {
+    my $self = shift;
+    my ($source, $sql, $binds) = @_;
+    my $fields = $source->field_records;
+    return $self->_fetch($fields, $self->_run($fields, $sql, $self->_resolve_binds($source, $binds), undef, 1));
+}
+
 =pod
 
 =over 4
@@ -3329,6 +3337,20 @@ sub _end_temp {
     delete $self->{+DEFAULTS}->{$name}    if $self->{+DEFAULTS};
     my $statements = $self->{+STATEMENTS} // {};
     delete @{$statements}{grep { (split /\0/ => $_, 3)[1] eq $name } keys %$statements};
+    $self->_forget_prepared($name);
+    return;
+}
+
+# A new table or view under the same name can change a column's type, and PostgreSQL refuses a statement prepared
+# against the old one ("cached plan must not change result type"). So this deletes DBI's cached statements that name
+# it. The match is by word, so a column or alias of the same name drops a statement too, which only costs a new prepare.
+sub _forget_prepared {
+    my $self   = shift;
+    my ($name) = @_;
+    my $dbh    = $self->{+DBH}      or return;
+    my $kids   = $dbh->{CachedKids} or return;
+    my $word   = qr/(?<![\w\$])\Q$name\E(?![\w\$])/;
+    delete @{$kids}{grep { m/$word/ } keys %$kids};
     return;
 }
 
