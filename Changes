@@ -5,6 +5,8 @@
     - The read_back entry 'load_txn' sends the write and a SELECT by key, FOR UPDATE where supported, inside a transaction of its own in autocommit.
     - A write under 'batch' or 'load_txn' caches its row only after its own COMMIT succeeds, so a failed COMMIT leaves nothing cached.
     - If another session deletes or re-keys the row before a 'load' read, the write returns the row marked deleted, holding the values given and the key.
+    - An insert that reports no row, as a trigger can make it do, no longer returns an earlier insert's key, and reads the row by a known key instead.
+    - Without a known key, such an insert returns a key_lost row that holds the values given.
     - Dialects have a supports_select_for_update() method, true on PostgreSQL and the MySQL family.
     - update() and cas_update() on a row no longer take a load option, so pass read_back => ['load'] or call load() after the write.
     - insert() on the ORM and the connection, and insert_fk(), no longer take as_given, so pass read_back => ['as_given'] instead.
@@ -23,10 +25,10 @@
     - On the MySQL family, an identity field in a declared schema is now known to be AUTO_INCREMENT, so its key is read back after an insert that sets it with sql().
     - The MySQL-family scan now records auto_increment, 1 or 0, for every field.
     - After a rollback, a row inserted in that transaction can still be read, but fetching other fields, insert() and every write now croak, so build a new row instead.
-    - Row data that a rolled-back transaction or savepoint read or wrote now croaks on any write until refresh(), whatever enforce_canon says, except under the Unchecked lookup table.
-    - canon_status() now gives the rolled_back cause under the Identity lookup table too, for row data that a rolled-back transaction held.
-    - New mark_stored() on DBIx::QuickORM::RowState records row data a lookup table hands out inside a transaction, so a rollback blocks its writes.
-    - Under the Identity lookup table, a transaction marks the row data it stored only if it rolls back.
+    - Writes now croak for row data read or written in a rolled-back transaction or savepoint until you call refresh(), even with enforce_canon off, except under the Unchecked lookup table.
+    - If refresh() finds that such a row is gone, insert(), modify() and every write still croak, and the error tells you to build a new row.
+    - canon_status() now reports the rolled_back cause under the Identity lookup table too.
+    - New mark_stored() on DBIx::QuickORM::RowState lets a lookup table record row data that it returns inside a transaction, so writes with that data croak after a rollback.
     - update_row() and delete_row() are faster.
     - find_or_insert() on a table not in the database map now croaks at the caller's line.
     - New DBIx::QuickORM::Manual::ReadBack explains read_back, its entries and order, and what each database supports.

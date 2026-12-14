@@ -116,6 +116,30 @@ Cancelling a query inside a transaction makes PostgreSQL abort the transaction.
 
 =back
 
+=item ($sql, @binds) = $dialect->insert_id_after_no_row_sql($table, $field)
+
+Returns a query that reads the key generated for C<$field> by an insert that
+reported no row.
+
+The query returns the current value of the column's sequence, but only when
+both of these are true:
+
+=over 4
+
+=item * The column is an C<IDENTITY> column, or its default is C<nextval()> of that sequence.
+
+=item * The session has C<SELECT> or C<USAGE> on the sequence.
+
+=back
+
+Otherwise the query returns NULL, or no row if the column has no sequence. It
+also returns NULL when PostgreSQL stores the default in another form, which
+happens with C<quote_all_identifiers> on or with a backslash in the table name.
+
+The value belongs to this insert, because PostgreSQL applies defaults before
+C<BEFORE> triggers run. If a C<BEFORE> trigger draws from the same sequence
+again, the query returns the value drawn by the trigger.
+
 =back
 
 =cut
@@ -129,6 +153,27 @@ sub async_prepare_attrs        { {pg_async => DBD::Pg::PG_ASYNC()} }
 sub async_ready                { $_[1]->pg_ready }
 sub async_result               { $_[1]->pg_result }
 sub cancel_async               { $_[1]->pg_cancel }
+
+# Defaults apply before BEFORE triggers, so when the column's default (or identity) draws its owned sequence, currval()
+# is this insert's value even if a trigger skipped or redirected the row. currval() runs only then, and only after the
+# privilege check (identity columns included). So it is always defined, and the query cannot fail and abort a
+# transaction. Anything else gives NULL, or no row when the column owns no sequence. The default must match its exact
+# text: another form (other search_path, quote_all_identifiers on) gives NULL, never a wrong key. Keep the match exact.
+sub insert_id_after_no_row_sql {
+    my $self = shift;
+    my ($table, $field) = @_;
+    my $ident = ($self->server_version // 0) >= 100000 ? "a.attidentity <> ''" : 'FALSE';
+    my $name  = $self->quote_identifier($table);
+    my $sql   = <<"    EOT";
+SELECT CASE WHEN ($ident OR pg_get_expr(d.adbin, d.adrelid) = format('nextval(%L::regclass)', s.seq::regclass::text))
+             AND has_sequence_privilege(s.seq, 'SELECT,USAGE') THEN currval(s.seq) END
+  FROM (SELECT pg_get_serial_sequence(?, ?) AS seq) s
+  JOIN pg_attribute a ON a.attrelid = ?::regclass AND a.attname = ?
+  LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+ WHERE s.seq IS NOT NULL
+    EOT
+    return ($sql, $name, $field, $name, $field);
+}
 
 =pod
 

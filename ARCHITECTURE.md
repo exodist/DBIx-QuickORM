@@ -717,7 +717,11 @@ only when it applies (`RULINGS.md`):
   outside. `state` reports either as `rolled_back`. Writes croak on either.
   Fetches and `insert` croak on `'inserted'`, which `is_in_db` reports as
   not in the database. `refresh` repairs `'stored'` by handing the row a new
-  hash.
+  hash. A refresh that finds the row gone marks the hash deleted and repairs
+  nothing (`RULINGS.md`, "2026-12-12 — row data from a rolled-back
+  transaction never writes", item 7). `insert`, `modify` and every write
+  then croak, and `_blocked_reason()` says to build a new row, not to
+  refresh.
 - `key_lost`: an insert or update set the primary key with `sql()` and the
   database could not return the key (section 8.2). Holds the frame of the user's
   call, taken from the Debug object's `caller` slot with `debug` on, or 1
@@ -751,10 +755,11 @@ when the parent has none, and a root commit drops it. `copy` records
 names the hash first copied, never a copy, so `rolled_back` follows one hop.
 That link outlasts the transaction, so a copy made outside one still follows a
 later rollback of its original. The owner accepted this limit (`RULINGS.md`,
-the stored-set entry, item 5). Scoped calls `mark_stored(@hashes)` from every
-read and write, since its `canon_status` reads the token mid-transaction.
-Unchecked never calls it, so under it only inserts become `rolled_back`
-(RULINGS.md, the 2026-12-12 entry, item 6). Outside a transaction neither
+"2026-12-12 — stored marks wait for a rollback", item 5). Scoped calls
+`mark_stored(@hashes)` from every read and write, since its `canon_status`
+reads the token mid-transaction. Unchecked never calls it, so under it only
+inserts become `rolled_back` (`RULINGS.md`, "2026-12-12 — row data from a
+rolled-back transaction never writes", item 6). Outside a transaction neither
 records anything. A write or refresh that gives an inserted row new row data
 (`update_row`, so `cas_update`, and `refresh_row` given a row) calls
 `carry_inserted($old, $new)`, which gives the new hash the old one's `inserted`
@@ -1275,6 +1280,42 @@ runs a Handle's bulk `UPDATE` or `DELETE`. `mark_deleted => 1` (and, without
   insert returns no row (`RULINGS.md`, same entry). A configured list is
   skipped there quietly. A row's `insert()` always reads its row back,
   since it takes the new row data, so it never refuses a list for this.
+- An insert that reports no row never croaks for it (`RULINGS.md`,
+  "2026-12-12 — an insert that reports no row does not croak"). A trigger can
+  skip the row (SQLite's `RAISE(IGNORE)`, a PostgreSQL `BEFORE` trigger that
+  returns `NULL`) or write it where the count does not see it (a view's
+  `INSTEAD OF` trigger, a routing trigger into a child table). The insert sees
+  no `RETURNING` row, a `RETURNING` row with a `NULL` generated key, or a row
+  count of 0 where it reads nothing back, and `_insert_unsure()` decides:
+  - The row is read once by a key the caller gave, or by the key that the
+    query from `insert_id_after_no_row_sql()` gives. Connection runs that
+    query through `_run()`. On PostgreSQL that is the `currval` of the
+    sequence the key column owns, but only for an identity column or a
+    default that is exactly `nextval()` of that sequence, and only when the
+    session holds `SELECT` or `USAGE` on the sequence (`currval` checks it,
+    an identity draw does not). Defaults run before any `BEFORE` trigger, so
+    that sequence drew this insert's value, and `currval` is defined. The
+    query calls `currval` only then, so it cannot fail and abort a
+    transaction. Anything else gives no key. A default written another way
+    (`quote_all_identifiers` on, or a backslash in the table name) does not
+    match, so its key is unknown too. If a `BEFORE` trigger draws the
+    sequence again, the key is the trigger's draw. Other dialects give no
+    query, since an insert id after such an insert is stale.
+  - A row found by a key the caller gave in full is stored as a fetch stores
+    it, canonical and not recorded as inserted, since the row at that key may
+    predate the insert. A row found by a key this insert generated, in whole
+    or in part (the ORM's key generator, or a draw from the sequence), is its
+    own, so it is stored and recorded as inserted. No row at that key gives
+    the gone state of `_insert_gone()`, which also records the hash as
+    inserted, so a rollback leaves it `rolled_back`, not live.
+  - Under `load_txn` in autocommit, a read by the sequence's value runs after
+    the insert's own transaction commits, without a lock, as under `load`.
+  - Without a key, `_insert_lost_key()` returns the values given, marked
+    `key_lost` and recorded as inserted. A table with no primary key ends
+    here too.
+  - Only an insert that reports no row pays for this. A batch insert with no
+    key given ignores the row it read by `LAST_INSERT_ID()`, which may be an
+    earlier insert's. A void insert reads nothing back, so none of this runs.
 - Reading the key back is a separate step, not an entry. When the entry
   used does not bring the key back and the write cannot otherwise know it,
   the key is read first: `RETURNING` the key columns where the dialect has
@@ -1308,29 +1349,30 @@ runs a Handle's bulk `UPDATE` or `DELETE`. `mark_deleted => 1` (and, without
   takes no `read_back`.
 - `RETURNING` may miss the value of a field a trigger changes, and this
   depends on the backend. PostgreSQL and SQLite `RETURNING` do not see an
-  `AFTER` trigger's own update of the row. A `BEFORE` trigger that sets
-  `NEW` is seen where supported. MySQL-family triggers cannot update their
-  own table. The docs point such tables to `read_back => ['load_txn']`, or to
-  `refresh()`, since `refresh()` reads every field again and `load()`
-  fetches only missing ones.
+  `AFTER` trigger's own update of the row. A `BEFORE` trigger that sets `NEW`
+  is seen where supported. MySQL-family triggers cannot update their own
+  table. The docs point such tables to `read_back => ['load_txn']`, which
+  reads the row before another session can change it, or to `refresh()`, since
+  `refresh()` reads every field again and `load()` fetches only missing ones.
 - An update that sets a key field with `sql()` where the new key cannot be
-  read back (no `RETURNING`, and the batch selects by key) still writes. The row then leaves the lookup
-  table, its new hash has no key fields, and every hash of the row is marked
-  `key_lost` in `RowState`. With `debug` on, the mark records the frame of
-  the user's call from the Debug object's `caller` slot. No call stack is
-  walked for it. A rollback unmarks the old hashes, since the
-  old key is back in the database. The new hash stays marked, so a row
-  object that holds the new hash must be fetched again by its old key. A later fetch, update, or delete croaks with
-  `canon_reason()` for the `key_lost` cause. With `debug` on, the message
-  names the call. Without it, the message says to construct the ORM with
-  `debug => 1` to record the call. Where `RETURNING` exists, the new key is
-  read back whatever entry applies.
+  read back (no `RETURNING`, and the batch selects by key) still writes. The
+  row then leaves the lookup table, its new hash has no key fields, and every
+  hash of the row is marked `key_lost` in `RowState`. With `debug` on, the
+  mark records the frame of the user's call from the Debug object's `caller`
+  slot. No call stack is walked for it. A rollback unmarks the old hashes,
+  since the old key is back in the database. The new hash stays marked, so a
+  row object that holds the new hash must be fetched again by its old key. A
+  later fetch, update, or delete croaks with `canon_reason()` for the
+  `key_lost` cause. With `debug` on, the message names the call. Without it,
+  the message says to construct the ORM with `debug => 1` to record the call.
+  Where `RETURNING` exists, the new key is read back whatever entry applies.
 - `insert` in void context sends no `RETURNING`, stores nothing in the lookup
   table, and builds no row. An update in void context still reads its row
-  back, so a row object that `$row->update` writes stays current. A table without a primary key returns a copy that
-  bypasses the lookup table: the `RETURNING` row when the insert reads one,
-  otherwise the values written, since nothing can read the row by key.
-  Inserting a row with no fields croaks.
+  back, so a row object that `$row->update` writes stays current. A table
+  without a primary key returns a copy that bypasses the lookup table: the
+  `RETURNING` row when the insert reads one, otherwise the values written,
+  since nothing can read the row by key. Inserting a row with no fields
+  croaks.
 - Before deflating, `insert` and `insert_many` pass the table and the given
   values to one Connection function, `_generate_keys`. For each primary key
   field missing from the values whose type has `generate_key_value`, the

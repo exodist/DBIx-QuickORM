@@ -315,7 +315,7 @@ A row inserted in a transaction that rolls back keeps the values it holds, and t
 
 =item 6.
 
-A row read or written in a transaction that rolls back cannot be written until you call C<refresh()>. A rolled-back update leaves the values it wrote in the row until then.
+A row read or written in a transaction that rolls back cannot be written until you call C<refresh()>. A rolled-back update leaves the values it wrote in the row until then. If the refresh finds the row gone, the row stays blocked: C<insert()>, C<modify()> and every write croak. Build a new row to insert it again.
 
 =item 7.
 

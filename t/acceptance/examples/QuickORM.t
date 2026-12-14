@@ -448,7 +448,7 @@ do_for_pg {
             lookup           => 'Identity',                                                                              # the default, needed by retain_cache
             retain_cache     => 1,
             enforce_canon    => 1,
-            read_back        => {posts => ['load']},                                                                     # posts are read back with a second query after each write
+            read_back        => {posts => ['load_txn']},                                                                 # posts are read back inside each write's transaction
             debug            => 1,
             isolation        => 'repeatable read',
             multi_statements => 'auto',                                                                                  # read rows back in one batch on MySQL, when the server allows it
@@ -484,11 +484,11 @@ do_for_pg {
             credentials => \%credentials,
             read_back   => {
                 '-default' => [qw/returning batch as_given/],
-                posts      => ['load'],                         # an AFTER trigger changes posts as they are written
+                posts      => ['load_txn'],                     # an AFTER trigger changes posts as they are written
             },
         );
 
-        is([$orm->read_back, $orm->db_map->table_ref('posts')->{read_back}], [[qw/returning batch as_given/], ['load']], "read_back");
+        is([$orm->read_back, $orm->db_map->table_ref('posts')->{read_back}], [[qw/returning batch as_given/], ['load_txn']], "read_back");
     }
 
     # new: multi_statements

@@ -447,6 +447,26 @@ add C<FOR UPDATE> to their read.
 
     my $lock = $dialect->supports_select_for_update;    # 1 on PostgreSQL and MySQL
 
+=item ($sql, @binds) = $dialect->insert_id_after_no_row_sql($table, $field)
+
+Returns a query and its binds. The query reads the key generated for C<$field>
+by an insert into C<$table> that reported no row, which a trigger can cause.
+The query returns one row with the key. It returns NULL or no row if the key
+is not known. The default returns an empty list, which means the dialect
+cannot know the key.
+
+    my ($sql, @binds) = $dialect->insert_id_after_no_row_sql('orders', 'id');    # () on SQLite and MySQL
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+The PostgreSQL dialect returns a query here. See L<DBIx::QuickORM::Dialect::PostgreSQL>.
+
+=back
+
 =item $bool = $dialect->having_uses_alias
 
 Whether a C<having> clause that names a computed field sends that name to the
@@ -560,6 +580,7 @@ sub supports_returning_update  { 1 }
 sub supports_returning_delete  { 1 }
 sub supports_write_read_batch  { 0 }
 sub supports_select_for_update { 0 }
+sub insert_id_after_no_row_sql { () }
 sub having_uses_alias          { 0 }
 sub bind_limit                 { 999 }
 sub byte_limit                 { undef }

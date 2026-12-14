@@ -1304,15 +1304,18 @@ sub _require_in_db {
         my $reason = $self->orm->connection->_blocked_reason($data, $read) // return;
         croak "Cannot $action the row: $reason";
     }
+    croak "Cannot $action the row: " . $self->orm->connection->_blocked_reason($data)
+        if $state eq 'deleted' && !$read && (DBIx::QuickORM::RowState->rolled_back($data) // '') eq 'stored';
     croak "Cannot $action a row that is not in the database. Insert it first";
 }
 
-# A row that its rolled-back insert left out of the database is not inserted again.
+# Row data from a rolled-back transaction is never inserted again, even once a refresh finds the row gone, since it
+# may hold that transaction's changes.
 sub _refuse_rolled_back {
     my $self     = shift;
     my ($action) = @_;
     my $data     = $self->row_data;
-    return unless DBIx::QuickORM::RowState->rolled_back($data);
+    DBIx::QuickORM::RowState->rolled_back($data) or return;
     croak "Cannot $action the row: " . $self->orm->connection->_blocked_reason($data);
 }
 

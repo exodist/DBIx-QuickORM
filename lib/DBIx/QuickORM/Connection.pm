@@ -597,16 +597,23 @@ sub insert {
 
     my ($stmt, $binds, $cached) = $self->_insert_statement($t, $table, $values, \@names, $entry, $given_pk, $returning);
     my ($sql, $back) = @$stmt;
+    my $mine = $pk && grep { exists $generated->{$_} } @$pk;    # the ORM generated some or all of the key, so the key is new
     my $data;
     if ($how) {
         # The read binds the key given, or the key the write generated.
-        ($data, my $key) = $self->_insert_key_read($t, $table, $how, $stmt, $binds, $given_pk ? {map { $_ => $values->{$_} } @$pk} : undef, $cached);
-        return $self->_insert_gone($t, $table, $values, \@names, $key) unless $data;
+        ($data, my $key, my $count) = $self->_insert_key_read($t, $table, $how, $stmt, $binds, $given_pk ? {map { $_ => $values->{$_} } @$pk} : undef, $cached);
+        return $self->_insert_unsure($t, $table, $values, \@names, $key, $data, $mine) unless $count;
+        return $self->_insert_gone($t, $table, $values, \@names, $key)                 unless $data;
     }
     else {
         my $sth = $self->_run($t->{fields}, $sql, $binds, undef, $cached);
         return if $void;
         $data = @$back ? $self->_fetch($t->{fields}, $sth)->[0] : undef;
+
+        # RETURNING gives a row, with any generated key, for every row written. Without it, the row count shows whether
+        # a row was written, when the driver reports one.
+        return $self->_insert_unsure($t, $table, $values, \@names, $given_pk ? {map { $_ => $values->{$_} } @$pk} : undef, undef, $mine)
+            if @$back ? !$data || ($pk && !$given_pk && grep { !defined $data->{$_} } @$pk) : !$sth->rows;
     }
 
     if ($pk && !$data && $given_pk) {
@@ -629,23 +636,24 @@ sub insert {
     return $out;
 }
 
-# Runs an insert under an entry of %KEY_READ. Returns the row read, undef for a 'load' that found its row gone, and the
-# key it read by. The batch by LAST_INSERT_ID() checks the key the insert generated, since LAST_INSERT_ID() keeps an
-# earlier insert's key when this one generated none.
+# Runs an insert under an entry of %KEY_READ. Returns the row read, undef for a 'load' that found its row gone, the key
+# it read by, and the row count the insert reported. The batch by LAST_INSERT_ID() checks the key the insert
+# generated, since LAST_INSERT_ID() keeps an earlier insert's key when this one generated none.
 sub _insert_key_read {
     my $self = shift;
     my ($t, $table, $how, $stmt, $binds, $key, $cached) = @_;
 
     my $field = $t->{pk}->[0];
-    my $row;
+    my ($count, $row);
     if ($how->{multi}) {
-        (undef, $row, my $id) = $self->_run_batch($t->{fields}, $stmt->[0], [@$binds, $self->_key_binds($key)], $cached, $key ? undef : [$table, $field]);
+        ($count, $row, my $id) = $self->_run_batch($t->{fields}, $stmt->[0], [@$binds, $self->_key_binds($key)], $cached, $key ? undef : [$table, $field]);
+        return ($row, $key, $count) unless $count;
         confess "insert() into '$table' did not give a value for the primary key '$field', and the database generated none" if !$key && !($id && $row && "$row->{$field}" eq "$id");
     }
     else {
-        (undef, $row, $key) = $self->_run_roundtrip($t, $table, $stmt, $binds, $key, $cached, $how->{lock});
+        ($count, $row, $key) = $self->_run_roundtrip($t, $table, $stmt, $binds, $key, $cached, $how->{lock});
     }
-    return ($row, $key) if $row || !$how->{lock};
+    return ($row, $key, $count) if $row || !$count || !$how->{lock};
     confess "insert() into '$table' wrote a row, but reading it back by its primary key found none";
 }
 
@@ -711,8 +719,40 @@ sub _insert_statement {
     return ($stmt, $binds, defined $shape);
 }
 
-# An insert under 'load' found its row gone when it read it back (another session deleted it or changed its key in
-# between). The row data holds the plain values given and the key, is marked deleted, and is not stored.
+# The insert reported no row, or no generated key: a trigger skipped it (SQLite's RAISE(IGNORE), a PostgreSQL BEFORE
+# trigger that returns NULL), or wrote it somewhere the row count does not include (a view's INSTEAD OF trigger, a
+# routing trigger into a child table). The row is read once by a key the caller gave, or by an insert id the dialect
+# trusts after such an insert. If a row is found, it is canonical. If no row is found, the row is marked gone. Without
+# a key the row is key_lost. $row is a row the write read by the key given, if any.
+sub _insert_unsure {
+    my $self = shift;
+    my ($t, $table, $values, $names, $key, $row, $drawn) = @_;    # $drawn: the ORM generated the key given
+
+    my $pk = $t->{pk};
+    $row = undef unless $key;                                     # a batch with no key given read by LAST_INSERT_ID(), which may be an earlier insert's
+    if (!$key && $pk && @$pk == 1 && !exists $values->{$pk->[0]}) {
+        my ($sql, @values) = $self->{+DIALECT}->insert_id_after_no_row_sql($table, $pk->[0]);
+        my ($id) = $sql ? $self->_run(undef, $sql, [map { [undef, $_] } @values])->fetchrow_array : ();
+        $key = $drawn = {$pk->[0] => $id} if defined $id;
+    }
+    return $self->_insert_lost_key($table, $values, $names) unless $key;
+
+    my $fields = $t->{fields};
+    my $back   = $self->_insert_read_back_fields($table, @$names);
+    $row //= $self->_fetch($fields, $self->_run($fields, $self->_key_read_sql($table, $back, {lock => 0}), [$self->_key_binds($key)], undef, 1))->[0];
+    return $self->_insert_gone($t, $table, $values, $names, $key) unless $row;
+
+    # A key the caller gave may name a row that was there before, so that row is stored as a fetch stores it. A key
+    # this insert generated (the ORM's, or a draw from the sequence) names its own row, which is marked inserted.
+    return $self->lookup->ingest($table, $row) unless $drawn;
+    my $out = $self->lookup->store($table, $row);
+    $self->row_states->mark_inserted($out);
+    return $out;
+}
+
+# An insert found no row at its key when it read it back: another session deleted it or changed its key in between,
+# or the insert reported no row and wrote none there. The row data holds the plain values given and the key, is
+# marked deleted and inserted, and is not stored.
 sub _insert_gone {
     my $self = shift;
     my ($t, $table, $values, $names, $key) = @_;
@@ -720,6 +760,7 @@ sub _insert_gone {
     my $fields = $t->{fields};
     my $new    = $self->_plain({(map { $_ => $values->{$_} } grep { !is_sql($values->{$_}) && !$fields->{$_}->{db_fills_after_insert} } @$names), %$key});
     $self->_gone($table, $self->_plain($key), $new);
+    $self->row_states->mark_inserted($new);    # so a rollback leaves it rolled_back, not live
     return $new;
 }
 
@@ -1858,7 +1899,9 @@ sub commit_txn {
     my $sql = $txn->depth == 1 ? 'COMMIT' : 'RELEASE SAVEPOINT ' . $txn->name;
     unless (eval { $self->_do($sql); 1 }) {
         my $err = $@;
-        die $err if eval { $self->_unwind($txn); 1 };
+
+        # A server that refused the COMMIT may have ended the transaction, and PostgreSQL then warns at the ROLLBACK.
+        die $err if eval { local $self->{+DBH}->{PrintWarn} = 0; $self->_unwind($txn); 1 };
         my $rollback_err = $@;
         $self->_abandon($txn);
         chomp($err, $rollback_err);
@@ -2691,8 +2734,8 @@ sub _run_roundtrip {
         my $sth = $self->_run($fields, $write, $binds, undef, $cached);
         if (@$ret) {    # a row count is not reliable before the fetch on every driver
             my $got = $self->_fetch($fields, $sth)->[0];
-            $count = $got ? 1 : 0;
-            $key   = {map { $_ => $got->{$_} } @$ret} if $got;
+            $count = $got && !(grep { !defined $got->{$_} } @$ret) ? 1 : 0;    # a view's RETURNING can give a NULL key
+            $key   = {map { $_ => $got->{$_} } @$ret} if $count;
         }
         else {
             $count = $sth->rows;
@@ -2756,6 +2799,11 @@ sub _end_batch {
         }
     }
     return unless $open;
+
+    # A server that refused the COMMIT may have ended the transaction already, and PostgreSQL then warns that none is in
+    # progress. PrintWarn stays off for every ROLLBACK sent here, since a write that failed before the COMMIT leaves the
+    # transaction open and any warning from its ROLLBACK tells the user nothing new. Errors still raise.
+    local $dbh->{PrintWarn} = 0;
     unless (eval { $self->_do('ROLLBACK'); 1 }) {
         my $err = $@;
         warn "Rolling back after a failed write failed: $err" if $dbh->ping;
@@ -2843,7 +2891,10 @@ sub _blocked_reason {
     my ($data, $read) = @_;
     if (my $kind = DBIx::QuickORM::RowState->rolled_back($data)) {
         return 'it was inserted in a transaction that rolled back, so it is not in the database. Build a new row to insert it again.' if $kind eq 'inserted';
-        return $read ? undef : $self->lookup->canon_reason({cause => 'rolled_back'}) . ' Refresh the row ($row->refresh) before writing it.';
+        return undef                                                                                                                  if $read;
+        return 'it is gone from the database, and its data came from a transaction that rolled back. Build a new row to insert it.'
+            if (DBIx::QuickORM::RowState->state($data) // '') eq 'deleted';
+        return $self->lookup->canon_reason({cause => 'rolled_back'}) . ' Refresh the row ($row->refresh) before writing it.';
     }
     my $by = DBIx::QuickORM::RowState->key_lost_by($data) or return undef;
     return $self->lookup->canon_reason({cause => 'key_lost', ref($by) ? (by => $by) : ()});

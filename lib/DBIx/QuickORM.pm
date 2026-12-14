@@ -696,7 +696,7 @@ This example uses most of the options. The C<My::...> classes are your own:
         lookup           => 'Identity',                                               # the default, needed by retain_cache
         retain_cache     => 1,
         enforce_canon    => 1,
-        read_back        => {posts => ['load']},                                      # posts are read back with a second query after each write
+        read_back        => {posts => ['load_txn']},                                  # posts are read back inside each write's transaction
         debug            => 1,
         isolation        => 'repeatable read',
         multi_statements => 'auto',                                                   # read rows back in one batch on MySQL, when the server allows it
@@ -865,7 +865,7 @@ each entry.
         credentials => \%credentials,
         read_back   => {
             '-default' => [qw/returning batch as_given/],
-            posts      => ['load'],    # an AFTER trigger changes posts as they are written
+            posts      => ['load_txn'],    # an AFTER trigger changes posts as they are written
         },
     );
 
@@ -1361,7 +1361,7 @@ C<deleted> - The row was deleted, or found gone.
 
 =item 5.
 
-C<key_lost> - An insert or update set the primary key with C<sql()>, and the database could not return the key. With C<debug> on, C<by> names the call that made the write.
+C<key_lost> - The primary key is unknown. Either you set the key with C<sql()> and the database could not return it, or an insert reported no row. After an insert that reported no row, the row may or may not be in the database.
 
 =item 6.
 
@@ -2755,12 +2755,13 @@ sub _find_or_insert {
     my @unknown = sort grep { !$FIND_OR_INSERT_ARGS{$_} } keys %opts;
     croak_at($frame, "Unknown argument(s) to find_or_insert(): " . join(', ' => @unknown)) if @unknown;
     croak_at($frame, "find_or_insert() needs the fields as a hashref") unless ref($fields) eq 'HASH';
-    my $conn  = $self->connection;
-    my $t     = (defined($table) && $conn->db_map->table_ref($table)) || croak_at($frame, "The table '$table' is not in the database map");
+    my $conn = $self->connection;
+    croak_at($frame, "find_or_insert() needs a table name") unless defined($table) && !ref($table);
+    my $t     = $conn->db_map->table_ref($table) || croak_at($frame, "The table '$table' is not in the database map" . $self->_absent_note($table));
     my @write = defined($opts{read_back}) ? (read_back => $opts{read_back}) : ();
     my @build = $self->_row_class_opt(\%opts, $opts{data});
 
-    my $by = $opts{by} // $self->db_map->pk($table) // croak_at($frame, "find_or_insert() needs 'by': the table '$table' has no primary key");
+    my $by = $opts{by} // $t->{pk} // croak_at($frame, "find_or_insert() needs 'by': the table '$table' has no primary key");
     croak_at($frame, "'by' must be a non-empty arrayref of field names") unless ref($by) eq 'ARRAY' && @$by;
     my @missing = grep { !exists $fields->{$_} } @$by;
     croak_at($frame, "find_or_insert() finds by (" . join(', ' => @missing) . "), which the fields do not give") if @missing;
@@ -2768,7 +2769,7 @@ sub _find_or_insert {
     my $debug = $self->{+DEBUG};
     local $debug->{caller} = $frame if $debug && !$debug->{caller};    # the reads and the insert below can replace row data
     $conn->_check_fields($table, $t, sort keys %$fields);
-    my $where = $conn->deflate($table, {map { $_ => $fields->{$_} } @$by}, raw => $opts{raw});
+    my $where = $conn->_deflate($table, $t, {map { $_ => $fields->{$_} } @$by}, $opts{raw});
     my @undef = grep { !defined $where->{$_} } @$by;
     croak_at($frame, "find_or_insert() cannot find by an undef value: (" . join(', ' => @undef) . ")") if @undef;
 

@@ -115,6 +115,73 @@ do_for_all_dbs {
             ok(lives { $parent->refresh->insert_fk('pets', {id => $id}) }, "after which it can");
         };
 
+        subtest "$lookup: load and load_txn" => sub {
+            for my $entry (qw/load load_txn/) {
+                my $row;
+                $orm->txn(sub {
+                    $row = $orm->insert(people => {id => ++$id, name => "ins_$entry"}, read_back => [$entry]);
+                    $_[0]->rollback;
+                });
+                like(dies { $row->update({name => 'x'}) }, $gone, "'$entry': a row inserted in a rolled-back transaction croaks on update()");
+                is($name_of->($id), undef, "'$entry': and was not written");
+
+                $row = $orm->insert(people => {id => ++$id, name => 'before'});
+                $orm->txn(sub {
+                    $row->refresh->update({name => 'during'}, read_back => [$entry]);
+                    $_[0]->rollback;
+                });
+                like(dies { $row->update({name => 'x'}) }, $blocked, "'$entry': a row updated in a rolled-back transaction croaks on update()");
+                ok(lives { $row->refresh->update({name => 'after'}, read_back => [$entry]) }, "'$entry': until refresh()");
+                is($name_of->($id), 'after', "'$entry': and the write is there");
+
+                next unless $savepoints;
+                $orm->txn(sub {
+                    my $inner;
+                    $orm->txn(sub { $inner = $orm->insert(people => {id => ++$id, name => "sp_$entry"}, read_back => [$entry]); $_[0]->rollback });
+                    like(dies { $inner->update({name => 'x'}) }, $gone, "'$entry': a row inserted in a rolled-back savepoint croaks on update()");
+                    $orm->txn(sub { $row->refresh->update({name => 'inner'}, read_back => [$entry]); $_[0]->rollback });
+                    like(dies { $row->update({name => 'x'}) }, $blocked, "'$entry': a row updated in a rolled-back savepoint croaks on update()");
+                    ok(lives { $row->refresh->update({name => 'outer'}, read_back => [$entry]) }, "'$entry': until refresh()");
+                });
+                is($name_of->($id - 1), 'outer', "'$entry': and the outer transaction commits the write");
+            }
+        };
+
+        # A refresh that finds the row gone repairs a rolled-back read: the row is deleted and can be inserted again.
+        subtest "$lookup: a rolled-back read whose row is then deleted" => sub {
+            my $key = ++$id;
+            $orm->insert(people => {id => $key, name => 'there'});
+            my $row;
+            $orm->txn(sub { $row = $orm->handle('people')->where({id => $key})->one; $_[0]->rollback });
+            $dbh->do("DELETE FROM people WHERE id = ?", undef, $key);
+            like(dies { $row->refresh }, qr/no longer in the table 'people'/, "refresh() croaks that the row is gone");
+            is(DBIx::QuickORM::RowState->state($row->row_data), 'deleted', "and marks it deleted");
+            my $gone = qr/gone from the database, and its data came from a transaction that rolled back\. Build a new row/;
+            like(dies { $row->insert }, $gone, "insert() still croaks, and says to build a new row");
+            like(dies { $row->modify({id   => $key + 1000}) }, $gone, "and so does modify()");
+            like(dies { $row->update({name => 'x'}) },         $gone, "and so does update()");
+            unlike(dies { $row->insert }, qr/refresh/i, "with no advice to refresh");
+            is($name_of->($key), undef, "and the row stays gone");
+        };
+
+        # The same refresh inside a transaction that rolls back: the rollback undoes the deleted mark, so the row is
+        # blocked again.
+        subtest "$lookup: a rolled-back read refreshed as gone in a transaction that rolls back" => sub {
+            my $key = ++$id;
+            $orm->insert(people => {id => $key, name => 'orig'});
+            my $row;
+            $orm->txn(sub { $row = $orm->handle('people')->where({id => $key})->one; $row->update({name => 'rolled back'}, enforce_canon => 0); $_[0]->rollback });
+            $orm->txn(sub {
+                $dbh->do("DELETE FROM people WHERE id = ?", undef, $key);
+                ok(dies { $row->refresh }, "refresh() in the transaction finds the row gone");
+                $_[0]->rollback;
+            });
+            is(DBIx::QuickORM::RowState->state($row->row_data), 'rolled_back', "After its rollback the row is rolled_back again");
+            ok(dies { $row->update({name => 'x'}, enforce_canon => 0) }, "and a write croaks");
+            ok(dies { $row->insert },                                    "and so does insert()");
+            is($name_of->($key), 'orig', "and the database still holds the row as it was");
+        };
+
         subtest "$lookup: savepoints" => sub {
             return pass("No savepoints on $set->{name}") unless $savepoints;
 

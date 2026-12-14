@@ -29,9 +29,10 @@ Keeps marks beside row hashes, never in them. The C<deleted> mark is for a row
 deleted from the database, and the C<vivified> mark is for a row that C<vivify()> built, not inserted
 yet. The C<rolled_back> mark is for row data that a transaction or savepoint
 stored and then rolled back. The C<key_lost> mark is for a row whose primary key
-an insert or update set with C<sql()>, where the database could not return the
-key. Rows read the
-marks through C<is_in_db()> and C<was_deleted()>. Each connection holds an
+is unknown. Either a write set the key with C<sql()> and the database could not
+return it, or an insert reported no row. After an insert that reported no row,
+the row may or may not have been written. Rows
+read the marks through C<is_in_db()> and C<was_deleted()>. Each connection holds an
 instance that undoes or sets marks as its transactions roll back.
 
 =head1 SYNOPSIS
@@ -265,9 +266,10 @@ sub _stored_token {
 
 =item $rs->mark_key_lost(undef, \%new_row_data, @old_row_data)
 
-Marks each hash C<key_lost>. When a frame is given, it records it as the
-C<caller> frame of the write that lost the key. The connection marks a row this way when an update sets a
-primary key field with C<sql()> and the database cannot return the new key.
+Marks each hash C<key_lost>. When a frame is given, the frame is recorded as
+the C<caller> frame of the write that lost the key. The connection marks a row this way when a write sets a
+primary key field with C<sql()> that the database cannot return, or when an
+insert reports no row and the key is unknown.
 C<\%new_row_data> is the row data the update returned, without the key.
 C<@old_row_data> are the hashes that still hold the old key.
 
@@ -347,8 +349,9 @@ sub deleted_origin {
 
 Gives a copy of a row hash the original's marks. A deleted copy follows the
 original, so a rollback that unmarks the original unmarks the copy too. A copy
-of a hash that holds no stored token yet also follows it, so a later rollback
-that marks the original C<rolled_back> marks the copy too.
+of a hash that is not yet marked stored follows the original hash, even for a
+copy of a copy. A later rollback that makes that hash C<rolled_back> then does
+the same to the copy. A copy of a vivified hash follows nothing.
 
     my $rs   = DBIx::QuickORM::RowState->new;
     my $data = {

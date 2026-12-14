@@ -377,4 +377,17 @@ subtest stored_set => sub {
     is($RS->rolled_back($reused),                                   'stored',                       "A new hash at a freed hash's address is marked too");
 };
 
+subtest stored_merge_onto_freed_slot => sub {
+    my $rs   = $RS->new;
+    my $data = {id => 1};
+    $rs->push_level;
+    $rs->_defer_stored({id => 0});
+    $rs->{levels}->[-1]->{stored}->{Scalar::Util::refaddr($data)} = undef;    # a freed hash once had this address
+    $rs->push_level;
+    $rs->_defer_stored($data);
+    $rs->commit_level;
+    $rs->rollback_level;
+    is($RS->rolled_back($data), 'stored', "A savepoint commit fills a parent's slot that a freed hash left");
+};
+
 done_testing;

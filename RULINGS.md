@@ -72,6 +72,53 @@ Evidence: transaction bookkeeping fell from about 3 µs to about 1 µs per
 update in the investigation of updates inside a transaction, and the
 update_rows_txn bench rose about 3.5% on SQLite and 8% on PostgreSQL.
 
+## 2026-12-12 — an insert that reports no row does not croak
+
+**Ruling: insert() never throws because the insert reported no row, or no
+`RETURNING` row. The row is read once by a known key. Without one the row
+is `key_lost`.** The owner: "I do not want the ->insert() to throw if data was
+actually written, even if we cannot get that data back."
+
+1. A known key is a key the caller gave, or on PostgreSQL the value of the
+   sequence that the key column owns. That value counts only when the column
+   is an identity column or its default is `nextval()` of that sequence.
+   PostgreSQL applies defaults before `BEFORE` triggers, so then the value is
+   this insert's, even when a routing trigger moved the row into a child
+   table. The row is read by that key once, on this path only:
+   - Found: a normal canonical row (a redirect trigger, or a view).
+   - Not found: the deleted state of the 2026-12-12 ruling "the final
+     read_back entries" (no row at that key).
+2. Without a known key, the row is `key_lost`. A key is unknown when the
+   caller gave none, no `RETURNING` row gave one, and the dialect has no
+   insert id it trusts. SQLite's insert id, for example, is stale after such
+   an insert. It holds the plain
+   values given and no key, stays out of the lookup table, and is not
+   canonical. Writes, `refresh()` and fetching fields it does not hold
+   croak, naming the insert with `debug` on. `key_lost` now means the row
+   may or may not have been written, and its key is unknown.
+3. A table with no primary key has nothing to read by, so it is `key_lost`
+   too.
+4. This applies under every read_back entry. Only an insert that reports no
+   row pays for the extra read.
+5. The owner's ruling on a key the caller gave, when a redirect or a view
+   wrote the row and its transaction then rolls back: the row does not count
+   as this insert's own. The row found by that key is ingested as from a
+   fetch, since it cannot be told apart from a skipped insert that found an
+   older row with the same key. After the rollback, a write croaks and
+   advises a refresh. `refresh()` then finds the row gone and marks it
+   deleted. By item 7 of "2026-12-12 — row data from a rolled-back
+   transaction never writes", `insert()` then croaks and says to build a new
+   row. For a skipped insert the refresh finds the older row and repairs it.
+   The owner rejected treating a given key as this insert's own, which would
+   make a real older row look gone after a rollback.
+
+Evidence: a SQLite view with an `INSTEAD OF` trigger and a PostgreSQL
+inheritance routing trigger that returns `NULL` both write the row and
+report a count of 0. The 4f755d5d6 behaviour croaked on both. SQLite's
+`last_insert_rowid()` is stale after such an insert, and a SQLite view's
+`RETURNING` gives a `NULL` key for a generated one. PostgreSQL's `currval`
+is set even on a real skip, but then no row has that key.
+
 ## 2026-12-12 — the final read_back entries
 
 **Ruling: the read_back entries are `returning`, `batch`, `load_txn`,

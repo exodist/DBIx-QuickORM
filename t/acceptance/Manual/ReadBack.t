@@ -20,7 +20,7 @@ do_for_pg {
         credentials => \%credentials,
         read_back   => {
             '-default' => [qw/returning batch as_given/],
-            posts      => ['load'],                         # an AFTER trigger changes posts as they are written
+            posts      => ['load_txn'],                     # an AFTER trigger changes posts as they are written
         },
     );
 
@@ -38,7 +38,7 @@ do_for_pg {
     ok($di->row_data->{created}, "'load' reads the row as stored");
     ok($ed->row_data->{created}, "'load_txn' reads the row as stored");
     is([keys %{$fy->row_data}],                        ['id'],   "'key_only' holds only the key");
-    is($orm->connection->_table('posts')->{read_back}, ['load'], "A table's list goes into its map record");
+    is($orm->connection->_table('posts')->{read_back}, ['load_txn'], "A table's list goes into its map record");
     is($ann->field('name'),                            'Ann B',  "An update takes a list too");
 };
 

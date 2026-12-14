@@ -477,7 +477,7 @@ B<What each cause means:>
 
 =item * C<deleted> - The row was deleted or found gone. When the call that marked it is known, C<by> names it.
 
-=item * C<key_lost> - An insert or update set the primary key with C<sql()>, and the database could not return the key. C<by> names the call that made the write.
+=item * C<key_lost> - The primary key is unknown. Either you set the key with C<sql()> and the database could not return it, or an insert reported no row. After an insert that reported no row, the row may or may not be in the database.
 
 =item * C<not_in_db> - C<vivify()> built the hash, or its insert rolled back.
 

@@ -75,7 +75,7 @@ The default list is C<[qw/returning batch as_given/]>.
         credentials => \%credentials,
         read_back   => {
             '-default' => [qw/returning batch as_given/],
-            posts      => ['load'],    # an AFTER trigger changes posts as they are written
+            posts      => ['load_txn'],    # an AFTER trigger changes posts as they are written
         },
     );
 
@@ -200,17 +200,85 @@ call always works or always fails, whatever is in the database.
 
 Under C<'as_given'> the values given are trusted. If the database stores
 something other than the value written, the row holds the wrong value until it
-is read again. Triggers, MySQL coercion and truncation outside strict mode,
-DECIMAL rounding, CHAR padding, TIMESTAMP time zone conversion, and JSON the
-database reformats can all do this. For such a table, use an entry that reads
-the row, such as C<'load_txn'>, or call C<refresh()> on the row.
+is read again. Causes include triggers, MySQL coercion and truncation outside
+strict mode, DECIMAL rounding, CHAR padding, TIMESTAMP time zone conversion,
+and JSON reformatted by the database. For such a table, use an entry that
+reads the row, such as C<'load_txn'>, or call C<refresh()> on the row.
 
-C<RETURNING> may not give the value of a field that a trigger changes, and
-this depends on the database. PostgreSQL and SQLite C<RETURNING> do not see an
-C<AFTER> trigger's own update of the row. A C<BEFORE> trigger that sets
-C<NEW> is seen where the database supports one. MySQL-family triggers cannot
-update their own table. For the values a trigger sets, use C<'load_txn'>, or call
-C<refresh()> on the row.
+C<RETURNING> can miss a value set by a trigger. To get such values, use
+C<'load_txn'>, or call C<refresh()> on the row.
+
+=over 4
+
+=item * PostgreSQL - C<RETURNING> includes values a C<BEFORE> trigger sets on C<NEW>, but not changes an C<AFTER> trigger makes to the row.
+
+=item * SQLite - C<RETURNING> does not include changes an C<AFTER> trigger makes to the row. SQLite triggers cannot set C<NEW>.
+
+=item * MySQL, Percona and MariaDB - A trigger cannot update its own table, so this does not happen.
+
+=back
+
+C<'load_txn'> reads the row in the same transaction as the write, so no other
+session can change it first. C<'load'> also reads the values set by the
+trigger, but another session may change the row before the read.
+
+=head1 INSERTS THAT REPORT NO ROW
+
+An insert can succeed and still report that it wrote no row. A trigger causes
+this. It may skip the row (SQLite's C<RAISE(IGNORE)>, a PostgreSQL C<BEFORE>
+trigger that returns C<NULL>), or write it somewhere the insert's row count
+does not include (a view's C<INSTEAD OF> trigger, or a trigger that routes the row into a child
+table, as in trigger-based partitioning on PostgreSQL). This can happen on any
+database, with or without C<RETURNING>, and under any C<read_back> entry. The
+insert does not croak.
+
+After such an insert the ORM looks for the row once, by its key. What you get
+back depends on what it finds:
+
+=over 4
+
+=item * The row is found - You get the row, the same as if you had fetched it.
+
+=item * No row has that key - You get a row for which C<was_deleted()> returns true.
+
+=item * The key is not known - You get a row that holds the values you gave and has no primary key, because the ORM cannot tell whether it was written. Writes, C<refresh()>, and reading a missing field will croak for that row. With debug enabled the error message will report the insert.
+
+=back
+
+The key is known when you gave it, or when the ORM generated it. On
+PostgreSQL it is also known when the column's own default drew it from a
+sequence (C<SERIAL> or C<IDENTITY>).
+
+This section does not apply to an insert in void context, because nothing is
+read back.
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+On PostgreSQL the ORM can find the key only for a plain C<SERIAL> or C<IDENTITY> column. See C<insert_id_after_no_row_sql()> in L<DBIx::QuickORM::Dialect::PostgreSQL> for the exact conditions.
+
+=item 2.
+
+Under C<'load_txn'> in autocommit, when the ORM looks for the row by the sequence's value, that read runs after the insert's transaction has committed, and without C<FOR UPDATE>. Another session may change or delete the row before the read.
+
+=item 3.
+
+After a rollback, what you can do with the returned row depends on where its key came from. If you gave the key and the row was found, the ORM cannot tell whether the row existed before your insert, so the row cannot be written until you call C<refresh()>.
+
+=over 4
+
+=item * The ORM generated the key, or the column's sequence drew it - The rollback removed the row. Build a new row.
+
+=item * You gave the key, and C<refresh()> finds the row - It existed before the insert. You can use it again.
+
+=item * You gave the key, and C<refresh()> finds no row - It was the row you inserted, and the rollback removed it. Build a new row. Calling C<insert()> on the old one croaks.
+
+=back
+
+=back
 
 =head1 THE MULTI-STATEMENT BATCH
 
@@ -289,6 +357,10 @@ After a write under C<'key_only'>, C<cas_update()> on the row croaks until the c
 =item 12.
 
 C<new()> and every write croak if C<read_back> is not an arrayref of these entries, is empty, or has an entry after a final entry. C<new()> also croaks if it sets a list for a table that is not in the database and is not C<elective>.
+
+=item 13.
+
+After an insert that reports no row, the ORM does not find the row if a trigger changed its key. You then get a row for which C<was_deleted()> returns true, even though the row was written.
 
 =back
 

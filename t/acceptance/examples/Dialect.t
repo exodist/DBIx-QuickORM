@@ -124,6 +124,19 @@ is([My::Dialect->datetime_format], ['DateTime::Format::MySQL', 'DateTime::Format
     like(dies { $pg96->identity_sql('posts', {name => 'id'}, 0) }, qr/PostgreSQL 10 or later/, "an older one refuses");
 }
 
+# insert_id_after_no_row_sql
+{
+    my $dialect = DBIx::QuickORM::Dialect->for_name('sqlite');
+
+    my ($sql, @binds) = $dialect->insert_id_after_no_row_sql('orders', 'id');    # () on SQLite and MySQL
+
+    is([$sql, @binds], [undef], "SQLite never knows the key of an insert that reported no row");
+
+    my ($pg_sql, @pg_binds) = DBIx::QuickORM::Dialect->for_name('postgresql')->insert_id_after_no_row_sql('orders', 'id');
+    like($pg_sql, qr/currval/, "PostgreSQL gives a query");
+    is(\@pg_binds, ['"orders"', 'id', '"orders"', 'id'], "with the table and field as binds");
+}
+
 # version_number
 {
     my $mariadb = DBIx::QuickORM::Dialect->for_name('mariadb');
