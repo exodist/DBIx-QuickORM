@@ -838,11 +838,11 @@ three. Against DBIx::Class:
 
 =over 4
 
-=item * One-row writes with no read-back are 1.1x to 2.4x faster. Inserts with C<RETURNING> are 1.4x to 2.5x faster on PostgreSQL, the one database where DBIx::Class uses it.
+=item * One-row writes with no read-back are 1.1x to 2.4x faster. Inserts with C<RETURNING> are 1.5x to 2.6x faster on PostgreSQL, the one database where DBIx::Class uses it.
 
-=item * Writes that read the row back with a C<SELECT> (C<load> and C<load_txn>) are 2.0x to 4.8x faster. DBIx::Class's re-read costs a full C<find()>.
+=item * Writes that read the row back with a C<SELECT> (C<load> and C<load_txn>) are 2.0x to 4.9x faster. DBIx::Class's re-read costs a full C<find()>.
 
-=item * A C<find()> by key is 5.3x to 7.6x faster, a join 3.8x to 4.1x, and iterating with C<next()> 2.0x to 2.1x.
+=item * A C<find()> by key is 5.4x to 7.8x faster, a join 5.6x to 6.2x, and iterating with C<next()> 2.0x to 2.2x.
 
 =back
 
@@ -850,11 +850,9 @@ These are every row where DBIx::Class is level or ahead, all within the run's no
 
 =over 4
 
-=item * Reading a DateTime is 0.98x to 0.99x, and 1.03x on SQLite. Both ORMs spend nearly all the time building the DateTime.
+=item * Reading a DateTime is 0.98x to 0.99x, and 1.05x on SQLite. Both ORMs spend nearly all the time building the DateTime.
 
-=item * On MySQL, reading JSON is 0.95x, fetching users without reading their JSON 0.97x, and fetching documents without reading their JSON 0.98x.
-
-=item * One DELETE of 1000 rows on MariaDB is 0.96x.
+=item * On MySQL, reading JSON is 0.97x, fetching users without reading their JSON 0.97x, and fetching documents without reading their JSON 1.00x.
 
 =back
 
@@ -862,16 +860,18 @@ Where QuickORM is not faster:
 
 =over 4
 
-=item * Rebuilding the ORM in a running process on PostgreSQL is 0.896x, just past the noise. The comparison is not like for like. QuickORM reuses the process's scan, while DBIx::Class clones compiled classes.
+=item * Rebuilding the ORM in a running process on PostgreSQL is 0.92x, within the noise. The comparison is not like for like. QuickORM reuses the process's scan, while DBIx::Class clones compiled classes.
 
-=item * An earlier run on another machine compared plain hashrefs (see L<DBIx::QuickORM::Manual::Optimizations/"THE NUMBERS">). HashRefInflator was 1.09x to 1.30x faster than C<data_only()>, which returns copies. C<< data_only(canonical => 1) >> was 1.08x to 1.24x faster than HashRefInflator, and C<bare()> 1.43x to 1.60x.
+=item * An earlier run on another machine compared plain hashrefs (see L<DBIx::QuickORM::Manual::Optimizations/"THE NUMBERS">). DBIx::Class's HashRefInflator was 1.09x to 1.30x faster than QuickORM's C<data_only()>, which returns copies. QuickORM's C<< data_only(canonical => 1) >> was 1.08x to 1.24x faster than HashRefInflator, and C<bare()> was 1.43x to 1.60x faster than HashRefInflator.
 
 =back
 
 =head2 Startup
 
 The table shows tables per second for a fresh process that loads, builds, and
-finds one row. The figures come from the earlier startup run.
+finds one row. The figures come from the earlier startup run, on MariaDB 13.1
+and MySQL 26.10 up to 1000 tables. The operations above use MariaDB 12.3 and
+MySQL 8.4.
 Plain DBIx::Class classes and Schema::Loader inflate nothing, like the scan
 without types.
 
@@ -923,9 +923,9 @@ without types.
 =head2 Schema::Loader
 
 Schema::Loader is by far the slowest way to start. In the earlier startup run, at 1000 tables it took
-6.7 s on SQLite, 12 s on PostgreSQL, and 74 s on MariaDB. That is 33x to 301x
+6.7 s on SQLite, 12 s on PostgreSQL, and 74 s on MariaDB 13.1. That is 33x to 301x
 the time of a QuickORM scan, and 17x to 186x the time of hand-written
-DBIx::Class classes. On MySQL it took 4.8 s at only 100 tables.
+DBIx::Class classes. On MySQL 26.10 it took 4.8 s at only 100 tables.
 
 Its time, and how many times longer it took than the QuickORM scan, the scan
 without types, and plain hand-written DBIx::Class classes:

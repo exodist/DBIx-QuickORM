@@ -385,7 +385,7 @@ With C<-in>, the database returns the rows in its own order, once each. Rebuild 
 
 =over 4
 
-=item * Following a post's key to its author: 64 to 77 µs, DBIx::Class 188 to 207 µs
+=item * Following a post's key to its author, from the later run on another machine (L</LOOKUP TABLES>): 83 to 128 µs, DBIx::Class 434 to 541 µs. When the author is already held, QuickORM takes 42 µs.
 
 =item * Following a user's key back to their 10 posts: 78 to 117 µs, DBIx::Class 198 to 223 µs
 
@@ -488,15 +488,15 @@ On MySQL, C<insert_many()> returns rows only when every row carries its key.
 
     my $traced = DBIx::QuickORM->new(connect => $connect, debug => 1);    # records which call made a row stale
 
-Extra cost per operation:
+Extra cost per operation, from a later run on another machine, at commit e4a498da9:
 
 =over 4
 
-=item * C<find()>, row not held: up to 0.95 µs, within the noise on some databases
+=item * C<find()>, row not held: up to 2.2 µs, within the noise on some databases
 
-=item * C<update()> of a fetched row: up to 5.4 µs, within the noise on some databases
+=item * C<update()> of a fetched row: 11 to 25 µs
 
-=item * C<insert()>, getting the row back: up to 7.0 µs, within the noise on some databases
+=item * C<insert()>, getting the row back: up to 7.8 µs, within the noise on some databases
 
 =item * A fetch of many rows: nothing per row, unless it replaces canonical copies, each of which gets a note
 
@@ -536,7 +536,7 @@ The three lookup tables trade safety for speed:
 
 =back
 
-Even C<Identity> is faster than DBIx::Class: 5.3x to 7.6x on a C<find()> by key, 3.8x to 4.1x on a join, and 1.1x
+Even C<Identity> is faster than DBIx::Class: 5.4x to 7.8x on a C<find()> by key, 5.6x to 6.2x on a join, and 1.1x
 to 2.4x on one-row writes with no read-back (L<DBIx::QuickORM::Manual::DBIC/"PERFORMANCE COMPARISONS">). Its checks
 catch writes from stale data, and a repeated C<find()> sends no query when the row is still held.
 
@@ -544,13 +544,15 @@ Rates under C<Scoped> and C<Unchecked>, against C<Identity>, across the four dat
 
 =over 4
 
-=item * A join is 1.45x to 1.58x faster. Fetching all rows is 1.06x to 1.17x faster, iterating 1.05x to 1.13x, and a C<find()> by key 1.09x to 1.15x.
+=item * A join is 1.11x to 1.21x faster. Fetching all rows is 1.04x to 1.16x faster, iterating 1.04x to 1.10x, and a C<find()> by key 1.09x to 1.14x.
 
-=item * Deleting one row is 1.13x to 1.36x faster.
+=item * Following a key to a row that C<Identity> already holds is 0.34x to 0.55x, since C<Identity> finds the row in its cache.
 
-=item * Writes of one row range from 0.93x to 1.32x.
+=item * Deleting one row is 1.13x to 1.20x faster.
 
-=item * DateTime reads, counts, aggregates, and inserts and updates of many rows are about even (0.96x to 1.03x). So is fetching 6 KB documents without reading their JSON (0.92x to 1.06x).
+=item * Writes of one row range from 0.94x to 1.31x.
+
+=item * DateTime reads, counts, aggregates, and inserts and updates of many rows are about even (0.92x to 1.02x). So is fetching 6 KB documents without reading their JSON (1.00x to 1.06x).
 
 =back
 
@@ -560,7 +562,7 @@ About the tables:
 
 =item * The tables are HTML. They show on MetaCPAN and other HTML views of this page, not in C<perldoc>.
 
-=item * They were measured on a dedicated machine, at commit 0e1dd28dd. Each scenario ran in a fresh process of its own, and each rate is the median of six passes, in operations a second.
+=item * They were measured on a dedicated machine, at commit e4a498da9. Each scenario ran in a fresh process of its own, and each rate is the median of six passes, in operations a second.
 
 =item * They cover MariaDB 12.3, MySQL 8.4, PostgreSQL 18, and SQLite: one long-term release of each MySQL-family server.
 
@@ -570,7 +572,7 @@ About the tables:
 
 =item * DBIx::Class's forms: C<as-given> is a plain C<create()> or C<update()>. C<returning> is C<create()> with C<retrieve_on_insert>, which uses C<RETURNING> only on PostgreSQL. C<load> is C<create()> or C<update()>, then C<discard_changes()>. C<load-txn> is that inside C<txn_do()>, with C<< discard_changes({for => 'update'}) >>. C<batch>, and C<returning> on an update, have no form.
 
-=item * Differences under about 10% are noise. PostgreSQL was the noisiest.
+=item * Differences under about 10% are noise. MariaDB was the noisiest, and its bulk delete varied by more than half between passes.
 
 =item * C<rebuild in process> is not like for like. QuickORM reuses the process's scan, while DBIx::Class clones compiled classes. Startup is not measured here (see L</STARTUP>).
 
@@ -597,15 +599,15 @@ Pick a lookup table for the checks it makes, not for speed. The differences abov
 <tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
 </thead>
 <tbody>
-<tr><td>insert one, as-given</td><td>3.3k/s</td><td>7.0k/s</td><td><strong>7.4k/s</strong></td><td>7.4k/s</td></tr>
-<tr><td>insert one, returning</td><td>-</td><td>7.2k/s</td><td>7.5k/s</td><td><strong>7.7k/s</strong></td></tr>
-<tr><td>insert one, batch</td><td>-</td><td>5.5k/s</td><td>5.6k/s</td><td><strong>5.6k/s</strong></td></tr>
-<tr><td>insert one, load</td><td>1.1k/s</td><td><strong>4.0k/s</strong></td><td>3.9k/s</td><td>4.0k/s</td></tr>
-<tr><td>insert one, load-txn</td><td>1.0k/s</td><td><strong>3.1k/s</strong></td><td>3.0k/s</td><td>2.9k/s</td></tr>
-<tr><td>update one, as-given</td><td>3.9k/s</td><td>7.1k/s</td><td>7.6k/s</td><td><strong>7.9k/s</strong></td></tr>
-<tr><td>update one, batch</td><td>-</td><td>4.8k/s</td><td>5.1k/s</td><td><strong>5.2k/s</strong></td></tr>
-<tr><td>update one, load</td><td>1.2k/s</td><td>4.2k/s</td><td>4.7k/s</td><td><strong>4.7k/s</strong></td></tr>
-<tr><td>update one, load-txn</td><td>1.1k/s</td><td>3.2k/s</td><td><strong>3.4k/s</strong></td><td>3.2k/s</td></tr>
+<tr><td>insert one, as-given</td><td>3.3k/s</td><td>7.1k/s</td><td><strong>7.5k/s</strong></td><td>7.2k/s</td></tr>
+<tr><td>insert one, returning</td><td>-</td><td>7.2k/s</td><td>7.6k/s</td><td><strong>7.9k/s</strong></td></tr>
+<tr><td>insert one, batch</td><td>-</td><td>5.5k/s</td><td>5.6k/s</td><td><strong>5.7k/s</strong></td></tr>
+<tr><td>insert one, load</td><td>1.1k/s</td><td>3.9k/s</td><td><strong>4.0k/s</strong></td><td>3.9k/s</td></tr>
+<tr><td>insert one, load-txn</td><td>1.1k/s</td><td>2.9k/s</td><td>3.0k/s</td><td><strong>3.0k/s</strong></td></tr>
+<tr><td>update one, as-given</td><td>3.8k/s</td><td>7.2k/s</td><td>7.8k/s</td><td><strong>7.9k/s</strong></td></tr>
+<tr><td>update one, batch</td><td>-</td><td>4.9k/s</td><td>5.2k/s</td><td><strong>5.3k/s</strong></td></tr>
+<tr><td>update one, load</td><td>1.2k/s</td><td>4.5k/s</td><td>4.2k/s</td><td><strong>4.8k/s</strong></td></tr>
+<tr><td>update one, load-txn</td><td>1.1k/s</td><td>3.4k/s</td><td>3.3k/s</td><td><strong>3.5k/s</strong></td></tr>
 </tbody>
 </table>
 
@@ -620,15 +622,15 @@ Pick a lookup table for the checks it makes, not for speed. The differences abov
 <tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
 </thead>
 <tbody>
-<tr><td>insert one, as-given</td><td>3.9k/s</td><td>7.0k/s</td><td>7.6k/s</td><td><strong>7.6k/s</strong></td></tr>
-<tr><td>insert one, returning</td><td>-</td><td>7.2k/s</td><td>7.8k/s</td><td><strong>8.0k/s</strong></td></tr>
-<tr><td>insert one, batch</td><td>-</td><td>5.1k/s</td><td>5.5k/s</td><td><strong>5.6k/s</strong></td></tr>
-<tr><td>insert one, load</td><td>1.3k/s</td><td>4.4k/s</td><td>4.7k/s</td><td><strong>4.8k/s</strong></td></tr>
-<tr><td>insert one, load-txn</td><td>1.3k/s</td><td>4.4k/s</td><td>4.7k/s</td><td><strong>4.7k/s</strong></td></tr>
-<tr><td>update one, as-given</td><td>5.0k/s</td><td>7.7k/s</td><td>8.1k/s</td><td><strong>8.3k/s</strong></td></tr>
-<tr><td>update one, batch</td><td>-</td><td>4.3k/s</td><td>5.1k/s</td><td><strong>5.4k/s</strong></td></tr>
-<tr><td>update one, load</td><td>1.4k/s</td><td>4.7k/s</td><td>4.9k/s</td><td><strong>5.1k/s</strong></td></tr>
-<tr><td>update one, load-txn</td><td>1.4k/s</td><td>4.7k/s</td><td>4.9k/s</td><td><strong>5.0k/s</strong></td></tr>
+<tr><td>insert one, as-given</td><td>3.9k/s</td><td>7.2k/s</td><td>7.5k/s</td><td><strong>8.0k/s</strong></td></tr>
+<tr><td>insert one, returning</td><td>-</td><td>7.3k/s</td><td>7.6k/s</td><td><strong>7.9k/s</strong></td></tr>
+<tr><td>insert one, batch</td><td>-</td><td>5.2k/s</td><td>5.5k/s</td><td><strong>5.8k/s</strong></td></tr>
+<tr><td>insert one, load</td><td>1.3k/s</td><td>4.4k/s</td><td>4.6k/s</td><td><strong>4.7k/s</strong></td></tr>
+<tr><td>insert one, load-txn</td><td>1.3k/s</td><td>4.5k/s</td><td>4.6k/s</td><td><strong>4.7k/s</strong></td></tr>
+<tr><td>update one, as-given</td><td>4.7k/s</td><td>7.4k/s</td><td>8.0k/s</td><td><strong>8.4k/s</strong></td></tr>
+<tr><td>update one, batch</td><td>-</td><td>4.4k/s</td><td>5.1k/s</td><td><strong>5.3k/s</strong></td></tr>
+<tr><td>update one, load</td><td>1.4k/s</td><td>4.7k/s</td><td>4.9k/s</td><td><strong>5.0k/s</strong></td></tr>
+<tr><td>update one, load-txn</td><td>1.4k/s</td><td>4.6k/s</td><td>5.0k/s</td><td><strong>5.1k/s</strong></td></tr>
 </tbody>
 </table>
 
@@ -643,11 +645,11 @@ Pick a lookup table for the checks it makes, not for speed. The differences abov
 <tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
 </thead>
 <tbody>
-<tr><td>insert one, as-given</td><td>2.6k/s</td><td>3.6k/s</td><td><strong>3.9k/s</strong></td><td>3.8k/s</td></tr>
-<tr><td>insert one, returning</td><td>-</td><td>3.7k/s</td><td>3.8k/s</td><td><strong>3.9k/s</strong></td></tr>
+<tr><td>insert one, as-given</td><td>2.5k/s</td><td>3.7k/s</td><td>3.9k/s</td><td><strong>3.9k/s</strong></td></tr>
+<tr><td>insert one, returning</td><td>-</td><td>3.8k/s</td><td>3.9k/s</td><td><strong>4.0k/s</strong></td></tr>
 <tr><td>insert one, batch</td><td>-</td><td>3.2k/s</td><td>3.3k/s</td><td><strong>3.3k/s</strong></td></tr>
-<tr><td>insert one, load</td><td>1.1k/s</td><td>2.7k/s</td><td>2.9k/s</td><td><strong>2.9k/s</strong></td></tr>
-<tr><td>insert one, load-txn</td><td>1.1k/s</td><td>2.7k/s</td><td>2.9k/s</td><td><strong>2.9k/s</strong></td></tr>
+<tr><td>insert one, load</td><td>1.0k/s</td><td>2.8k/s</td><td>2.9k/s</td><td><strong>2.9k/s</strong></td></tr>
+<tr><td>insert one, load-txn</td><td>1.1k/s</td><td>2.8k/s</td><td>2.9k/s</td><td><strong>2.9k/s</strong></td></tr>
 </tbody>
 </table>
 
@@ -662,11 +664,11 @@ Pick a lookup table for the checks it makes, not for speed. The differences abov
 <tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
 </thead>
 <tbody>
-<tr><td>insert one, as-given</td><td>3.1k/s</td><td>4.0k/s</td><td>4.2k/s</td><td><strong>4.2k/s</strong></td></tr>
-<tr><td>insert one, returning</td><td>-</td><td>4.0k/s</td><td>4.2k/s</td><td><strong>4.4k/s</strong></td></tr>
-<tr><td>insert one, batch</td><td>-</td><td>3.4k/s</td><td>3.5k/s</td><td><strong>3.6k/s</strong></td></tr>
-<tr><td>insert one, load</td><td>1.2k/s</td><td>2.8k/s</td><td>3.0k/s</td><td><strong>3.1k/s</strong></td></tr>
-<tr><td>insert one, load-txn</td><td>1.2k/s</td><td>2.9k/s</td><td><strong>3.1k/s</strong></td><td>3.1k/s</td></tr>
+<tr><td>insert one, as-given</td><td>3.1k/s</td><td>3.9k/s</td><td>4.2k/s</td><td><strong>4.2k/s</strong></td></tr>
+<tr><td>insert one, returning</td><td>-</td><td>4.0k/s</td><td>4.3k/s</td><td><strong>4.4k/s</strong></td></tr>
+<tr><td>insert one, batch</td><td>-</td><td>3.3k/s</td><td>3.6k/s</td><td><strong>3.6k/s</strong></td></tr>
+<tr><td>insert one, load</td><td>1.3k/s</td><td>2.9k/s</td><td>3.0k/s</td><td><strong>3.2k/s</strong></td></tr>
+<tr><td>insert one, load-txn</td><td>1.2k/s</td><td>2.9k/s</td><td>3.1k/s</td><td><strong>3.1k/s</strong></td></tr>
 </tbody>
 </table>
 
@@ -681,24 +683,25 @@ Pick a lookup table for the checks it makes, not for speed. The differences abov
 <tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
 </thead>
 <tbody>
-<tr><td>find one by key</td><td>2.6k/s</td><td>18.4k/s</td><td>20.3k/s</td><td><strong>20.9k/s</strong></td></tr>
-<tr><td>fetch all</td><td>324.7k/s</td><td>356.5k/s</td><td>380.2k/s</td><td><strong>406.3k/s</strong></td></tr>
-<tr><td>iterate</td><td>107.0k/s</td><td>225.2k/s</td><td>236.5k/s</td><td><strong>249.3k/s</strong></td></tr>
-<tr><td>follow a key to one row</td><td>2.0k/s</td><td>5.5k/s</td><td>5.7k/s</td><td><strong>5.8k/s</strong></td></tr>
-<tr><td>follow a key back to many rows</td><td>2.0k/s</td><td>4.1k/s</td><td><strong>5.0k/s</strong></td><td>5.0k/s</td></tr>
-<tr><td>insert many (1000)</td><td>23.4k/s</td><td><strong>97.4k/s</strong></td><td>97.3k/s</td><td>96.8k/s</td></tr>
-<tr><td>bulk update (1000)</td><td>326/s</td><td>337/s</td><td><strong>337/s</strong></td><td>336/s</td></tr>
-<tr><td>delete one</td><td>4.6k/s</td><td>9.1k/s</td><td><strong>10.7k/s</strong></td><td>10.6k/s</td></tr>
-<tr><td>bulk delete (1000)</td><td>107/s</td><td>103/s</td><td><strong>140/s</strong></td><td>96/s</td></tr>
-<tr><td>aggregate</td><td>382/s</td><td>525/s</td><td>521/s</td><td><strong>530/s</strong></td></tr>
-<tr><td>join</td><td>9.0k/s</td><td>36.7k/s</td><td>54.7k/s</td><td><strong>57.0k/s</strong></td></tr>
-<tr><td>read a DateTime</td><td><strong>16.3k/s</strong></td><td>16.2k/s</td><td>16.2k/s</td><td>16.3k/s</td></tr>
-<tr><td>read JSON</td><td>164.3k/s</td><td>170.7k/s</td><td>174.2k/s</td><td><strong>183.4k/s</strong></td></tr>
-<tr><td>fetch users without reading JSON</td><td>322.9k/s</td><td>343.3k/s</td><td>372.8k/s</td><td><strong>399.3k/s</strong></td></tr>
-<tr><td>fetch documents without reading JSON</td><td>98.4k/s</td><td><strong>99.3k/s</strong></td><td>91.1k/s</td><td>97.8k/s</td></tr>
-<tr><td>fetch documents and read JSON</td><td>10.4k/s</td><td><strong>12.3k/s</strong></td><td>12.1k/s</td><td>11.9k/s</td></tr>
-<tr><td>count</td><td>2.7k/s</td><td>16.7k/s</td><td><strong>16.8k/s</strong></td><td>16.7k/s</td></tr>
-<tr><td>rebuild in process (not like for like)</td><td>967/s</td><td>1.0k/s</td><td>1.0k/s</td><td><strong>1.0k/s</strong></td></tr>
+<tr><td>find one by key</td><td>2.6k/s</td><td>18.5k/s</td><td>20.8k/s</td><td><strong>20.8k/s</strong></td></tr>
+<tr><td>fetch all</td><td>325.1k/s</td><td>357.3k/s</td><td>373.6k/s</td><td><strong>404.3k/s</strong></td></tr>
+<tr><td>iterate</td><td>103.5k/s</td><td>229.6k/s</td><td>241.2k/s</td><td><strong>250.6k/s</strong></td></tr>
+<tr><td>follow a key to one row</td><td>2.0k/s</td><td>10.8k/s</td><td>11.4k/s</td><td><strong>11.6k/s</strong></td></tr>
+<tr><td>follow a key to one held row</td><td>2.0k/s</td><td><strong>23.6k/s</strong></td><td>11.3k/s</td><td>11.5k/s</td></tr>
+<tr><td>follow a key back to many rows</td><td>2.0k/s</td><td>4.7k/s</td><td>5.4k/s</td><td><strong>5.9k/s</strong></td></tr>
+<tr><td>insert many (1000)</td><td>23.3k/s</td><td>96.4k/s</td><td><strong>96.9k/s</strong></td><td>96.3k/s</td></tr>
+<tr><td>bulk update (1000)</td><td>325/s</td><td>332/s</td><td>335/s</td><td><strong>337/s</strong></td></tr>
+<tr><td>delete one</td><td>4.6k/s</td><td>9.5k/s</td><td>10.8k/s</td><td><strong>10.9k/s</strong></td></tr>
+<tr><td>bulk delete (1000)</td><td>97/s</td><td>99/s</td><td>99/s</td><td><strong>101/s</strong></td></tr>
+<tr><td>aggregate</td><td>382/s</td><td><strong>541/s</strong></td><td>521/s</td><td>521/s</td></tr>
+<tr><td>join</td><td>8.8k/s</td><td>55.0k/s</td><td>61.4k/s</td><td><strong>63.6k/s</strong></td></tr>
+<tr><td>read a DateTime</td><td><strong>16.6k/s</strong></td><td>16.5k/s</td><td>16.4k/s</td><td>16.3k/s</td></tr>
+<tr><td>read JSON</td><td>162.1k/s</td><td>170.9k/s</td><td>178.6k/s</td><td><strong>184.6k/s</strong></td></tr>
+<tr><td>fetch users without reading JSON</td><td>325.6k/s</td><td>346.1k/s</td><td>380.9k/s</td><td><strong>404.7k/s</strong></td></tr>
+<tr><td>fetch documents without reading JSON</td><td>97.8k/s</td><td>99.8k/s</td><td>101.7k/s</td><td><strong>102.4k/s</strong></td></tr>
+<tr><td>fetch documents and read JSON</td><td>10.5k/s</td><td><strong>12.3k/s</strong></td><td>12.0k/s</td><td>12.1k/s</td></tr>
+<tr><td>count</td><td>2.7k/s</td><td>21.7k/s</td><td><strong>22.0k/s</strong></td><td>21.6k/s</td></tr>
+<tr><td>rebuild in process (not like for like)</td><td>976/s</td><td>1.0k/s</td><td>1.0k/s</td><td><strong>1.0k/s</strong></td></tr>
 </tbody>
 </table>
 
@@ -715,14 +718,14 @@ Pick a lookup table for the checks it makes, not for speed. The differences abov
 <tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
 </thead>
 <tbody>
-<tr><td>insert one, as-given</td><td>2.1k/s</td><td>3.7k/s</td><td>3.8k/s</td><td><strong>4.0k/s</strong></td></tr>
-<tr><td>insert one, batch</td><td>-</td><td>3.2k/s</td><td><strong>3.2k/s</strong></td><td>3.2k/s</td></tr>
-<tr><td>insert one, load</td><td>944/s</td><td>2.8k/s</td><td>2.7k/s</td><td><strong>2.9k/s</strong></td></tr>
-<tr><td>insert one, load-txn</td><td>842/s</td><td>2.0k/s</td><td>2.0k/s</td><td><strong>2.0k/s</strong></td></tr>
-<tr><td>update one, as-given</td><td>2.4k/s</td><td>3.7k/s</td><td><strong>3.8k/s</strong></td><td>3.7k/s</td></tr>
+<tr><td>insert one, as-given</td><td>2.1k/s</td><td>3.8k/s</td><td><strong>4.5k/s</strong></td><td>4.0k/s</td></tr>
+<tr><td>insert one, batch</td><td>-</td><td>3.3k/s</td><td>3.3k/s</td><td><strong>3.3k/s</strong></td></tr>
+<tr><td>insert one, load</td><td>936/s</td><td>2.8k/s</td><td><strong>2.8k/s</strong></td><td>2.8k/s</td></tr>
+<tr><td>insert one, load-txn</td><td>839/s</td><td>2.0k/s</td><td>2.0k/s</td><td><strong>2.1k/s</strong></td></tr>
+<tr><td>update one, as-given</td><td>2.4k/s</td><td><strong>3.8k/s</strong></td><td>3.8k/s</td><td>3.6k/s</td></tr>
 <tr><td>update one, batch</td><td>-</td><td>2.9k/s</td><td>3.0k/s</td><td><strong>3.2k/s</strong></td></tr>
-<tr><td>update one, load</td><td>947/s</td><td>2.6k/s</td><td><strong>3.0k/s</strong></td><td>2.8k/s</td></tr>
-<tr><td>update one, load-txn</td><td>844/s</td><td>1.9k/s</td><td>2.0k/s</td><td><strong>2.0k/s</strong></td></tr>
+<tr><td>update one, load</td><td>941/s</td><td>2.7k/s</td><td><strong>3.0k/s</strong></td><td>2.8k/s</td></tr>
+<tr><td>update one, load-txn</td><td>861/s</td><td>2.1k/s</td><td><strong>2.2k/s</strong></td><td>2.1k/s</td></tr>
 </tbody>
 </table>
 
@@ -737,14 +740,14 @@ Pick a lookup table for the checks it makes, not for speed. The differences abov
 <tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
 </thead>
 <tbody>
-<tr><td>insert one, as-given</td><td>3.7k/s</td><td>6.9k/s</td><td>7.5k/s</td><td><strong>7.6k/s</strong></td></tr>
-<tr><td>insert one, batch</td><td>-</td><td>4.0k/s</td><td>4.8k/s</td><td><strong>4.9k/s</strong></td></tr>
-<tr><td>insert one, load</td><td>1.3k/s</td><td>4.5k/s</td><td>4.8k/s</td><td><strong>4.8k/s</strong></td></tr>
-<tr><td>insert one, load-txn</td><td>1.2k/s</td><td>4.4k/s</td><td>4.7k/s</td><td><strong>4.8k/s</strong></td></tr>
-<tr><td>update one, as-given</td><td>4.7k/s</td><td>7.0k/s</td><td>7.5k/s</td><td><strong>7.8k/s</strong></td></tr>
-<tr><td>update one, batch</td><td>-</td><td>3.8k/s</td><td>4.0k/s</td><td><strong>4.1k/s</strong></td></tr>
-<tr><td>update one, load</td><td>1.3k/s</td><td>4.6k/s</td><td>4.7k/s</td><td><strong>4.8k/s</strong></td></tr>
-<tr><td>update one, load-txn</td><td>1.3k/s</td><td>4.5k/s</td><td>4.6k/s</td><td><strong>4.8k/s</strong></td></tr>
+<tr><td>insert one, as-given</td><td>3.7k/s</td><td>7.1k/s</td><td>7.5k/s</td><td><strong>7.7k/s</strong></td></tr>
+<tr><td>insert one, batch</td><td>-</td><td>4.2k/s</td><td><strong>4.8k/s</strong></td><td>4.8k/s</td></tr>
+<tr><td>insert one, load</td><td>1.3k/s</td><td>4.5k/s</td><td>4.7k/s</td><td><strong>4.7k/s</strong></td></tr>
+<tr><td>insert one, load-txn</td><td>1.2k/s</td><td>4.5k/s</td><td>4.7k/s</td><td><strong>4.8k/s</strong></td></tr>
+<tr><td>update one, as-given</td><td>4.7k/s</td><td>7.1k/s</td><td>7.6k/s</td><td><strong>8.0k/s</strong></td></tr>
+<tr><td>update one, batch</td><td>-</td><td>3.8k/s</td><td>4.0k/s</td><td><strong>4.3k/s</strong></td></tr>
+<tr><td>update one, load</td><td>1.3k/s</td><td>4.6k/s</td><td>4.8k/s</td><td><strong>4.9k/s</strong></td></tr>
+<tr><td>update one, load-txn</td><td>1.3k/s</td><td>4.5k/s</td><td>4.7k/s</td><td><strong>4.9k/s</strong></td></tr>
 </tbody>
 </table>
 
@@ -759,10 +762,10 @@ Pick a lookup table for the checks it makes, not for speed. The differences abov
 <tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
 </thead>
 <tbody>
-<tr><td>insert one, as-given</td><td>1.9k/s</td><td>2.1k/s</td><td>2.1k/s</td><td><strong>2.4k/s</strong></td></tr>
-<tr><td>insert one, batch</td><td>-</td><td>1.8k/s</td><td>1.8k/s</td><td><strong>1.9k/s</strong></td></tr>
-<tr><td>insert one, load</td><td>835/s</td><td>1.7k/s</td><td>1.7k/s</td><td><strong>1.7k/s</strong></td></tr>
-<tr><td>insert one, load-txn</td><td>824/s</td><td>1.7k/s</td><td>1.7k/s</td><td><strong>1.7k/s</strong></td></tr>
+<tr><td>insert one, as-given</td><td>1.9k/s</td><td>2.2k/s</td><td><strong>2.4k/s</strong></td><td>2.2k/s</td></tr>
+<tr><td>insert one, batch</td><td>-</td><td>1.9k/s</td><td><strong>2.1k/s</strong></td><td>2.0k/s</td></tr>
+<tr><td>insert one, load</td><td>844/s</td><td>1.7k/s</td><td><strong>1.7k/s</strong></td><td>1.7k/s</td></tr>
+<tr><td>insert one, load-txn</td><td>834/s</td><td>1.7k/s</td><td>1.7k/s</td><td><strong>1.7k/s</strong></td></tr>
 </tbody>
 </table>
 
@@ -777,10 +780,10 @@ Pick a lookup table for the checks it makes, not for speed. The differences abov
 <tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
 </thead>
 <tbody>
-<tr><td>insert one, as-given</td><td>2.8k/s</td><td>3.7k/s</td><td>3.9k/s</td><td><strong>4.0k/s</strong></td></tr>
-<tr><td>insert one, batch</td><td>-</td><td>3.1k/s</td><td>3.1k/s</td><td><strong>3.1k/s</strong></td></tr>
-<tr><td>insert one, load</td><td>1.1k/s</td><td>2.4k/s</td><td>2.6k/s</td><td><strong>2.7k/s</strong></td></tr>
-<tr><td>insert one, load-txn</td><td>1.1k/s</td><td>2.4k/s</td><td>2.7k/s</td><td><strong>2.8k/s</strong></td></tr>
+<tr><td>insert one, as-given</td><td>2.7k/s</td><td>3.8k/s</td><td>4.0k/s</td><td><strong>4.1k/s</strong></td></tr>
+<tr><td>insert one, batch</td><td>-</td><td>3.1k/s</td><td>3.1k/s</td><td><strong>3.2k/s</strong></td></tr>
+<tr><td>insert one, load</td><td>1.1k/s</td><td>2.5k/s</td><td>2.8k/s</td><td><strong>2.8k/s</strong></td></tr>
+<tr><td>insert one, load-txn</td><td>1.2k/s</td><td>2.5k/s</td><td>2.7k/s</td><td><strong>2.8k/s</strong></td></tr>
 </tbody>
 </table>
 
@@ -795,24 +798,25 @@ Pick a lookup table for the checks it makes, not for speed. The differences abov
 <tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
 </thead>
 <tbody>
-<tr><td>find one by key</td><td>2.3k/s</td><td>12.0k/s</td><td><strong>13.2k/s</strong></td><td>13.1k/s</td></tr>
-<tr><td>fetch all</td><td>285.3k/s</td><td>309.2k/s</td><td>326.5k/s</td><td><strong>353.0k/s</strong></td></tr>
-<tr><td>iterate</td><td>100.7k/s</td><td>204.1k/s</td><td>218.4k/s</td><td><strong>230.3k/s</strong></td></tr>
-<tr><td>follow a key to one row</td><td>1.9k/s</td><td>4.0k/s</td><td><strong>4.1k/s</strong></td><td>4.1k/s</td></tr>
-<tr><td>follow a key back to many rows</td><td>1.7k/s</td><td>3.4k/s</td><td>3.5k/s</td><td><strong>3.6k/s</strong></td></tr>
-<tr><td>insert many (1000)</td><td>20.3k/s</td><td>74.7k/s</td><td><strong>75.2k/s</strong></td><td>74.8k/s</td></tr>
-<tr><td>bulk update (1000)</td><td>194/s</td><td>197/s</td><td>198/s</td><td><strong>200/s</strong></td></tr>
-<tr><td>delete one</td><td>3.0k/s</td><td>4.7k/s</td><td>5.6k/s</td><td><strong>6.4k/s</strong></td></tr>
-<tr><td>bulk delete (1000)</td><td>227/s</td><td>233/s</td><td><strong>236/s</strong></td><td>234/s</td></tr>
-<tr><td>aggregate</td><td>85/s</td><td>91/s</td><td><strong>91/s</strong></td><td>90/s</td></tr>
-<tr><td>join</td><td>9.0k/s</td><td>36.7k/s</td><td><strong>53.4k/s</strong></td><td>53.2k/s</td></tr>
-<tr><td>read a DateTime</td><td><strong>16.4k/s</strong></td><td>16.1k/s</td><td>16.1k/s</td><td>16.0k/s</td></tr>
-<tr><td>read JSON</td><td>147.7k/s</td><td>140.4k/s</td><td>150.9k/s</td><td><strong>154.2k/s</strong></td></tr>
-<tr><td>fetch users without reading JSON</td><td>264.2k/s</td><td>256.4k/s</td><td>271.6k/s</td><td><strong>285.6k/s</strong></td></tr>
-<tr><td>fetch documents without reading JSON</td><td><strong>18.7k/s</strong></td><td>18.3k/s</td><td>18.2k/s</td><td>18.1k/s</td></tr>
-<tr><td>fetch documents and read JSON</td><td>7.1k/s</td><td><strong>7.9k/s</strong></td><td>7.7k/s</td><td>7.9k/s</td></tr>
-<tr><td>count</td><td>713/s</td><td>911/s</td><td><strong>922/s</strong></td><td>904/s</td></tr>
-<tr><td>rebuild in process (not like for like)</td><td>807/s</td><td>890/s</td><td>892/s</td><td><strong>892/s</strong></td></tr>
+<tr><td>find one by key</td><td>2.2k/s</td><td>12.1k/s</td><td>13.1k/s</td><td><strong>13.2k/s</strong></td></tr>
+<tr><td>fetch all</td><td>286.3k/s</td><td>305.4k/s</td><td>335.7k/s</td><td><strong>353.5k/s</strong></td></tr>
+<tr><td>iterate</td><td>102.6k/s</td><td>210.6k/s</td><td>222.2k/s</td><td><strong>223.6k/s</strong></td></tr>
+<tr><td>follow a key to one row</td><td>1.8k/s</td><td>7.8k/s</td><td>8.3k/s</td><td><strong>8.4k/s</strong></td></tr>
+<tr><td>follow a key to one held row</td><td>1.9k/s</td><td><strong>24.1k/s</strong></td><td>8.2k/s</td><td>8.4k/s</td></tr>
+<tr><td>follow a key back to many rows</td><td>1.7k/s</td><td>3.8k/s</td><td>3.8k/s</td><td><strong>3.9k/s</strong></td></tr>
+<tr><td>insert many (1000)</td><td>20.3k/s</td><td><strong>76.2k/s</strong></td><td>75.1k/s</td><td>74.7k/s</td></tr>
+<tr><td>bulk update (1000)</td><td>195/s</td><td><strong>200/s</strong></td><td>200/s</td><td>198/s</td></tr>
+<tr><td>delete one</td><td>3.0k/s</td><td>5.0k/s</td><td>5.7k/s</td><td><strong>6.1k/s</strong></td></tr>
+<tr><td>bulk delete (1000)</td><td>228/s</td><td>232/s</td><td>233/s</td><td><strong>236/s</strong></td></tr>
+<tr><td>aggregate</td><td>85/s</td><td><strong>92/s</strong></td><td>92/s</td><td>91/s</td></tr>
+<tr><td>join</td><td>9.0k/s</td><td>52.1k/s</td><td>57.9k/s</td><td><strong>58.1k/s</strong></td></tr>
+<tr><td>read a DateTime</td><td><strong>16.5k/s</strong></td><td>16.2k/s</td><td>16.3k/s</td><td>16.3k/s</td></tr>
+<tr><td>read JSON</td><td>149.1k/s</td><td>145.3k/s</td><td>150.1k/s</td><td><strong>155.3k/s</strong></td></tr>
+<tr><td>fetch users without reading JSON</td><td>260.9k/s</td><td>253.6k/s</td><td>271.1k/s</td><td><strong>285.7k/s</strong></td></tr>
+<tr><td>fetch documents without reading JSON</td><td>18.6k/s</td><td>18.5k/s</td><td><strong>18.6k/s</strong></td><td>18.6k/s</td></tr>
+<tr><td>fetch documents and read JSON</td><td>7.2k/s</td><td>7.9k/s</td><td><strong>8.0k/s</strong></td><td>7.9k/s</td></tr>
+<tr><td>count</td><td>711/s</td><td><strong>945/s</strong></td><td>922/s</td><td>931/s</td></tr>
+<tr><td>rebuild in process (not like for like)</td><td>808/s</td><td>868/s</td><td>893/s</td><td><strong>898/s</strong></td></tr>
 </tbody>
 </table>
 
@@ -829,14 +833,14 @@ Pick a lookup table for the checks it makes, not for speed. The differences abov
 <tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
 </thead>
 <tbody>
-<tr><td>insert one, as-given</td><td>3.0k/s</td><td>7.3k/s</td><td><strong>7.8k/s</strong></td><td>7.6k/s</td></tr>
-<tr><td>insert one, returning</td><td>3.1k/s</td><td>7.9k/s</td><td><strong>8.5k/s</strong></td><td>8.3k/s</td></tr>
-<tr><td>insert one, load</td><td>1.2k/s</td><td>5.4k/s</td><td>5.6k/s</td><td><strong>5.6k/s</strong></td></tr>
-<tr><td>insert one, load-txn</td><td>1.3k/s</td><td>3.6k/s</td><td><strong>3.7k/s</strong></td><td>3.5k/s</td></tr>
-<tr><td>update one, as-given</td><td>4.6k/s</td><td>7.9k/s</td><td>8.6k/s</td><td><strong>8.7k/s</strong></td></tr>
-<tr><td>update one, returning</td><td>-</td><td>7.0k/s</td><td>6.7k/s</td><td><strong>7.8k/s</strong></td></tr>
+<tr><td>insert one, as-given</td><td>3.0k/s</td><td>7.3k/s</td><td><strong>7.9k/s</strong></td><td>7.9k/s</td></tr>
+<tr><td>insert one, returning</td><td>3.1k/s</td><td>8.0k/s</td><td>8.2k/s</td><td><strong>8.5k/s</strong></td></tr>
+<tr><td>insert one, load</td><td>1.2k/s</td><td>5.5k/s</td><td>5.5k/s</td><td><strong>5.6k/s</strong></td></tr>
+<tr><td>insert one, load-txn</td><td>1.3k/s</td><td><strong>3.6k/s</strong></td><td>3.4k/s</td><td>3.4k/s</td></tr>
+<tr><td>update one, as-given</td><td>4.6k/s</td><td>7.9k/s</td><td>8.6k/s</td><td><strong>8.8k/s</strong></td></tr>
+<tr><td>update one, returning</td><td>-</td><td>7.0k/s</td><td>7.8k/s</td><td><strong>7.9k/s</strong></td></tr>
 <tr><td>update one, load</td><td>1.4k/s</td><td>5.5k/s</td><td>5.9k/s</td><td><strong>6.0k/s</strong></td></tr>
-<tr><td>update one, load-txn</td><td>1.4k/s</td><td>3.9k/s</td><td>4.0k/s</td><td><strong>4.2k/s</strong></td></tr>
+<tr><td>update one, load-txn</td><td>1.4k/s</td><td>3.9k/s</td><td><strong>4.1k/s</strong></td><td>4.1k/s</td></tr>
 </tbody>
 </table>
 
@@ -851,14 +855,14 @@ Pick a lookup table for the checks it makes, not for speed. The differences abov
 <tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
 </thead>
 <tbody>
-<tr><td>insert one, as-given</td><td>3.5k/s</td><td>7.2k/s</td><td>7.9k/s</td><td><strong>7.9k/s</strong></td></tr>
-<tr><td>insert one, returning</td><td>3.0k/s</td><td>7.6k/s</td><td>8.3k/s</td><td><strong>8.5k/s</strong></td></tr>
-<tr><td>insert one, load</td><td>1.3k/s</td><td>5.5k/s</td><td>5.7k/s</td><td><strong>5.9k/s</strong></td></tr>
-<tr><td>insert one, load-txn</td><td>1.3k/s</td><td>5.4k/s</td><td>5.6k/s</td><td><strong>5.7k/s</strong></td></tr>
-<tr><td>update one, as-given</td><td>6.9k/s</td><td>8.4k/s</td><td>9.0k/s</td><td><strong>9.5k/s</strong></td></tr>
-<tr><td>update one, returning</td><td>-</td><td>7.7k/s</td><td><strong>8.3k/s</strong></td><td>8.2k/s</td></tr>
-<tr><td>update one, load</td><td>1.6k/s</td><td>6.0k/s</td><td>6.3k/s</td><td><strong>6.5k/s</strong></td></tr>
-<tr><td>update one, load-txn</td><td>1.6k/s</td><td>5.8k/s</td><td>6.2k/s</td><td><strong>6.3k/s</strong></td></tr>
+<tr><td>insert one, as-given</td><td>3.6k/s</td><td>7.4k/s</td><td>7.8k/s</td><td><strong>8.3k/s</strong></td></tr>
+<tr><td>insert one, returning</td><td>3.1k/s</td><td>7.8k/s</td><td>8.4k/s</td><td><strong>8.7k/s</strong></td></tr>
+<tr><td>insert one, load</td><td>1.3k/s</td><td>5.6k/s</td><td>5.8k/s</td><td><strong>5.9k/s</strong></td></tr>
+<tr><td>insert one, load-txn</td><td>1.3k/s</td><td>5.5k/s</td><td>5.7k/s</td><td><strong>5.7k/s</strong></td></tr>
+<tr><td>update one, as-given</td><td>7.1k/s</td><td>8.7k/s</td><td>9.2k/s</td><td><strong>9.4k/s</strong></td></tr>
+<tr><td>update one, returning</td><td>-</td><td>7.7k/s</td><td>8.3k/s</td><td><strong>8.5k/s</strong></td></tr>
+<tr><td>update one, load</td><td>1.6k/s</td><td>5.8k/s</td><td>6.2k/s</td><td><strong>6.5k/s</strong></td></tr>
+<tr><td>update one, load-txn</td><td>1.5k/s</td><td>5.7k/s</td><td>6.1k/s</td><td><strong>6.4k/s</strong></td></tr>
 </tbody>
 </table>
 
@@ -873,10 +877,10 @@ Pick a lookup table for the checks it makes, not for speed. The differences abov
 <tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
 </thead>
 <tbody>
-<tr><td>insert one, as-given</td><td>2.9k/s</td><td>3.8k/s</td><td>4.0k/s</td><td><strong>4.1k/s</strong></td></tr>
-<tr><td>insert one, returning</td><td>2.7k/s</td><td>3.9k/s</td><td>4.1k/s</td><td><strong>4.2k/s</strong></td></tr>
-<tr><td>insert one, load</td><td>1.3k/s</td><td>3.0k/s</td><td>3.1k/s</td><td><strong>3.2k/s</strong></td></tr>
-<tr><td>insert one, load-txn</td><td>1.3k/s</td><td>2.9k/s</td><td><strong>3.1k/s</strong></td><td>3.1k/s</td></tr>
+<tr><td>insert one, as-given</td><td>2.9k/s</td><td>3.9k/s</td><td>4.0k/s</td><td><strong>4.1k/s</strong></td></tr>
+<tr><td>insert one, returning</td><td>2.7k/s</td><td>4.0k/s</td><td>4.2k/s</td><td><strong>4.2k/s</strong></td></tr>
+<tr><td>insert one, load</td><td>1.3k/s</td><td>3.0k/s</td><td>3.2k/s</td><td><strong>3.3k/s</strong></td></tr>
+<tr><td>insert one, load-txn</td><td>1.3k/s</td><td>3.0k/s</td><td><strong>3.2k/s</strong></td><td>3.2k/s</td></tr>
 </tbody>
 </table>
 
@@ -892,8 +896,8 @@ Pick a lookup table for the checks it makes, not for speed. The differences abov
 </thead>
 <tbody>
 <tr><td>insert one, as-given</td><td>2.8k/s</td><td>3.9k/s</td><td>4.2k/s</td><td><strong>4.2k/s</strong></td></tr>
-<tr><td>insert one, returning</td><td>2.5k/s</td><td>4.1k/s</td><td><strong>4.3k/s</strong></td><td>4.3k/s</td></tr>
-<tr><td>insert one, load</td><td>1.3k/s</td><td>3.0k/s</td><td>3.3k/s</td><td><strong>3.4k/s</strong></td></tr>
+<tr><td>insert one, returning</td><td>1.7k/s</td><td>4.1k/s</td><td>4.3k/s</td><td><strong>4.4k/s</strong></td></tr>
+<tr><td>insert one, load</td><td>1.3k/s</td><td>3.1k/s</td><td>3.4k/s</td><td><strong>3.4k/s</strong></td></tr>
 <tr><td>insert one, load-txn</td><td>1.3k/s</td><td>3.0k/s</td><td>3.3k/s</td><td><strong>3.4k/s</strong></td></tr>
 </tbody>
 </table>
@@ -909,24 +913,25 @@ Pick a lookup table for the checks it makes, not for speed. The differences abov
 <tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
 </thead>
 <tbody>
-<tr><td>find one by key</td><td>2.5k/s</td><td>15.9k/s</td><td>17.8k/s</td><td><strong>17.8k/s</strong></td></tr>
-<tr><td>fetch all</td><td>304.7k/s</td><td>327.8k/s</td><td>349.9k/s</td><td><strong>352.5k/s</strong></td></tr>
-<tr><td>iterate</td><td>106.1k/s</td><td>214.8k/s</td><td>228.2k/s</td><td><strong>234.8k/s</strong></td></tr>
-<tr><td>follow a key to one row</td><td>2.0k/s</td><td>3.7k/s</td><td><strong>3.9k/s</strong></td><td>3.8k/s</td></tr>
-<tr><td>follow a key back to many rows</td><td>1.9k/s</td><td>3.4k/s</td><td>3.5k/s</td><td><strong>3.5k/s</strong></td></tr>
-<tr><td>insert many (1000)</td><td>23.4k/s</td><td>62.9k/s</td><td>63.1k/s</td><td><strong>63.2k/s</strong></td></tr>
-<tr><td>bulk update (1000)</td><td>192/s</td><td>193/s</td><td>194/s</td><td><strong>194/s</strong></td></tr>
-<tr><td>delete one</td><td>7.2k/s</td><td>11.6k/s</td><td>13.5k/s</td><td><strong>13.8k/s</strong></td></tr>
-<tr><td>bulk delete (1000)</td><td>1.2k/s</td><td>1.3k/s</td><td>1.3k/s</td><td><strong>1.3k/s</strong></td></tr>
-<tr><td>aggregate</td><td>253/s</td><td><strong>312/s</strong></td><td>311/s</td><td>312/s</td></tr>
-<tr><td>join</td><td>9.0k/s</td><td>33.9k/s</td><td>50.1k/s</td><td><strong>52.6k/s</strong></td></tr>
-<tr><td>read a DateTime</td><td>15.7k/s</td><td>15.5k/s</td><td><strong>15.8k/s</strong></td><td>15.7k/s</td></tr>
-<tr><td>read JSON</td><td>154.5k/s</td><td>162.9k/s</td><td>167.1k/s</td><td><strong>177.5k/s</strong></td></tr>
-<tr><td>fetch users without reading JSON</td><td>297.2k/s</td><td>311.6k/s</td><td>343.7k/s</td><td><strong>360.6k/s</strong></td></tr>
-<tr><td>fetch documents without reading JSON</td><td>130.8k/s</td><td>136.4k/s</td><td>139.0k/s</td><td><strong>144.2k/s</strong></td></tr>
-<tr><td>fetch documents and read JSON</td><td>10.6k/s</td><td>12.3k/s</td><td>12.1k/s</td><td><strong>12.3k/s</strong></td></tr>
-<tr><td>count</td><td>1.2k/s</td><td>1.9k/s</td><td><strong>1.9k/s</strong></td><td>1.9k/s</td></tr>
-<tr><td>rebuild in process (not like for like)</td><td><strong>314/s</strong></td><td>282/s</td><td>289/s</td><td>287/s</td></tr>
+<tr><td>find one by key</td><td>2.6k/s</td><td>16.1k/s</td><td><strong>17.9k/s</strong></td><td>17.8k/s</td></tr>
+<tr><td>fetch all</td><td>302.4k/s</td><td>323.9k/s</td><td>337.9k/s</td><td><strong>373.3k/s</strong></td></tr>
+<tr><td>iterate</td><td>106.4k/s</td><td>214.6k/s</td><td>225.4k/s</td><td><strong>235.4k/s</strong></td></tr>
+<tr><td>follow a key to one row</td><td>2.0k/s</td><td>9.5k/s</td><td>10.3k/s</td><td><strong>10.3k/s</strong></td></tr>
+<tr><td>follow a key to one held row</td><td>2.0k/s</td><td><strong>23.6k/s</strong></td><td>10.3k/s</td><td>10.5k/s</td></tr>
+<tr><td>follow a key back to many rows</td><td>1.9k/s</td><td>4.3k/s</td><td><strong>4.7k/s</strong></td><td>4.7k/s</td></tr>
+<tr><td>insert many (1000)</td><td>23.2k/s</td><td>62.9k/s</td><td><strong>63.1k/s</strong></td><td>62.8k/s</td></tr>
+<tr><td>bulk update (1000)</td><td>191/s</td><td><strong>195/s</strong></td><td>190/s</td><td>179/s</td></tr>
+<tr><td>delete one</td><td>7.1k/s</td><td>11.9k/s</td><td>13.8k/s</td><td><strong>14.0k/s</strong></td></tr>
+<tr><td>bulk delete (1000)</td><td>1.2k/s</td><td>1.3k/s</td><td><strong>1.3k/s</strong></td><td>1.3k/s</td></tr>
+<tr><td>aggregate</td><td>254/s</td><td>310/s</td><td><strong>313/s</strong></td><td>312/s</td></tr>
+<tr><td>join</td><td>9.0k/s</td><td>50.3k/s</td><td>55.9k/s</td><td><strong>56.0k/s</strong></td></tr>
+<tr><td>read a DateTime</td><td><strong>16.0k/s</strong></td><td>15.8k/s</td><td>15.7k/s</td><td>15.9k/s</td></tr>
+<tr><td>read JSON</td><td>156.0k/s</td><td>164.1k/s</td><td>168.4k/s</td><td><strong>171.3k/s</strong></td></tr>
+<tr><td>fetch users without reading JSON</td><td>294.4k/s</td><td>311.7k/s</td><td>347.5k/s</td><td><strong>366.6k/s</strong></td></tr>
+<tr><td>fetch documents without reading JSON</td><td>129.6k/s</td><td>135.7k/s</td><td>140.6k/s</td><td><strong>143.5k/s</strong></td></tr>
+<tr><td>fetch documents and read JSON</td><td>10.6k/s</td><td><strong>12.5k/s</strong></td><td>12.4k/s</td><td>12.1k/s</td></tr>
+<tr><td>count</td><td>1.2k/s</td><td>2.0k/s</td><td><strong>2.0k/s</strong></td><td>2.0k/s</td></tr>
+<tr><td>rebuild in process (not like for like)</td><td><strong>307/s</strong></td><td>284/s</td><td>285/s</td><td>282/s</td></tr>
 </tbody>
 </table>
 
@@ -943,14 +948,14 @@ Pick a lookup table for the checks it makes, not for speed. The differences abov
 <tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
 </thead>
 <tbody>
-<tr><td>insert one, as-given</td><td>3.5k/s</td><td>6.4k/s</td><td><strong>6.5k/s</strong></td><td>6.5k/s</td></tr>
-<tr><td>insert one, returning</td><td>-</td><td>6.7k/s</td><td><strong>7.1k/s</strong></td><td>7.0k/s</td></tr>
-<tr><td>insert one, load</td><td>1.4k/s</td><td>5.2k/s</td><td>5.4k/s</td><td><strong>5.4k/s</strong></td></tr>
-<tr><td>insert one, load-txn</td><td>1.4k/s</td><td>4.5k/s</td><td>4.6k/s</td><td><strong>4.6k/s</strong></td></tr>
+<tr><td>insert one, as-given</td><td>3.5k/s</td><td>6.4k/s</td><td><strong>6.6k/s</strong></td><td>6.5k/s</td></tr>
+<tr><td>insert one, returning</td><td>-</td><td>6.8k/s</td><td><strong>7.1k/s</strong></td><td>7.0k/s</td></tr>
+<tr><td>insert one, load</td><td>1.4k/s</td><td>5.3k/s</td><td><strong>5.4k/s</strong></td><td>5.3k/s</td></tr>
+<tr><td>insert one, load-txn</td><td>1.4k/s</td><td>4.5k/s</td><td><strong>4.7k/s</strong></td><td>4.6k/s</td></tr>
 <tr><td>update one, as-given</td><td>4.6k/s</td><td>7.0k/s</td><td>7.7k/s</td><td><strong>7.8k/s</strong></td></tr>
-<tr><td>update one, returning</td><td>-</td><td>6.1k/s</td><td>6.7k/s</td><td><strong>6.7k/s</strong></td></tr>
-<tr><td>update one, load</td><td>1.5k/s</td><td>5.4k/s</td><td>5.7k/s</td><td><strong>5.8k/s</strong></td></tr>
-<tr><td>update one, load-txn</td><td>1.5k/s</td><td>4.6k/s</td><td>4.8k/s</td><td><strong>4.8k/s</strong></td></tr>
+<tr><td>update one, returning</td><td>-</td><td>6.2k/s</td><td>6.7k/s</td><td><strong>6.9k/s</strong></td></tr>
+<tr><td>update one, load</td><td>1.5k/s</td><td>5.4k/s</td><td>5.8k/s</td><td><strong>5.9k/s</strong></td></tr>
+<tr><td>update one, load-txn</td><td>1.5k/s</td><td>4.6k/s</td><td>4.8k/s</td><td><strong>4.9k/s</strong></td></tr>
 </tbody>
 </table>
 
@@ -965,14 +970,14 @@ Pick a lookup table for the checks it makes, not for speed. The differences abov
 <tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
 </thead>
 <tbody>
-<tr><td>insert one, as-given</td><td>5.4k/s</td><td>9.6k/s</td><td>10.9k/s</td><td><strong>11.4k/s</strong></td></tr>
-<tr><td>insert one, returning</td><td>-</td><td>10.1k/s</td><td>12.4k/s</td><td><strong>12.6k/s</strong></td></tr>
-<tr><td>insert one, load</td><td>1.7k/s</td><td>7.5k/s</td><td>8.5k/s</td><td><strong>8.8k/s</strong></td></tr>
-<tr><td>insert one, load-txn</td><td>1.7k/s</td><td>7.5k/s</td><td>8.0k/s</td><td><strong>8.7k/s</strong></td></tr>
-<tr><td>update one, as-given</td><td>9.2k/s</td><td>12.7k/s</td><td>13.9k/s</td><td><strong>14.9k/s</strong></td></tr>
-<tr><td>update one, returning</td><td>-</td><td>9.5k/s</td><td>10.3k/s</td><td><strong>12.5k/s</strong></td></tr>
-<tr><td>update one, load</td><td>1.9k/s</td><td>9.2k/s</td><td>10.1k/s</td><td><strong>10.7k/s</strong></td></tr>
-<tr><td>update one, load-txn</td><td>1.9k/s</td><td>9.2k/s</td><td>10.1k/s</td><td><strong>10.7k/s</strong></td></tr>
+<tr><td>insert one, as-given</td><td>5.5k/s</td><td>10.0k/s</td><td>11.4k/s</td><td><strong>11.5k/s</strong></td></tr>
+<tr><td>insert one, returning</td><td>-</td><td>10.4k/s</td><td>12.6k/s</td><td><strong>12.8k/s</strong></td></tr>
+<tr><td>insert one, load</td><td>1.7k/s</td><td>7.6k/s</td><td>8.6k/s</td><td><strong>9.2k/s</strong></td></tr>
+<tr><td>insert one, load-txn</td><td>1.7k/s</td><td>7.6k/s</td><td>8.0k/s</td><td><strong>8.9k/s</strong></td></tr>
+<tr><td>update one, as-given</td><td>9.1k/s</td><td>12.8k/s</td><td>13.9k/s</td><td><strong>15.0k/s</strong></td></tr>
+<tr><td>update one, returning</td><td>-</td><td>9.6k/s</td><td>10.3k/s</td><td><strong>12.6k/s</strong></td></tr>
+<tr><td>update one, load</td><td>1.9k/s</td><td>9.3k/s</td><td>10.2k/s</td><td><strong>10.9k/s</strong></td></tr>
+<tr><td>update one, load-txn</td><td>1.9k/s</td><td>9.4k/s</td><td>10.1k/s</td><td><strong>10.9k/s</strong></td></tr>
 </tbody>
 </table>
 
@@ -987,10 +992,10 @@ Pick a lookup table for the checks it makes, not for speed. The differences abov
 <tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
 </thead>
 <tbody>
-<tr><td>insert one, as-given</td><td>3.1k/s</td><td>3.9k/s</td><td><strong>4.2k/s</strong></td><td>4.1k/s</td></tr>
-<tr><td>insert one, returning</td><td>-</td><td>4.2k/s</td><td>4.3k/s</td><td><strong>4.3k/s</strong></td></tr>
-<tr><td>insert one, load</td><td>1.4k/s</td><td>3.6k/s</td><td><strong>3.8k/s</strong></td><td>3.8k/s</td></tr>
-<tr><td>insert one, load-txn</td><td>1.4k/s</td><td>3.7k/s</td><td><strong>3.8k/s</strong></td><td>3.8k/s</td></tr>
+<tr><td>insert one, as-given</td><td>3.1k/s</td><td>4.0k/s</td><td><strong>4.2k/s</strong></td><td>4.2k/s</td></tr>
+<tr><td>insert one, returning</td><td>-</td><td>4.2k/s</td><td>4.4k/s</td><td><strong>4.4k/s</strong></td></tr>
+<tr><td>insert one, load</td><td>1.3k/s</td><td>3.7k/s</td><td>3.8k/s</td><td><strong>3.9k/s</strong></td></tr>
+<tr><td>insert one, load-txn</td><td>1.4k/s</td><td>3.7k/s</td><td>3.8k/s</td><td><strong>3.9k/s</strong></td></tr>
 </tbody>
 </table>
 
@@ -1005,10 +1010,10 @@ Pick a lookup table for the checks it makes, not for speed. The differences abov
 <tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
 </thead>
 <tbody>
-<tr><td>insert one, as-given</td><td>3.0k/s</td><td>5.2k/s</td><td>6.0k/s</td><td><strong>6.2k/s</strong></td></tr>
+<tr><td>insert one, as-given</td><td>3.0k/s</td><td>5.2k/s</td><td>6.2k/s</td><td><strong>6.2k/s</strong></td></tr>
 <tr><td>insert one, returning</td><td>-</td><td>5.5k/s</td><td>6.4k/s</td><td><strong>6.6k/s</strong></td></tr>
-<tr><td>insert one, load</td><td>1.3k/s</td><td>4.7k/s</td><td>5.0k/s</td><td><strong>5.1k/s</strong></td></tr>
-<tr><td>insert one, load-txn</td><td>1.3k/s</td><td>4.7k/s</td><td>4.9k/s</td><td><strong>5.1k/s</strong></td></tr>
+<tr><td>insert one, load</td><td>1.3k/s</td><td>4.7k/s</td><td>5.1k/s</td><td><strong>5.2k/s</strong></td></tr>
+<tr><td>insert one, load-txn</td><td>1.3k/s</td><td>4.6k/s</td><td><strong>5.1k/s</strong></td><td>5.1k/s</td></tr>
 </tbody>
 </table>
 
@@ -1023,24 +1028,25 @@ Pick a lookup table for the checks it makes, not for speed. The differences abov
 <tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
 </thead>
 <tbody>
-<tr><td>find one by key</td><td>2.8k/s</td><td>21.6k/s</td><td>24.6k/s</td><td><strong>25.0k/s</strong></td></tr>
-<tr><td>fetch all</td><td>315.6k/s</td><td>340.9k/s</td><td>366.0k/s</td><td><strong>400.2k/s</strong></td></tr>
-<tr><td>iterate</td><td>102.1k/s</td><td>218.4k/s</td><td>233.0k/s</td><td><strong>242.7k/s</strong></td></tr>
-<tr><td>follow a key to one row</td><td>2.2k/s</td><td>5.3k/s</td><td><strong>5.5k/s</strong></td><td>5.5k/s</td></tr>
-<tr><td>follow a key back to many rows</td><td>2.2k/s</td><td>4.6k/s</td><td>4.8k/s</td><td><strong>4.8k/s</strong></td></tr>
-<tr><td>insert many (1000)</td><td>144.6k/s</td><td><strong>152.1k/s</strong></td><td>151.4k/s</td><td>150.2k/s</td></tr>
-<tr><td>bulk update (1000)</td><td>1.9k/s</td><td><strong>2.2k/s</strong></td><td>2.2k/s</td><td>2.2k/s</td></tr>
-<tr><td>delete one</td><td>5.6k/s</td><td>8.9k/s</td><td>10.0k/s</td><td><strong>10.2k/s</strong></td></tr>
+<tr><td>find one by key</td><td>2.8k/s</td><td>22.1k/s</td><td>25.1k/s</td><td><strong>25.2k/s</strong></td></tr>
+<tr><td>fetch all</td><td>326.9k/s</td><td>353.4k/s</td><td>377.2k/s</td><td><strong>409.5k/s</strong></td></tr>
+<tr><td>iterate</td><td>105.6k/s</td><td>231.2k/s</td><td>240.3k/s</td><td><strong>247.1k/s</strong></td></tr>
+<tr><td>follow a key to one row</td><td>2.3k/s</td><td>12.0k/s</td><td>12.8k/s</td><td><strong>12.9k/s</strong></td></tr>
+<tr><td>follow a key to one held row</td><td>2.3k/s</td><td><strong>23.6k/s</strong></td><td>12.7k/s</td><td>12.9k/s</td></tr>
+<tr><td>follow a key back to many rows</td><td>2.2k/s</td><td>5.7k/s</td><td>6.0k/s</td><td><strong>6.1k/s</strong></td></tr>
+<tr><td>insert many (1000)</td><td>145.1k/s</td><td>150.4k/s</td><td><strong>152.8k/s</strong></td><td>151.6k/s</td></tr>
+<tr><td>bulk update (1000)</td><td>1.9k/s</td><td><strong>2.2k/s</strong></td><td>2.1k/s</td><td>2.2k/s</td></tr>
+<tr><td>delete one</td><td>5.6k/s</td><td>8.9k/s</td><td>10.2k/s</td><td><strong>10.3k/s</strong></td></tr>
 <tr><td>bulk delete (1000)</td><td>1.3k/s</td><td>1.4k/s</td><td>1.4k/s</td><td><strong>1.4k/s</strong></td></tr>
-<tr><td>aggregate</td><td>280/s</td><td>353/s</td><td><strong>360/s</strong></td><td>354/s</td></tr>
-<tr><td>join</td><td>8.8k/s</td><td>34.4k/s</td><td>51.7k/s</td><td><strong>54.2k/s</strong></td></tr>
-<tr><td>read a DateTime</td><td>15.1k/s</td><td>15.6k/s</td><td>15.8k/s</td><td><strong>16.1k/s</strong></td></tr>
-<tr><td>read JSON</td><td>158.9k/s</td><td>163.8k/s</td><td>171.0k/s</td><td><strong>177.6k/s</strong></td></tr>
-<tr><td>fetch users without reading JSON</td><td>301.5k/s</td><td>316.1k/s</td><td>356.4k/s</td><td><strong>373.6k/s</strong></td></tr>
-<tr><td>fetch documents without reading JSON</td><td>183.2k/s</td><td>189.9k/s</td><td>194.6k/s</td><td><strong>200.0k/s</strong></td></tr>
-<tr><td>fetch documents and read JSON</td><td>10.8k/s</td><td><strong>12.6k/s</strong></td><td>12.3k/s</td><td>12.4k/s</td></tr>
-<tr><td>count</td><td>3.0k/s</td><td><strong>16.5k/s</strong></td><td>16.3k/s</td><td>15.9k/s</td></tr>
-<tr><td>rebuild in process (not like for like)</td><td>1.2k/s</td><td>1.5k/s</td><td><strong>1.5k/s</strong></td><td>1.5k/s</td></tr>
+<tr><td>aggregate</td><td>281/s</td><td>356/s</td><td>350/s</td><td><strong>359/s</strong></td></tr>
+<tr><td>join</td><td>9.1k/s</td><td>50.3k/s</td><td>57.0k/s</td><td><strong>60.7k/s</strong></td></tr>
+<tr><td>read a DateTime</td><td>15.1k/s</td><td>15.8k/s</td><td>15.8k/s</td><td><strong>15.9k/s</strong></td></tr>
+<tr><td>read JSON</td><td>161.8k/s</td><td>165.3k/s</td><td>174.3k/s</td><td><strong>177.9k/s</strong></td></tr>
+<tr><td>fetch users without reading JSON</td><td>309.4k/s</td><td>328.6k/s</td><td>356.6k/s</td><td><strong>388.7k/s</strong></td></tr>
+<tr><td>fetch documents without reading JSON</td><td>183.5k/s</td><td>185.8k/s</td><td>190.5k/s</td><td><strong>197.1k/s</strong></td></tr>
+<tr><td>fetch documents and read JSON</td><td>11.0k/s</td><td><strong>13.0k/s</strong></td><td>12.4k/s</td><td>12.4k/s</td></tr>
+<tr><td>count</td><td>3.0k/s</td><td><strong>25.0k/s</strong></td><td>24.5k/s</td><td>24.8k/s</td></tr>
+<tr><td>rebuild in process (not like for like)</td><td>1.3k/s</td><td>1.5k/s</td><td><strong>1.5k/s</strong></td><td>1.5k/s</td></tr>
 </tbody>
 </table>
 
