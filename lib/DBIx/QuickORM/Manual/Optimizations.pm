@@ -20,8 +20,9 @@ DBIx::QuickORM::Manual::Optimizations - What is fast, what is slow, and the fast
 
 This manual shows what the default forms cost, what is faster, and what the
 faster form gives up. Timings for DBIx::Class and raw DBI are given alongside
-for scale. L<DBIx::QuickORM::Manual::DBIC/"PERFORMANCE COMPARISONS"> puts the
-two ORMs side by side for each database.
+for scale. L</LOOKUP TABLES> puts the two ORMs side by side for each database,
+and L<DBIx::QuickORM::Manual::DBIC/"PERFORMANCE COMPARISONS"> sums up the
+difference.
 
 See L<DBIx::QuickORM::Manual::DocSchema> for the schema this project's
 documentation uses.
@@ -32,7 +33,7 @@ documentation uses.
 
 =item * Reading many rows you do not change
 
-Use C<bare()>, which is 1.9x to 2.3x faster than row objects (L</READING MANY ROWS>).
+Use C<bare()>, which is 2.0x to 2.3x faster than row objects (L</READING MANY ROWS>).
 
 =item * Changing hashrefs you read with C<bare()>
 
@@ -74,6 +75,10 @@ Put one transaction around the loop, when it should commit or roll back as a who
 
 Turn C<debug> off outside debugging (L</DEBUG>).
 
+=item * Reading many rows, rarely writing them, outside transactions
+
+Try the C<Scoped> lookup table, which builds row objects faster and still refuses to write row data fetched outside the current transaction. C<Unchecked> is a few percent faster again, with no safety net. Both give up C<Identity>'s cache (L</LOOKUP TABLES>).
+
 =item * A slow start with many tables
 
 Use the scan instead of table classes, and turn off C<autotype> when you need no types (L</STARTUP>).
@@ -84,9 +89,9 @@ Use the scan instead of table classes, and turn off C<autotype> when you need no
 
 =over 4
 
-=item * The numbers were collected on 2026-12-02 from commit e2589b8b.
+=item * The operation times were collected on 2026-12-12 from commit ac0f757b, with the default lookup table, C<Identity>. L</LOOKUP TABLES> has a later run of all three on another machine, described there.
 
-=item * The startup times of DBIx::Class and raw DBI come from an earlier run that day on the same machine. Nothing they load changed between the runs.
+=item * The startup times come from an earlier run, on 2026-12-02 from commit e2589b8b. The startup times of DBIx::Class and raw DBI come from a run earlier that day on the same machine. The lookup table does not change startup much.
 
 =item * They come from one machine (16 cores, 32 threads), with throwaway servers keeping their data on tmpfs.
 
@@ -101,6 +106,8 @@ Use the scan instead of table classes, and turn off C<autotype> when you need no
 =item * An operation's time is the median of five passes, each the median of nine runs. A startup time is the median of five fresh processes after a warmup. At 10,000 tables it is the median of six fresh processes, and of five to seven for DBIx::Class.
 
 =item * Times for reads of many rows are per row.
+
+=item * The machine's load during the operation runs was about 4 to 5, its usual level with the benchmark running.
 
 =item * The benchmark lives in the repository's F<agent_scripts/bench>, not in the CPAN distribution.
 
@@ -136,15 +143,15 @@ Fetching 1000 posts and reading one field, per row:
 
 =item * C<data_only()>, copies: 1.2 to 1.5 µs
 
-=item * C<< data_only(canonical => 1) >>, no copies: 0.90 to 1.01 µs
+=item * C<< data_only(canonical => 1) >>, no copies: 0.85 to 1.06 µs
 
-=item * C<bare()>: 0.63 to 0.87 µs
+=item * C<bare()>: 0.63 to 0.81 µs
 
 =item * DBIx::Class objects: 1.7 to 1.9 µs
 
-=item * DBIx::Class HashRefInflator: 1.00 to 1.20 µs
+=item * DBIx::Class HashRefInflator: 0.98 to 1.20 µs
 
-=item * Raw DBI hashrefs: 0.56 to 0.81 µs
+=item * Raw DBI hashrefs: 0.58 to 0.77 µs
 
 =item * Walking them one at a time with C<next()>: 2.3 to 2.5 µs, DBIx::Class 4.3 to 4.5 µs
 
@@ -156,7 +163,7 @@ B<NOTES:>
 
 =item 1.
 
-Default rows go into the row cache (L<DBIx::QuickORM::Manual::Caching>). Skipping the cache saved 17% to 25% of the read time.
+Default rows go into the row cache (L<DBIx::QuickORM::Manual::Caching>). Skipping the cache saved 15% to 25% of the read time.
 
 =item 2.
 
@@ -168,7 +175,7 @@ C<data_only()> hands out copies. Each hashref is a shallow copy of the row cache
 
 =item 4.
 
-C<< data_only(canonical => 1) >> skips the copy and hands out the row cache's own hashes, 1.4x to 1.5x faster than C<data_only()>. These hashes are read-only. Never change one.
+C<< data_only(canonical => 1) >> returns the row cache's own hashes without copying them, which is 1.3x to 1.5x faster than C<data_only()>. These hashes are read-only. Never change one.
 
 =item 5.
 
@@ -195,19 +202,19 @@ Fetching 1000 users and reading one typed field, per row:
 
 =over 4
 
-=item * JSON with C<field()>: 3.1 to 3.8 µs
+=item * JSON with C<field()>: 3.2 to 3.9 µs
 
 =item * JSON with C<raw_field()>: 2.4 to 3.0 µs
 
-=item * DBIx::Class JSON: 3.6 to 4.2 µs
+=item * DBIx::Class JSON: 3.7 to 4.2 µs
 
 =item * DateTime year with C<field()>: 23 to 24 µs
 
-=item * Date text with C<raw_field()>: 2.2 to 2.9 µs
+=item * Date text with C<raw_field()>: 2.1 to 2.8 µs
 
-=item * DBIx::Class DateTime year: 23 to 25 µs
+=item * DBIx::Class DateTime year: 23 to 24 µs
 
-=item * A 6 KB JSON document read whole: 35 to 61 µs, DBIx::Class 68 to 93 µs
+=item * A 6 KB JSON document read whole: 34 to 58 µs, DBIx::Class 62 to 88 µs
 
 =back
 
@@ -221,7 +228,7 @@ A JSON field is decoded again on every read, which is faster than copying decode
 
 =item 2.
 
-QuickORM's JSON read took 8% to 14% less time than DBIx::Class's.
+QuickORM's JSON read took 6% to 13% less time than DBIx::Class's.
 
 =item 3.
 
@@ -255,13 +262,13 @@ Fetching 1000 rows and reading a plain field, per row:
 
 =over 4
 
-=item * Documents with about 6 KB of JSON, default: 3.0 to 5.4 µs, and 27 to 28 µs on MySQL
+=item * Documents with about 6 KB of JSON, default: 2.8 to 5.2 µs, and 26 µs on MySQL
 
 =item * The same with C<auto_omit>: 1.4 to 1.7 µs
 
-=item * DBIx::Class, every column: 3.1 to 6.6 µs, and 27 to 28 µs on MySQL
+=item * DBIx::Class, every column: 2.9 to 6.2 µs, and 26 to 27 µs on MySQL
 
-=item * DBIx::Class, listing columns: 1.6 to 1.9 µs
+=item * DBIx::Class, listing columns: 1.7 to 1.9 µs
 
 =item * Users with small JSON, default: 1.8 to 2.5 µs
 
@@ -273,11 +280,11 @@ Reading the left-out field anyway, per row:
 
 =over 4
 
-=item * Small JSON with C<auto_omit> and no C<fields()>: 36 to 51 µs, against 3.1 to 3.8 µs by default
+=item * Small JSON with C<auto_omit> and no C<fields()>: 35 to 49 µs, against 3.2 to 3.9 µs by default
 
-=item * Large JSON, the same: 72 to 115 µs, against 35 to 61 µs by default
+=item * Large JSON, the same: 69 to 118 µs, against 34 to 58 µs by default
 
-=item * Large JSON with C<fields()> asking for it: 37 to 63 µs
+=item * Large JSON with C<fields()> asking for it: 36 to 59 µs
 
 =back
 
@@ -287,7 +294,7 @@ B<NOTES:>
 
 =item 1.
 
-The gain grows with the field's size. It is 17x to 18x on MySQL, which is slow to send large JSON (raw DBI took 25 to 27 µs a row there too). For small fields it saves 5% to 7%, and 23% to 25% on MySQL.
+The gain grows with the field's size. It is 17x on MySQL, which is slow to send large JSON (raw DBI took 25 µs a row there too). For small fields it saves 6% to 9%, and 27% to 31% on MySQL.
 
 =item 2.
 
@@ -343,11 +350,11 @@ Finding a user by primary key, per find:
 
 =item * C<find()>, row not held: 14 to 24 µs
 
-=item * C<find()>, the canonical copy already holding every field asked for: 4.5 to 4.7 µs, with no query
+=item * C<find()>, the canonical copy already holding every field asked for: 4.6 to 4.9 µs, with no query
 
-=item * DBIx::Class C<find()>: 152 to 169 µs
+=item * DBIx::Class C<find()>: 149 to 169 µs
 
-=item * Raw DBI: 3.6 to 12 µs
+=item * Raw DBI: 4.0 to 13 µs
 
 =back
 
@@ -378,13 +385,13 @@ With C<-in>, the database returns the rows in its own order, once each. Rebuild 
 
 =over 4
 
-=item * Following a post's key to its author: 60 to 72 µs, DBIx::Class 194 to 214 µs
+=item * Following a post's key to its author: 64 to 77 µs, DBIx::Class 188 to 207 µs
 
-=item * Following a user's key back to their 10 posts: 76 to 94 µs, DBIx::Class 204 to 233 µs
+=item * Following a user's key back to their 10 posts: 78 to 117 µs, DBIx::Class 198 to 223 µs
 
-=item * Joining posts to authors, per row: 14 to 15 µs, DBIx::Class 45 to 48 µs
+=item * Joining posts to authors, per row: 14 to 15 µs, DBIx::Class 44 to 46 µs
 
-=item * A GROUP BY over 10000 posts into 1000 groups: 1.06 to 6.1 ms, DBIx::Class 1.62 to 6.8 ms
+=item * A GROUP BY over 10000 posts into 1000 groups: 1.04 to 6.2 ms, DBIx::Class 1.6 to 6.9 ms
 
 =back
 
@@ -398,7 +405,7 @@ Each handle from C<follow_fk()> sends a query when read. In a loop, use a join t
 
 =item 2.
 
-A grouped read is 1.3x to 1.6x faster than DBIx::Class, and only 1.11x to 1.12x on MySQL.
+A grouped read is 1.3x to 1.5x faster than DBIx::Class, and only 1.11x to 1.16x on MySQL.
 
 =item 3.
 
@@ -425,19 +432,19 @@ Per row:
 
 =over 4
 
-=item * C<insert()>, getting each row back: 36 to 46 µs, DBIx::Class C<create()> 103 to 119 µs
+=item * C<insert()>, getting each row back: 37 to 71 µs, DBIx::Class C<create()> 106 to 119 µs
 
-=item * C<insert_many()> of 1000, void context: 3.5 to 7.8 µs, DBIx::Class C<populate()> 4.0 to 17 µs
+=item * C<insert_many()> of 1000, void context: 3.5 to 7.9 µs, DBIx::Class C<populate()> 3.9 to 16 µs
 
-=item * C<insert_many()> of 1000, rows back: 6.0 to 10 µs, DBIx::Class C<populate()> 69 to 93 µs
+=item * C<insert_many()> of 1000, rows back: 5.8 to 11 µs, DBIx::Class C<populate()> 68 to 89 µs
 
-=item * Raw DBI, one prepared C<INSERT> per row in a transaction: 9.7 to 13 µs on the servers, 1.1 µs on SQLite
+=item * Raw DBI, one prepared C<INSERT> per row in a transaction: 9.7 to 13 µs on the servers, 1.05 µs on SQLite
 
-=item * C<update()> of a fetched row: 43 to 57 µs, DBIx::Class 76 to 92 µs
+=item * C<update()> of a fetched row: 49 to 80 µs, DBIx::Class 65 to 93 µs
 
-=item * A transaction holding one insert: 67 to 91 µs, DBIx::Class 121 to 156 µs
+=item * A transaction holding one insert: 76 to 135 µs, DBIx::Class 123 to 143 µs
 
-=item * A nested transaction (savepoint) holding one insert: 52 to 79 µs, DBIx::Class 122 to 136 µs
+=item * A nested transaction (savepoint) holding one insert: 55 to 100 µs, DBIx::Class 120 to 141 µs
 
 =back
 
@@ -445,9 +452,9 @@ Per statement:
 
 =over 4
 
-=item * C<update()> on a handle, 1000 rows: 0.18 to 2.8 ms, against about 43 to 57 ms one row at a time
+=item * C<update()> on a handle, 1000 rows: 0.19 to 2.6 ms, against about 49 to 80 ms one row at a time
 
-=item * C<count()>: 16 to 18 µs on SQLite and MariaDB, 381 to 446 µs on PostgreSQL and MySQL (raw DBI 362 to 429), DBIx::Class 137 to 590 µs
+=item * C<count()>: 17 to 18 µs on SQLite and MariaDB, 373 to 438 µs on PostgreSQL and MySQL (raw DBI 358 to 418), DBIx::Class 138 to 576 µs
 
 =back
 
@@ -457,7 +464,7 @@ B<NOTES:>
 
 =item 1.
 
-In void context, C<insert_many()> is 1.7x to 2.5x faster than C<populate()> on the servers, and a little faster on SQLite (3.5 against 4.0 µs).
+In void context, C<insert_many()> is 1.7x to 2.2x faster than C<populate()> on the servers, and a little faster on SQLite (3.5 against 3.9 µs).
 
 =item 2.
 
@@ -485,11 +492,11 @@ Extra cost per operation:
 
 =over 4
 
-=item * C<find()>, row not held: up to 0.86 µs, within the noise on some databases
+=item * C<find()>, row not held: up to 0.95 µs, within the noise on some databases
 
-=item * C<update()> of a fetched row: up to 5.2 µs, within the noise on some databases
+=item * C<update()> of a fetched row: up to 5.4 µs, within the noise on some databases
 
-=item * C<insert()>, getting the row back: up to 9.9 µs, within the noise on some databases
+=item * C<insert()>, getting the row back: up to 7.0 µs, within the noise on some databases
 
 =item * A fetch of many rows: nothing per row, unless it replaces canonical copies, each of which gets a note
 
@@ -513,6 +520,533 @@ Turn C<debug> on while chasing a stale row, or in development and tests.
 
 =back
 
+=head1 LOOKUP TABLES
+
+    my $scoped = DBIx::QuickORM->new(connect => $connect, lookup => 'Scoped');    # no row cache
+
+The three lookup tables trade safety for speed:
+
+=over 4
+
+=item * C<Identity>, the default, is the safest, at a slightly lower speed. It keeps one canonical copy of each row, so C<find()> sends no query when the row is already held (L<DBIx::QuickORM::Manual::Caching/"CACHE HITS">). Before each write, the ORM checks that the row data is canonical and was not rolled back.
+
+=item * C<Scoped> balances transaction safety and speed. It keeps no cache, so every copy is canonical outside a transaction. Inside a transaction, it refuses to write row data fetched outside that transaction, and it refuses rolled-back row data. It is within a few percent of C<Unchecked> on reads (L<DBIx::QuickORM::LookupTable::Scoped>).
+
+=item * C<Unchecked> has no safety net, for code that keeps its own rows current. It keeps no cache and checks nothing, except that a row inserted in a rolled-back transaction cannot be written or inserted again (L<DBIx::QuickORM::LookupTable::Unchecked>).
+
+=back
+
+Even C<Identity> is faster than DBIx::Class: 5.3x to 7.6x on a C<find()> by key, 3.8x to 4.1x on a join, and 1.1x
+to 2.4x on one-row writes with no read-back (L<DBIx::QuickORM::Manual::DBIC/"PERFORMANCE COMPARISONS">). Its checks
+catch writes from stale data, and a repeated C<find()> sends no query when the row is still held.
+
+Rates under C<Scoped> and C<Unchecked>, against C<Identity>, across the four databases:
+
+=over 4
+
+=item * A join is 1.45x to 1.58x faster. Fetching all rows is 1.06x to 1.17x faster, iterating 1.05x to 1.13x, and a C<find()> by key 1.09x to 1.15x.
+
+=item * Deleting one row is 1.13x to 1.36x faster.
+
+=item * Writes of one row range from 0.93x to 1.32x.
+
+=item * DateTime reads, counts, aggregates, and inserts and updates of many rows are about even (0.96x to 1.03x). So is fetching 6 KB documents without reading their JSON (0.92x to 1.06x).
+
+=back
+
+About the tables:
+
+=over 4
+
+=item * The tables are HTML. They show on MetaCPAN and other HTML views of this page, not in C<perldoc>.
+
+=item * They were measured on a dedicated machine, at commit 0e1dd28dd. Each scenario ran in a fresh process of its own, and each rate is the median of six passes, in operations a second.
+
+=item * They cover MariaDB 12.3, MySQL 8.4, PostgreSQL 18, and SQLite: one long-term release of each MySQL-family server.
+
+=item * Each database has one table per context: autocommit, inside a transaction (In TXN), a write in its own transaction (Own TXN), and a write in its own savepoint. A reads table follows, for the operations that take no C<read_back>.
+
+=item * Each write row is labeled with its C<read_back> entry. The best rate in each row is in bold. A C<-> means DBIx::Class has no form of that entry. Rows that a database does not support are left out.
+
+=item * DBIx::Class's forms: C<as-given> is a plain C<create()> or C<update()>. C<returning> is C<create()> with C<retrieve_on_insert>, which uses C<RETURNING> only on PostgreSQL. C<load> is C<create()> or C<update()>, then C<discard_changes()>. C<load-txn> is that inside C<txn_do()>, with C<< discard_changes({for => 'update'}) >>. C<batch>, and C<returning> on an update, have no form.
+
+=item * Differences under about 10% are noise. PostgreSQL was the noisiest.
+
+=item * C<rebuild in process> is not like for like. QuickORM reuses the process's scan, while DBIx::Class clones compiled classes. Startup is not measured here (see L</STARTUP>).
+
+=back
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+Pick a lookup table for the checks it makes, not for speed. The differences above are smaller than those between the default forms and the faster forms on this page.
+
+=back
+
+=head2 MariaDB 12.3
+
+=head3 Autocommit
+
+=begin html
+
+<table border="1" cellspacing="0" cellpadding="4">
+<thead>
+<tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
+</thead>
+<tbody>
+<tr><td>insert one, as-given</td><td>3.3k/s</td><td>7.0k/s</td><td><strong>7.4k/s</strong></td><td>7.4k/s</td></tr>
+<tr><td>insert one, returning</td><td>-</td><td>7.2k/s</td><td>7.5k/s</td><td><strong>7.7k/s</strong></td></tr>
+<tr><td>insert one, batch</td><td>-</td><td>5.5k/s</td><td>5.6k/s</td><td><strong>5.6k/s</strong></td></tr>
+<tr><td>insert one, load</td><td>1.1k/s</td><td><strong>4.0k/s</strong></td><td>3.9k/s</td><td>4.0k/s</td></tr>
+<tr><td>insert one, load-txn</td><td>1.0k/s</td><td><strong>3.1k/s</strong></td><td>3.0k/s</td><td>2.9k/s</td></tr>
+<tr><td>update one, as-given</td><td>3.9k/s</td><td>7.1k/s</td><td>7.6k/s</td><td><strong>7.9k/s</strong></td></tr>
+<tr><td>update one, batch</td><td>-</td><td>4.8k/s</td><td>5.1k/s</td><td><strong>5.2k/s</strong></td></tr>
+<tr><td>update one, load</td><td>1.2k/s</td><td>4.2k/s</td><td>4.7k/s</td><td><strong>4.7k/s</strong></td></tr>
+<tr><td>update one, load-txn</td><td>1.1k/s</td><td>3.2k/s</td><td><strong>3.4k/s</strong></td><td>3.2k/s</td></tr>
+</tbody>
+</table>
+
+=end html
+
+=head3 In TXN
+
+=begin html
+
+<table border="1" cellspacing="0" cellpadding="4">
+<thead>
+<tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
+</thead>
+<tbody>
+<tr><td>insert one, as-given</td><td>3.9k/s</td><td>7.0k/s</td><td>7.6k/s</td><td><strong>7.6k/s</strong></td></tr>
+<tr><td>insert one, returning</td><td>-</td><td>7.2k/s</td><td>7.8k/s</td><td><strong>8.0k/s</strong></td></tr>
+<tr><td>insert one, batch</td><td>-</td><td>5.1k/s</td><td>5.5k/s</td><td><strong>5.6k/s</strong></td></tr>
+<tr><td>insert one, load</td><td>1.3k/s</td><td>4.4k/s</td><td>4.7k/s</td><td><strong>4.8k/s</strong></td></tr>
+<tr><td>insert one, load-txn</td><td>1.3k/s</td><td>4.4k/s</td><td>4.7k/s</td><td><strong>4.7k/s</strong></td></tr>
+<tr><td>update one, as-given</td><td>5.0k/s</td><td>7.7k/s</td><td>8.1k/s</td><td><strong>8.3k/s</strong></td></tr>
+<tr><td>update one, batch</td><td>-</td><td>4.3k/s</td><td>5.1k/s</td><td><strong>5.4k/s</strong></td></tr>
+<tr><td>update one, load</td><td>1.4k/s</td><td>4.7k/s</td><td>4.9k/s</td><td><strong>5.1k/s</strong></td></tr>
+<tr><td>update one, load-txn</td><td>1.4k/s</td><td>4.7k/s</td><td>4.9k/s</td><td><strong>5.0k/s</strong></td></tr>
+</tbody>
+</table>
+
+=end html
+
+=head3 Own TXN
+
+=begin html
+
+<table border="1" cellspacing="0" cellpadding="4">
+<thead>
+<tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
+</thead>
+<tbody>
+<tr><td>insert one, as-given</td><td>2.6k/s</td><td>3.6k/s</td><td><strong>3.9k/s</strong></td><td>3.8k/s</td></tr>
+<tr><td>insert one, returning</td><td>-</td><td>3.7k/s</td><td>3.8k/s</td><td><strong>3.9k/s</strong></td></tr>
+<tr><td>insert one, batch</td><td>-</td><td>3.2k/s</td><td>3.3k/s</td><td><strong>3.3k/s</strong></td></tr>
+<tr><td>insert one, load</td><td>1.1k/s</td><td>2.7k/s</td><td>2.9k/s</td><td><strong>2.9k/s</strong></td></tr>
+<tr><td>insert one, load-txn</td><td>1.1k/s</td><td>2.7k/s</td><td>2.9k/s</td><td><strong>2.9k/s</strong></td></tr>
+</tbody>
+</table>
+
+=end html
+
+=head3 Own savepoint
+
+=begin html
+
+<table border="1" cellspacing="0" cellpadding="4">
+<thead>
+<tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
+</thead>
+<tbody>
+<tr><td>insert one, as-given</td><td>3.1k/s</td><td>4.0k/s</td><td>4.2k/s</td><td><strong>4.2k/s</strong></td></tr>
+<tr><td>insert one, returning</td><td>-</td><td>4.0k/s</td><td>4.2k/s</td><td><strong>4.4k/s</strong></td></tr>
+<tr><td>insert one, batch</td><td>-</td><td>3.4k/s</td><td>3.5k/s</td><td><strong>3.6k/s</strong></td></tr>
+<tr><td>insert one, load</td><td>1.2k/s</td><td>2.8k/s</td><td>3.0k/s</td><td><strong>3.1k/s</strong></td></tr>
+<tr><td>insert one, load-txn</td><td>1.2k/s</td><td>2.9k/s</td><td><strong>3.1k/s</strong></td><td>3.1k/s</td></tr>
+</tbody>
+</table>
+
+=end html
+
+=head3 Reads
+
+=begin html
+
+<table border="1" cellspacing="0" cellpadding="4">
+<thead>
+<tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
+</thead>
+<tbody>
+<tr><td>find one by key</td><td>2.6k/s</td><td>18.4k/s</td><td>20.3k/s</td><td><strong>20.9k/s</strong></td></tr>
+<tr><td>fetch all</td><td>324.7k/s</td><td>356.5k/s</td><td>380.2k/s</td><td><strong>406.3k/s</strong></td></tr>
+<tr><td>iterate</td><td>107.0k/s</td><td>225.2k/s</td><td>236.5k/s</td><td><strong>249.3k/s</strong></td></tr>
+<tr><td>follow a key to one row</td><td>2.0k/s</td><td>5.5k/s</td><td>5.7k/s</td><td><strong>5.8k/s</strong></td></tr>
+<tr><td>follow a key back to many rows</td><td>2.0k/s</td><td>4.1k/s</td><td><strong>5.0k/s</strong></td><td>5.0k/s</td></tr>
+<tr><td>insert many (1000)</td><td>23.4k/s</td><td><strong>97.4k/s</strong></td><td>97.3k/s</td><td>96.8k/s</td></tr>
+<tr><td>bulk update (1000)</td><td>326/s</td><td>337/s</td><td><strong>337/s</strong></td><td>336/s</td></tr>
+<tr><td>delete one</td><td>4.6k/s</td><td>9.1k/s</td><td><strong>10.7k/s</strong></td><td>10.6k/s</td></tr>
+<tr><td>bulk delete (1000)</td><td>107/s</td><td>103/s</td><td><strong>140/s</strong></td><td>96/s</td></tr>
+<tr><td>aggregate</td><td>382/s</td><td>525/s</td><td>521/s</td><td><strong>530/s</strong></td></tr>
+<tr><td>join</td><td>9.0k/s</td><td>36.7k/s</td><td>54.7k/s</td><td><strong>57.0k/s</strong></td></tr>
+<tr><td>read a DateTime</td><td><strong>16.3k/s</strong></td><td>16.2k/s</td><td>16.2k/s</td><td>16.3k/s</td></tr>
+<tr><td>read JSON</td><td>164.3k/s</td><td>170.7k/s</td><td>174.2k/s</td><td><strong>183.4k/s</strong></td></tr>
+<tr><td>fetch users without reading JSON</td><td>322.9k/s</td><td>343.3k/s</td><td>372.8k/s</td><td><strong>399.3k/s</strong></td></tr>
+<tr><td>fetch documents without reading JSON</td><td>98.4k/s</td><td><strong>99.3k/s</strong></td><td>91.1k/s</td><td>97.8k/s</td></tr>
+<tr><td>fetch documents and read JSON</td><td>10.4k/s</td><td><strong>12.3k/s</strong></td><td>12.1k/s</td><td>11.9k/s</td></tr>
+<tr><td>count</td><td>2.7k/s</td><td>16.7k/s</td><td><strong>16.8k/s</strong></td><td>16.7k/s</td></tr>
+<tr><td>rebuild in process (not like for like)</td><td>967/s</td><td>1.0k/s</td><td>1.0k/s</td><td><strong>1.0k/s</strong></td></tr>
+</tbody>
+</table>
+
+=end html
+
+=head2 MySQL 8.4
+
+=head3 Autocommit
+
+=begin html
+
+<table border="1" cellspacing="0" cellpadding="4">
+<thead>
+<tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
+</thead>
+<tbody>
+<tr><td>insert one, as-given</td><td>2.1k/s</td><td>3.7k/s</td><td>3.8k/s</td><td><strong>4.0k/s</strong></td></tr>
+<tr><td>insert one, batch</td><td>-</td><td>3.2k/s</td><td><strong>3.2k/s</strong></td><td>3.2k/s</td></tr>
+<tr><td>insert one, load</td><td>944/s</td><td>2.8k/s</td><td>2.7k/s</td><td><strong>2.9k/s</strong></td></tr>
+<tr><td>insert one, load-txn</td><td>842/s</td><td>2.0k/s</td><td>2.0k/s</td><td><strong>2.0k/s</strong></td></tr>
+<tr><td>update one, as-given</td><td>2.4k/s</td><td>3.7k/s</td><td><strong>3.8k/s</strong></td><td>3.7k/s</td></tr>
+<tr><td>update one, batch</td><td>-</td><td>2.9k/s</td><td>3.0k/s</td><td><strong>3.2k/s</strong></td></tr>
+<tr><td>update one, load</td><td>947/s</td><td>2.6k/s</td><td><strong>3.0k/s</strong></td><td>2.8k/s</td></tr>
+<tr><td>update one, load-txn</td><td>844/s</td><td>1.9k/s</td><td>2.0k/s</td><td><strong>2.0k/s</strong></td></tr>
+</tbody>
+</table>
+
+=end html
+
+=head3 In TXN
+
+=begin html
+
+<table border="1" cellspacing="0" cellpadding="4">
+<thead>
+<tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
+</thead>
+<tbody>
+<tr><td>insert one, as-given</td><td>3.7k/s</td><td>6.9k/s</td><td>7.5k/s</td><td><strong>7.6k/s</strong></td></tr>
+<tr><td>insert one, batch</td><td>-</td><td>4.0k/s</td><td>4.8k/s</td><td><strong>4.9k/s</strong></td></tr>
+<tr><td>insert one, load</td><td>1.3k/s</td><td>4.5k/s</td><td>4.8k/s</td><td><strong>4.8k/s</strong></td></tr>
+<tr><td>insert one, load-txn</td><td>1.2k/s</td><td>4.4k/s</td><td>4.7k/s</td><td><strong>4.8k/s</strong></td></tr>
+<tr><td>update one, as-given</td><td>4.7k/s</td><td>7.0k/s</td><td>7.5k/s</td><td><strong>7.8k/s</strong></td></tr>
+<tr><td>update one, batch</td><td>-</td><td>3.8k/s</td><td>4.0k/s</td><td><strong>4.1k/s</strong></td></tr>
+<tr><td>update one, load</td><td>1.3k/s</td><td>4.6k/s</td><td>4.7k/s</td><td><strong>4.8k/s</strong></td></tr>
+<tr><td>update one, load-txn</td><td>1.3k/s</td><td>4.5k/s</td><td>4.6k/s</td><td><strong>4.8k/s</strong></td></tr>
+</tbody>
+</table>
+
+=end html
+
+=head3 Own TXN
+
+=begin html
+
+<table border="1" cellspacing="0" cellpadding="4">
+<thead>
+<tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
+</thead>
+<tbody>
+<tr><td>insert one, as-given</td><td>1.9k/s</td><td>2.1k/s</td><td>2.1k/s</td><td><strong>2.4k/s</strong></td></tr>
+<tr><td>insert one, batch</td><td>-</td><td>1.8k/s</td><td>1.8k/s</td><td><strong>1.9k/s</strong></td></tr>
+<tr><td>insert one, load</td><td>835/s</td><td>1.7k/s</td><td>1.7k/s</td><td><strong>1.7k/s</strong></td></tr>
+<tr><td>insert one, load-txn</td><td>824/s</td><td>1.7k/s</td><td>1.7k/s</td><td><strong>1.7k/s</strong></td></tr>
+</tbody>
+</table>
+
+=end html
+
+=head3 Own savepoint
+
+=begin html
+
+<table border="1" cellspacing="0" cellpadding="4">
+<thead>
+<tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
+</thead>
+<tbody>
+<tr><td>insert one, as-given</td><td>2.8k/s</td><td>3.7k/s</td><td>3.9k/s</td><td><strong>4.0k/s</strong></td></tr>
+<tr><td>insert one, batch</td><td>-</td><td>3.1k/s</td><td>3.1k/s</td><td><strong>3.1k/s</strong></td></tr>
+<tr><td>insert one, load</td><td>1.1k/s</td><td>2.4k/s</td><td>2.6k/s</td><td><strong>2.7k/s</strong></td></tr>
+<tr><td>insert one, load-txn</td><td>1.1k/s</td><td>2.4k/s</td><td>2.7k/s</td><td><strong>2.8k/s</strong></td></tr>
+</tbody>
+</table>
+
+=end html
+
+=head3 Reads
+
+=begin html
+
+<table border="1" cellspacing="0" cellpadding="4">
+<thead>
+<tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
+</thead>
+<tbody>
+<tr><td>find one by key</td><td>2.3k/s</td><td>12.0k/s</td><td><strong>13.2k/s</strong></td><td>13.1k/s</td></tr>
+<tr><td>fetch all</td><td>285.3k/s</td><td>309.2k/s</td><td>326.5k/s</td><td><strong>353.0k/s</strong></td></tr>
+<tr><td>iterate</td><td>100.7k/s</td><td>204.1k/s</td><td>218.4k/s</td><td><strong>230.3k/s</strong></td></tr>
+<tr><td>follow a key to one row</td><td>1.9k/s</td><td>4.0k/s</td><td><strong>4.1k/s</strong></td><td>4.1k/s</td></tr>
+<tr><td>follow a key back to many rows</td><td>1.7k/s</td><td>3.4k/s</td><td>3.5k/s</td><td><strong>3.6k/s</strong></td></tr>
+<tr><td>insert many (1000)</td><td>20.3k/s</td><td>74.7k/s</td><td><strong>75.2k/s</strong></td><td>74.8k/s</td></tr>
+<tr><td>bulk update (1000)</td><td>194/s</td><td>197/s</td><td>198/s</td><td><strong>200/s</strong></td></tr>
+<tr><td>delete one</td><td>3.0k/s</td><td>4.7k/s</td><td>5.6k/s</td><td><strong>6.4k/s</strong></td></tr>
+<tr><td>bulk delete (1000)</td><td>227/s</td><td>233/s</td><td><strong>236/s</strong></td><td>234/s</td></tr>
+<tr><td>aggregate</td><td>85/s</td><td>91/s</td><td><strong>91/s</strong></td><td>90/s</td></tr>
+<tr><td>join</td><td>9.0k/s</td><td>36.7k/s</td><td><strong>53.4k/s</strong></td><td>53.2k/s</td></tr>
+<tr><td>read a DateTime</td><td><strong>16.4k/s</strong></td><td>16.1k/s</td><td>16.1k/s</td><td>16.0k/s</td></tr>
+<tr><td>read JSON</td><td>147.7k/s</td><td>140.4k/s</td><td>150.9k/s</td><td><strong>154.2k/s</strong></td></tr>
+<tr><td>fetch users without reading JSON</td><td>264.2k/s</td><td>256.4k/s</td><td>271.6k/s</td><td><strong>285.6k/s</strong></td></tr>
+<tr><td>fetch documents without reading JSON</td><td><strong>18.7k/s</strong></td><td>18.3k/s</td><td>18.2k/s</td><td>18.1k/s</td></tr>
+<tr><td>fetch documents and read JSON</td><td>7.1k/s</td><td><strong>7.9k/s</strong></td><td>7.7k/s</td><td>7.9k/s</td></tr>
+<tr><td>count</td><td>713/s</td><td>911/s</td><td><strong>922/s</strong></td><td>904/s</td></tr>
+<tr><td>rebuild in process (not like for like)</td><td>807/s</td><td>890/s</td><td>892/s</td><td><strong>892/s</strong></td></tr>
+</tbody>
+</table>
+
+=end html
+
+=head2 PostgreSQL 18
+
+=head3 Autocommit
+
+=begin html
+
+<table border="1" cellspacing="0" cellpadding="4">
+<thead>
+<tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
+</thead>
+<tbody>
+<tr><td>insert one, as-given</td><td>3.0k/s</td><td>7.3k/s</td><td><strong>7.8k/s</strong></td><td>7.6k/s</td></tr>
+<tr><td>insert one, returning</td><td>3.1k/s</td><td>7.9k/s</td><td><strong>8.5k/s</strong></td><td>8.3k/s</td></tr>
+<tr><td>insert one, load</td><td>1.2k/s</td><td>5.4k/s</td><td>5.6k/s</td><td><strong>5.6k/s</strong></td></tr>
+<tr><td>insert one, load-txn</td><td>1.3k/s</td><td>3.6k/s</td><td><strong>3.7k/s</strong></td><td>3.5k/s</td></tr>
+<tr><td>update one, as-given</td><td>4.6k/s</td><td>7.9k/s</td><td>8.6k/s</td><td><strong>8.7k/s</strong></td></tr>
+<tr><td>update one, returning</td><td>-</td><td>7.0k/s</td><td>6.7k/s</td><td><strong>7.8k/s</strong></td></tr>
+<tr><td>update one, load</td><td>1.4k/s</td><td>5.5k/s</td><td>5.9k/s</td><td><strong>6.0k/s</strong></td></tr>
+<tr><td>update one, load-txn</td><td>1.4k/s</td><td>3.9k/s</td><td>4.0k/s</td><td><strong>4.2k/s</strong></td></tr>
+</tbody>
+</table>
+
+=end html
+
+=head3 In TXN
+
+=begin html
+
+<table border="1" cellspacing="0" cellpadding="4">
+<thead>
+<tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
+</thead>
+<tbody>
+<tr><td>insert one, as-given</td><td>3.5k/s</td><td>7.2k/s</td><td>7.9k/s</td><td><strong>7.9k/s</strong></td></tr>
+<tr><td>insert one, returning</td><td>3.0k/s</td><td>7.6k/s</td><td>8.3k/s</td><td><strong>8.5k/s</strong></td></tr>
+<tr><td>insert one, load</td><td>1.3k/s</td><td>5.5k/s</td><td>5.7k/s</td><td><strong>5.9k/s</strong></td></tr>
+<tr><td>insert one, load-txn</td><td>1.3k/s</td><td>5.4k/s</td><td>5.6k/s</td><td><strong>5.7k/s</strong></td></tr>
+<tr><td>update one, as-given</td><td>6.9k/s</td><td>8.4k/s</td><td>9.0k/s</td><td><strong>9.5k/s</strong></td></tr>
+<tr><td>update one, returning</td><td>-</td><td>7.7k/s</td><td><strong>8.3k/s</strong></td><td>8.2k/s</td></tr>
+<tr><td>update one, load</td><td>1.6k/s</td><td>6.0k/s</td><td>6.3k/s</td><td><strong>6.5k/s</strong></td></tr>
+<tr><td>update one, load-txn</td><td>1.6k/s</td><td>5.8k/s</td><td>6.2k/s</td><td><strong>6.3k/s</strong></td></tr>
+</tbody>
+</table>
+
+=end html
+
+=head3 Own TXN
+
+=begin html
+
+<table border="1" cellspacing="0" cellpadding="4">
+<thead>
+<tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
+</thead>
+<tbody>
+<tr><td>insert one, as-given</td><td>2.9k/s</td><td>3.8k/s</td><td>4.0k/s</td><td><strong>4.1k/s</strong></td></tr>
+<tr><td>insert one, returning</td><td>2.7k/s</td><td>3.9k/s</td><td>4.1k/s</td><td><strong>4.2k/s</strong></td></tr>
+<tr><td>insert one, load</td><td>1.3k/s</td><td>3.0k/s</td><td>3.1k/s</td><td><strong>3.2k/s</strong></td></tr>
+<tr><td>insert one, load-txn</td><td>1.3k/s</td><td>2.9k/s</td><td><strong>3.1k/s</strong></td><td>3.1k/s</td></tr>
+</tbody>
+</table>
+
+=end html
+
+=head3 Own savepoint
+
+=begin html
+
+<table border="1" cellspacing="0" cellpadding="4">
+<thead>
+<tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
+</thead>
+<tbody>
+<tr><td>insert one, as-given</td><td>2.8k/s</td><td>3.9k/s</td><td>4.2k/s</td><td><strong>4.2k/s</strong></td></tr>
+<tr><td>insert one, returning</td><td>2.5k/s</td><td>4.1k/s</td><td><strong>4.3k/s</strong></td><td>4.3k/s</td></tr>
+<tr><td>insert one, load</td><td>1.3k/s</td><td>3.0k/s</td><td>3.3k/s</td><td><strong>3.4k/s</strong></td></tr>
+<tr><td>insert one, load-txn</td><td>1.3k/s</td><td>3.0k/s</td><td>3.3k/s</td><td><strong>3.4k/s</strong></td></tr>
+</tbody>
+</table>
+
+=end html
+
+=head3 Reads
+
+=begin html
+
+<table border="1" cellspacing="0" cellpadding="4">
+<thead>
+<tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
+</thead>
+<tbody>
+<tr><td>find one by key</td><td>2.5k/s</td><td>15.9k/s</td><td>17.8k/s</td><td><strong>17.8k/s</strong></td></tr>
+<tr><td>fetch all</td><td>304.7k/s</td><td>327.8k/s</td><td>349.9k/s</td><td><strong>352.5k/s</strong></td></tr>
+<tr><td>iterate</td><td>106.1k/s</td><td>214.8k/s</td><td>228.2k/s</td><td><strong>234.8k/s</strong></td></tr>
+<tr><td>follow a key to one row</td><td>2.0k/s</td><td>3.7k/s</td><td><strong>3.9k/s</strong></td><td>3.8k/s</td></tr>
+<tr><td>follow a key back to many rows</td><td>1.9k/s</td><td>3.4k/s</td><td>3.5k/s</td><td><strong>3.5k/s</strong></td></tr>
+<tr><td>insert many (1000)</td><td>23.4k/s</td><td>62.9k/s</td><td>63.1k/s</td><td><strong>63.2k/s</strong></td></tr>
+<tr><td>bulk update (1000)</td><td>192/s</td><td>193/s</td><td>194/s</td><td><strong>194/s</strong></td></tr>
+<tr><td>delete one</td><td>7.2k/s</td><td>11.6k/s</td><td>13.5k/s</td><td><strong>13.8k/s</strong></td></tr>
+<tr><td>bulk delete (1000)</td><td>1.2k/s</td><td>1.3k/s</td><td>1.3k/s</td><td><strong>1.3k/s</strong></td></tr>
+<tr><td>aggregate</td><td>253/s</td><td><strong>312/s</strong></td><td>311/s</td><td>312/s</td></tr>
+<tr><td>join</td><td>9.0k/s</td><td>33.9k/s</td><td>50.1k/s</td><td><strong>52.6k/s</strong></td></tr>
+<tr><td>read a DateTime</td><td>15.7k/s</td><td>15.5k/s</td><td><strong>15.8k/s</strong></td><td>15.7k/s</td></tr>
+<tr><td>read JSON</td><td>154.5k/s</td><td>162.9k/s</td><td>167.1k/s</td><td><strong>177.5k/s</strong></td></tr>
+<tr><td>fetch users without reading JSON</td><td>297.2k/s</td><td>311.6k/s</td><td>343.7k/s</td><td><strong>360.6k/s</strong></td></tr>
+<tr><td>fetch documents without reading JSON</td><td>130.8k/s</td><td>136.4k/s</td><td>139.0k/s</td><td><strong>144.2k/s</strong></td></tr>
+<tr><td>fetch documents and read JSON</td><td>10.6k/s</td><td>12.3k/s</td><td>12.1k/s</td><td><strong>12.3k/s</strong></td></tr>
+<tr><td>count</td><td>1.2k/s</td><td>1.9k/s</td><td><strong>1.9k/s</strong></td><td>1.9k/s</td></tr>
+<tr><td>rebuild in process (not like for like)</td><td><strong>314/s</strong></td><td>282/s</td><td>289/s</td><td>287/s</td></tr>
+</tbody>
+</table>
+
+=end html
+
+=head2 SQLite
+
+=head3 Autocommit
+
+=begin html
+
+<table border="1" cellspacing="0" cellpadding="4">
+<thead>
+<tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
+</thead>
+<tbody>
+<tr><td>insert one, as-given</td><td>3.5k/s</td><td>6.4k/s</td><td><strong>6.5k/s</strong></td><td>6.5k/s</td></tr>
+<tr><td>insert one, returning</td><td>-</td><td>6.7k/s</td><td><strong>7.1k/s</strong></td><td>7.0k/s</td></tr>
+<tr><td>insert one, load</td><td>1.4k/s</td><td>5.2k/s</td><td>5.4k/s</td><td><strong>5.4k/s</strong></td></tr>
+<tr><td>insert one, load-txn</td><td>1.4k/s</td><td>4.5k/s</td><td>4.6k/s</td><td><strong>4.6k/s</strong></td></tr>
+<tr><td>update one, as-given</td><td>4.6k/s</td><td>7.0k/s</td><td>7.7k/s</td><td><strong>7.8k/s</strong></td></tr>
+<tr><td>update one, returning</td><td>-</td><td>6.1k/s</td><td>6.7k/s</td><td><strong>6.7k/s</strong></td></tr>
+<tr><td>update one, load</td><td>1.5k/s</td><td>5.4k/s</td><td>5.7k/s</td><td><strong>5.8k/s</strong></td></tr>
+<tr><td>update one, load-txn</td><td>1.5k/s</td><td>4.6k/s</td><td>4.8k/s</td><td><strong>4.8k/s</strong></td></tr>
+</tbody>
+</table>
+
+=end html
+
+=head3 In TXN
+
+=begin html
+
+<table border="1" cellspacing="0" cellpadding="4">
+<thead>
+<tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
+</thead>
+<tbody>
+<tr><td>insert one, as-given</td><td>5.4k/s</td><td>9.6k/s</td><td>10.9k/s</td><td><strong>11.4k/s</strong></td></tr>
+<tr><td>insert one, returning</td><td>-</td><td>10.1k/s</td><td>12.4k/s</td><td><strong>12.6k/s</strong></td></tr>
+<tr><td>insert one, load</td><td>1.7k/s</td><td>7.5k/s</td><td>8.5k/s</td><td><strong>8.8k/s</strong></td></tr>
+<tr><td>insert one, load-txn</td><td>1.7k/s</td><td>7.5k/s</td><td>8.0k/s</td><td><strong>8.7k/s</strong></td></tr>
+<tr><td>update one, as-given</td><td>9.2k/s</td><td>12.7k/s</td><td>13.9k/s</td><td><strong>14.9k/s</strong></td></tr>
+<tr><td>update one, returning</td><td>-</td><td>9.5k/s</td><td>10.3k/s</td><td><strong>12.5k/s</strong></td></tr>
+<tr><td>update one, load</td><td>1.9k/s</td><td>9.2k/s</td><td>10.1k/s</td><td><strong>10.7k/s</strong></td></tr>
+<tr><td>update one, load-txn</td><td>1.9k/s</td><td>9.2k/s</td><td>10.1k/s</td><td><strong>10.7k/s</strong></td></tr>
+</tbody>
+</table>
+
+=end html
+
+=head3 Own TXN
+
+=begin html
+
+<table border="1" cellspacing="0" cellpadding="4">
+<thead>
+<tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
+</thead>
+<tbody>
+<tr><td>insert one, as-given</td><td>3.1k/s</td><td>3.9k/s</td><td><strong>4.2k/s</strong></td><td>4.1k/s</td></tr>
+<tr><td>insert one, returning</td><td>-</td><td>4.2k/s</td><td>4.3k/s</td><td><strong>4.3k/s</strong></td></tr>
+<tr><td>insert one, load</td><td>1.4k/s</td><td>3.6k/s</td><td><strong>3.8k/s</strong></td><td>3.8k/s</td></tr>
+<tr><td>insert one, load-txn</td><td>1.4k/s</td><td>3.7k/s</td><td><strong>3.8k/s</strong></td><td>3.8k/s</td></tr>
+</tbody>
+</table>
+
+=end html
+
+=head3 Own savepoint
+
+=begin html
+
+<table border="1" cellspacing="0" cellpadding="4">
+<thead>
+<tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
+</thead>
+<tbody>
+<tr><td>insert one, as-given</td><td>3.0k/s</td><td>5.2k/s</td><td>6.0k/s</td><td><strong>6.2k/s</strong></td></tr>
+<tr><td>insert one, returning</td><td>-</td><td>5.5k/s</td><td>6.4k/s</td><td><strong>6.6k/s</strong></td></tr>
+<tr><td>insert one, load</td><td>1.3k/s</td><td>4.7k/s</td><td>5.0k/s</td><td><strong>5.1k/s</strong></td></tr>
+<tr><td>insert one, load-txn</td><td>1.3k/s</td><td>4.7k/s</td><td>4.9k/s</td><td><strong>5.1k/s</strong></td></tr>
+</tbody>
+</table>
+
+=end html
+
+=head3 Reads
+
+=begin html
+
+<table border="1" cellspacing="0" cellpadding="4">
+<thead>
+<tr><th>Operation</th><th>DBIC</th><th>Identity</th><th>Scoped</th><th>Unchecked</th></tr>
+</thead>
+<tbody>
+<tr><td>find one by key</td><td>2.8k/s</td><td>21.6k/s</td><td>24.6k/s</td><td><strong>25.0k/s</strong></td></tr>
+<tr><td>fetch all</td><td>315.6k/s</td><td>340.9k/s</td><td>366.0k/s</td><td><strong>400.2k/s</strong></td></tr>
+<tr><td>iterate</td><td>102.1k/s</td><td>218.4k/s</td><td>233.0k/s</td><td><strong>242.7k/s</strong></td></tr>
+<tr><td>follow a key to one row</td><td>2.2k/s</td><td>5.3k/s</td><td><strong>5.5k/s</strong></td><td>5.5k/s</td></tr>
+<tr><td>follow a key back to many rows</td><td>2.2k/s</td><td>4.6k/s</td><td>4.8k/s</td><td><strong>4.8k/s</strong></td></tr>
+<tr><td>insert many (1000)</td><td>144.6k/s</td><td><strong>152.1k/s</strong></td><td>151.4k/s</td><td>150.2k/s</td></tr>
+<tr><td>bulk update (1000)</td><td>1.9k/s</td><td><strong>2.2k/s</strong></td><td>2.2k/s</td><td>2.2k/s</td></tr>
+<tr><td>delete one</td><td>5.6k/s</td><td>8.9k/s</td><td>10.0k/s</td><td><strong>10.2k/s</strong></td></tr>
+<tr><td>bulk delete (1000)</td><td>1.3k/s</td><td>1.4k/s</td><td>1.4k/s</td><td><strong>1.4k/s</strong></td></tr>
+<tr><td>aggregate</td><td>280/s</td><td>353/s</td><td><strong>360/s</strong></td><td>354/s</td></tr>
+<tr><td>join</td><td>8.8k/s</td><td>34.4k/s</td><td>51.7k/s</td><td><strong>54.2k/s</strong></td></tr>
+<tr><td>read a DateTime</td><td>15.1k/s</td><td>15.6k/s</td><td>15.8k/s</td><td><strong>16.1k/s</strong></td></tr>
+<tr><td>read JSON</td><td>158.9k/s</td><td>163.8k/s</td><td>171.0k/s</td><td><strong>177.6k/s</strong></td></tr>
+<tr><td>fetch users without reading JSON</td><td>301.5k/s</td><td>316.1k/s</td><td>356.4k/s</td><td><strong>373.6k/s</strong></td></tr>
+<tr><td>fetch documents without reading JSON</td><td>183.2k/s</td><td>189.9k/s</td><td>194.6k/s</td><td><strong>200.0k/s</strong></td></tr>
+<tr><td>fetch documents and read JSON</td><td>10.8k/s</td><td><strong>12.6k/s</strong></td><td>12.3k/s</td><td>12.4k/s</td></tr>
+<tr><td>count</td><td>3.0k/s</td><td><strong>16.5k/s</strong></td><td>16.3k/s</td><td>15.9k/s</td></tr>
+<tr><td>rebuild in process (not like for like)</td><td>1.2k/s</td><td>1.5k/s</td><td><strong>1.5k/s</strong></td><td>1.5k/s</td></tr>
+</tbody>
+</table>
+
+=end html
+
+
 =head1 STARTUP
 
     my $quick = DBIx::QuickORM->new(connect => $connect, autotype => undef);    # no types loaded, nothing inflated
@@ -524,7 +1058,7 @@ Turn C<debug> on while chasing a stale row, or in development and tests.
     my $fresh = DBIx::QuickORM->new(connect => $connect, rescan => 1);
 
 Time for a fresh process to load, build, find one row, and read a date and a
-JSON value, in ms, at 10, 100, and 1000 tables:
+JSON value, in ms, at 10, 100, and 1000 tables, from the earlier startup run:
 
 =over 4
 
@@ -556,15 +1090,15 @@ The same at 10,000 tables, in s, on SQLite, PostgreSQL, and MariaDB 12.3:
 
 =back
 
-Rebuilding in a running process and finding one row, in ms:
+Rebuilding in a running process and finding one row, in ms, from the operation run:
 
 =over 4
 
-=item * Reusing the scan: 0.30 on SQLite, 0.43 to 0.49 on MariaDB and MySQL, 2.4 on PostgreSQL
+=item * Reusing the scan: 0.31 on SQLite, 0.49 to 0.52 on MariaDB and MySQL, 2.5 on PostgreSQL
 
-=item * DBIx::Class, cloning its compiled classes: 0.43, 0.56 to 0.60, and 2.4
+=item * DBIx::Class, cloning its compiled classes: 0.42, 0.53 to 0.57, and 2.4
 
-=item * With C<rescan>: 0.53, 0.85 to 2.3, and 6.5
+=item * With C<rescan>: 0.66, 0.85 to 2.3, and 5.8
 
 =back
 
@@ -574,7 +1108,7 @@ B<NOTES:>
 
 =item 1.
 
-At 10 tables, scan with types, the first query and its two field reads took 59 to 61 ms, mostly loading DateTime and its formatters. DBIx::Class's first inflated read took 54 to 56 ms.
+In the earlier startup run, at 10 tables, scan with types, the first query and its two field reads took 59 to 61 ms, mostly loading DateTime and its formatters. DBIx::Class's first inflated read took 54 to 56 ms.
 
 =item 2.
 
@@ -590,7 +1124,7 @@ With C<autotype> off and no C<types>, nothing is inflated, so nothing loads Date
 
 =item 5.
 
-Turning C<autotype> off also saved 4.7 to 6.6 ms of build at 10 tables, and 12 to 17 ms at 1000. Fields come back as stored (L<DBIx::QuickORM::Manual::Types>).
+In the earlier startup run, turning C<autotype> off also saved 4.7 to 6.6 ms of build at 10 tables, and 12 to 17 ms at 1000. Fields come back as stored (L<DBIx::QuickORM::Manual::Types>).
 
 =item 6.
 
@@ -611,6 +1145,8 @@ Pass C<rescan> only when the tables changed.
 =over 4
 
 =item * L<DBIx::QuickORM::Manual::Caching> - What the row cache does.
+
+=item * L<DBIx::QuickORM::LookupTable::Scoped> and L<DBIx::QuickORM::LookupTable::Unchecked> - The lookup tables without a cache.
 
 =item * L<DBIx::QuickORM::Manual::RowClasses> - Hashrefs and row classes.
 

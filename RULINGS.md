@@ -38,6 +38,44 @@ read-only, and left a `cas_update()` miss inside a transaction without a
 Revisit if: a measurement over a real network link and under load shows
 `load_txn` ahead.
 
+## 2026-12-13 — how the manuals present the lookup tables
+
+**Ruling: the manuals present `Identity` as the safest lookup table, `Scoped`
+as the balance, and `Unchecked` as having no safety net.** The owner chose
+option 1, and said: "make it clear that identity is the safest with major
+benefits traded for a slightly slower speed. Scopes is a good balance of
+transaction safety and speed. Unchecked has no safety net. Also be clear that
+even identity is faster than dbic, and the protections and cache are useful."
+
+Implementer choice, not part of the ruling: this guidance goes in Caching's
+LOOKUP TABLES section, the LOOKUP TABLES summary in Optimizations, and its
+advice on reading many rows.
+
+Evidence: in the tables at 0e1dd28dd, `Scoped` and `Unchecked` were 1.09x to
+1.15x faster than `Identity` on a find by key, up to 1.32x on writes of one
+row, and 1.45x to 1.58x on a join. `Identity` was 5.3x to 7.6x faster than
+DBIx::Class on a find by key, 3.8x to 4.1x on a join, and 1.1x to 2.4x on
+writes of one row that read nothing back.
+
+## 2026-12-13 — the Caching manual says when the cache hits
+
+**Ruling: the Caching manual gets a short section on when the cache hits and
+what a hit is worth, with the figures.** The owner chose option 1.
+
+Implementer content, not part of the ruling: the section names the three
+cases where a find hits. A find hits while code holds the row object or the
+canonical hash, while `retain_cache` keeps the row, or inside a transaction
+until it ends. It also said that reading the handle from `follow_fk()` always
+sends a query, which the follow-by-primary-key ruling above has since changed.
+
+Evidence: in the benchmark runs at 0e1dd28dd, finding 500 held users by key
+ran at 88.5k to 92.0k finds a second on a hit, against 12.0k to 21.6k on a
+miss and 23.0k to 85.3k with raw DBI. A hit was 4.1x to 7.5x faster than a
+miss, and faster than raw DBI on every server database. On SQLite it was about
+even. The misses come from the six-pass run with each scenario in a fresh
+process. The hits and raw DBI come from an earlier three-pass run, the only
+one that measured them.
+
 ## 2026-12-13 — benchmarks run one long-term release of each server
 
 **Ruling: the benchmarks run MariaDB 12.3 and MySQL 8.4, the long-term
@@ -87,6 +125,36 @@ back. The caller's transaction decides whether it stays.
 
 Evidence: before this, both cases confessed after the COMMIT, so the write
 stayed in the database while the caller got an error.
+
+## 2026-12-13 — the manuals' benchmark tables
+
+**Ruling: Optimizations' LOOKUP TABLES section shows the full per-database
+tables, and the DBIC manual sums them up instead of keeping its own tables.**
+
+1. Layout: one `=head2` per database, one `=head3` per context (Autocommit,
+   In TXN, Own TXN, Own savepoint), each a table of operations by DBIC,
+   Identity, Scoped and Unchecked, then a reads table per database.
+2. The DBIC manual's operation figures are a short summary of Identity
+   against DBIx::Class, noting Identity is the slowest lookup table, with a
+   link to LOOKUP TABLES.
+3. No new startup numbers, since startup is re-measured only when the owner
+   asks (owner, 2026-12-12).
+
+Coordinator choices, not owner rulings:
+
+- The noise lists stay off the page. One sentence says differences under
+  about 10% are noise, and names the noisiest database.
+- The DBIC manual calls a result within that noise "about even", not slower.
+- The section says the run came from a dedicated machine, without naming it
+  or the host. It gives the commit, the number of passes, the units, and
+  what bold and `-` mean. It lists DBIx::Class's form of each entry, and
+  says that `rebuild in process` is not like for like and that startup is
+  not measured there.
+
+Evidence: the run was at f15a406b4, six passes on six databases, on the
+benchmark machine. `AI_DOCS/updating-optimizations-manual.md` has the steps.
+The tables now show the run at 0e1dd28dd: six passes on six databases, each
+scenario in a fresh process. They show the four default databases.
 
 ## 2026-12-13 — the default read_back reads the stored row
 
