@@ -1,0 +1,152 @@
+[
+   {
+      "first_line" : "subtest every_dialect => sub {",
+      "lines" : [
+         [
+            40,
+            53
+         ]
+      ],
+      "name" : "every_dialect"
+   },
+   {
+      "first_line" : "subtest shape => sub {",
+      "lines" : [
+         [
+            67,
+            93
+         ]
+      ],
+      "name" : "shape"
+   },
+   {
+      "first_line" : "subtest sql_key => sub {",
+      "lines" : [
+         [
+            95,
+            101
+         ]
+      ],
+      "name" : "sql_key"
+   },
+   {
+      "first_line" : "subtest pending_async => sub {",
+      "lines" : [
+         [
+            103,
+            117
+         ]
+      ],
+      "name" : "pending_async"
+   },
+   {
+      "first_line" : "subtest failed_read => sub {",
+      "lines" : [
+         [
+            119,
+            143
+         ]
+      ],
+      "name" : "failed_read"
+   },
+   {
+      "first_line" : "subtest lock => sub {",
+      "lines" : [
+         [
+            145,
+            156
+         ]
+      ],
+      "name" : "lock"
+   },
+   {
+      "first_line" : "subtest errors => sub {",
+      "lines" : [
+         [
+            158,
+            175
+         ]
+      ],
+      "name" : "errors"
+   },
+   {
+      "first_line" : "subtest keys => sub {",
+      "lines" : [
+         [
+            177,
+            193
+         ]
+      ],
+      "name" : "keys"
+   },
+   {
+      "first_line" : "subtest cas => sub {",
+      "lines" : [
+         [
+            195,
+            209
+         ]
+      ],
+      "name" : "cas"
+   },
+   {
+      "first_line" : "subtest server_prepare => sub {",
+      "lines" : [
+         [
+            211,
+            216
+         ]
+      ],
+      "name" : "server_prepare"
+   },
+   {
+      "first_line" : "subtest multi_statements => sub {",
+      "lines" : [
+         [
+            218,
+            255
+         ]
+      ],
+      "name" : "multi_statements"
+   },
+   {
+      "first_line" : "subtest mark_deleted => sub {",
+      "lines" : [
+         [
+            257,
+            272
+         ]
+      ],
+      "name" : "mark_deleted"
+   },
+   {
+      "first_line" : "subtest sql_mode => sub {",
+      "lines" : [
+         [
+            274,
+            287
+         ]
+      ],
+      "name" : "sql_mode"
+   },
+   {
+      "first_line" : "subtest retry_1020 => sub {",
+      "lines" : [
+         [
+            289,
+            308
+         ]
+      ],
+      "name" : "retry_1020"
+   },
+   {
+      "first_line" : "subtest error_after_write => sub {",
+      "lines" : [
+         [
+            311,
+            343
+         ]
+      ],
+      "name" : "error_after_write"
+   }
+]

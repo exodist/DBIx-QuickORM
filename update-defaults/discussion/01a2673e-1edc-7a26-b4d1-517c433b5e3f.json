@@ -1,0 +1,16 @@
+{
+   "anchor" : {
+      "blob" : "8ab5272936d4c43e661f1e7e5272cfa7cd284d8a",
+      "lines" : [
+         [
+            1874,
+            1874
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "same problem as above, fix all",
+   "kind" : "comment",
+   "time" : 1797028454
+}

@@ -1,0 +1,52 @@
+[
+   {
+      "first_line" : "sub ingest { my ($self, $table, $data) = @_; push @SEEN => \"$table:$data->{id}\"; $self->SUPER::ingest($table, $data) }",
+      "lines" : [
+         [
+            14,
+            14
+         ]
+      ],
+      "name" : "ingest"
+   },
+   {
+      "first_line" : "subtest inner_and_left => sub {",
+      "lines" : [
+         [
+            43,
+            56
+         ]
+      ],
+      "name" : "inner_and_left"
+   },
+   {
+      "first_line" : "subtest chained => sub {",
+      "lines" : [
+         [
+            58,
+            69
+         ]
+      ],
+      "name" : "chained"
+   },
+   {
+      "first_line" : "subtest names => sub {",
+      "lines" : [
+         [
+            71,
+            85
+         ]
+      ],
+      "name" : "names"
+   },
+   {
+      "first_line" : "subtest rows => sub {",
+      "lines" : [
+         [
+            87,
+            133
+         ]
+      ],
+      "name" : "rows"
+   }
+]

@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "70b174f10336d085cca7889246423e4eb363a056",
+         "lines" : [
+            [
+               2078,
+               2078
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Handle.pm"
+      }
+   ],
+   "detail" : "Implementer choice, not an owner ruling. A handle with its own limit() or offset(), a having clause, group_by, computed fields, a query source, or a where clause that WhereBuilder::Simple does not accept is prepared each time, so values written into SQL text do not fill DBI's statement cache. Binding limit and offset would need typed binds on DBD::MariaDB, whose client-side prepare quotes a plain value. If a cached statement is still active, a new one is prepared.",
+   "kind" : "note",
+   "sentence" : "Implementer choice: only handle reads whose SQL never changes use prepare_cached(), and limit and offset stay in the SQL text.",
+   "time" : 1797219657
+}

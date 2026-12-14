@@ -1,0 +1,302 @@
+[
+   {
+      "first_line" : "sub inflate                         { $INFLATED++; [split m/,/, $_[1]] }",
+      "lines" : [
+         [
+            24,
+            24
+         ]
+      ],
+      "name" : "DBIx::QuickORM::Test::Type::Box->inflate"
+   },
+   {
+      "first_line" : "sub inflated_is_immutable_for_cache { $IMMUTABLE }",
+      "lines" : [
+         [
+            25,
+            25
+         ]
+      ],
+      "name" : "DBIx::QuickORM::Test::Type::Box->inflated_is_immutable_for_cache"
+   },
+   {
+      "first_line" : "sub inflate_on_each_read            { $EACH }",
+      "lines" : [
+         [
+            26,
+            26
+         ]
+      ],
+      "name" : "DBIx::QuickORM::Test::Type::Box->inflate_on_each_read"
+   },
+   {
+      "first_line" : "sub clone_inflated                  { [@{$_[1]}] }",
+      "lines" : [
+         [
+            27,
+            27
+         ]
+      ],
+      "name" : "DBIx::QuickORM::Test::Type::Box->clone_inflated"
+   },
+   {
+      "first_line" : "sub TO_JSON                         { [split m/,/, $_[-1]] }",
+      "lines" : [
+         [
+            28,
+            28
+         ]
+      ],
+      "name" : "DBIx::QuickORM::Test::Type::Box->TO_JSON"
+   },
+   {
+      "first_line" : "sub deflate                         { $_[1] }",
+      "lines" : [
+         [
+            33,
+            33
+         ]
+      ],
+      "name" : "DBIx::QuickORM::Test::Type::Maybe->deflate"
+   },
+   {
+      "first_line" : "sub inflate                         { return if $_[1] eq '-'; uc $_[1] }",
+      "lines" : [
+         [
+            34,
+            34
+         ]
+      ],
+      "name" : "DBIx::QuickORM::Test::Type::Maybe->inflate"
+   },
+   {
+      "first_line" : "sub inflated_is_immutable_for_cache { 0 }",
+      "lines" : [
+         [
+            35,
+            35
+         ]
+      ],
+      "name" : "DBIx::QuickORM::Test::Type::Maybe->inflated_is_immutable_for_cache"
+   },
+   {
+      "first_line" : "sub inflate_on_each_read            { 1 }",
+      "lines" : [
+         [
+            36,
+            36
+         ]
+      ],
+      "name" : "DBIx::QuickORM::Test::Type::Maybe->inflate_on_each_read"
+   },
+   {
+      "first_line" : "sub inflate                         { lc $_[1] }",
+      "lines" : [
+         [
+            43,
+            43
+         ]
+      ],
+      "name" : "DBIx::QuickORM::Test::Type::Shout->inflate"
+   },
+   {
+      "first_line" : "sub inflate_is_identity             { 1 }",
+      "lines" : [
+         [
+            44,
+            44
+         ]
+      ],
+      "name" : "DBIx::QuickORM::Test::Type::Shout->inflate_is_identity"
+   },
+   {
+      "first_line" : "sub inflated_is_immutable_for_cache { 1 }",
+      "lines" : [
+         [
+            45,
+            45
+         ]
+      ],
+      "name" : "DBIx::QuickORM::Test::Type::Shout->inflated_is_immutable_for_cache"
+   },
+   {
+      "first_line" : "sub TO_JSON                         { my ($class, $field, $conn, $raw) = @_; $CONN = $conn; uc($raw) . \"!$field->{name}\" }",
+      "lines" : [
+         [
+            46,
+            46
+         ]
+      ],
+      "name" : "DBIx::QuickORM::Test::Type::Shout->TO_JSON"
+   },
+   {
+      "first_line" : "sub field { my $self = shift; $self->raw_field(@_) }",
+      "lines" : [
+         [
+            55,
+            55
+         ]
+      ],
+      "name" : "My::RawRow->field"
+   },
+   {
+      "first_line" : "sub _inflation_cache {",
+      "lines" : [
+         [
+            57,
+            62
+         ]
+      ],
+      "name" : "My::RawRow->_inflation_cache"
+   },
+   {
+      "first_line" : "sub _inflated_value { my $self = shift; my $v = $self->DBIx::QuickORM::Role::Row::_inflated_value(@_); ref($v) ? [@$v, 'tagged'] : $v }",
+      "lines" : [
+         [
+            71,
+            71
+         ]
+      ],
+      "name" : "My::TagRow->_inflated_value"
+   },
+   {
+      "first_line" : "sub orm {",
+      "lines" : [
+         [
+            74,
+            79
+         ]
+      ],
+      "name" : "My::TagRow->orm"
+   },
+   {
+      "first_line" : "subtest requires => sub {",
+      "lines" : [
+         [
+            81,
+            87
+         ]
+      ],
+      "name" : "requires"
+   },
+   {
+      "first_line" : "subtest accessors => sub {",
+      "lines" : [
+         [
+            89,
+            144
+         ]
+      ],
+      "name" : "accessors"
+   },
+   {
+      "first_line" : "subtest to_json => sub {",
+      "lines" : [
+         [
+            146,
+            170
+         ]
+      ],
+      "name" : "to_json"
+   },
+   {
+      "first_line" : "subtest table_record => sub {",
+      "lines" : [
+         [
+            172,
+            216
+         ]
+      ],
+      "name" : "table_record"
+   },
+   {
+      "first_line" : "subtest given_db_map => sub {",
+      "lines" : [
+         [
+            218,
+            234
+         ]
+      ],
+      "name" : "given_db_map"
+   },
+   {
+      "first_line" : "subtest inflation_cache => sub {",
+      "lines" : [
+         [
+            236,
+            293
+         ]
+      ],
+      "name" : "inflation_cache"
+   },
+   {
+      "first_line" : "subtest inflate_on_each_read => sub {",
+      "lines" : [
+         [
+            295,
+            329
+         ]
+      ],
+      "name" : "inflate_on_each_read"
+   },
+   {
+      "first_line" : "subtest direct_reads => sub {",
+      "lines" : [
+         [
+            331,
+            374
+         ]
+      ],
+      "name" : "direct_reads"
+   },
+   {
+      "first_line" : "subtest override_points => sub {",
+      "lines" : [
+         [
+            376,
+            390
+         ]
+      ],
+      "name" : "override_points"
+   },
+   {
+      "first_line" : "subtest pk => sub {",
+      "lines" : [
+         [
+            392,
+            400
+         ]
+      ],
+      "name" : "pk"
+   },
+   {
+      "first_line" : "subtest primitives => sub {",
+      "lines" : [
+         [
+            402,
+            440
+         ]
+      ],
+      "name" : "primitives"
+   },
+   {
+      "first_line" : "subtest update_compare_and_swap => sub {",
+      "lines" : [
+         [
+            442,
+            459
+         ]
+      ],
+      "name" : "update_compare_and_swap"
+   },
+   {
+      "first_line" : "subtest update_with_sql => sub {",
+      "lines" : [
+         [
+            461,
+            474
+         ]
+      ],
+      "name" : "update_with_sql"
+   }
+]

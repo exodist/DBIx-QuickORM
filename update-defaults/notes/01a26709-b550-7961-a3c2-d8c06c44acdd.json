@@ -1,0 +1,38 @@
+{
+   "anchors" : [
+      {
+         "blob" : "22ff93542f4a12993deb10377e65a975805f3e23",
+         "lines" : [
+            [
+               635,
+               635
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/MySQL.pm"
+      },
+      {
+         "blob" : "d2d923569c7032c1f4efecd890916c5fc97e5acf",
+         "lines" : [
+            [
+               635,
+               635
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/MySQL.pm"
+      },
+      {
+         "blob" : "d9471a97b8fbda90a8a148d9698a41d7ac7a4db6",
+         "lines" : [
+            [
+               640,
+               640
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/MySQL.pm"
+      }
+   ],
+   "detail" : "Needed so the batch can read a row given key 0. Owner ruled document-only for sql('0') on an AUTO_INCREMENT key: it stores 0, no id comes back, and the insert croaks after writing. A literal 0 works. Also in this part: delete(mark_deleted => 1) deletes by the keys it selected, and MariaDB error 1020 is a serialization failure, so txn retry covers it.",
+   "kind" : "note",
+   "sentence" : "MySQL-family sessions add NO_AUTO_VALUE_ON_ZERO, so a given 0 key is stored as 0.",
+   "time" : 1797025019
+}

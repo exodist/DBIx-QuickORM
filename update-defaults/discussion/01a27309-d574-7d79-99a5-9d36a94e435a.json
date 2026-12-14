@@ -1,0 +1,16 @@
+{
+   "anchor" : {
+      "blob" : "81d57c31c83e80535fdd2fd01d27116567e6aad6",
+      "lines" : [
+         [
+            480,
+            480
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM/LookupTable/Identity.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "By names the call, still awkward to read",
+   "kind" : "comment",
+   "time" : 1797226354
+}

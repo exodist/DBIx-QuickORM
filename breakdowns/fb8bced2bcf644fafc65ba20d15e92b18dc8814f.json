@@ -1,0 +1,152 @@
+[
+   {
+      "first_line" : "sub load {",
+      "lines" : [
+         [
+            51,
+            87
+         ]
+      ],
+      "name" : "load"
+   },
+   {
+      "first_line" : "sub entry_name { (my $e = $_[0]) =~ s/_/-/g; $e }",
+      "lines" : [
+         [
+            89,
+            89
+         ]
+      ],
+      "name" : "entry_name"
+   },
+   {
+      "first_line" : "sub median {",
+      "lines" : [
+         [
+            91,
+            95
+         ]
+      ],
+      "name" : "median"
+   },
+   {
+      "first_line" : "sub write_rows {",
+      "lines" : [
+         [
+            98,
+            109
+         ]
+      ],
+      "name" : "write_rows"
+   },
+   {
+      "first_line" : "sub group_cells {",
+      "lines" : [
+         [
+            113,
+            123
+         ]
+      ],
+      "name" : "group_cells"
+   },
+   {
+      "first_line" : "sub rate {",
+      "lines" : [
+         [
+            126,
+            132
+         ]
+      ],
+      "name" : "rate"
+   },
+   {
+      "first_line" : "sub db_title { my ($db) = @_; db_info($db)->{label} . \" ($data->{$db}->{server})\" }",
+      "lines" : [
+         [
+            134,
+            134
+         ]
+      ],
+      "name" : "db_title"
+   },
+   {
+      "first_line" : "sub passes_note {",
+      "lines" : [
+         [
+            136,
+            141
+         ]
+      ],
+      "name" : "passes_note"
+   },
+   {
+      "first_line" : "sub noise {",
+      "lines" : [
+         [
+            145,
+            169
+         ]
+      ],
+      "name" : "noise"
+   },
+   {
+      "first_line" : "sub noise_text {",
+      "lines" : [
+         [
+            171,
+            175
+         ]
+      ],
+      "name" : "noise_text"
+   },
+   {
+      "first_line" : "sub text_db {",
+      "lines" : [
+         [
+            179,
+            226
+         ]
+      ],
+      "name" : "text_db"
+   },
+   {
+      "first_line" : "sub html_cells {",
+      "lines" : [
+         [
+            232,
+            240
+         ]
+      ],
+      "name" : "html_cells"
+   },
+   {
+      "first_line" : "sub html_db {",
+      "lines" : [
+         [
+            242,
+            270
+         ]
+      ],
+      "name" : "html_db"
+   },
+   {
+      "first_line" : "sub html_table {",
+      "lines" : [
+         [
+            273,
+            283
+         ]
+      ],
+      "name" : "html_table"
+   },
+   {
+      "first_line" : "sub pod_db {",
+      "lines" : [
+         [
+            289,
+            302
+         ]
+      ],
+      "name" : "pod_db"
+   }
+]

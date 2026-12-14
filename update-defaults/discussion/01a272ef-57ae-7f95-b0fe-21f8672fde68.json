@@ -1,0 +1,16 @@
+{
+   "anchor" : {
+      "blob" : "7303239875ef9617729eea2bc9d67b59a50fae48",
+      "lines" : [
+         [
+            291,
+            291
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM/Connection.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "\"tables that set none\" Better as \"Tables that do not set it\"",
+   "kind" : "comment",
+   "time" : 1797224617
+}

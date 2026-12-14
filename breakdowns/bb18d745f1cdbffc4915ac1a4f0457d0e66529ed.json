@@ -1,0 +1,235 @@
+[
+   {
+      "doc_lines" : [
+         [
+            11,
+            18
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            19,
+            24
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            25,
+            76
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "first_line" : "sub caches { 0 }",
+      "lines" : [
+         [
+            78,
+            78
+         ]
+      ],
+      "name" : "caches"
+   },
+   {
+      "first_line" : "sub lookup       { undef }",
+      "lines" : [
+         [
+            80,
+            80
+         ]
+      ],
+      "name" : "lookup"
+   },
+   {
+      "first_line" : "sub is_canon     { 1 }",
+      "lines" : [
+         [
+            81,
+            81
+         ]
+      ],
+      "name" : "is_canon"
+   },
+   {
+      "first_line" : "sub canon_status { undef }",
+      "lines" : [
+         [
+            82,
+            82
+         ]
+      ],
+      "name" : "canon_status"
+   },
+   {
+      "first_line" : "sub ingest       { $_[2] }",
+      "lines" : [
+         [
+            84,
+            84
+         ]
+      ],
+      "name" : "ingest"
+   },
+   {
+      "first_line" : "sub store        { $_[2] }",
+      "lines" : [
+         [
+            85,
+            85
+         ]
+      ],
+      "name" : "store"
+   },
+   {
+      "first_line" : "sub update_entry { $_[4] }",
+      "lines" : [
+         [
+            86,
+            86
+         ]
+      ],
+      "name" : "update_entry"
+   },
+   {
+      "first_line" : "sub ingest_many  { $_[2] }",
+      "lines" : [
+         [
+            87,
+            87
+         ]
+      ],
+      "name" : "ingest_many"
+   },
+   {
+      "first_line" : "sub gone             { }",
+      "lines" : [
+         [
+            89,
+            89
+         ]
+      ],
+      "name" : "gone"
+   },
+   {
+      "first_line" : "sub forget           { }",
+      "lines" : [
+         [
+            90,
+            90
+         ]
+      ],
+      "name" : "forget"
+   },
+   {
+      "first_line" : "sub clear            { }",
+      "lines" : [
+         [
+            91,
+            91
+         ]
+      ],
+      "name" : "clear"
+   },
+   {
+      "first_line" : "sub remove_table     { }",
+      "lines" : [
+         [
+            92,
+            92
+         ]
+      ],
+      "name" : "remove_table"
+   },
+   {
+      "first_line" : "sub begin_root       { }",
+      "lines" : [
+         [
+            93,
+            93
+         ]
+      ],
+      "name" : "begin_root"
+   },
+   {
+      "first_line" : "sub push_level       { }",
+      "lines" : [
+         [
+            94,
+            94
+         ]
+      ],
+      "name" : "push_level"
+   },
+   {
+      "first_line" : "sub commit_level     { }",
+      "lines" : [
+         [
+            95,
+            95
+         ]
+      ],
+      "name" : "commit_level"
+   },
+   {
+      "first_line" : "sub rollback_level   { }",
+      "lines" : [
+         [
+            96,
+            96
+         ]
+      ],
+      "name" : "rollback_level"
+   },
+   {
+      "first_line" : "sub clear_txn_levels { }",
+      "lines" : [
+         [
+            97,
+            97
+         ]
+      ],
+      "name" : "clear_txn_levels"
+   },
+   {
+      "doc_lines" : [
+         [
+            105,
+            109
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            110,
+            117
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            118,
+            125
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            126,
+            135
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

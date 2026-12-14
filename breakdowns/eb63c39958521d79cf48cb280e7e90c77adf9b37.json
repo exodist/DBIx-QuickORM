@@ -1,0 +1,72 @@
+[
+   {
+      "first_line" : "sub conn {",
+      "lines" : [
+         [
+            32,
+            35
+         ]
+      ],
+      "name" : "conn"
+   },
+   {
+      "first_line" : "sub say_       { print \"  $_[0]\\n\" }",
+      "lines" : [
+         [
+            37,
+            37
+         ]
+      ],
+      "name" : "say_"
+   },
+   {
+      "first_line" : "sub first_line { my ($e) = @_; $e = \"$e\"; $e =~ s/ at \\S+ line \\d+\\.?\\n?\\z//; $e =~ s/^DBD::MariaDB::\\w+ \\w+ failed: //; (split /\\n/, $e)[0] }",
+      "lines" : [
+         [
+            38,
+            38
+         ]
+      ],
+      "name" : "first_line"
+   },
+   {
+      "first_line" : "sub batch {",
+      "lines" : [
+         [
+            41,
+            73
+         ]
+      ],
+      "name" : "batch"
+   },
+   {
+      "first_line" : "sub in_txn {",
+      "lines" : [
+         [
+            76,
+            82
+         ]
+      ],
+      "name" : "in_txn"
+   },
+   {
+      "first_line" : "sub reset_t {",
+      "lines" : [
+         [
+            84,
+            89
+         ]
+      ],
+      "name" : "reset_t"
+   },
+   {
+      "first_line" : "sub batch_v {",
+      "lines" : [
+         [
+            283,
+            294
+         ]
+      ],
+      "name" : "batch_v"
+   }
+]

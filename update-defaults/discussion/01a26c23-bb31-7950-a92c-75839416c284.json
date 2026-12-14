@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done in 48e9aa8ca. The sentence \"read_back works as for insert()\" and the example under it are gone from update_row(). The read_back option item describes it directly and links to DBIx::QuickORM::Manual::ReadBack, which has the read_back => ['load'] example for writes in general.",
+   "parent" : "01a2673d-a21f-7dea-9938-a16f2cab4fc3",
+   "time" : 1797110610
+}

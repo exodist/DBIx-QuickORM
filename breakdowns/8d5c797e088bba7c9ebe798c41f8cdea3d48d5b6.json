@@ -1,0 +1,137 @@
+[
+   {
+      "doc_lines" : [
+         [
+            11,
+            18
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            19,
+            28
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            29,
+            46
+         ]
+      ],
+      "name" : "ENTRIES"
+   },
+   {
+      "doc_lines" : [
+         [
+            47,
+            73
+         ]
+      ],
+      "name" : "SETTING THE LIST"
+   },
+   {
+      "doc_lines" : [
+         [
+            74,
+            87
+         ]
+      ],
+      "name" : "ENTRY ORDER"
+   },
+   {
+      "doc_lines" : [
+         [
+            88,
+            111
+         ]
+      ],
+      "name" : "READING THE KEY"
+   },
+   {
+      "doc_lines" : [
+         [
+            112,
+            121
+         ]
+      ],
+      "name" : "VOID INSERTS"
+   },
+   {
+      "doc_lines" : [
+         [
+            122,
+            128
+         ]
+      ],
+      "name" : "FIND_OR_INSERT()"
+   },
+   {
+      "doc_lines" : [
+         [
+            129,
+            144
+         ]
+      ],
+      "name" : "STORED VALUES AND TRIGGERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            145,
+            155
+         ]
+      ],
+      "name" : "THE MYSQL BATCH"
+   },
+   {
+      "doc_lines" : [
+         [
+            156,
+            215
+         ]
+      ],
+      "name" : "DIALECTS"
+   },
+   {
+      "doc_lines" : [
+         [
+            216,
+            220
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            221,
+            228
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            229,
+            236
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            237,
+            246
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

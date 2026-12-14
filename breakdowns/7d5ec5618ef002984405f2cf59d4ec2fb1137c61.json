@@ -1,0 +1,142 @@
+[
+   {
+      "first_line" : "subtest \"$lookup: insert\" => sub {",
+      "lines" : [
+         [
+            27,
+            45
+         ]
+      ],
+      "name" : "$lookup: insert"
+   },
+   {
+      "first_line" : "subtest \"$lookup: update\" => sub {",
+      "lines" : [
+         [
+            47,
+            61
+         ]
+      ],
+      "name" : "$lookup: update"
+   },
+   {
+      "first_line" : "subtest \"$lookup: read\" => sub {",
+      "lines" : [
+         [
+            63,
+            73
+         ]
+      ],
+      "name" : "$lookup: read"
+   },
+   {
+      "first_line" : "subtest \"$lookup: hashes a level dropped\" => sub {",
+      "lines" : [
+         [
+            77,
+            95
+         ]
+      ],
+      "name" : "$lookup: hashes a level dropped"
+   },
+   {
+      "first_line" : "subtest \"$lookup: inserting again, and linked rows\" => sub {",
+      "lines" : [
+         [
+            97,
+            116
+         ]
+      ],
+      "name" : "$lookup: inserting again, and linked rows"
+   },
+   {
+      "first_line" : "subtest \"$lookup: load and load_txn\" => sub {",
+      "lines" : [
+         [
+            118,
+            148
+         ]
+      ],
+      "name" : "$lookup: load and load_txn"
+   },
+   {
+      "first_line" : "subtest \"$lookup: a rolled-back read whose row is then deleted\" => sub {",
+      "lines" : [
+         [
+            151,
+            165
+         ]
+      ],
+      "name" : "$lookup: a rolled-back read whose row is then deleted"
+   },
+   {
+      "first_line" : "subtest \"$lookup: a rolled-back read refreshed as gone in a transaction that rolls back\" => sub {",
+      "lines" : [
+         [
+            169,
+            183
+         ]
+      ],
+      "name" : "$lookup: a rolled-back read refreshed as gone in a transaction that rolls back"
+   },
+   {
+      "first_line" : "subtest \"$lookup: savepoints\" => sub {",
+      "lines" : [
+         [
+            185,
+            202
+         ]
+      ],
+      "name" : "$lookup: savepoints"
+   },
+   {
+      "first_line" : "subtest \"Identity: entries a savepoint reads again\" => sub {",
+      "lines" : [
+         [
+            207,
+            232
+         ]
+      ],
+      "name" : "Identity: entries a savepoint reads again"
+   },
+   {
+      "first_line" : "subtest \"Identity: a savepoint write that rolls back\" => sub {",
+      "lines" : [
+         [
+            236,
+            257
+         ]
+      ],
+      "name" : "Identity: a savepoint write that rolls back"
+   },
+   {
+      "first_line" : "subtest \"Identity: many modify() calls on a vivified row\" => sub {",
+      "lines" : [
+         [
+            261,
+            270
+         ]
+      ],
+      "name" : "Identity: many modify() calls on a vivified row"
+   },
+   {
+      "first_line" : "subtest \"Identity: a bare hash updated in a transaction\" => sub {",
+      "lines" : [
+         [
+            274,
+            292
+         ]
+      ],
+      "name" : "Identity: a bare hash updated in a transaction"
+   },
+   {
+      "first_line" : "subtest \"Unchecked is exempt\" => sub {",
+      "lines" : [
+         [
+            294,
+            308
+         ]
+      ],
+      "name" : "Unchecked is exempt"
+   }
+]

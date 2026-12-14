@@ -1,0 +1,12 @@
+{
+   "anchors" : [
+      {
+         "blob" : "9d878795c8a183e682ac2e8d916e30803def44be",
+         "path" : "t/unit/QuickORM_as_given.t"
+      }
+   ],
+   "detail" : "Harmless. Rename it to fit QuickORM_read_back.t if you prefer.",
+   "kind" : "note",
+   "sentence" : "This unit test kept its old name though it now tests read_back => ['as_given'].",
+   "time" : 1797024997
+}

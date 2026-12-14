@@ -1,0 +1,38 @@
+{
+   "anchors": [
+      {
+         "blob": "7faf321dd3dc8ac12079b61afb156cef0314ce1a",
+         "lines": [
+            [
+               190,
+               200
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/RowState.pm"
+      },
+      {
+         "blob": "addf096f61e257d7ab273ce4b0d11c470ce935c5",
+         "lines": [
+            [
+               274,
+               284
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/RowState.pm"
+      },
+      {
+         "blob": "b863dbc7dd0fadc75bd30803f59c32cb4958c32a",
+         "lines": [
+            [
+               314,
+               324
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/RowState.pm"
+      }
+   ],
+   "detail": "Owner rulings: key reading is not part of read_back. It uses RETURNING key columns, else the driver insert id, cross-checked against the batch's LAST_INSERT_ID because SQL LAST_INSERT_ID was seen going stale on MySQL 8.4. Only a write returning no row skips it. key_lost is a RowState state beside deleted. Where the key was lost is recorded only with debug on, and the error says to turn debug on otherwise. After a rolled-back update the row stays key_lost.",
+   "kind": "note",
+   "sentence": "A key the database makes is always read, and an sql()-key update without RETURNING marks the row key_lost.",
+   "time": 1797025019
+}

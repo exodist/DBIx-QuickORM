@@ -1,0 +1,16 @@
+{
+   "anchor" : {
+      "blob" : "7a56be7880df70c25d248ad23803967f2c7d8e76",
+      "lines" : [
+         [
+            372,
+            372
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM/DSL.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Not from this branch, but we can add it here. We need an explanation of what retain cache is/does, I do not remember and these docs do not explain it at all.",
+   "kind" : "comment",
+   "time" : 1797225996
+}

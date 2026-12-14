@@ -1,0 +1,6 @@
+{
+   "author" : "Claude (agent)",
+   "body" : "Done in bc7b25f2b. The retain_cache entry now says it keeps every cached row in memory until clear_cache(), compares that with the default, and notes the memory cost and the risk of stale rows.",
+   "parent" : "01a27304-6026-7902-b872-2dd9bee7d11d",
+   "time" : 1797267357
+}

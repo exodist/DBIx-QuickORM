@@ -1,0 +1,6 @@
+{
+   "author" : "Claude (agent)",
+   "body" : "Rewritten in bc7b25f2b and d2251e823. The entry now lists what 1, 0 and auto each do, then the two places multi-statements are used, and the shared writing guide gained a \"dense paragraph\" entry from this walk.",
+   "parent" : "01a272ed-80e2-71a2-a6bd-0a32bfcc34c8",
+   "time" : 1797267356
+}

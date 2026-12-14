@@ -1,0 +1,126 @@
+[
+   {
+      "doc_lines" : [
+         [
+            9,
+            16
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            17,
+            23
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            24,
+            104
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            105,
+            112
+         ],
+         [
+            273,
+            617
+         ]
+      ],
+      "name" : "ATTRIBUTES AND METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            113,
+            141
+         ]
+      ],
+      "first_line" : "sub lookup_value { $_[0]->lookup($_[1], {$_[2] => $_[3]}) }",
+      "lines" : [
+         [
+            143,
+            143
+         ]
+      ],
+      "name" : "lookup_value"
+   },
+   {
+      "doc_lines" : [
+         [
+            145,
+            185
+         ]
+      ],
+      "first_line" : "sub differ {",
+      "lines" : [
+         [
+            187,
+            193
+         ]
+      ],
+      "name" : "differ"
+   },
+   {
+      "doc_lines" : [
+         [
+            195,
+            251
+         ]
+      ],
+      "first_line" : "sub canon_reason {",
+      "lines" : [
+         [
+            263,
+            271
+         ]
+      ],
+      "name" : "canon_reason"
+   },
+   {
+      "doc_lines" : [
+         [
+            630,
+            634
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            635,
+            642
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            643,
+            650
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            651,
+            660
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

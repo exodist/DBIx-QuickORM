@@ -1,0 +1,38 @@
+{
+   "anchors": [
+      {
+         "blob": "5122eff39555416c139860a50f0c66c982a4be5f",
+         "lines": [
+            [
+               785,
+               800
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/Role/Row.pm"
+      },
+      {
+         "blob": "da04792d3c75293132ee1c455f5c87f4820b630e",
+         "lines": [
+            [
+               742,
+               774
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/Role/Row.pm"
+      },
+      {
+         "blob": "9714e4d306b63c8e120ecc09244dc22efd4872c2",
+         "lines": [
+            [
+               742,
+               755
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/Role/Row.pm"
+      }
+   ],
+   "detail": "Owner rulings: the 'load' read_back entry reads the same fields RETURNING would. RETURNING and load can miss changes an AFTER trigger makes on PostgreSQL and SQLite, so the docs say to use refresh() for those, and both the load and refresh POD spell out the difference.",
+   "kind": "note",
+   "sentence": "load() fetches the missing default fields, load_all() also fetches omitted ones, and refresh() fetches everything.",
+   "time": 1797025019
+}

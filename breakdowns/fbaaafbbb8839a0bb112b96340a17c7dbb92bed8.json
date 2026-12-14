@@ -1,0 +1,52 @@
+[
+   {
+      "first_line" : "subtest insert_fk => sub {",
+      "lines" : [
+         [
+            24,
+            36
+         ]
+      ],
+      "name" : "insert_fk"
+   },
+   {
+      "first_line" : "subtest insert_many_fk => sub {",
+      "lines" : [
+         [
+            38,
+            52
+         ]
+      ],
+      "name" : "insert_many_fk"
+   },
+   {
+      "first_line" : "subtest links => sub {",
+      "lines" : [
+         [
+            54,
+            81
+         ]
+      ],
+      "name" : "links"
+   },
+   {
+      "first_line" : "subtest croaks => sub {",
+      "lines" : [
+         [
+            83,
+            101
+         ]
+      ],
+      "name" : "croaks"
+   },
+   {
+      "first_line" : "subtest missing_parent_field => sub {",
+      "lines" : [
+         [
+            103,
+            107
+         ]
+      ],
+      "name" : "missing_parent_field"
+   }
+]

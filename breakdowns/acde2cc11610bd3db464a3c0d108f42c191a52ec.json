@@ -1,0 +1,32 @@
+[
+   {
+      "first_line" : "sub slurp {",
+      "lines" : [
+         [
+            106,
+            111
+         ]
+      ],
+      "name" : "slurp"
+   },
+   {
+      "first_line" : "sub normalize {",
+      "lines" : [
+         [
+            113,
+            117
+         ]
+      ],
+      "name" : "normalize"
+   },
+   {
+      "first_line" : "sub code_blocks {",
+      "lines" : [
+         [
+            120,
+            139
+         ]
+      ],
+      "name" : "code_blocks"
+   }
+]

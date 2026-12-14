@@ -1,0 +1,38 @@
+{
+   "anchors": [
+      {
+         "blob": "ba13f3a9a54e843031662d5a6b8ffc8f15847ed2",
+         "lines": [
+            [
+               2156,
+               2182
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob": "f49a71a553e76403f197e5f0667ee9243262c64f",
+         "lines": [
+            [
+               2185,
+               2192
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob": "4ff4234edfc64e8dd890ea952334bd270172518f",
+         "lines": [
+            [
+               2319,
+               2326
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail": "Owner rulings (Cycle 3 D2, Cycle 4 D1/D2): a per-call 'load' or 'key_only' the write cannot do croaks before writing at the caller's line, as does any per-call read_back on an insert that returns no row. A table list asking for them on a keyless table croaks in new(). The default list, and a table list on an sql()-key update, fall back quietly to as_given. find_or_insert() checks before the find. as_given, load and key_only are final: entries after them croak.",
+   "kind": "note",
+   "sentence": "Every read_back check goes through this one validator, per your rule on explicit asks versus defaults.",
+   "time": 1797025019
+}

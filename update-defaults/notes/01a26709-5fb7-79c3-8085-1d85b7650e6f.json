@@ -1,0 +1,43 @@
+{
+   "anchors" : [
+      {
+         "blob" : "8ab5272936d4c43e661f1e7e5272cfa7cd284d8a",
+         "lines" : [
+            [
+               1981,
+               1990
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      },
+      {
+         "blob" : "c57c4640999a017c9b49ab49a74d67d4df2d90a1",
+         "lines" : [
+            [
+               1861,
+               1872
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      },
+      {
+         "blob" : "01cde126ca2b3933a625c0d89eb2f877e8e444ee",
+         "lines" : [
+            [
+               1867,
+               1876
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      }
+   ],
+   "detail" : "Review cycle 6 found that the Connection only warned on an odd list, so delete_row(t => $row, 'raw') deleted the row with no error, and the handle's delete_row() skipped the ORM's checks though its POD says it calls the ORM. Both predate the branch. The fix: an odd list croaks at your line, and the handle calls $orm->_delete_row([caller frame], ...) rather than the public method, so errors name your line, not Handle.pm. Implementer choice, not ruled.",
+   "kind" : "deviation",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Owner kept both fixes as built on 2026-12-12 (RULINGS.md, 272aaf97d), with the two checks left inline.",
+      "time" : 1797118699
+   },
+   "sentence" : "delete_row() now refuses an odd option list, and a handle's delete_row() goes through a private _delete_row with its caller's frame.",
+   "time" : 1797024997
+}

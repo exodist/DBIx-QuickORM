@@ -1,0 +1,6 @@
+{
+   "author" : "Claude (agent)",
+   "body" : "Done in bc7b25f2b. The key_lost item no longer mentions by at all and now says the primary key is unknown, why, and that after an insert that reported no row the row may or may not be in the database.",
+   "parent" : "01a27309-d574-7d79-99a5-9d36a94e435a",
+   "time" : 1797267357
+}

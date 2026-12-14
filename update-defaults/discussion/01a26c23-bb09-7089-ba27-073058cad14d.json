@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done in 48e9aa8ca. The update_row() read_back item now reads \"How the row is filled in after the write. See DBIx::QuickORM::Manual::ReadBack.\" (line 1670 at the head). Every other place read_back can be set got the same short description and link, so no item points at insert() any more.",
+   "parent" : "01a2673d-1b9e-76bb-9749-351a10af37d4",
+   "time" : 1797110610
+}

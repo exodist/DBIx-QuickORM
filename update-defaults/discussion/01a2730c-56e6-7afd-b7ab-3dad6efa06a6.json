@@ -1,0 +1,16 @@
+{
+   "anchor" : {
+      "blob" : "695da37c1960d4c55e69a8527bf491d77b594027",
+      "lines" : [
+         [
+            17,
+            17
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM/Manual/ReadBack.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "\"How a row gets updated data after a write\" would be better, add discouraged pattern",
+   "kind" : "comment",
+   "time" : 1797226518
+}

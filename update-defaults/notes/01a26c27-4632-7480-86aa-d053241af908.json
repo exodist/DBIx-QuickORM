@@ -1,0 +1,28 @@
+{
+   "anchors": [
+      {
+         "blob": "f3f73f89bed9bf49d4a846a59ea47425134ef1d4",
+         "lines": [
+            [
+               312,
+               343
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/Manual/Transactions.pm"
+      },
+      {
+         "blob": "efbdfaa7aec831890356e98abcc17f1688cc53a8",
+         "lines": [
+            [
+               259,
+               345
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/Manual/Transactions.pm"
+      }
+   ],
+   "detail": "Owner ruling of 2026-12-12 (RULINGS.md, row data from a rolled-back transaction never writes). Any row hash that a rolled-back transaction or savepoint stored, read or written, must not write. A row that level inserted is not in the database: its held values can still be read, but fetching another field, insert() and every write croak, permanently. Build a new row to insert it again. A rolled-back key_lost insert keeps no sql() values for a retry. Rows the level only read or updated croak on writes until refresh() hands them a new hash. Unchecked is exempt by design, since it stores nothing, so only its inserts are blocked (item 6). The same day the owner ruled that after a savepoint rollback, a row the savepoint got from the cache, and the enclosing level's copy left behind when the savepoint wrote a new hash, stay writable (NOTE 8). Check that NOTES 5, 6, 8 and 12 say this, and t/acceptance/RolledBackRows.t, which runs the shared cases under Identity and Scoped and has its own case for Unchecked.",
+   "kind": "note",
+   "sentence": "Rows a rolled-back transaction inserted are blocked for good, and rows it read or updated are blocked until refresh().",
+   "time": 1797110842
+}

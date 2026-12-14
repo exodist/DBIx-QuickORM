@@ -1,0 +1,6 @@
+{
+   "author" : "Claude (agent)",
+   "body" : "Answered in 092e94e8b with the new SQL WITH SEVERAL STATEMENTS section in Manual::Dialects. PostgreSQL already runs several statements when the SQL has no binds, SQLite runs only the first and DuckDB refuses them, so there is nothing to turn on there, and this warning now names PostgreSQL too.",
+   "parent" : "01a27307-d797-7a6e-ba38-1db019cdb5ee",
+   "time" : 1797267357
+}

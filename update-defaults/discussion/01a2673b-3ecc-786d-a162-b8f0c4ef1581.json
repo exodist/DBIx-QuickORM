@@ -1,0 +1,16 @@
+{
+   "anchor" : {
+      "blob" : "8ab5272936d4c43e661f1e7e5272cfa7cd284d8a",
+      "lines" : [
+         [
+            867,
+            867
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "This section is far too verbose.\n\nWhen insert or update writes a row, the ORM tries to update the perl copy with the new values. The new values can be populated via RETURNING (postgresql, duckdb, sqlite), a batched multi-statement (mysql family), by using the values provided to the database \"as given\" (not usable for generated values or some trigger values), or a second fetch can be used to load rows using the primary key (if there is a key).\n\nThere is some variation in what dialects support, as well as what kind of generated keys can be fetched after insert (usually AUTO_INCREMENT is safe). 'as_given' works everywhere except for generated values. 'load' works when the key can be used. returning and batched multi-statements are better, but are only supported on some dialects.\n\n--- Clean up, but use those paragraphs, any information missing belongs as a note, unless it is int he note already.",
+   "kind" : "comment",
+   "time" : 1797028265
+}

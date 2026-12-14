@@ -196,6 +196,9 @@ sub perl_blocks {
                 my $l = $lines->[$n - 1];
                 if ($l =~ /^=head1\b/) { $cur = undef; next }
                 if ($l =~ /^=head[2-4]\b/) {
+                    # An option entry ("=head2 name => ...") that no sub documents is not a group heading:
+                    # it and its text stay with the =head1 chapter, never the next documented item.
+                    if ($l =~ /=>/) { $cur = undef; next }
                     my ($next) = grep { $owned[$_] } $n .. $to;
                     my $h1 = $next ? grep({ $lines->[$_ - 1] =~ /^=head1\b/ } $n .. $next) : 1;
                     if ($next && !$h1) { $add{$_} //= $owned[$next] for $n .. $next - 1 }

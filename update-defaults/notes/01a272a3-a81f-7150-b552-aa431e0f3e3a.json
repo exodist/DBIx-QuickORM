@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "03bcdbc3874e7a2930c20cf30862a496a33d9f3c",
+         "lines" : [
+            [
+               627,
+               632
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/SQLBuilder/SQLAbstract.pm"
+      }
+   ],
+   "detail" : "Implementer choice, not an owner ruling. Each distinct field list is quoted once per dialect and kept for the builder's life. Keying by the names, not the arrayref, keeps a list changed in place correct. The cache grows with each distinct list. Handles reuse a few lists, so no limit was added.",
+   "kind" : "note",
+   "sentence" : "Implementer choice: the quoted field-list cache is keyed by dialect, quote character and names, and has no cap.",
+   "time" : 1797219657
+}

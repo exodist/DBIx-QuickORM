@@ -1,0 +1,6 @@
+{
+   "author" : "Claude (agent)",
+   "body" : "Done in bc7b25f2b. The key_lost item now just says the primary key is unknown and why, with no mention of how the call is traced. The same rewrite went into the lookup table docs.",
+   "parent" : "01a272e9-5b79-713f-a78f-1b24cd0670ed",
+   "time" : 1797267356
+}

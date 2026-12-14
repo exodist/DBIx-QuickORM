@@ -1,0 +1,16 @@
+{
+   "anchor" : {
+      "blob" : "2ab79882d894237617a95408ce7177ffaeb172a5",
+      "lines" : [
+         [
+            885,
+            885
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "\"A write without returning reads its row back\"... pretty sure this is a discourages pattern, if not it should be, a better way: \"When the dialect does not support returning, this is used to read back the row in the same request as the write, saving round trips\"",
+   "kind" : "comment",
+   "time" : 1797220843
+}

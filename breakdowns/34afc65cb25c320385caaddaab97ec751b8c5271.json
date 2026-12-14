@@ -1,0 +1,172 @@
+[
+   {
+      "first_line" : "subtest \"$lookup: insert\" => sub {",
+      "lines" : [
+         [
+            28,
+            55
+         ]
+      ],
+      "name" : "$lookup: insert"
+   },
+   {
+      "first_line" : "subtest \"$lookup: a handle's option errors\" => sub {",
+      "lines" : [
+         [
+            58,
+            66
+         ]
+      ],
+      "name" : "$lookup: a handle's option errors"
+   },
+   {
+      "first_line" : "subtest \"$lookup: insert() and modify() on a rolled-back row still in the database\" => sub {",
+      "lines" : [
+         [
+            70,
+            78
+         ]
+      ],
+      "name" : "$lookup: insert() and modify() on a rolled-back row still in the database"
+   },
+   {
+      "first_line" : "subtest \"$lookup: update\" => sub {",
+      "lines" : [
+         [
+            80,
+            94
+         ]
+      ],
+      "name" : "$lookup: update"
+   },
+   {
+      "first_line" : "subtest \"$lookup: read\" => sub {",
+      "lines" : [
+         [
+            96,
+            106
+         ]
+      ],
+      "name" : "$lookup: read"
+   },
+   {
+      "first_line" : "subtest \"$lookup: hashes a level dropped\" => sub {",
+      "lines" : [
+         [
+            110,
+            128
+         ]
+      ],
+      "name" : "$lookup: hashes a level dropped"
+   },
+   {
+      "first_line" : "subtest \"$lookup: inserting again, and linked rows\" => sub {",
+      "lines" : [
+         [
+            130,
+            149
+         ]
+      ],
+      "name" : "$lookup: inserting again, and linked rows"
+   },
+   {
+      "first_line" : "subtest \"$lookup: load and load_txn\" => sub {",
+      "lines" : [
+         [
+            151,
+            181
+         ]
+      ],
+      "name" : "$lookup: load and load_txn"
+   },
+   {
+      "first_line" : "subtest \"$lookup: a rolled-back read whose row is then deleted\" => sub {",
+      "lines" : [
+         [
+            184,
+            220
+         ]
+      ],
+      "name" : "$lookup: a rolled-back read whose row is then deleted"
+   },
+   {
+      "first_line" : "subtest \"$lookup: a rolled-back write whose row $how removed\" => sub {",
+      "lines" : [
+         [
+            225,
+            251
+         ]
+      ],
+      "name" : "$lookup: a rolled-back write whose row $how removed"
+   },
+   {
+      "first_line" : "subtest \"$lookup: a rolled-back read refreshed as gone in a transaction that rolls back\" => sub {",
+      "lines" : [
+         [
+            256,
+            270
+         ]
+      ],
+      "name" : "$lookup: a rolled-back read refreshed as gone in a transaction that rolls back"
+   },
+   {
+      "first_line" : "subtest \"$lookup: savepoints\" => sub {",
+      "lines" : [
+         [
+            272,
+            289
+         ]
+      ],
+      "name" : "$lookup: savepoints"
+   },
+   {
+      "first_line" : "subtest \"Identity: entries a savepoint reads again\" => sub {",
+      "lines" : [
+         [
+            294,
+            319
+         ]
+      ],
+      "name" : "Identity: entries a savepoint reads again"
+   },
+   {
+      "first_line" : "subtest \"Identity: a savepoint write that rolls back\" => sub {",
+      "lines" : [
+         [
+            323,
+            344
+         ]
+      ],
+      "name" : "Identity: a savepoint write that rolls back"
+   },
+   {
+      "first_line" : "subtest \"Identity: many modify() calls on a vivified row\" => sub {",
+      "lines" : [
+         [
+            348,
+            357
+         ]
+      ],
+      "name" : "Identity: many modify() calls on a vivified row"
+   },
+   {
+      "first_line" : "subtest \"Identity: a bare hash updated in a transaction\" => sub {",
+      "lines" : [
+         [
+            361,
+            379
+         ]
+      ],
+      "name" : "Identity: a bare hash updated in a transaction"
+   },
+   {
+      "first_line" : "subtest \"Unchecked is exempt\" => sub {",
+      "lines" : [
+         [
+            381,
+            395
+         ]
+      ],
+      "name" : "Unchecked is exempt"
+   }
+]

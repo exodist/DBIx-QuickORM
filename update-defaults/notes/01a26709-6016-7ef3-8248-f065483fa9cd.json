@@ -1,0 +1,33 @@
+{
+   "anchors" : [
+      {
+         "blob" : "b786a4bc51c4c57c2edd5cc8478d9742b034e1e0",
+         "lines" : [
+            [
+               202,
+               203
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Manual/Dialects.pm"
+      },
+      {
+         "blob" : "626493101758a0c092bd816d31be993a7e843e2e",
+         "lines" : [
+            [
+               205,
+               206
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Manual/Dialects.pm"
+      }
+   ],
+   "detail" : "Found in review cycle 4 and recorded only: it predates the branch's last changes and no ruling covers it. NOTE 5 says the second query reads the row back, but the key it reads by comes from the insert id, which ignores a key the insert did not generate. Confirm whether this should croak before the write like the other cannot-apply cases, or be fixed separately.",
+   "kind" : "note",
+   "resolved" : {
+      "color" : "red",
+      "reason" : "Fixed by 48e9aa8ca and 784191322, as the owner ruled (RULINGS.md, read_back item 14, option 2). On MySQL an insert that sets the key with sql() now trusts the insert id only when the map says the key field is AUTO_INCREMENT. When the map says it is not, the insert croaks before writing, whatever the read_back list. When the map does not say, the row is written and marked key_lost. Manual/Dialects NOTE 5 and Manual/ReadBack READING THE KEY say so.",
+      "time" : 1797110673
+   },
+   "sentence" : "On MySQL, an insert with an sql() key under 'load' may read back by LAST_INSERT_ID, which an sql() key does not set.",
+   "time" : 1797024997
+}

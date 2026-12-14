@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "d5401d8a35bbad5768ab9d3581437f0fc0659ac4",
+         "lines" : [
+            [
+               573,
+               573
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Manual/Optimizations.pm"
+      }
+   ],
+   "detail" : "Implementer choices, not owner rulings (RULINGS.md lists them as coordinator choices under the manuals' benchmark tables). One sentence says differences under about 10% are noise and names the noisiest database. The DBIC manual calls a result within that noise about even, not slower. The section gives the commit, passes, units and what bold and a dash mean, without naming the host. The bench runs one MariaDB version until MDEV-41113 is fixed and UPDATE RETURNING turns on by server version, which is also a coordinator choice.",
+   "kind" : "note",
+   "sentence" : "Implementer choices in the benchmark tables: the noise lists stay off the page, results within noise read as about even, and the run is described without naming the machine.",
+   "time" : 1797219657
+}

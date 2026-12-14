@@ -1,0 +1,11 @@
+{
+   "detail" : "Per your rule, files this branch touches that were not tidy on master are tidied in their own first commit (164420ee7), wider than the original three. t/acceptance/examples/*.t were not tidied there because they must match their POD. Map.pm and Role/LookupTable.pm were left untidy by the branch's own edits before the fold. Since the later folds, each commit that edits them leaves them tidy, so no separate tidy commit closes the branch. The pre-fold head is archived at refs/archive/update-defaults-pre-fold-20261211.",
+   "kind" : "deviation",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Owner confirmed the tidy fold on 2026-12-12. The example tests stay as they are to match their POD, and Map.pm and Role/LookupTable.pm are tidy at the head.",
+      "time" : 1797118699
+   },
+   "sentence" : "The fold tidied 11 files in the early tidy commit and left the POD-mirror example tests alone.",
+   "time" : 1797024997
+}

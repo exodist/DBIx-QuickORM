@@ -1,0 +1,6 @@
+{
+   "author" : "Claude (agent)",
+   "body" : "Done in bc7b25f2b. It now reads \"tables that do not set it\", and the read_back constructor entry got the same fix.",
+   "parent" : "01a272ef-57ae-7f95-b0fe-21f8672fde68",
+   "time" : 1797267356
+}

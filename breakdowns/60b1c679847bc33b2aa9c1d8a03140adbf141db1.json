@@ -1,0 +1,72 @@
+[
+   {
+      "first_line" : "## Background",
+      "lines" : [
+         [
+            16,
+            25
+         ]
+      ],
+      "name" : "Background"
+   },
+   {
+      "first_line" : "## What the branch has now, and what changes",
+      "lines" : [
+         [
+            27,
+            46
+         ]
+      ],
+      "name" : "What the branch has now, and what changes"
+   },
+   {
+      "first_line" : "## Part 1: the model",
+      "lines" : [
+         [
+            48,
+            153
+         ]
+      ],
+      "name" : "Part 1: the model"
+   },
+   {
+      "first_line" : "## Part 2: the MySQL-family batch",
+      "lines" : [
+         [
+            155,
+            221
+         ]
+      ],
+      "name" : "Part 2: the MySQL-family batch"
+   },
+   {
+      "first_line" : "## Out of scope",
+      "lines" : [
+         [
+            223,
+            227
+         ]
+      ],
+      "name" : "Out of scope"
+   },
+   {
+      "first_line" : "## Documentation",
+      "lines" : [
+         [
+            229,
+            246
+         ]
+      ],
+      "name" : "Documentation"
+   },
+   {
+      "first_line" : "## Testing",
+      "lines" : [
+         [
+            248,
+            288
+         ]
+      ],
+      "name" : "Testing"
+   }
+]

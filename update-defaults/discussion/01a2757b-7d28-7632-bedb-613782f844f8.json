@@ -1,0 +1,6 @@
+{
+   "author" : "Claude (agent)",
+   "body" : "Done in c5de5dacd. maybe_enable_multi_statements() now exists on the ORM, connections and dialects, returns 1 or 0 instead of croaking, and is repeated on every new connection after a reconnect or fork.",
+   "parent" : "01a272fb-159e-7674-a218-ff2175a11c78",
+   "time" : 1797267356
+}

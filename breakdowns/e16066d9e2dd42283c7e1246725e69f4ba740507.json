@@ -1,0 +1,396 @@
+[
+   {
+      "doc_lines" : [
+         [
+            18,
+            25
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            26,
+            36
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            37,
+            79
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            80,
+            100
+         ]
+      ],
+      "name" : "ATTRIBUTES AND METHODS"
+   },
+   {
+      "first_line" : "sub init { $_[0]->{+LEVELS} = [] }",
+      "lines" : [
+         [
+            110,
+            110
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            146,
+            164
+         ]
+      ],
+      "first_line" : "sub mark_vivified { $STATE{$_[1]}->{vivified} = 1; return }",
+      "lines" : [
+         [
+            166,
+            166
+         ]
+      ],
+      "name" : "mark_vivified"
+   },
+   {
+      "doc_lines" : [
+         [
+            112,
+            121
+         ]
+      ],
+      "first_line" : "sub state {",
+      "lines" : [
+         [
+            168,
+            175
+         ]
+      ],
+      "name" : "state"
+   },
+   {
+      "doc_lines" : [
+         [
+            122,
+            127
+         ]
+      ],
+      "first_line" : "sub rolled_back {",
+      "lines" : [
+         [
+            179,
+            190
+         ]
+      ],
+      "name" : "rolled_back"
+   },
+   {
+      "doc_lines" : [
+         [
+            140,
+            145
+         ]
+      ],
+      "first_line" : "sub blocked { my $state = $STATE{$_[1]} or return undef; $state->{key_lost} || $_[0]->rolled_back($_[1]) }",
+      "lines" : [
+         [
+            192,
+            192
+         ]
+      ],
+      "name" : "blocked"
+   },
+   {
+      "doc_lines" : [
+         [
+            134,
+            139
+         ]
+      ],
+      "first_line" : "sub inserted_rolled_back {",
+      "lines" : [
+         [
+            194,
+            203
+         ]
+      ],
+      "name" : "inserted_rolled_back"
+   },
+   {
+      "first_line" : "sub _defer_stored {",
+      "lines" : [
+         [
+            210,
+            222
+         ]
+      ],
+      "name" : "_defer_stored"
+   },
+   {
+      "first_line" : "sub _compact_stored {",
+      "lines" : [
+         [
+            225,
+            233
+         ]
+      ],
+      "name" : "_compact_stored"
+   },
+   {
+      "doc_lines" : [
+         [
+            128,
+            133
+         ]
+      ],
+      "first_line" : "sub mark_stored { my $self = shift; my $levels = $self->{+LEVELS}; $self->_mark_token(stored => $levels->[-1], @_) if @$levels; return }",
+      "lines" : [
+         [
+            235,
+            235
+         ]
+      ],
+      "name" : "mark_stored"
+   },
+   {
+      "first_line" : "sub _mark_token {",
+      "lines" : [
+         [
+            239,
+            251
+         ]
+      ],
+      "name" : "_mark_token"
+   },
+   {
+      "first_line" : "sub _stored_token {",
+      "lines" : [
+         [
+            254,
+            259
+         ]
+      ],
+      "name" : "_stored_token"
+   },
+   {
+      "doc_lines" : [
+         [
+            261,
+            279
+         ]
+      ],
+      "first_line" : "sub mark_key_lost {",
+      "lines" : [
+         [
+            310,
+            318
+         ]
+      ],
+      "name" : "mark_key_lost"
+   },
+   {
+      "doc_lines" : [
+         [
+            280,
+            308
+         ]
+      ],
+      "first_line" : "sub key_lost_by { my $state = $STATE{$_[1]} or return undef; $state->{key_lost} }",
+      "lines" : [
+         [
+            320,
+            320
+         ]
+      ],
+      "name" : "key_lost_by"
+   },
+   {
+      "doc_lines" : [
+         [
+            322,
+            336
+         ]
+      ],
+      "first_line" : "sub deleted_origin {",
+      "lines" : [
+         [
+            338,
+            342
+         ]
+      ],
+      "name" : "deleted_origin"
+   },
+   {
+      "doc_lines" : [
+         [
+            344,
+            375
+         ]
+      ],
+      "first_line" : "sub copy {",
+      "lines" : [
+         [
+            377,
+            387
+         ]
+      ],
+      "name" : "copy"
+   },
+   {
+      "doc_lines" : [
+         [
+            389,
+            398
+         ]
+      ],
+      "first_line" : "sub push_level { push @{$_[0]->{+LEVELS}} => {}; return }",
+      "lines" : [
+         [
+            459,
+            459
+         ]
+      ],
+      "name" : "push_level"
+   },
+   {
+      "doc_lines" : [
+         [
+            425,
+            455
+         ]
+      ],
+      "first_line" : "sub clear_levels {",
+      "lines" : [
+         [
+            461,
+            470
+         ]
+      ],
+      "name" : "clear_levels"
+   },
+   {
+      "doc_lines" : [
+         [
+            399,
+            415
+         ]
+      ],
+      "first_line" : "sub commit_level {",
+      "lines" : [
+         [
+            472,
+            498
+         ]
+      ],
+      "name" : "commit_level"
+   },
+   {
+      "doc_lines" : [
+         [
+            416,
+            424
+         ]
+      ],
+      "first_line" : "sub rollback_level {",
+      "lines" : [
+         [
+            500,
+            514
+         ]
+      ],
+      "name" : "rollback_level"
+   },
+   {
+      "doc_lines" : [
+         [
+            516,
+            530
+         ]
+      ],
+      "first_line" : "sub mark_deleted {",
+      "lines" : [
+         [
+            532,
+            543
+         ]
+      ],
+      "name" : "mark_deleted"
+   },
+   {
+      "doc_lines" : [
+         [
+            545,
+            556
+         ]
+      ],
+      "first_line" : "sub mark_inserted {",
+      "lines" : [
+         [
+            596,
+            602
+         ]
+      ],
+      "name" : "mark_inserted"
+   },
+   {
+      "doc_lines" : [
+         [
+            557,
+            594
+         ]
+      ],
+      "first_line" : "sub carry_inserted {",
+      "lines" : [
+         [
+            604,
+            616
+         ]
+      ],
+      "name" : "carry_inserted"
+   },
+   {
+      "doc_lines" : [
+         [
+            622,
+            626
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            627,
+            634
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            635,
+            642
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            643,
+            652
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

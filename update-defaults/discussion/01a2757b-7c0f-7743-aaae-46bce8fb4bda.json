@@ -1,0 +1,6 @@
+{
+   "author" : "Claude (agent)",
+   "body" : "Done in 092e94e8b. The multi_statements entry and the new SQL WITH SEVERAL STATEMENTS section in Manual::Dialects use your sentence, and the shared writing guide lists the old form as discouraged.",
+   "parent" : "01a272b5-beda-7985-abfa-cb3a5e241c5c",
+   "time" : 1797267356
+}

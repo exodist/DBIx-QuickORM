@@ -1,0 +1,162 @@
+[
+   {
+      "first_line" : "sub new          { bless {rs => DBIx::QuickORM::RowState->new}, shift }",
+      "lines" : [
+         [
+            16,
+            16
+         ]
+      ],
+      "name" : "new"
+   },
+   {
+      "first_line" : "sub db_map       { DBIx::QuickORM::Map->new(tables => {users => {pk => ['id']}}) }",
+      "lines" : [
+         [
+            17,
+            17
+         ]
+      ],
+      "name" : "db_map"
+   },
+   {
+      "first_line" : "sub retain_cache { 0 }",
+      "lines" : [
+         [
+            18,
+            18
+         ]
+      ],
+      "name" : "retain_cache"
+   },
+   {
+      "first_line" : "sub debug        { undef }",
+      "lines" : [
+         [
+            19,
+            19
+         ]
+      ],
+      "name" : "debug"
+   },
+   {
+      "first_line" : "sub row_states   { $_[0]->{rs} }",
+      "lines" : [
+         [
+            20,
+            20
+         ]
+      ],
+      "name" : "row_states"
+   },
+   {
+      "first_line" : "sub lookup { DBIx::QuickORM::LookupTable::Scoped->new(connection => $CONN) }",
+      "lines" : [
+         [
+            24,
+            24
+         ]
+      ],
+      "name" : "lookup"
+   },
+   {
+      "first_line" : "sub cause { my $st = $_[0]->canon_status(users => $_[1]); $st ? $st->{cause} : 'canon' }",
+      "lines" : [
+         [
+            26,
+            26
+         ]
+      ],
+      "name" : "cause"
+   },
+   {
+      "first_line" : "sub begin    { $_[0]->begin_root;       $CONN->row_states->push_level }",
+      "lines" : [
+         [
+            29,
+            29
+         ]
+      ],
+      "name" : "begin"
+   },
+   {
+      "first_line" : "sub savept   { $_[0]->push_level;       $CONN->row_states->push_level }",
+      "lines" : [
+         [
+            30,
+            30
+         ]
+      ],
+      "name" : "savept"
+   },
+   {
+      "first_line" : "sub commit   { $_[0]->commit_level;     $CONN->row_states->commit_level }",
+      "lines" : [
+         [
+            31,
+            31
+         ]
+      ],
+      "name" : "commit"
+   },
+   {
+      "first_line" : "sub rollback { $_[0]->rollback_level;   $CONN->row_states->rollback_level }",
+      "lines" : [
+         [
+            32,
+            32
+         ]
+      ],
+      "name" : "rollback"
+   },
+   {
+      "first_line" : "sub unknown  { $_[0]->clear_txn_levels; $CONN->row_states->clear_levels }",
+      "lines" : [
+         [
+            33,
+            33
+         ]
+      ],
+      "name" : "unknown"
+   },
+   {
+      "first_line" : "subtest no_cache => sub {",
+      "lines" : [
+         [
+            35,
+            43
+         ]
+      ],
+      "name" : "no_cache"
+   },
+   {
+      "first_line" : "subtest boundary => sub {",
+      "lines" : [
+         [
+            45,
+            80
+         ]
+      ],
+      "name" : "boundary"
+   },
+   {
+      "first_line" : "subtest clear_txn_levels => sub {",
+      "lines" : [
+         [
+            82,
+            94
+         ]
+      ],
+      "name" : "clear_txn_levels"
+   },
+   {
+      "first_line" : "subtest row_state => sub {",
+      "lines" : [
+         [
+            96,
+            104
+         ]
+      ],
+      "name" : "row_state"
+   }
+]

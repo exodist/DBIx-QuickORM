@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done in 48e9aa8ca. The read_back entry under CONSTRUCTION in lib/DBIx/QuickORM.pm is now your two paragraphs, cleaned up, with one short example (lines 847-873 at the head). Everything else the old section said moved to a new page, DBIx::QuickORM::Manual::ReadBack, which covers the entries, setting the list, entry order, reading the key, void inserts, find_or_insert(), triggers, the MySQL batch and the per-dialect differences. The CONSTRUCTION entry links to it.",
+   "parent" : "01a2673b-3ecc-786d-a162-b8f0c4ef1581",
+   "time" : 1797110610
+}

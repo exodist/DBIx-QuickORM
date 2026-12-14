@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "History was folded on 2026-12-13: 48e9aa8ca is now part of 6ede590eb (Read writes back through one ordered read_back list, and batch MySQL writes). The text at the head is unchanged by the fold.",
+   "parent" : "01a2673d-1b9e-76bb-9749-351a10af37d4",
+   "time" : 1797219676
+}

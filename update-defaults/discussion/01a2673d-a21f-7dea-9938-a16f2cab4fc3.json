@@ -1,0 +1,16 @@
+{
+   "anchor" : {
+      "blob" : "8ab5272936d4c43e661f1e7e5272cfa7cd284d8a",
+      "lines" : [
+         [
+            1795,
+            1795
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "this is weird to read, this is the update_row() method but we are talking about insert()",
+   "kind" : "comment",
+   "time" : 1797028422
+}

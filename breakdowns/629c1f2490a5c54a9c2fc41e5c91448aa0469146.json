@@ -1,0 +1,296 @@
+[
+   {
+      "doc_lines" : [
+         [
+            16,
+            23
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            24,
+            29
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            30,
+            93
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "first_line" : "sub init {",
+      "lines" : [
+         [
+            95,
+            101
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            103,
+            110
+         ]
+      ],
+      "name" : "ATTRIBUTES AND METHODS"
+   },
+   {
+      "first_line" : "sub caches { 0 }",
+      "lines" : [
+         [
+            112,
+            112
+         ]
+      ],
+      "name" : "caches"
+   },
+   {
+      "first_line" : "sub lookup { undef }",
+      "lines" : [
+         [
+            114,
+            114
+         ]
+      ],
+      "name" : "lookup"
+   },
+   {
+      "first_line" : "sub gone         { }",
+      "lines" : [
+         [
+            116,
+            116
+         ]
+      ],
+      "name" : "gone"
+   },
+   {
+      "first_line" : "sub forget       { }",
+      "lines" : [
+         [
+            117,
+            117
+         ]
+      ],
+      "name" : "forget"
+   },
+   {
+      "first_line" : "sub clear        { }",
+      "lines" : [
+         [
+            118,
+            118
+         ]
+      ],
+      "name" : "clear"
+   },
+   {
+      "first_line" : "sub remove_table { }",
+      "lines" : [
+         [
+            119,
+            119
+         ]
+      ],
+      "name" : "remove_table"
+   },
+   {
+      "first_line" : "sub is_canon { $_[0]->canon_status($_[1], $_[2]) ? 0 : 1 }",
+      "lines" : [
+         [
+            121,
+            121
+         ]
+      ],
+      "name" : "is_canon"
+   },
+   {
+      "first_line" : "sub ingest       { $_[0]->_tag($_[2]) }",
+      "lines" : [
+         [
+            123,
+            123
+         ]
+      ],
+      "name" : "ingest"
+   },
+   {
+      "first_line" : "sub store        { $_[0]->_tag($_[2]) }",
+      "lines" : [
+         [
+            124,
+            124
+         ]
+      ],
+      "name" : "store"
+   },
+   {
+      "first_line" : "sub update_entry { $_[0]->_tag($_[4]) }",
+      "lines" : [
+         [
+            125,
+            125
+         ]
+      ],
+      "name" : "update_entry"
+   },
+   {
+      "first_line" : "sub ingest_many {",
+      "lines" : [
+         [
+            127,
+            132
+         ]
+      ],
+      "name" : "ingest_many"
+   },
+   {
+      "doc_lines" : [
+         [
+            134,
+            180
+         ]
+      ],
+      "first_line" : "sub canon_status {",
+      "lines" : [
+         [
+            182,
+            196
+         ]
+      ],
+      "name" : "canon_status"
+   },
+   {
+      "doc_lines" : [
+         [
+            198,
+            221
+         ]
+      ],
+      "first_line" : "sub canon_reason {",
+      "lines" : [
+         [
+            223,
+            228
+         ]
+      ],
+      "name" : "canon_reason"
+   },
+   {
+      "first_line" : "sub begin_root     { push @{$_[0]->{+LEVELS}} => {}; return }",
+      "lines" : [
+         [
+            232,
+            232
+         ]
+      ],
+      "name" : "begin_root"
+   },
+   {
+      "first_line" : "sub push_level     { push @{$_[0]->{+LEVELS}} => {}; return }",
+      "lines" : [
+         [
+            233,
+            233
+         ]
+      ],
+      "name" : "push_level"
+   },
+   {
+      "first_line" : "sub rollback_level { (pop @{$_[0]->{+LEVELS}})->{dead} = 1; return }",
+      "lines" : [
+         [
+            234,
+            234
+         ]
+      ],
+      "name" : "rollback_level"
+   },
+   {
+      "first_line" : "sub commit_level {",
+      "lines" : [
+         [
+            236,
+            243
+         ]
+      ],
+      "name" : "commit_level"
+   },
+   {
+      "first_line" : "sub clear_txn_levels {",
+      "lines" : [
+         [
+            245,
+            252
+         ]
+      ],
+      "name" : "clear_txn_levels"
+   },
+   {
+      "first_line" : "sub _tag {",
+      "lines" : [
+         [
+            256,
+            262
+         ]
+      ],
+      "name" : "_tag"
+   },
+   {
+      "first_line" : "sub _resolve {",
+      "lines" : [
+         [
+            264,
+            269
+         ]
+      ],
+      "name" : "_resolve"
+   },
+   {
+      "doc_lines" : [
+         [
+            277,
+            281
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            282,
+            289
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            290,
+            297
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            298,
+            307
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

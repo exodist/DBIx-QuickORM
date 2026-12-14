@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "70b174f10336d085cca7889246423e4eb363a056",
+         "lines" : [
+            [
+               1109,
+               1109
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Handle.pm"
+      }
+   ],
+   "detail" : "Implementer choice, not part of your ruling on follow_fk() reading from the cache. Hand-built hashrefs given to follow_fk() on the ORM can hold objects, or a typed key in Perl form such as an upper-case UUID, which refresh_row() would refuse, bind unconverted, or miss and so drop the held copy. Those follows run the handle's query, which converts them, as before. Code that needs fresh data calls no_cache() on the handle, or find() with cache => 0.",
+   "kind" : "note",
+   "sentence" : "Implementer choice: a follow from hand-built data with objects or a typed key keeps the handle's query instead of the row cache.",
+   "time" : 1797219657
+}

@@ -1,0 +1,16 @@
+{
+   "anchor" : {
+      "blob" : "7303239875ef9617729eea2bc9d67b59a50fae48",
+      "lines" : [
+         [
+            222,
+            222
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM/Connection.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "This paragraph is terrible to read. The documentation Auditor needs to do a better job. When walking decisions suggest alternatives until we get something rigth and we can use it to train the doc auditor",
+   "kind" : "comment",
+   "time" : 1797224497
+}

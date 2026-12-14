@@ -1,0 +1,6 @@
+{
+   "detail": "Cycles 4-8 found no must-fix. Their should-fixes were fixed: error locations through a row's insert_fk() and insert_many_fk(), the Connection insert with void plus read_back, delete_row's odd option list and the handle's bypass, and tests pinning each. The complexity auditor had no flags on those fix lists. Cycles 9 through 15 ran on the later work: the MySQL sql() key, the read_back manual, the update trim, the rolled-back rule and the manuals refresh. Cycle 9's fixes are in 6ede590eb. Every later finding is fixed in the folded commits: cycle 11 found two must-fix gaps in the first rolled-back rule (Identity missed hashes it displaced, and the ORM's insert() could insert a rolled-back row again), cycles 12 and 13 found documentation problems only, cycle 14 found one older should-fix in carry_inserted(), and cycle 15 was clean with two documentation nits, fixed in the fold. The figure check on the manuals found wrong figures, fixed and checked again clean. History is folded to eighteen commits (2026-12-13), and the research commits are dropped. The pre-fold heads are under refs/archive/update-defaults-*, the latest refs/archive/update-defaults-pre-fold-20261213.",
+   "kind": "self-review",
+   "sentence": "Fifteen review cycles ran on this work, plus a check of the figures in the performance manuals.",
+   "time": 1797025019
+}

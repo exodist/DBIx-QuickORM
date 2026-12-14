@@ -1,0 +1,28 @@
+{
+   "anchors": [
+      {
+         "blob": "addf096f61e257d7ab273ce4b0d11c470ce935c5",
+         "lines": [
+            [
+               414,
+               453
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/RowState.pm"
+      },
+      {
+         "blob": "b863dbc7dd0fadc75bd30803f59c32cb4958c32a",
+         "lines": [
+            [
+               504,
+               518
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/RowState.pm"
+      }
+   ],
+   "detail": "Implementer's choice, not an owner ruling. Each open level has a token, and each hash records the token of the level that last stored it and the one that inserted it. A rollback kills its level's token, a savepoint commit points it at the parent, and a root commit makes it mean outside, so each is O(1). rolled_back() follows a hash's tokens when asked, and drops tokens that resolve outside. mark_stored(), mark_inserted() and carry_inserted() never replace a dead token. Identity marks what it stores inside a transaction and moves an entry a read merges into up to the top level, so a savepoint rollback drops it. Scoped keeps only the transaction depth and marks every read and write inside one. The owner accepted the remaining insert cost inside transactions, about 0.90 to 0.95 of master on SQLite and PostgreSQL (RULINGS.md, 2026-12-12, item 2).",
+   "kind": "note",
+   "sentence": "A rollback or commit marks rows through one token per transaction level, so it never walks the row hashes.",
+   "time": 1797110842
+}

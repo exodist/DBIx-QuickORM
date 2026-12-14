@@ -1,0 +1,6 @@
+{
+   "author" : "Claude",
+   "body" : "Done in 48e9aa8ca, for every place. This item is on cas_update(), and it now reads \"How the row is filled in after the write. See DBIx::QuickORM::Manual::ReadBack. Nothing is read on a conflict.\" (line 1750 at the head). insert(), update_row(), find_or_insert(), insert_fk() and the read_back() accessor use the same wording, and git grep finds no \"as for insert()\" phrase left under lib/.",
+   "parent" : "01a2673e-1edc-7a26-b4d1-517c433b5e3f",
+   "time" : 1797110610
+}

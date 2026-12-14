@@ -1,0 +1,6 @@
+{
+   "author" : "Claude (agent)",
+   "body" : "Done in bc7b25f2b. It now reads \"fetch, update, and delete will croak for that row\", and the shared writing guide lists the \"of it croaks\" structure as discouraged.",
+   "parent" : "01a272e4-304d-74b3-8569-df24404dd809",
+   "time" : 1797267356
+}

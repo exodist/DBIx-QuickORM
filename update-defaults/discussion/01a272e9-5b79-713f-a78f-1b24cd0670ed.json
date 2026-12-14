@@ -1,0 +1,16 @@
+{
+   "anchor" : {
+      "blob" : "2ab79882d894237617a95408ce7177ffaeb172a5",
+      "lines" : [
+         [
+            1366,
+            1366
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "The second sentance in this line reads weird, but we also do not need to mention how the tracing works. If we must we can say \"With debug enabled the error message will report the problematic call\"",
+   "kind" : "comment",
+   "time" : 1797224225
+}

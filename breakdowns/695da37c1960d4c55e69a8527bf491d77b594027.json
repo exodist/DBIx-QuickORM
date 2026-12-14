@@ -1,0 +1,146 @@
+[
+   {
+      "doc_lines" : [
+         [
+            11,
+            18
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            19,
+            28
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            29,
+            48
+         ]
+      ],
+      "name" : "ENTRIES"
+   },
+   {
+      "doc_lines" : [
+         [
+            49,
+            76
+         ]
+      ],
+      "name" : "SETTING THE LIST"
+   },
+   {
+      "doc_lines" : [
+         [
+            77,
+            91
+         ]
+      ],
+      "name" : "ENTRY ORDER"
+   },
+   {
+      "doc_lines" : [
+         [
+            92,
+            117
+         ]
+      ],
+      "name" : "LOAD AND LOAD_TXN"
+   },
+   {
+      "doc_lines" : [
+         [
+            118,
+            140
+         ]
+      ],
+      "name" : "READING THE KEY"
+   },
+   {
+      "doc_lines" : [
+         [
+            141,
+            150
+         ]
+      ],
+      "name" : "VOID INSERTS"
+   },
+   {
+      "doc_lines" : [
+         [
+            151,
+            157
+         ]
+      ],
+      "name" : "FIND_OR_INSERT()"
+   },
+   {
+      "doc_lines" : [
+         [
+            158,
+            173
+         ]
+      ],
+      "name" : "STORED VALUES AND TRIGGERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            174,
+            184
+         ]
+      ],
+      "name" : "THE MYSQL BATCH"
+   },
+   {
+      "doc_lines" : [
+         [
+            185,
+            252
+         ]
+      ],
+      "name" : "DIALECTS"
+   },
+   {
+      "doc_lines" : [
+         [
+            253,
+            257
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            258,
+            265
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            266,
+            273
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            274,
+            283
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

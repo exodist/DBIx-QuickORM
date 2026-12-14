@@ -1,0 +1,82 @@
+[
+   {
+      "first_line" : "subtest hit_and_miss => sub {",
+      "lines" : [
+         [
+            40,
+            55
+         ]
+      ],
+      "name" : "hit_and_miss"
+   },
+   {
+      "first_line" : "subtest only_by_primary_key => sub {",
+      "lines" : [
+         [
+            57,
+            93
+         ]
+      ],
+      "name" : "only_by_primary_key"
+   },
+   {
+      "first_line" : "subtest cache_off => sub {",
+      "lines" : [
+         [
+            95,
+            107
+         ]
+      ],
+      "name" : "cache_off"
+   },
+   {
+      "first_line" : "subtest composite => sub {",
+      "lines" : [
+         [
+            109,
+            116
+         ]
+      ],
+      "name" : "composite"
+   },
+   {
+      "first_line" : "subtest transactions => sub {",
+      "lines" : [
+         [
+            118,
+            136
+         ]
+      ],
+      "name" : "transactions"
+   },
+   {
+      "first_line" : "subtest retain_cache => sub {",
+      "lines" : [
+         [
+            138,
+            143
+         ]
+      ],
+      "name" : "retain_cache"
+   },
+   {
+      "first_line" : "subtest typed_key => sub {",
+      "lines" : [
+         [
+            145,
+            169
+         ]
+      ],
+      "name" : "typed_key"
+   },
+   {
+      "first_line" : "subtest $lookup => sub {",
+      "lines" : [
+         [
+            172,
+            179
+         ]
+      ],
+      "name" : "$lookup"
+   }
+]

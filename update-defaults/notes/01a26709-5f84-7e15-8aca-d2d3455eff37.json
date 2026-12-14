@@ -1,0 +1,37 @@
+{
+   "anchors" : [
+      {
+         "blob" : "8ab5272936d4c43e661f1e7e5272cfa7cd284d8a",
+         "lines" : [
+            [
+               2833,
+               2833
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      },
+      {
+         "blob" : "c57c4640999a017c9b49ab49a74d67d4df2d90a1",
+         "lines" : [
+            [
+               2708,
+               2709
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      },
+      {
+         "blob" : "01cde126ca2b3933a625c0d89eb2f877e8e444ee",
+         "path" : "lib/DBIx/QuickORM.pm"
+      }
+   ],
+   "detail" : "To make the insert_many() read_back error point at your line, the implementer had _primitive() check every option it passes against the Connection's own per-method lists (new Connection _unknown_params). The fix list only asked for insert_many(). The error text is unchanged and reviews found no option that used to pass and now fails, but it is one more check on every write. Confirm you want it this wide.",
+   "kind" : "deviation",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Owner kept the wide check on 2026-12-12 (RULINGS.md, 272aaf97d). It costs about 0.14 us, 0.3-0.7% of an update.",
+      "time" : 1797118699
+   },
+   "sentence" : "Unknown-option checks now run in the ORM for every write and refresh, not only insert_many().",
+   "time" : 1797024997
+}

@@ -1,0 +1,32 @@
+[
+   {
+      "first_line" : "## A fresh machine",
+      "lines" : [
+         [
+            33,
+            68
+         ]
+      ],
+      "name" : "A fresh machine"
+   },
+   {
+      "first_line" : "## bench.pl options",
+      "lines" : [
+         [
+            70,
+            98
+         ]
+      ],
+      "name" : "bench.pl options"
+   },
+   {
+      "first_line" : "## Comparison tables",
+      "lines" : [
+         [
+            100,
+            144
+         ]
+      ],
+      "name" : "Comparison tables"
+   }
+]

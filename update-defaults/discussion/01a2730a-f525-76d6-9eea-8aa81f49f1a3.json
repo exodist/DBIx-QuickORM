@@ -1,0 +1,16 @@
+{
+   "anchor" : {
+      "blob" : "33b7dfbd0556ae8aa8a54caf42ae94c64583ba10",
+      "lines" : [
+         [
+            164,
+            164
+         ]
+      ],
+      "path" : "lib/DBIx/QuickORM/Manual/Dialects.pm"
+   },
+   "author" : "Chad Granum <exodist7@gmail.com>",
+   "body" : "Batch might need its own section or subsection",
+   "kind" : "comment",
+   "time" : 1797226427
+}

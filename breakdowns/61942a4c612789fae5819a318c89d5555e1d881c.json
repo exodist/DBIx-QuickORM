@@ -1,0 +1,72 @@
+[
+   {
+      "first_line" : "sub conn { $db->connect('quickdb', AutoCommit => 1, RaiseError => 1, PrintError => 0, mariadb_multi_statements => 1) }",
+      "lines" : [
+         [
+            32,
+            32
+         ]
+      ],
+      "name" : "conn"
+   },
+   {
+      "first_line" : "sub say_ { print \"  $_[0]\\n\" }",
+      "lines" : [
+         [
+            33,
+            33
+         ]
+      ],
+      "name" : "say_"
+   },
+   {
+      "first_line" : "sub first_line {",
+      "lines" : [
+         [
+            35,
+            41
+         ]
+      ],
+      "name" : "first_line"
+   },
+   {
+      "first_line" : "sub fmt {",
+      "lines" : [
+         [
+            43,
+            47
+         ]
+      ],
+      "name" : "fmt"
+   },
+   {
+      "first_line" : "sub batch {",
+      "lines" : [
+         [
+            50,
+            69
+         ]
+      ],
+      "name" : "batch"
+   },
+   {
+      "first_line" : "sub in_txn {",
+      "lines" : [
+         [
+            71,
+            77
+         ]
+      ],
+      "name" : "in_txn"
+   },
+   {
+      "first_line" : "sub batch_row {",
+      "lines" : [
+         [
+            206,
+            213
+         ]
+      ],
+      "name" : "batch_row"
+   }
+]

@@ -1,0 +1,33 @@
+{
+   "anchors" : [
+      {
+         "blob" : "ba13f3a9a54e843031662d5a6b8ffc8f15847ed2",
+         "lines" : [
+            [
+               2599,
+               2599
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob" : "4ff4234edfc64e8dd890ea952334bd270172518f",
+         "lines" : [
+            [
+               2829,
+               2829
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "Validation, resolution and the shape key each walk the list. Only calls that pass read_back pay it, and the complexity auditor ruled out a resolution cache. Left on purpose for the final benchmark to judge.",
+   "kind" : "note",
+   "resolved" : {
+      "color" : "yellow",
+      "reason" : "Fixed by 48e9aa8ca and 08ae4bc53. The ORM now resolves a call's own read_back once, in one _read_back() call that validates and then picks the entry, and hands the entry to the Connection in the private _read_back_entry param. The row and the Connection no longer walk the list again, and the statement shape key uses the entry, not the list. 08ae4bc53 also resolves the default list inline on databases with RETURNING. Walking the list on each write, with no cache, is what RULINGS.md read_back item 9 records.",
+      "time" : 1797110673
+   },
+   "sentence" : "A read_back given per call is walked two or three times per write.",
+   "time" : 1797024997
+}

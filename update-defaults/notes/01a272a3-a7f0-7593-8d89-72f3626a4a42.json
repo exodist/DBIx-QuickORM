@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "8d5caa3a53927cc961247db2746a82aed78cb56d",
+         "lines" : [
+            [
+               279,
+               279
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Manual/ReadBack.pm"
+      }
+   ],
+   "detail" : "Implementer choice, not an owner ruling. Your ruling covered autocommit. Inside a caller's transaction or savepoint the same states apply, and to the no-key insert under load, as_given and key_only, which have committed it too. Under load_txn inside a caller's transaction, the ORM opened no transaction of its own to roll the insert back, so it returns the row key_lost instead of croaking, and the caller's transaction decides whether it stays. RULINGS.md lists it under implementer choices.",
+   "kind" : "note",
+   "sentence" : "Implementer choice: never croaking after a committed write also applies inside a caller's transaction, and a load_txn insert there returns key_lost.",
+   "time" : 1797219657
+}

@@ -1,0 +1,28 @@
+{
+   "anchors": [
+      {
+         "blob": "e3eba48908d83dd229bb2894ef8abfa584934ddb",
+         "lines": [
+            [
+               522,
+               568
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/Manual/Optimizations.pm"
+      },
+      {
+         "blob": "d5401d8a35bbad5768ab9d3581437f0fc0659ac4",
+         "lines": [
+            [
+               523,
+               545
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/Manual/Optimizations.pm"
+      }
+   ],
+   "detail": "The owner asked for the comparison and for fresh figures in this manual and the DBIC one. RULINGS.md records no ruling on it. Every operation figure comes from a 2026-12-12 run at ac0f757b under Identity. Startup and Schema::Loader figures keep the earlier run and say so. A rate within 2% of the highest in its row counts as a tie and is in italics. That is the writer's rule, so check it reads fairly, including rows where the DBIx::Class column, shown for scale, also ties. bench.pl gained --lookup CLASS to make the runs, and AI_DOCS/updating-optimizations-manual.md says how to repeat them.",
+   "kind": "note",
+   "sentence": "The Optimizations manual now compares Identity, Scoped and Unchecked, with a rate table per database.",
+   "time": 1797110843
+}

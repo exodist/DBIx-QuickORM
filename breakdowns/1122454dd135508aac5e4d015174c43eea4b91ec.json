@@ -1,0 +1,102 @@
+[
+   {
+      "first_line" : "sub cleanup_posts { $dbh->do(\"DELETE FROM posts WHERE id > 10000\") }",
+      "lines" : [
+         [
+            75,
+            75
+         ]
+      ],
+      "name" : "cleanup_posts"
+   },
+   {
+      "first_line" : "sub post_count { scalar $dbh->selectrow_array(\"SELECT COUNT(*) FROM posts\") }",
+      "lines" : [
+         [
+            80,
+            80
+         ]
+      ],
+      "name" : "post_count"
+   },
+   {
+      "first_line" : "sub add_posts {",
+      "lines" : [
+         [
+            83,
+            90
+         ]
+      ],
+      "name" : "add_posts"
+   },
+   {
+      "first_line" : "sub write_scenario {",
+      "lines" : [
+         [
+            826,
+            885
+         ]
+      ],
+      "name" : "write_scenario"
+   },
+   {
+      "first_line" : "sub dbic_entries {",
+      "lines" : [
+         [
+            889,
+            892
+         ]
+      ],
+      "name" : "dbic_entries"
+   },
+   {
+      "first_line" : "sub dbic_write {",
+      "lines" : [
+         [
+            897,
+            908
+         ]
+      ],
+      "name" : "dbic_write"
+   },
+   {
+      "first_line" : "sub entry_applies {",
+      "lines" : [
+         [
+            912,
+            917
+         ]
+      ],
+      "name" : "entry_applies"
+   },
+   {
+      "first_line" : "sub players {",
+      "lines" : [
+         [
+            924,
+            954
+         ]
+      ],
+      "name" : "players"
+   },
+   {
+      "first_line" : "sub trace_dbh {",
+      "lines" : [
+         [
+            958,
+            980
+         ]
+      ],
+      "name" : "trace_dbh"
+   },
+   {
+      "first_line" : "sub trace_player {",
+      "lines" : [
+         [
+            984,
+            998
+         ]
+      ],
+      "name" : "trace_player"
+   }
+]

@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "4ff4234edfc64e8dd890ea952334bd270172518f",
+         "lines" : [
+            [
+               3345,
+               3353
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "Implementer choice, not an owner ruling. The match is the table name with no word character or dollar sign on either side, so a statement naming another table that contains the name is kept, and one that mentions the name in a string literal is also dropped, which only costs a new prepare. Your ruling (RULINGS.md, a temp table dropped with raw SQL stays a documented limit) leaves raw-SQL drops unguarded.",
+   "kind" : "note",
+   "sentence" : "Implementer choice: ending a temp table deletes DBI's cached statements whose SQL names the table as a word.",
+   "time" : 1797219657
+}

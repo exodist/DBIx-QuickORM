@@ -1,0 +1,6 @@
+{
+   "author" : "Claude (agent)",
+   "body" : "Reworded in bc7b25f2b and d2251e823, with you choosing the wording. The note now says what the reader gets, that every deleted row is reported to rows already fetched at any isolation level, and adds that Scoped and Unchecked lookup tables never report it.",
+   "parent" : "01a27308-e762-7f5c-b708-f08c1e8d6b3e",
+   "time" : 1797267357
+}

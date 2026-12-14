@@ -1,0 +1,6 @@
+{
+   "author" : "Claude (agent)",
+   "body" : "Done in bc7b25f2b. find_or_insert() now opens with \"Create the row if it does not exist, otherwise fetch it.\"",
+   "parent" : "01a272e5-6f2c-7764-a3ea-b478b4de945e",
+   "time" : 1797267356
+}

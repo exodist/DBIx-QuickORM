@@ -1,0 +1,132 @@
+[
+   {
+      "commentary" : "These four commits are what changed since your last look. One adds a gentle way to turn on multi-statements and makes MySQL report errors from later statements. The other three rework the docs from your comments and audit the prose against the updated writing guide.",
+      "target" : {}
+   },
+   {
+      "commentary" : "This is the method you asked for. It turns multi-statements on where the database allows it and just answers yes or no, never croaking. Once you call it, the ORM repeats it on every new connection, after a fork or a reconnect.",
+      "highlight" : [
+         [
+            1205,
+            1214
+         ]
+      ],
+      "target" : {
+         "block" : "maybe_enable_multi_statements",
+         "path" : "lib/DBIx/QuickORM.pm",
+         "view" : "diff"
+      }
+   },
+   {
+      "commentary" : "Here is the MySQL fix. Before, only the first result of your SQL was read, so an error in a later statement was silently lost. Now the rest are drained, and a later statement that returns rows makes it croak, since those rows have nowhere to go.",
+      "highlight" : [
+         [
+            3172,
+            3185
+         ]
+      ],
+      "target" : {
+         "block" : "_more_results",
+         "path" : "lib/DBIx/QuickORM/Connection.pm",
+         "view" : "diff"
+      }
+   },
+   {
+      "commentary" : "This helps when someone reads with SQL that only writes, such as an update passed to select. Instead of the driver's confusing fetch error, you now get a plain message that points at bulk write, with the driver's error kept at the end.",
+      "highlight" : [
+         [
+            3187,
+            3198
+         ]
+      ],
+      "target" : {
+         "block" : "_fetch_failed",
+         "path" : "lib/DBIx/QuickORM/Connection.pm",
+         "view" : "diff"
+      }
+   },
+   {
+      "commentary" : "This new section gathers everything about SQL with several statements in one place. It also answers your question about other databases. PostgreSQL already runs them when there are no binds, SQLite quietly runs only the first, and DuckDB refuses.",
+      "highlight" : [
+         [
+            576,
+            650
+         ]
+      ],
+      "target" : {
+         "block" : "SQL WITH SEVERAL STATEMENTS",
+         "path" : "lib/DBIx/QuickORM/Manual/Dialects.pm",
+         "view" : "diff"
+      }
+   },
+   {
+      "commentary" : "This is the entry layout you designed. Each way of getting the row back says where it works and how many round trips it costs, and the default list is explained right after.",
+      "highlight" : [
+         [
+            29,
+            75
+         ]
+      ],
+      "target" : {
+         "block" : "ENTRIES",
+         "path" : "lib/DBIx/QuickORM/Manual/ReadBack.pm",
+         "view" : "diff"
+      }
+   },
+   {
+      "commentary" : "Notice this section now says plainly when the row can hold the wrong value, and what to use instead. The audit also fixed a fact here, since SQLite triggers cannot change the row being written.",
+      "highlight" : [
+         [
+            207,
+            232
+         ]
+      ],
+      "target" : {
+         "block" : "STORED VALUES AND TRIGGERS",
+         "path" : "lib/DBIx/QuickORM/Manual/ReadBack.pm",
+         "view" : "diff"
+      }
+   },
+   {
+      "commentary" : "These notes on the mark deleted option now say what you get instead of how it works inside. On MySQL every deleted row is reported to rows you already fetched, at any isolation level. The last note is a correction, since the two lighter lookup tables never report it.",
+      "highlight" : [
+         [
+            1396,
+            1406
+         ]
+      ],
+      "target" : {
+         "block" : "delete",
+         "path" : "lib/DBIx/QuickORM/Handle.pm",
+         "view" : "diff"
+      }
+   },
+   {
+      "commentary" : "This note moved here from the read back page, where it was out of place. It explains what happens when a row written as given later fetches a missing field and finds the database stored something different.",
+      "highlight" : [
+         [
+            161,
+            161
+         ]
+      ],
+      "target" : {
+         "block" : "FIELDS LEFT OUT OF A SELECT",
+         "path" : "lib/DBIx/QuickORM/Manual/Caching.pm",
+         "view" : "diff"
+      }
+   },
+   {
+      "commentary" : "Note three was rewritten to say what you will notice. A row object you fetched before a transaction may stop being the cached copy, so refresh it before you write with it.",
+      "highlight" : [
+         [
+            306,
+            306
+         ]
+      ],
+      "target" : {
+         "block" : "CANONICAL ROWS ACROSS TRANSACTIONS",
+         "path" : "lib/DBIx/QuickORM/Manual/Transactions.pm",
+         "view" : "diff"
+      }
+   }
+]
