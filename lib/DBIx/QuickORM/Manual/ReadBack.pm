@@ -140,10 +140,12 @@ supports it. Otherwise it comes from the insert id of an C<AUTO_INCREMENT>
 key.
 
 Under C<'load'> in autocommit, another session may delete the row, or change
-its key, before the C<SELECT> reads it. The write then returns the row marked
-deleted, without a croak or a warning. Its data holds the plain values given
-and the key. Fields the database set, such as defaults and values written with
-C<sql()>, are absent. The row is not canonical and is not in the cache.
+its key, before the C<SELECT> reads it. The row is then returned without a
+croak or a warning, and C<< $row->was_deleted >> returns true. Its data holds
+the key and the plain values that you gave. Fields set by the database, such
+as defaults and values written with C<sql()>, are missing. Under C<'batch'>
+and C<'load_txn'>, a trigger that changes the key gives the same result. If
+the row may still exist, fetch it again by fields that identify it.
 
 =head1 READING THE KEY
 
@@ -353,7 +355,7 @@ the row object you get back may need fixing before you can use it: it
 may report C<was_deleted()> as true, or have no primary key. See
 L</LOAD AND LOAD_TXN> and L</READING THE KEY> for what to do in each case.
 
-Two of the ORM's checks come after the C<COMMIT>, so the write stays committed and the call croaks. One is a read by the primary key that finds no row, which a trigger that changes the key can cause. The other is a batch insert that gave no key, where the database generated none.
+The one exception is an insert under C<'load_txn'> outside a transaction that reports its row written but returns no key, which happens on MySQL. It croaks, and the insert is rolled back.
 
 =item 9.
 

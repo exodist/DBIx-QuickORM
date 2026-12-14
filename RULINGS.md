@@ -38,6 +38,33 @@ read-only, and left a `cas_update()` miss inside a transaction without a
 Revisit if: a measurement over a real network link and under load shows
 `load_txn` ahead.
 
+## 2026-12-13 — never croak after a committed write
+
+**Ruling: a write the database has run does not croak over what its read
+back finds.** The owner, on the two cases below: "1. That said both
+situations, while possible, are really stupid patterns I doubt anyone would
+use in production. But option 1 is correct."
+
+1. An update or insert whose read by the primary key finds no row, as when a
+   trigger changes the key, returns the row in the gone state a plain `load`
+   gives ("2026-12-12 — the final read_back entries", point 4): the values
+   given and the key, marked deleted, not canonical, out of the lookup table.
+2. An insert that gave no key, where the database generated none (a key with
+   a default but no AUTO_INCREMENT), returns the row `key_lost`, as the
+   zero-row insert with an unknown key does.
+3. A check that runs before the COMMIT and rolls the write back still croaks.
+   Under `load_txn`, the insert in point 2 croaks and writes nothing.
+
+Implementer choices, not owner rulings: the same states apply inside a
+caller's transaction, and to the insert in point 2 under `load`, `as_given`
+and `key_only`, which have committed it too. Under `load_txn` inside a
+caller's transaction or savepoint, the insert in point 2 returns `key_lost`
+and does not croak, since the ORM opened no transaction of its own to roll it
+back. The caller's transaction decides whether it stays.
+
+Evidence: before this, both cases confessed after the COMMIT, so the write
+stayed in the database while the caller got an error.
+
 ## 2026-12-13 — the default read_back reads the stored row
 
 **Ruling: the default read_back is `[qw/returning batch load_txn/]`, with

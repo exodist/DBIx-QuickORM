@@ -1,12 +1,13 @@
 {{$NEXT}}
     - New read_back option, DSL keyword, and per-write option take an ordered list of 'returning', 'batch', 'load_txn', 'load', 'as_given' and 'key_only', and the ORM uses the first entry that applies.
     - In a read_back list, 'load_txn', 'load', 'as_given' and 'key_only' are final, so an entry after one of them croaks.
-    - The read_back entry 'load' sends the write, then a SELECT by key, with no transaction of its own, so it reads fresh data after the write.
-    - The read_back entry 'load_txn' sends the write and a SELECT by key, FOR UPDATE where supported, inside a transaction of its own in autocommit.
-    - A write under 'batch' or 'load_txn' caches its row only after its own COMMIT succeeds, so a failed COMMIT leaves nothing cached.
-    - If another session deletes or re-keys the row before a 'load' read, the write returns the row marked deleted, holding the values given and the key.
-    - An insert that reports no row, as a trigger can make it do, no longer returns an earlier insert's key, and reads the row by a known key instead.
-    - Without a known key, such an insert returns a key_lost row that holds the values given.
+    - With the read_back entry 'load', the row is read back by its key in a second query after the write, with no transaction of its own.
+    - With the read_back entry 'load_txn', the row is read back by its key in a second query, in a transaction with the write, using FOR UPDATE where supported.
+    - Outside a transaction, under 'batch' or 'load_txn', a row is cached only after the COMMIT succeeds.
+    - Under 'load', if another session deletes or re-keys the row before it is read back, you get a row that reports was_deleted() as true and has the key and the values given.
+    - When an insert reports no row, which a trigger can cause, the row is now read by a known key instead of taking the key of an earlier insert.
+    - When an insert reports no row and its key is not known, the returned row has the values given and no primary key.
+    - A write no longer croaks if its row is missing on read-back (was_deleted() is then true) or an insert gets no key, except a 'load_txn' insert without a key outside a transaction.
     - Dialects have a supports_select_for_update() method, true on PostgreSQL and the MySQL family.
     - The default read_back is [qw/returning batch load_txn/], so when neither RETURNING nor the batch is available, the row is read back in a transaction with the write.
     - update() and cas_update() on a row no longer take a load option, so pass read_back => ['load'] or call load() after the write.

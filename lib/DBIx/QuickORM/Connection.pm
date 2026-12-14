@@ -604,8 +604,8 @@ sub insert {
     if ($how) {
         # The read binds the key given, or the key the write generated.
         ($data, my $key, my $count) = $self->_insert_key_read($t, $table, $how, $stmt, $binds, $given_pk ? {map { $_ => $values->{$_} } @$pk} : undef, $cached);
-        return $self->_insert_unsure($t, $table, $values, \@names, $key, $data, $mine) unless $count;
-        return $self->_insert_gone($t, $table, $values, \@names, $key)                 unless $data;
+        return $self->_insert_unsure($t, $table, $values, \@names, $key, $data, $mine)                                              unless $count;
+        return ($key ? $self->_insert_gone($t, $table, $values, \@names, $key) : $self->_insert_lost_key($table, $values, \@names)) unless $data;
     }
     else {
         my $sth = $self->_run($t->{fields}, $sql, $binds, undef, $cached);
@@ -625,10 +625,10 @@ sub insert {
         # Only a database without RETURNING gets here (MySQL). DBD::MariaDB gives 0 when the insert generated no
         # key, and AUTO_INCREMENT never generates 0, so 0 is "none".
         # A key set with sql() is trusted from the insert id only when the map says the field is AUTO_INCREMENT. Any
-        # other id may be another field's, so the row loses its key.
+        # other id may be another field's, so the row loses its key. So does a row written with no key generated, since
+        # the write cannot be taken back.
         my $id = $self->{+DIALECT}->last_insert_id($self->{+DBH}, $table, $pk->[0]);
-        return $self->_insert_lost_key($table, $values, \@names) if is_sql($values->{$pk->[0]}) && !($id && $t->{fields}->{$pk->[0]}->{auto_increment});
-        $id or confess "insert() into '$table' did not give a value for the primary key '$pk->[0]', and the database generated none";
+        return $self->_insert_lost_key($table, $values, \@names) if !$id || (is_sql($values->{$pk->[0]}) && !$t->{fields}->{$pk->[0]}->{auto_increment});
         $data = {$pk->[0] => $id};
     }
     $data = {%{$self->_plain({map { $_ => $values->{$_} } @given})}, %{$data // {}}} if @given;    # the key read stays
@@ -638,9 +638,10 @@ sub insert {
     return $out;
 }
 
-# Runs an insert under an entry of %KEY_READ. Returns the row read, undef for a 'load' that found its row gone, the key
-# it read by, and the row count the insert reported. The batch by LAST_INSERT_ID() checks the key the insert
-# generated, since LAST_INSERT_ID() keeps an earlier insert's key when this one generated none.
+# Runs an insert under an entry of %KEY_READ. Returns the row read, undef for a row found gone, the key it read by,
+# and the row count the insert reported. The batch by LAST_INSERT_ID() checks the key the insert generated, since
+# LAST_INSERT_ID() keeps an earlier insert's key when this one generated none. With no key generated, it returns no row
+# and no key. The write is committed by then, so neither case croaks.
 sub _insert_key_read {
     my $self = shift;
     my ($t, $table, $how, $stmt, $binds, $key, $cached) = @_;
@@ -649,14 +650,13 @@ sub _insert_key_read {
     my ($count, $row);
     if ($how->{multi}) {
         ($count, $row, my $id) = $self->_run_batch($t->{fields}, $stmt->[0], [@$binds, $self->_key_binds($key)], $cached, $key ? undef : [$table, $field]);
-        return ($row, $key, $count) unless $count;
-        confess "insert() into '$table' did not give a value for the primary key '$field', and the database generated none" if !$key && !($id && $row && "$row->{$field}" eq "$id");
+        return ($row,  $key,  $count) unless $count;
+        return (undef, undef, $count) if !$key && !($id && $row && "$row->{$field}" eq "$id");
     }
     else {
         ($count, $row, $key) = $self->_run_roundtrip($t, $table, $stmt, $binds, $key, $cached, $how->{lock});
     }
-    return ($row, $key, $count) if $row || !$count || !$how->{lock};
-    confess "insert() into '$table' wrote a row, but reading it back by its primary key found none";
+    return ($row, $key, $count);
 }
 
 # An insert set the key with sql(), and no insert id can be trusted for it (none came back, or the map does not say
@@ -1207,22 +1207,18 @@ sub update_row {
 }
 
 # Runs an update under an entry of %KEY_READ, and returns the write's row count, the row read, and the key read by.
-# Only 'load' may find no row, when the row is gone by the time it is read.
+# No row means the row is gone by the time it is read: another session under 'load', or a trigger that changed the key.
 sub _update_key_read {
     my $self = shift;
     my ($t, $table, $how, $stmt, $binds, $key, $cached) = @_;
 
-    my ($count, $row, $read_by) =
-          $how->{multi}
-        ? $self->_run_batch($t->{fields}, $stmt->[0], [@$binds, $self->_key_binds($key)], $cached)
-        : $self->_run_roundtrip($t, $table, $stmt, $binds, $key, $cached, $how->{lock});
-    confess "update_row() on '$table' wrote a row, but reading it back by its primary key found none" if $count > 0 && !$row && $how->{lock};
-    return ($count, $row, $read_by);
+    return ($self->_run_batch($t->{fields}, $stmt->[0], [@$binds, $self->_key_binds($key)], $cached))[0, 1], $key if $how->{multi};
+    return $self->_run_roundtrip($t, $table, $stmt, $binds, $key, $cached, $how->{lock});
 }
 
-# An update under 'load' found its row gone when it read it back (another session deleted it or changed its key in
-# between). The new row data holds the plain changes and the key read by. It and the old row data are marked
-# deleted, and the old key leaves the lookup table.
+# An update found its row gone when it read it back (another session deleted it or changed its key in between, or a
+# trigger changed the key). The new row data holds the plain changes and the key read by. It and the old row data are
+# marked deleted, and the old key leaves the lookup table.
 sub _update_gone {
     my $self = shift;
     my ($table, $pk, $data, $changes, $read_by) = @_;
@@ -2744,10 +2740,15 @@ sub _run_roundtrip {
             $count = $sth->rows;
         }
         if ($count > 0) {
-            # Only an insert reaches the insert id: an update binds its new key, or RETURNING gives it.
+            # Only an insert reaches the insert id: an update binds its new key, or RETURNING gives it. With no key
+            # generated, 'load_txn' in autocommit croaks inside its own transaction, which rolls the insert back.
+            # Otherwise the ORM cannot take the insert back. 'load' has committed it, and inside a caller's
+            # transaction the caller decides. So it returns no row and no key.
             my $field = $t->{pk}->[0];
-            $key //= {$field => $dialect->last_insert_id($self->{+DBH}, $table, $field) || confess "insert() into '$table' did not give a value for the primary key '$field', and the database generated none"};
-            $row = $self->_fetch($fields, $self->_run($fields, $read, [$self->_key_binds($key)], undef, 1))->[0];
+            my $id    = $key ? undef : $dialect->last_insert_id($self->{+DBH}, $table, $field);
+            $key //= {$field => $id}                                                                                            if $id;
+            confess "insert() into '$table' did not give a value for the primary key '$field', and the database generated none" if !$key && $open;
+            $row = $self->_fetch($fields, $self->_run($fields, $read, [$self->_key_binds($key)], undef, 1))->[0]                if $key;
         }
         $self->_do('COMMIT') if $open;
         1;

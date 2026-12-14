@@ -65,7 +65,7 @@ done_testing;
 sub run_checks {
     my ($dbh, $family, @ms) = @_;
 
-    $dbh->do("DROP TABLE IF EXISTS $_") for @ms ? qw/items logs dkids kids tags notes marks moves amounts/ : ();    # the first pass made them
+    $dbh->do("DROP TABLE IF EXISTS $_") for @ms ? qw/items logs dkids kids tags notes marks moves amounts bumps nokeys/ : ();    # the first pass made them
     $dbh->do("CREATE SEQUENCE items_seq") if $family eq 'DuckDB';
     $dbh->do("CREATE TABLE items (id $AUTO_PK{$family}, name VARCHAR(40) NOT NULL, note VARCHAR(40), qty INTEGER DEFAULT 7, body VARCHAR(200))");
     $dbh->do("CREATE TABLE logs (msg VARCHAR(40))");
@@ -604,6 +604,89 @@ sub run_checks {
         $gone->($kept->row_data, 'deleted update');
         $gone->($old,            'the row data before the update');
         is($orm->connection->lookup->lookup(tags => {id => $id}), undef, "and the key leaves the lookup table");
+    };
+
+    subtest committed_writes_never_croak => sub {
+        return pass("Only the MySQL family runs these triggers") unless $family eq 'MySQL' || $family eq 'MariaDB';
+
+        # A committed write does not croak when its read-back finds no row, or when an insert gets no key. bumps'
+        # triggers move the key, so the read by the key written finds no row. nokeys has a key default but no
+        # AUTO_INCREMENT, so an insert without the key gives no insert id.
+        $dbh->do("CREATE TABLE bumps (id INTEGER NOT NULL PRIMARY KEY, val VARCHAR(20))");
+        $dbh->do("CREATE TRIGGER bump_upd BEFORE UPDATE ON bumps FOR EACH ROW SET NEW.id = OLD.id + 1000");
+        $dbh->do("CREATE TRIGGER bump_ins BEFORE INSERT ON bumps FOR EACH ROW SET NEW.id = NEW.id + 500");
+        $dbh->do("CREATE TABLE nokeys (id INTEGER NOT NULL PRIMARY KEY DEFAULT 7, name VARCHAR(20))");
+        my $count = sub { $dbh->selectrow_array("SELECT COUNT(*) FROM $_[0]") };
+        my $state = sub { DBIx::QuickORM::RowState->state($_[0]->row_data) };
+        my $orm   = DBIx::QuickORM->new(dbh => $dbh, rescan => 1, @ms);
+
+        my @locked = ($batch ? ['batch'] : (), ['load_txn']);
+        for my $rb (@locked) {
+            $dbh->do('DELETE FROM bumps');
+            $dbh->do('INSERT INTO bumps (id, val) VALUES (1, ?)', undef, 'x');    # stored as 501
+            my $row = $orm->find(bumps => 501);
+            ok(lives { $row->update({val => 'y'}, read_back => $rb) }, "$rb->[0]: an update whose read finds no row does not croak") or note $@;
+            is($row->row_data,    {id => 501, val => 'y'}, "$rb->[0]: the row holds the changes and the key");
+            is($state->($row),    'deleted',               "$rb->[0]: the row is marked deleted");
+            is($count->('bumps'), 1,                       "$rb->[0]: the update stays written");
+            like(dies { $row->update({val => 'z'}) }, qr/not in the database/, "$rb->[0]: a later write says the row is not in the database");
+
+            my $ins;
+            ok(lives { $ins = $orm->insert(bumps => {id => 2, val => 'i'}, read_back => $rb) }, "$rb->[0]: an insert whose read finds no row does not croak") or note $@;
+            is($ins && $state->($ins), 'deleted', "$rb->[0]: the inserted row is marked deleted");
+        }
+
+        # Without a key generated, the batch and 'load' have committed the insert, so the row comes back key_lost.
+        # 'load_txn' croaks inside its own transaction, which rolls the insert back. MariaDB's RETURNING gives the key
+        # outside the batch.
+        for my $rb (($batch ? ['batch'] : ()), ($ret_ins ? () : (['load'], ['as_given'], ['key_only']))) {
+            $dbh->do('DELETE FROM nokeys');
+            my $row;
+            ok(lives { $row = $orm->insert(nokeys => {name => 'x'}, read_back => $rb) }, "$rb->[0]: an insert that generated no key does not croak") or note $@;
+            is($row && $row->row_data, {name => 'x'}, "$rb->[0]: the row holds the values given, without a key");
+            is($row && $state->($row), 'key_lost',    "$rb->[0]: the row is key_lost");
+            is($count->('nokeys'), 1, "$rb->[0]: the insert stays written");
+        }
+        return if $ret_ins;
+        $dbh->do('DELETE FROM nokeys');
+        like(dies { my $row = $orm->insert(nokeys => {name => 'x'}, read_back => ['load_txn']) }, qr/the database generated none/, "load_txn: an insert that generated no key croaks");
+        is($count->('nokeys'), 0, "load_txn: and nothing is written");
+
+        # Inside a caller's transaction or savepoint, 'load_txn' opens no transaction of its own, so nothing would take
+        # the insert back. It returns the row key_lost, and the caller's transaction decides.
+        for my $depth (1, 2) {
+            $dbh->do('DELETE FROM nokeys');
+            my $row;
+            my $insert = sub {
+                ok(lives { $row = $orm->insert(nokeys => {name => 'x'}, read_back => ['load_txn']) }, "load_txn at depth $depth: an insert that generated no key does not croak") or note $@;
+            };
+            $orm->txn(sub { $depth == 1 ? $insert->() : $orm->txn($insert) });
+            is($row && $state->($row), 'key_lost', "load_txn at depth $depth: the row is key_lost");
+            is($count->('nokeys'),     1,          "load_txn at depth $depth: the insert is committed with the transaction");
+        }
+    };
+
+    subtest after_insert_trigger_moves_key => sub {
+        return pass("These triggers run on PostgreSQL and SQLite") unless $family eq 'PostgreSQL' || $family eq 'SQLite';
+
+        # An AFTER INSERT trigger moves the key, so 'load_txn' and 'load' read by the key written and find no row.
+        $dbh->do("CREATE TABLE abumps (id INTEGER NOT NULL PRIMARY KEY, val VARCHAR(20))");
+        if ($family eq 'SQLite') {
+            $dbh->do("CREATE TRIGGER abump AFTER INSERT ON abumps WHEN NEW.id < 500 BEGIN UPDATE abumps SET id = NEW.id + 500 WHERE id = NEW.id; END");
+        }
+        else {
+            $dbh->do(q{CREATE FUNCTION abump_fn() RETURNS trigger AS $$ BEGIN IF NEW.id < 500 THEN UPDATE abumps SET id = NEW.id + 500 WHERE id = NEW.id; END IF; RETURN NULL; END $$ LANGUAGE plpgsql});
+            $dbh->do("CREATE TRIGGER abump AFTER INSERT ON abumps FOR EACH ROW EXECUTE PROCEDURE abump_fn()");
+        }
+        my $orm = DBIx::QuickORM->new(dbh => $dbh, rescan => 1);
+        for my $rb (['load_txn'], ['load']) {
+            $dbh->do('DELETE FROM abumps');
+            my $row;
+            ok(lives { $row = $orm->insert(abumps => {id => 2, val => 'i'}, read_back => $rb) }, "$rb->[0]: an insert whose read finds no row does not croak") or note $@;
+            is($row && $row->row_data,                                  {id => 2, val => 'i'}, "$rb->[0]: the row holds the values given and the key");
+            is($row && DBIx::QuickORM::RowState->state($row->row_data), 'deleted',             "$rb->[0]: the row is marked deleted");
+            is($dbh->selectrow_array('SELECT id FROM abumps'), 502, "$rb->[0]: the insert stays written");
+        }
     };
 
     subtest store_after_commit => sub {
