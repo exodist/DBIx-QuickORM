@@ -247,7 +247,7 @@ $name - Required: The table or field name.
 sub table { $_[0]->{+TABLES}->{$_[1]} }
 
 sub table_ref {
-    my $t = $_[0]->{+TABLES}->{$_[1]} or return undef;
+    my $t = $_[0]->{+TABLES}->{$_[1]} // return undef;
     return $t->();
 }
 
@@ -260,7 +260,7 @@ sub dump {
 sub field {
     my $self = shift;
     my ($table, $name) = @_;
-    my $t = $self->{+TABLES}->{$table} or return undef;
+    my $t = $self->{+TABLES}->{$table} // return undef;
     return $t->()->{fields}->{$name};
 }
 
@@ -289,7 +289,7 @@ $table - Required: The table name. Croaks if there is no such table.
 sub pk {
     my $self    = shift;
     my ($table) = @_;
-    my $t       = $self->{+TABLES}->{$table} or croak "The table '$table' is not in the database map";
+    my $t       = $self->{+TABLES}->{$table} // croak "The table '$table' is not in the database map";
     return $t->()->{pk};
 }
 
