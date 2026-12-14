@@ -105,21 +105,25 @@ C<omit>, C<default_fields>, and C<row_classes> replace per table. For this, C<om
 
 =item 4.
 
-C<time_zone> and C<tz> count as one argument.
+C<read_back> merges per key, where the keys are C<-default> and each table name. A plain list counts as C<< {'-default' => \@entries} >>, so it leaves the tables' own lists in place.
 
 =item 5.
 
-C<deploy> assumes none of the schema exists. Croaks if a statement fails.
+C<time_zone> and C<tz> count as one argument.
 
 =item 6.
 
-Croaks if the class has no C<orm> block of its own. A subclass does not inherit its parent's specs.
+C<deploy> assumes none of the schema exists. Croaks if a statement fails.
 
 =item 7.
 
-Croaks when a declared table is missing from the database, unless it is elective.
+Croaks if the class has no C<orm> block of its own. A subclass does not inherit its parent's specs.
 
 =item 8.
+
+Croaks when a declared table is missing from the database, unless it is elective.
+
+=item 9.
 
 Croaks when a C<view> names a table, or when a C<table> names a view.
 
@@ -136,10 +140,12 @@ my %TABLE_ARG = (
     fks            => 'fks',
     pks            => 'pks',
     row_class      => 'row_classes',
+    read_back      => 'read_back',
 );
 
 my %PER_TABLE = map { $_ => 1 } values %TABLE_ARG;
-my %PER_ENTRY = (types => 1, fks => 1);
+my %DEFAULTS  = (read_back => 1);             # a plain list is the -default
+my %PER_ENTRY = (types     => 1, fks => 1);
 
 sub new {
     my $class = shift;
@@ -168,7 +174,7 @@ sub new {
             $class->_run_statements($dbh, $class->_build_statements($dialect, \@classes));
         };
     }
-    my $self = $class->SUPER::new($class->_merge({%orm, %$override}, $from_tables, \%args), caller => [caller]);
+    my $self = $class->SUPER::new($class->_merge(\%orm, $override, $from_tables, \%args), caller => [caller]);
 
     for my $table (sort keys %$claimed) {
         my $record = $self->db_map->table_ref($table);
@@ -617,6 +623,7 @@ sub _merge {
 
         for my $key (keys %$args) {
             my ($have, $new) = ($merged{$key}, $args->{$key});
+            $new = {'-default' => $new} if $DEFAULTS{$key} && ref($new) ne 'HASH';
             unless ($PER_TABLE{$key} && ref($have) eq 'HASH' && ref($new) eq 'HASH') { $merged{$key} = $new; next }
 
             my %both = (%$have, %$new);

@@ -68,7 +68,7 @@ B<NOTES:>
 
 =item 1.
 
-MariaDB's C<UPDATE ... RETURNING> leaves out rows that matched without changing (MDEV-41113), so an update that writes the values a row already holds would look like one that matched nothing.
+MariaDB's C<UPDATE ... RETURNING> leaves out rows that matched without changing (MDEV-41113). An update that writes values already in the row would then look like an update that matched no row. So after an update the row is read back with the multi-statement batch instead (see L<DBIx::QuickORM::Dialect::MySQL>).
 
 =back
 
@@ -98,10 +98,27 @@ The C<mysql> key applies to MySQL only.
 
 =item \%kinds = $dialect->native_error_kinds
 
-Returns MySQL's codes, with MariaDB's code for a failed C<CHECK> (4025) in
-place of MySQL's.
+Returns MySQL's codes, with these changes:
+
+=for highlighter language=text
+
+    4025    check_violation        (failed CHECK, in place of MySQL's 3819)
+    1020    serialization_failure  (record has changed since last read)
+
+=for highlighter language=perl
 
     my $kind = $mariadb->error_kind(4025, 'HY000');    # 'check_violation'
+    my $lost = $mariadb->error_kind(1020, 'HY000');    # 'serialization_failure'
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+MariaDB 11.6.2 and later raise 1020 at C<repeatable read> when a write finds the row changed since the transaction's snapshot (C<innodb_snapshot_isolation>). C<< txn(retry => $n) >> runs the block again for it.
+
+=back
 
 =back
 
@@ -116,12 +133,14 @@ sub db_type_keys              { ('mariadb', 'any_mysql', 'any') }
 # https://jira.mariadb.org/browse/MDEV-41113 (open as of 2026-11-28, fix version 13.1 rolling, still present in
 # 13.1.2): it leaves matched but unchanged rows out of the result and reports 0 affected rows, ignoring
 # CLIENT_FOUND_ROWS, so a no-op update cannot be told from no match. SQLAlchemy's #13575 is blocked on it too.
-# Once a release fixes it, make supports_returning_update true for server versions with UPDATE RETURNING and
-# the fix (a version check on server_version, no fallback), and update this POD, Manual/Dialects, and tests.
+# Until then updates read their row back through the write and read batch (supports_write_read_batch). Once a
+# release fixes it, make supports_returning_update true for server versions with UPDATE RETURNING and the fix (a
+# version check on server_version, no fallback), and update this POD, Manual/Dialects, and tests.
 
 my %NATIVE_KIND = %{DBIx::QuickORM::Dialect::MySQL->native_error_kinds};
 delete $NATIVE_KIND{3819};
 $NATIVE_KIND{4025} = 'check_violation';
+$NATIVE_KIND{1020} = 'serialization_failure';
 
 sub native_error_kinds { \%NATIVE_KIND }
 

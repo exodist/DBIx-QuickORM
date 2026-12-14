@@ -48,7 +48,7 @@ B<NOTES:>
 
 =item 1.
 
-A plain string is used as written, with no binds. Never put untrusted input in one. Pass values through C<sql()>.
+A plain string is used as written, with no binds. Never put untrusted input in one. Pass values through C<sql()>. On MySQL, Percona, MariaDB and PostgreSQL, text interpolated into the SQL can add statements of its own. Bound values cannot. See L<DBIx::QuickORM::Manual::Dialects/SQL WITH SEVERAL STATEMENTS>.
 
 =item 2.
 
@@ -142,7 +142,6 @@ sub build_where {
     my ($sql, @binds) = ref($where) ? ($where->value, map { [undef, $_] } @{$where->binds}) : ($where);
     return length($sql) ? ("( $sql )", \@binds) : ('', []);
 }
-
 
 no Importer;    # imported functions are not methods
 

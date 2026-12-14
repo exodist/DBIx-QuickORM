@@ -83,7 +83,7 @@ Returns true if each column and constraint is written on a line of its own.
 
 =item $class = $build->types
 
-Returns the name of the class whose C<require_type()> loads field types, which is L<DBIx::QuickORM> unless another was given.
+Returns the name of the class whose C<require_type()> loads field types. The default is L<DBIx::QuickORM>.
 
 =back
 
@@ -342,7 +342,7 @@ The result holds a record for each table a C<schema> block describes and each vi
 
 =item 2.
 
-Each field gets the facts that C<field_facts()> on the dialect gives for its type. Its C<db_fills> and C<db_refuses_value> facts come from the column's default, identity, or generated expression, and C<db_fills_after_insert> marks a column that SQLite numbers with a trigger.
+Each field gets the facts that C<field_facts()> on the dialect returns for its type. Its C<db_fills> and C<db_refuses_value> facts come from the column's default, identity, or generated expression, and C<db_fills_after_insert> marks a column that SQLite numbers with a trigger. On the MySQL family an identity column also gets C<< auto_increment => 1 >>.
 
 =item 3.
 
@@ -397,7 +397,8 @@ sub _table_record {
         }
         my $fills   = exists($f->{default}) || $f->{identity} || defined($f->{generated}) || $f->{name} eq $rowid;
         my $refuses = defined($f->{generated});
-        $fields{$f->{name}} = {%{$dialect->field_facts($f->{db_type}, undef, $fills, $refuses, $after{$f->{name}})}, table => $name, name => $f->{name}};
+        my $auto    = $f->{identity} ? 1 : undef;                                                                    # a MySQL-family dialect marks it auto_increment, so its insert id is trusted
+        $fields{$f->{name}} = {%{$dialect->field_facts($f->{db_type}, undef, $fills, $refuses, $after{$f->{name}}, $auto)}, table => $name, name => $f->{name}};
     }
 
     my $pk     = $spec->{pk} ? [@{$spec->{pk}}]        : undef;
@@ -450,7 +451,7 @@ sub _handle_view {
         }
         elsif (!ref($expr) && $records->{$expr}) {
             %rec = %{$records->{$expr}};
-            delete @rec{qw/db_fills db_refuses_value db_fills_after_insert orm_type passthrough format generate/};
+            delete @rec{qw/db_fills db_refuses_value db_fills_after_insert auto_increment orm_type passthrough format generate/};
         }
         else {
             push @missing => $column;

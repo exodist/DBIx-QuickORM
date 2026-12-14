@@ -14,6 +14,7 @@ use DBIx::QuickORM::Util qw/is_marker is_sql/;
 
 use Object::HashBase qw{
     +sqla
+    +field_lists
 };
 
 use Role::Tiny::With qw/with/;
@@ -589,10 +590,14 @@ sub _from {
 
     $sql .= ' GROUP BY ' . join(', ' => map { $self->_name($dialect, $_) } @{$clauses{group_by}}) if $clauses{group_by};
 
-    my $having_sqla = $clauses{computed} ? $self->_computed_sqla($dialect, $clauses{computed}, $clauses{arrays_as}) : $sqla;
-    my ($having, @having_binds) = $having_sqla->where($self->convert_where($clauses{having}));
-    $having =~ s/^ WHERE / HAVING /;
-    my ($order, @order_binds) = $sqla->where(undef, $clauses{order_by});
+    # SQL::Abstract writes nothing when there is no having or order, so it is only called when one is given.
+    my ($having, @having_binds) = ('');
+    if (defined $clauses{having}) {
+        my $having_sqla = $clauses{computed} ? $self->_computed_sqla($dialect, $clauses{computed}, $clauses{arrays_as}) : $sqla;
+        ($having, @having_binds) = $having_sqla->where($self->convert_where($clauses{having}));
+        $having =~ s/^ WHERE / HAVING /;
+    }
+    my ($order, @order_binds) = defined($clauses{order_by}) ? $sqla->where(undef, $clauses{order_by}) : ('');
 
     return ("$sql$having$order", [@$from_binds, @$where_binds, @having_binds, @order_binds]);
 }
@@ -617,8 +622,14 @@ sub _fields {
     my $self = shift;
     my ($dialect, $fields) = @_;
 
-    return ('*',                                                       []) unless $fields;
-    return (join(', ' => map { $self->_name($dialect, $_) } @$fields), []) if ref($fields) eq 'ARRAY';
+    return ('*', []) unless $fields;
+
+    # Handles send the same few field lists again and again, so each list is quoted once per dialect. The cache
+    # grows with each distinct list and has no cap.
+    if (ref($fields) eq 'ARRAY') {
+        my $key = join "\0" => (ref($dialect) || $dialect), $dialect->quote_char, @$fields;
+        return ($self->{+FIELD_LISTS}->{$key} //= join(', ' => map { $self->_name($dialect, $_) } @$fields), []);
+    }
 
     my (@sql, @binds);
     for my $name (sort keys %$fields) {

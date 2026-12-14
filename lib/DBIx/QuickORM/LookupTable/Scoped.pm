@@ -4,13 +4,11 @@ use warnings;
 
 our $VERSION = '0.000038';
 
-use Hash::Util::FieldHash qw/fieldhash/;
 use Role::Tiny::With;
 
 use parent 'DBIx::QuickORM::LookupTable';
 use Object::HashBase qw{
-    +levels
-    +tags
+    +depth
 };
 
 =pod
@@ -56,7 +54,7 @@ Row data from outside a transaction is not canonical inside it. If you write wit
 
 =item 3.
 
-Row data from a transaction or savepoint that rolled back is not canonical anywhere.
+Row data from a transaction or savepoint that rolled back is not canonical anywhere. Writing with it will croak until you refresh it, even with C<enforce_canon> off.
 
 =item 4.
 
@@ -80,7 +78,7 @@ The lookup table does not catch raw row data from another connection, or from a 
 
 =item 9.
 
-The ORM croaks if C<retain_cache> is set, and C<cache> options always miss.
+The ORM croaks if C<retain_cache> is true, and C<cache> options always miss.
 
 =item 10.
 
@@ -95,9 +93,7 @@ For more details see L<DBIx::QuickORM::Manual::Caching/"LOOKUP TABLES">.
 sub init {
     my $self = shift;
     $self->SUPER::init();
-    fieldhash my %tags;
-    $self->{+TAGS}   = \%tags;
-    $self->{+LEVELS} = [];
+    $self->{+DEPTH} = 0;
 }
 
 =head1 ATTRIBUTES AND METHODS
@@ -186,86 +182,34 @@ sub canon_status {
     my $stored = $self->_stored_status($data);
     return $stored if $stored;
 
-    my $token = $self->_resolve($self->{+TAGS}->{$data});
-    return {cause => 'rolled_back'} if $token && $token->{dead};
-
-    # Outside, and data from before the open transaction, are both "outside".
-    my $outside = !$token || $token->{outside};
-    return undef if $outside xor @{$self->{+LEVELS}};
-    return {cause => 'txn'};
-}
-
-=pod
-
-=over 4
-
-=item $text = $lookup->canon_reason(\%status)
-
-Does what C<canon_reason()> in L<DBIx::QuickORM::Role::LookupTable> does, and also covers the C<rolled_back> cause.
-
-B<Arguments:>
-
-=over 4
-
-=item 1.
-
-\%status - Required: A result from C<canon_status()>.
-
-=back
-
-    my $text = $orm->connection->lookup->canon_reason({cause => 'rolled_back'});
-    # 'it was read or written in a transaction that rolled back.'
-
-=back
-
-=cut
-
-sub canon_reason {
-    my $self = shift;
-    my ($status) = @_;
-    return 'it was read or written in a transaction that rolled back.' if $status->{cause} eq 'rolled_back';
-    return $self->DBIx::QuickORM::Role::LookupTable::canon_reason($status);
+    # Outside a transaction all row data is canonical, even data another connection's open transaction stored.
+    # Inside one, the row state's token for the level that stored it says where it is from. Row data never stored
+    # in a transaction, and data from before the open transaction, are both "outside". A rolled-back token was
+    # reported above.
+    return undef unless $self->{+DEPTH};
+    my $token = DBIx::QuickORM::RowState->_stored_token($data);
+    return {cause => 'txn'} if !$token || $token->{outside};
+    return undef;
 }
 
 # {{{ Transaction events
 
-sub begin_root     { push @{$_[0]->{+LEVELS}} => {}; return }
-sub push_level     { push @{$_[0]->{+LEVELS}} => {}; return }
-sub rollback_level { (pop @{$_[0]->{+LEVELS}})->{dead} = 1; return }
-
-sub commit_level {
-    my $self   = shift;
-    my $levels = $self->{+LEVELS};
-    my $token  = pop @$levels;
-    if   (@$levels) { $token->{into}    = $levels->[-1] }
-    else            { $token->{outside} = 1 }
-    return;
-}
-
-sub clear_txn_levels {
-    my $self = shift;
-    for my $level (@{$self->{+LEVELS}}) {
-        $level->{dead} = 1;
-        $level = {};
-    }
-    return;
-}
+# The row state keeps the level tokens. Only the depth is needed here.
+sub begin_root       { $_[0]->{+DEPTH}++; return }
+sub push_level       { $_[0]->{+DEPTH}++; return }
+sub rollback_level   { $_[0]->{+DEPTH}--; return }
+sub commit_level     { $_[0]->{+DEPTH}--; return }
+sub clear_txn_levels { }
 
 # }}} Transaction events
 
 sub _tag {
-    my $self   = shift;
-    my ($data) = @_;
-    my $levels = $self->{+LEVELS};
-    $self->{+TAGS}->{$data} = $levels->[-1] if @$levels;
-    return $data;
-}
-
-sub _resolve {
     my $self = shift;
-    my ($token) = @_;
-    $token = $token->{into} while $token && $token->{into};
-    return $token;
+    my ($data) = @_;
+
+    # An eager mark, not _defer_stored(): canon_status() reads the level token mid-transaction.
+    $self->{+ROW_STATES}->mark_stored($data) if $self->{+DEPTH};
+    return $data;
 }
 
 with 'DBIx::QuickORM::Role::LookupTable';

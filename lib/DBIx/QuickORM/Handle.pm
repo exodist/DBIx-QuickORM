@@ -14,6 +14,7 @@ use DBIx::QuickORM::AggregateRow();
 use DBIx::QuickORM::Iterator();
 use DBIx::QuickORM::Source::Join();
 use DBIx::QuickORM::Value qw/sql binary/;
+use DBIx::QuickORM::WhereBuilder::Simple();
 use DBIx::QuickORM::Util qw/rethrow_at is_sql/;
 
 use Object::HashBase qw{
@@ -39,6 +40,7 @@ use Object::HashBase qw{
     +one_iter
     +only_iter
     +arrays_as
+    +pk_values
 };
 
 =pod
@@ -213,7 +215,7 @@ B<NOTES:>
 
 =item 1.
 
-A string is used as written. Never put untrusted input in it: pass values as binds with C<sql('... ?', $value)>.
+A string is used as written. Never put untrusted input in it: pass values as binds with C<sql('... ?', $value)>. On MySQL, Percona, MariaDB and PostgreSQL, text interpolated into the SQL can add statements of its own. Bound values cannot. See L<DBIx::QuickORM::Manual::Dialects/SQL WITH SEVERAL STATEMENTS>.
 
 =item 2.
 
@@ -1102,6 +1104,10 @@ If the handle already holds every row, from C<first()>, C<all()>, or another rea
 
 Without C<order_by()>, the database picks which row C<one()> returns.
 
+=item 5.
+
+On a C<follow_fk()> handle, C<one()> and C<only()> can return a row from the row cache without a query (L<DBIx::QuickORM::Manual::Caching/READS>). This applies when the link is the other table's full primary key and the handle has no modifier other than C<row_class()> or C<data_only()>. The exception is a handle made by C<follow_fk()> on the ORM from a hashref when the primary key has a type. That handle sends a query (L<DBIx::QuickORM/follow_fk>).
+
 =back
 
 =back
@@ -1203,7 +1209,7 @@ sub iter {
 
 =item $h->clear
 
-Forgets the handle's rows, including those C<one()> and C<only()> kept, so the next read runs the query again.
+Discards the rows kept by the handle, including rows kept by C<one()> and C<only()>, so the next read fetches them again.
 
     my $h      = $orm->handle('users');
     my @before = $h->all;
@@ -1271,8 +1277,9 @@ sub count {
     croak "count() cannot count groups (the handle has a " . CORE::join(', ' => @set) . "). Use fields({n => [count => '*']}) instead" if @set;
 
     my ($orm, $source) = @{$self}{+ORM, +SOURCE};
-    my $conn = $orm->connection;
-    my $row  = $conn->select($source, $orm->sql_builder->count($source, $conn->dialect, $self->_where_request))->[0];
+    my $conn  = $orm->connection;
+    my @query = ($source, $orm->sql_builder->count($source, $conn->dialect, $self->_where_request));
+    my $row   = ($self->_same_sql_where ? $conn->_select_reused(@query) : $conn->select(@query))->[0];
     return (values %$row)[0];
 }
 
@@ -1325,7 +1332,7 @@ Croaks if the handle has an order, limit, offset, C<group_by()>, or C<having()>,
 
 =item 3.
 
-The ORM cannot tell which rows changed, so it drops every cached row of the table.
+The ORM cannot tell which rows changed, so afterward C<update()> and C<delete()> croak on row objects you already fetched from the table until you call C<refresh()> on them. C<find()> also queries the database again for rows from the table. The croaks apply with the default lookup table and C<enforce_canon> on. C<cas_update()> is not affected.
 
 =back
 
@@ -1362,13 +1369,13 @@ B<Arguments:>
 
 =over 4
 
-=item * mark_deleted => $bool - Optional: Mark the rows it deletes, so held rows report C<was_deleted()>.
+=item * mark_deleted => $bool - Optional: Tells row objects you already fetched that their row was deleted, so C<< $row->was_deleted >> returns true.
 
 =back
 
     my $deleted = $orm->handle('posts')->where({views => 0})->delete;
 
-With C<mark_deleted>, rows already held learn they are gone:
+With C<mark_deleted>, row objects you already fetched know that their row was deleted:
 
     my $held = $orm->find(posts => $post_id);
     $orm->handle('posts')->where({views => 0})->delete(mark_deleted => 1);
@@ -1384,7 +1391,7 @@ Without a condition it deletes every row of the table.
 
 =item 2.
 
-C<delete()> croaks as C<update()> does, and drops the table's cached rows.
+Croaks if the handle has an order, limit, offset, C<group_by()>, or C<having()>. Afterward, C<update()> and C<delete()> croak on row objects you already fetched from the table until you call C<refresh()> on them. This applies with the default lookup table and C<enforce_canon> on. C<cas_update()> is not affected.
 
 =item 3.
 
@@ -1392,7 +1399,11 @@ C<mark_deleted> needs a primary key. The database returns every deleted key, so 
 
 =item 4.
 
-On MySQL C<mark_deleted> first selects the keys C<FOR UPDATE>. At C<READ COMMITTED> a row inserted between the two statements may be deleted unmarked.
+On MySQL and Percona, C<mark_deleted> first selects the keys with C<SELECT ... FOR UPDATE>, then deletes the rows with those keys. Both run in one transaction, which the ORM opens unless one is already open. Every row it deletes is reported to row objects you already fetched, at any isolation level.
+
+=item 5.
+
+With the C<Scoped> or C<Unchecked> lookup table, C<< $row->was_deleted >> stays false for row objects you already fetched, even with C<mark_deleted>.
 
 =back
 
@@ -1443,7 +1454,7 @@ B<Arguments:>
 
 =item 2.
 
-%opts - Optional: The options C<insert()> on the ORM takes.
+%opts - Optional: Any option of C<insert()> on the ORM. The C<read_back> option controls how the row gets updated data after the write, for this call only. See L<DBIx::QuickORM::Manual::ReadBack>.
 
 =back
 
@@ -1635,7 +1646,7 @@ $row_or_data - Required: A row, or its row data.
 
 =item 3.
 
-%opts - Optional: The options C<update_row()> on the ORM takes.
+%opts - Optional: Any option of C<update_row()> on the ORM. The C<read_back> option controls how the row gets updated data after the write, for this call only. See L<DBIx::QuickORM::Manual::ReadBack>.
 
 =back
 
@@ -1687,10 +1698,9 @@ $row_or_data - Required: A row, or its row data.
 
 sub delete_row {
     my $self  = shift;
-    my $debug = $self->{+ORM}->debug;
-    local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};
+    my $orm   = $self->{+ORM};
     my $table = $self->_row_table('delete_row');
-    return $self->{+ORM}->connection->delete_row($table, @_);
+    return $orm->_delete_row($orm->debug ? [(caller(0))[0 .. 3]] : [caller], $table, @_);
 }
 
 =pod
@@ -2036,6 +2046,19 @@ sub _capped_iter {
     my $self = shift;
     my ($max, $frame) = @_;
 
+    # A follow_fk() handle by the full primary key reads the row as find() does, from the row cache when it is there.
+    # _fk_handle() keeps the values only when they are in database form, so a key with more than one field or a type
+    # is passed raw.
+    if (my $key = $self->{+PK_VALUES}) {
+        my $orm   = $self->{+ORM};
+        my $table = $self->{+SOURCE}->table;
+        my $conn  = $orm->connection;
+        my $debug = $orm->debug;
+        local $debug->{caller} = $frame if $debug && !$debug->{caller};
+        my $canon = $conn->_find_key($table) ? $conn->refresh_row($table, values %$key) : $conn->refresh_row($table, $key, raw => 1);
+        return DBIx::QuickORM::Iterator->new(query => {rows => [$canon // ()], build => $orm->_row_builder($table, $self->_row_class_arg)}, state => $self->{+STATE});
+    }
+
     my $limit = $self->{+LIMIT};
     return undef if defined($limit) && $limit == 0;
     $limit = $max unless defined($limit) && $limit < $max;
@@ -2056,7 +2079,8 @@ sub _send {
     unless ($mode) {
         my $debug = $orm->debug;
         local $debug->{caller} = $frame if $debug && !$debug->{caller};
-        my ($rows, $build) = $results->($conn->select(@query));
+        my $reuse = $self->_same_sql_where && !$self->_computed && !grep { defined $self->{$_} } LIMIT(), OFFSET();
+        my ($rows, $build) = $results->($reuse ? $conn->_select_reused(@query) : $conn->select(@query));
         return {rows => $rows, build => $build};
     }
 
@@ -2078,11 +2102,14 @@ sub _send {
     return {pending => {%$pending, collect => $take, blocked => $blocked}, debug => $orm->debug};
 }
 
+# Called straight from the public method, so caller(1) is the user's call, and a refusal croaks there.
 sub _primitive {
     my $self = shift;
     my ($method, $arg, @args) = @_;
     my @changes = $method eq 'update_row' ? (shift @args) : ();
-    return $self->{+ORM}->_primitive($method, $self->_row_table($method), $arg, @changes, $self->_row_class_arg, @args);
+    my $orm     = $self->{+ORM};
+    my $frame   = $orm->debug ? [(caller(1))[0 .. 3]] : [(caller(1))[0 .. 2]];
+    return $orm->_primitive([$frame, $method], $method, $self->_row_table($method), $arg, @changes, $self->_row_class_arg, @args);
 }
 
 sub _modify {
@@ -2098,6 +2125,7 @@ sub _modify {
     my %clone = (%$self, $key => $value);
     delete @clone{+ITERATOR, +ONE_ITER, +ONLY_ITER, +TEMP_TABLE, +TEMP_VIEW};
     delete $clone{+CANONICAL} if $key eq ROW_CLASS();
+    delete $clone{+PK_VALUES} if $key ne ROW_CLASS() && $key ne CANONICAL();
     delete $clone{+STATE}     if $key eq WHERE()  || $key eq SOURCE();
     delete $clone{+COLUMNS}   if $key eq FIELDS() || $key eq SOURCE() || $key eq GROUP_BY();
 
@@ -2347,6 +2375,17 @@ sub _subquery {
     }
 
     return ($sql, \@binds);
+}
+
+# True when the where writes the same SQL whatever values it binds, so the statement can be prepared once and reused.
+# Raw strings, sql(), IN lists, and a query source's own SQL can hold values in their text, and each would add
+# another statement to the cache. The handle's own limit and offset are written into the SQL, so _send() checks them.
+sub _same_sql_where {
+    my $self = shift;
+    return 0 if $self->{+SOURCE}->isa('DBIx::QuickORM::Source::Query');
+    my $where = $self->{+WHERE};
+    return 1 unless defined $where;
+    return DBIx::QuickORM::WhereBuilder::Simple->can_build_where($where);
 }
 
 sub _computed {

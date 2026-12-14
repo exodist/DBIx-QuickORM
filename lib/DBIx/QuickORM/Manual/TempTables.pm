@@ -340,6 +340,10 @@ A forked child cannot use the parent's temporary tables and views. The child ope
 
 C<aside> and C<forked> queries run on a second connection, so they croak on a temporary table or view.
 
+=item 7.
+
+Dropping a temporary table or view through the ORM also drops the prepared statements that name it, so a new table or view under that name can safely use other column types. If you drop and create the table again with SQL on the C<dbh>, the old statements stay, and PostgreSQL refuses them once a column's type has changed ("cached plan must not change result type").
+
 =back
 
 =head1 TRANSACTIONS

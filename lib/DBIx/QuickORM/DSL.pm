@@ -99,11 +99,11 @@ L<DBIx::QuickORM::Manual::SchemaBuilding>.
 =cut
 
 my @COLUMNS = qw/column db_type type not_null primary_key identity unique default check collate generated references indexed enum foreign_key add_index table_options/;
-my @TABLE   = qw/omit default_fields type fk pk row_class elective/;
+my @TABLE   = qw/omit default_fields type fk pk row_class elective read_back/;
 my @SCHEMA  = (qw/schema schema_sql view_sql/, @COLUMNS);
 # What each block's own keywords are.
 my %KEYWORDS = (
-    orm    => [qw/row_class autotype append_autotype auto_omit retain_cache tables override schema setting extension schema_header schema_footer table view/],
+    orm    => [qw/row_class autotype append_autotype auto_omit retain_cache read_back multi_statements tables override schema setting extension schema_header schema_footer table view/],
     table  => [@TABLE],
     view   => [@TABLE],
     row    => [qw/with_role parent/],
@@ -157,7 +157,7 @@ sub import {
     if (grep { ref($_) || !(m/^:(\w+)\z/ ? $EXPORT_TAGS{$1} : $OURS{$_}) } @args) {
         Importer->import_into($class, \@caller, @args, sub { push @symbols => [$_[0], $NAME_OF{refaddr($_[1])}] });
     }
-    else {    # only known tags and keywords: what Importer would give, without building its menu
+    else {          # only known tags and keywords: what Importer would give, without building its menu
         my %seen;
         @symbols = map { [$_, $_] } grep { !$seen{$_}++ } map { m/^:(\w+)\z/ ? @{$EXPORT_TAGS{$1}} : $_ } @args;
     }
@@ -371,9 +371,61 @@ B<Arguments:>
 
 =item retain_cache $bool
 
-Sets the C<retain_cache> argument to C<new()>.
+Keeps every cached row in memory until you call C<clear_cache()>. Use it when
+your code looks up the same rows again and again, so that repeated C<find()>
+calls can skip the database.
 
     orm { retain_cache 1 };
+
+The default is false. By default a row is only cached while your code holds
+it. When the last copy is gone, the next C<find()> for that row sends a query.
+With C<retain_cache> on, the row stays cached and the next C<find()> returns it
+without a query.
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+Memory use grows with every row read, until you call C<clear_cache()>. A row is also removed when it is deleted, when a bulk write changes its table, or when a transaction that read or wrote it rolls back.
+
+=item 2.
+
+A cached row can be out of date if another program changes the database. C<find()> returns the cached copy without checking.
+
+=item 3.
+
+C<retain_cache> needs a lookup table that caches rows, such as the default C<Identity>. C<new()> croaks with C<Scoped> or C<Unchecked>.
+
+=item 4.
+
+The keyword sets the C<retain_cache> argument to C<new()>. See L<DBIx::QuickORM::Manual::Caching/HOW LONG ROWS ARE HELD>.
+
+=back
+
+=item read_back @entries
+
+Controls how a row gets updated data after a write. See
+L<DBIx::QuickORM::Manual::ReadBack>. In an C<orm> block it sets the
+C<-default> of the C<read_back> argument to C<new()>, and in a table or view
+sub it sets that table's entry. Croaks if the list is empty, holds an unknown
+entry, or has an entry after a final entry.
+
+    orm {
+        read_back qw/returning batch load/;    # every table
+
+        table posts => sub { read_back 'load' };    # posts only
+    };
+
+=item multi_statements $setting
+
+Controls whether several SQL statements are sent in one request on MySQL,
+Percona and MariaDB. The keyword sets the C<multi_statements> argument to
+C<new()>, and takes C<1>, C<0> or C<'auto'>. It is allowed only in an C<orm>
+block. See C<multi_statements> under L<DBIx::QuickORM/CONSTRUCTION>.
+
+    orm { multi_statements 0 };    # never read rows back in a multi-statement batch
 
 =item tables $namespace
 
@@ -415,7 +467,15 @@ sub autotype        { _building('autotype')->{spec}->{autotype}               = 
 sub append_autotype { _building('append_autotype')->{spec}->{append_autotype} = [@_] }
 sub auto_omit       { _building('auto_omit')->{spec}->{auto_omit}             = {@_} }
 sub retain_cache    { _building('retain_cache')->{spec}->{retain_cache}       = $_[0] }
-sub tables          { _building('tables')->{spec}->{tables}                   = $_[0] }
+
+sub read_back {
+    my $list = [@_];
+    require DBIx::QuickORM::Connection;
+    if (my $bad = DBIx::QuickORM::Connection->_bad_read_back($list)) { croak $bad }
+    _building('read_back')->{spec}->{read_back} = $list;
+}
+sub multi_statements { _building('multi_statements')->{spec}->{multi_statements} = $_[0] }
+sub tables           { _building('tables')->{spec}->{tables}                     = $_[0] }
 
 =pod
 
@@ -1129,14 +1189,18 @@ sub column {
     croak "'column' cannot be used inside another column" if $building->{column};
     croak "'column' takes a name, then a block, a hashref of options, or SQL" unless @_ == 1 || @_ == 2;
     my $opts = $how;
-    _in_call([caller], 'column()', sub {
-        if (ref($how) eq 'CODE') {
-            $opts = {};
-            local $building->{column} = {name => $name, opts => $opts};
-            $how->();
+    _in_call(
+        [caller],
+        'column()',
+        sub {
+            if (ref($how) eq 'CODE') {
+                $opts = {};
+                local $building->{column} = {name => $name, opts => $opts};
+                $how->();
+            }
+            $building->{builder}->add_column($name, defined($opts) ? ($opts) : ());
         }
-        $building->{builder}->add_column($name, defined($opts) ? ($opts) : ());
-    });
+    );
     return;
 }
 
@@ -1217,8 +1281,9 @@ on a dialect.
 
 =cut
 
-sub db_type   { _column_one(db_type => @_) }
-sub not_null  { _column_flag(not_null => @_) }
+sub db_type  { _column_one(db_type => @_) }
+sub not_null { _column_flag(not_null => @_) }
+
 sub identity {
     croak "'identity' takes nothing, or a hashref of dialect => true or false" if @_ > 1;
     _set_column(identity => @_ ? $_[0] : 1);
@@ -1836,10 +1901,10 @@ sub table_schema {
         local $BUILDING = {block => 'schema', package => $package, builder => $builder};
         _in_call($schema->{frame}, 'schema()', sub { $schema->{code}->($builder) });
         my $spec = $builder->spec;
-        croak "The 'schema' block in $package calls fill(), which is for temporary tables only"                                                         if $builder->_fill;
+        croak "The 'schema' block in $package calls fill(), which is for temporary tables only"                                                           if $builder->_fill;
         croak "The 'schema' block in $package calls row_class(), which is for temporary tables only. Set the row class with row_class() in its table sub" if exists $spec->{row_class};
-        croak "$package gives 'view_sql', so it names a view. Declare it with 'view' in place of 'table'"                                               if $BUILDING->{view} && !$is_view;
-        croak "$package is a view, so its 'schema' block gives its query with 'view_sql'"                                                               if $is_view          && !$BUILDING->{view};
+        croak "$package gives 'view_sql', so it names a view. Declare it with 'view' in place of 'table'"                                                 if $BUILDING->{view} && !$is_view;
+        croak "$package is a view, so its 'schema' block gives its query with 'view_sql'"                                                                 if $is_view          && !$BUILDING->{view};
 
         if (my $view = $BUILDING->{view}) {
             my $empty = !@{$spec->{columns}} && !@{$spec->{indexes}} && !@{$spec->{checks}} && !@{$spec->{uniques}} && !@{$spec->{foreign_keys}} && !$spec->{pk} && !$spec->{table_options};
@@ -2043,7 +2108,7 @@ sub _run {
 
 sub _define {
     my ($kind, $frame, $name, @how) = @_;
-    my $package = $frame->[0];
+    my $package   = $frame->[0];
     my ($how)     = @how;
     my $is_schema = blessed($how) && $how->isa('DBIx::QuickORM::DSL::Schema');
     croak "'$kind' takes a name, then optionally a sub or a schema block" unless defined($name) && !ref($name) && length($name) && @how <= 1 && (!@how || $is_schema || ref($how) eq 'CODE');
@@ -2160,7 +2225,6 @@ sub _remove {
 
     mro::method_changed_in($package);
 }
-
 
 no Importer;    # imported functions are not methods
 

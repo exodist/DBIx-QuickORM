@@ -127,7 +127,7 @@ Without C<RETURNING> (MySQL, and MariaDB updates), the ORM fetches a field set b
 
 =item 5.
 
-Without C<RETURNING>, an update croaks if it sets the primary key with C<sql()>, since the ORM cannot know the new key.
+If an update sets the primary key with C<sql()> on a database without C<RETURNING>, the new key cannot be read back. The row loses its key. After that, fetch, update, and delete will croak for that row (C<update_row()> in L<DBIx::QuickORM>).
 
 =item 6.
 

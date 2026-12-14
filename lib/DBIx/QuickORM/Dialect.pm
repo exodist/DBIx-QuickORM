@@ -417,6 +417,56 @@ by default.
 
     my $returning = $dialect->supports_returning_insert;    # 1
 
+=item $bool = $dialect->supports_write_read_batch
+
+Returns true if the dialect can read a row back in the same request as the
+write, by sending the write and a C<SELECT ... FOR UPDATE> as one
+multi-statement batch. The default is false.
+
+    my $batch = $dialect->supports_write_read_batch;    # 1 on MySQL
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+A dialect that returns true also provides C<enable_multi_statements()> and C<batch_prepare_attrs()>.
+
+=item 2.
+
+The batch is used only for writes where the dialect does not support C<RETURNING>.
+
+=back
+
+=item $bool = $dialect->supports_select_for_update
+
+Returns true if C<SELECT ... FOR UPDATE> locks the rows it reads. The default
+is false. When true, the C<'batch'> and C<'load_txn'> entries of C<read_back>
+add C<FOR UPDATE> to their read.
+
+    my $lock = $dialect->supports_select_for_update;    # 1 on PostgreSQL and MySQL
+
+=item ($sql, @binds) = $dialect->insert_id_after_no_row_sql($table, $field)
+
+Returns a query and its binds. The query reads the key generated for C<$field>
+by an insert into C<$table> that reported no row, which a trigger can cause.
+The query returns one row with the key. It returns NULL or no row if the key
+is not known. The default returns an empty list, which means the dialect
+cannot know the key.
+
+    my ($sql, @binds) = $dialect->insert_id_after_no_row_sql('orders', 'id');    # () on SQLite and MySQL
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+The PostgreSQL dialect returns a query here. See L<DBIx::QuickORM::Dialect::PostgreSQL>.
+
+=back
+
 =item $bool = $dialect->having_uses_alias
 
 Whether a C<having> clause that names a computed field sends that name to the
@@ -519,22 +569,25 @@ the lowercased C<name()>, then C<any>.
 
 =cut
 
-sub name                      { ((ref($_[0]) || $_[0]) =~ m/(\w+)$/)[0] }
-sub dialect_for_dbh           { $_[0] }
-sub unsupported               { undef }
-sub quote_char                { '"' }
-sub supports_savepoints       { 1 }
-sub supports_isolation        { 0 }
-sub supports_returning_insert { 1 }
-sub supports_returning_update { 1 }
-sub supports_returning_delete { 1 }
-sub having_uses_alias         { 0 }
-sub bind_limit                { 999 }
-sub byte_limit                { undef }
-sub datetime_format           { ('DateTime::Format::Pg', 'DateTime::Format::Pg') }
-sub supports_temp_views       { 1 }
-sub temp_ddl_transactional    { 1 }
-sub db_type_keys              { (lc $_[0]->name, 'any') }
+sub name                       { ((ref($_[0]) || $_[0]) =~ m/(\w+)$/)[0] }
+sub dialect_for_dbh            { $_[0] }
+sub unsupported                { undef }
+sub quote_char                 { '"' }
+sub supports_savepoints        { 1 }
+sub supports_isolation         { 0 }
+sub supports_returning_insert  { 1 }
+sub supports_returning_update  { 1 }
+sub supports_returning_delete  { 1 }
+sub supports_write_read_batch  { 0 }
+sub supports_select_for_update { 0 }
+sub insert_id_after_no_row_sql { () }
+sub having_uses_alias          { 0 }
+sub bind_limit                 { 999 }
+sub byte_limit                 { undef }
+sub datetime_format            { ('DateTime::Format::Pg', 'DateTime::Format::Pg') }
+sub supports_temp_views        { 1 }
+sub temp_ddl_transactional     { 1 }
+sub db_type_keys               { (lc $_[0]->name, 'any') }
 
 =pod
 
@@ -907,10 +960,93 @@ sub scan_cache_key {
 }
 sub supports_async { 0 }
 
+=pod
+
+=over 4
+
+=item $dialect->enable_multi_statements($dbh)
+
+Turns multi-statements on for the handle, then checks that a batch of two
+statements runs. Croaks if either fails.
+
+B<Arguments:>
+
+=over 4
+
+=item 1.
+
+$dbh - Required: The handle.
+
+=back
+
+    $dialect->enable_multi_statements($dbh);
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+The Connection calls it on each new handle where C<supports_write_read_batch()> on the dialect returns true, unless C<multi_statements> is 0.
+
+=item 2.
+
+If the check fails, multi-statements are turned off again before it croaks.
+
+=back
+
+=item $bool = $dialect->maybe_enable_multi_statements($dbh)
+
+Turns multi-statements on for the handle where the dialect and server allow
+it. Returns 1 if they are now on, 0 if not. It never croaks.
+
+    my $multi = $dialect->maybe_enable_multi_statements($dbh);    # 1 on MySQL
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+If C<enable_multi_statements()> croaks, this returns 0, discards the error, and leaves C<$@> as it was. To see the error, call C<enable_multi_statements()> in an C<eval>.
+
+=item 2.
+
+For a dialect that does not provide its own C<enable_multi_statements()>, this always returns 0.
+
+=back
+
+=back
+
+=cut
+
+sub maybe_enable_multi_statements {
+    my $self = shift;
+    my ($dbh) = @_;
+    local $@;
+    return eval { $self->enable_multi_statements($dbh); 1 } ? 1 : 0;
+}
+
+=pod
+
+=over 4
+
+=item $attrs = $dialect->batch_prepare_attrs
+
+Returns the attributes to pass to C<prepare()> for a multi-statement batch.
+
+    my $sth = $dbh->prepare('SELECT 1; SELECT 2', $dialect->batch_prepare_attrs);
+
+=back
+
+=cut
+
 # What every dialect must provide: the base croaks naming the method a dialect lacks.
-for my $method (qw/init_session async_prepare_attrs async_ready async_result cancel_async tables_sql fields_sql pk_sql unique_sql fk_sql/) {
+my %NEEDED_WHEN = (async => ' when it supports async queries', batch => ' when it supports the write and read batch');
+for my $method (qw/init_session async_prepare_attrs async_ready async_result cancel_async enable_multi_statements batch_prepare_attrs tables_sql fields_sql pk_sql unique_sql fk_sql/) {
+    my $when = $method =~ m/async/ ? $NEEDED_WHEN{async} : $method =~ m/batch|multi/ ? $NEEDED_WHEN{batch} : '';
     no strict 'refs';
-    *{$method} = sub { croak((ref($_[0]) || $_[0]) . " must provide $method(), which every dialect needs" . ($method =~ m/async/ ? ' when it supports async queries' : '')) };
+    *{$method} = sub { croak((ref($_[0]) || $_[0]) . " must provide $method(), which every dialect needs$when") };
 }
 
 # The class of a dialect given by class name (loaded when missing) or object.
@@ -2303,7 +2439,7 @@ B<NOTES:>
 
 =item 1.
 
-The record of a view also has C<view> set to 1. The record of a materialized view has C<materialized> set to 1 as well. The fields of a view never have C<db_fills>, C<db_refuses_value>, or C<db_fills_after_insert>.
+The record of a view also has C<view> set to 1. The record of a materialized view has C<materialized> set to 1 as well. The fields of a view never have C<db_fills>, C<db_refuses_value>, C<db_fills_after_insert>, or C<auto_increment>.
 
 =item 2.
 
@@ -2376,7 +2512,7 @@ sub scan {
         my ($table, $field, @types) = @$row;
         my $t = $tables{$table} or next;
         my $f = $t->{fields}->{$field} = {%{$self->field_facts(@types)}, table => $table, name => $field};
-        delete @{$f}{qw/db_fills db_refuses_value db_fills_after_insert/} if $t->{view};    # a base table's default shows through a view
+        delete @{$f}{qw/db_fills db_refuses_value db_fills_after_insert auto_increment/} if $t->{view};    # a base table's default shows through a view
     }
 
     for my $row (@{$self->_rows($dbh, $self->pk_sql($dbh, $temp))}) {

@@ -104,7 +104,7 @@ B<NOTES:>
 
 =item 1.
 
-C<find()> and C<refresh_row()> answer from the canonical copy when it holds every field asked for.
+C<find()> and C<refresh_row()> return the canonical copy without a query when it has every field asked for. C<one()> and C<only()> do the same on a C<follow_fk()> handle, when its link is the other table's full primary key and it has no modifier other than C<row_class()> or C<data_only()>.
 
 =item 2.
 
@@ -158,6 +158,10 @@ The first time a row reads a field it lacks, it fetches that field with one quer
 
 =item 5.
 
+After a write under C<< read_back => ['as_given'] >>, the row can hold a value that the database changed as it stored it (L<DBIx::QuickORM::Manual::ReadBack/STORED VALUES AND TRIGGERS>). The query that fetches a missing field also reads the fields already in the row. If the row holds the canonical copy and any of those fields differ from the database, the row takes the database's values. Other row objects that held the old copy then need C<refresh()> before a write.
+
+=item 6.
+
 C<cas_update()> croaks if you pass it a field the row does not hold.
 
 =back
@@ -193,7 +197,7 @@ Without C<debug>, C<canon_status()> gives only the cause, and the croak message 
 
 =item 3.
 
-The call named is the outermost public method. For example, it names C<refresh()> on the row, not the C<refresh_row()> call inside it.
+The call reported is the outermost public method. For example, the report shows C<refresh()> on the row, not the C<refresh_row()> call inside it.
 
 =item 4.
 
@@ -228,7 +232,62 @@ Inside a transaction, every copy is held until the transaction ends.
 
 =item 3.
 
+With C<< retain_cache => 1 >>, every cached row is held until you call C<clear_cache()>. A row is also removed when it is deleted, when a bulk write changes its table, or when a transaction that read or wrote it rolls back. Memory use grows with every row read.
+
+=item 4.
+
 With C<< db => 0 >>, C<refresh_row()> asks only the cache.
+
+=back
+
+=head1 CACHE HITS
+
+    my $ann  = $orm->find(users => $id);    # a query
+    my $same = $orm->find(users => $id);    # a hit: $ann holds the canonical copy
+
+    my $post   = $orm->find(posts => $post_id);
+    my $author = $post->follow_fk('users')->only;    # a hit too: the link is the user's primary key
+
+    undef $_ for $ann, $same, $author;
+    my $back = $orm->find(users => $id);    # a query: nothing held the copy
+
+These are the rates for finding 500 held users by primary key, in finds per second:
+
+=over 4
+
+=item * MariaDB 12.3: 92.0k on a hit, 18.4k on a miss, 54.1k with raw DBI
+
+=item * MySQL 8.4: 89.8k, 12.0k, 23.0k
+
+=item * PostgreSQL 18: 89.0k, 15.9k, 37.2k
+
+=item * SQLite: 88.5k, 21.6k, 85.3k
+
+=back
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+A C<find()> hits in three cases: while your code holds a row object or the canonical hash, while C<retain_cache> keeps the row, or inside a transaction until it ends (L</HOW LONG ROWS ARE HELD>). The canonical copy must also hold every field asked for.
+
+=item 2.
+
+C<one()> and C<only()> on a handle from C<follow_fk()> also hit, when the link is the other table's full primary key and the handle has no modifier other than C<row_class()> or C<data_only()>. Other reads of the handle send a query. A handle made by C<follow_fk()> on the ORM from a hashref with a typed key also sends a query.
+
+=item 3.
+
+A hit is 4.1x to 7.5x faster than a miss. On the server databases it is 1.7x to 3.9x faster than a raw DBI query. On SQLite the two are about even.
+
+=item 4.
+
+The rates come from commit 0e1dd28dd with the default lookup table. The misses are the median of six passes, each in a fresh process (L<DBIx::QuickORM::Manual::Optimizations/"LOOKUP TABLES">). The hits and raw DBI are the median of three passes of an earlier run at the same commit.
+
+=item 5.
+
+C<Scoped> and C<Unchecked> keep no cache, so every C<find()> misses (L</LOOKUP TABLES>).
 
 =back
 
@@ -252,7 +311,9 @@ With C<< db => 0 >>, C<refresh_row()> asks only the cache.
 
 If you read a row before a transaction, it is not canonical inside the
 transaction until you read it again.
-A commit keeps what the transaction held, and a rollback forgets it. See
+After a commit, the rows held by the transaction stay cached. After a rollback
+they are dropped from the cache. Row data held by a rolled-back transaction
+cannot be written until you refresh it. See
 L<DBIx::QuickORM::Manual::Transactions/"CANONICAL ROWS ACROSS TRANSACTIONS">.
 
 =head1 LOOKUP TABLES
@@ -267,17 +328,20 @@ L<DBIx::QuickORM::Manual::Transactions/"CANONICAL ROWS ACROSS TRANSACTIONS">.
 
 =item * C<Identity> (the default)
 
-One canonical copy per row, as this page describes.
+C<Identity> is the safest. It keeps one canonical copy per row, as this page describes. Writes are refused for stale or
+rolled-back row data, and C<find()> sends no query when the row is already held (L</CACHE HITS>). It is slightly slower than the
+other two.
 
 =item * C<Scoped>
 
-The ORM keeps no cache, and every copy is canonical, as in L<DBIx::Class>. Row data from
-outside a transaction cannot write in it, and row data from a rolled back
-one cannot write anywhere (L<DBIx::QuickORM::LookupTable::Scoped>).
+C<Scoped> balances transaction safety and speed. The ORM keeps no cache, and every copy is canonical outside a
+transaction, as in L<DBIx::Class>. Row data from outside a transaction cannot be written inside it, and neither can
+rolled-back row data (L<DBIx::QuickORM::LookupTable::Scoped>). It is within a few percent of C<Unchecked> on reads.
 
 =item * C<Unchecked>
 
-The ORM keeps no cache and makes no checks (L<DBIx::QuickORM::LookupTable::Unchecked>).
+C<Unchecked> has no safety net. The ORM keeps no cache and makes no checks, for code that keeps its own rows current
+(L<DBIx::QuickORM::LookupTable::Unchecked>).
 
 =back
 
@@ -287,9 +351,17 @@ B<NOTES:>
 
 =item 1.
 
-Without a cache, the C<cache> option always misses, and C<retain_cache> croaks.
+C<Scoped> and C<Unchecked> are 1.09x to 1.15x faster on a C<find()> by key, up to 1.32x on writes of one row, and 1.45x to 1.58x on a join (L<DBIx::QuickORM::Manual::Optimizations/"LOOKUP TABLES">).
 
 =item 2.
+
+Even C<Identity> is faster than DBIx::Class: 5.3x to 7.6x on a C<find()> by key, 3.8x to 4.1x on a join, and 1.1x to 2.4x on one-row writes with no read-back (L<DBIx::QuickORM::Manual::DBIC/"PERFORMANCE COMPARISONS">). Its checks catch writes from stale data, and a repeated C<find()> sends no query when the row is still held.
+
+=item 3.
+
+Without a cache, the C<cache> option always misses, and C<new()> croaks if C<retain_cache> is true.
+
+=item 4.
 
 L<DBIx::QuickORM::Role::LookupTable> says how to write your own.
 

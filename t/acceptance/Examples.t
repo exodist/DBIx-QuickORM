@@ -17,6 +17,7 @@ my @COVERED = qw{
     DBIx::QuickORM::Manual::Background
     DBIx::QuickORM::Manual::BulkInsert
     DBIx::QuickORM::Manual::Transactions
+    DBIx::QuickORM::Manual::ReadBack
     DBIx::QuickORM::Manual::Caching
     DBIx::QuickORM::Manual::Keys
     DBIx::QuickORM::Manual::Values

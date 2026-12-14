@@ -126,6 +126,13 @@ do_for_pg {
         is($first->canon_status->{by}->[3], 'DBIx::QuickORM::Handle::all', "with debug, canon_status names the call");
     };
 
+    subtest lookup_tables => sub {
+        # LOOKUP TABLES
+        my $scoped = DBIx::QuickORM->new(connect => $connect, lookup => 'Scoped');    # no row cache
+
+        is($scoped->find(users => $id)->field('name'), 'Ann', "a Scoped ORM finds rows");
+    };
+
     subtest startup => sub {
         # STARTUP
         my $quick = DBIx::QuickORM->new(connect => $connect, autotype => undef);    # no types loaded, nothing inflated

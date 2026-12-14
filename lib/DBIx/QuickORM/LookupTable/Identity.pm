@@ -475,9 +475,13 @@ B<What each cause means:>
 
 =over 4
 
-=item * C<deleted> - The row was deleted or found gone. When the call that marked it is known, C<by> names it.
+=item * C<deleted> - The row was deleted, or a read found that it no longer exists.
+
+=item * C<key_lost> - The primary key is unknown. Either you set the key with C<sql()> and the database could not return it, or an insert reported no row. After an insert that reported no row, the row may or may not be in the database.
 
 =item * C<not_in_db> - C<vivify()> built the hash, or its insert rolled back.
+
+=item * C<rolled_back> - The hash was read or written in a transaction or savepoint that rolled back, or whose outcome is unknown.
 
 =item * C<txn> - The hash is the entry from before the open transaction began.
 
@@ -485,9 +489,11 @@ B<What each cause means:>
 
 =item * C<cache_cleared> - The hash's key was cleared by itself, not with its whole table.
 
-=item * C<not_cached> - No entry holds the hash. It was read around the cache, rolled back, or its table was cleared. When known, C<last_clear> names the last call that cleared its table or everything.
+=item * C<not_cached> - No entry holds the hash. It was read around the cache, rolled back, or its table was cleared.
 
 =back
+
+With debug enabled, the hashref also reports the problematic call when it is known. The C<by> key holds it for C<deleted>, C<key_lost>, C<replaced> and C<cache_cleared>, and the C<last_clear> key holds it for C<not_cached>.
 
 B<NOTES:>
 
@@ -503,7 +509,7 @@ Without C<debug>, a copy that was never canonical also gets the C<replaced> caus
 
 =item 3.
 
-If the hash lacks its key, C<canon_status()> croaks as C<lookup()> does, unless the hash is deleted or not in the database.
+If the hash lacks its key, C<canon_status()> croaks, unless the hash is deleted, has lost its key, or is not in the database.
 
 =back
 
@@ -629,7 +635,7 @@ A NULL field and a missing field count as different.
 
 =item 3.
 
-Inside a transaction, if no transaction level holds the key, the read is compared with the outside level's entry. That entry is reused when they agree.
+Inside a transaction, if no transaction level holds the key, the read is compared with the outside level's entry. That entry is reused when they agree, and moves into the transaction's level until it ends.
 
 =back
 
@@ -643,7 +649,7 @@ sub ingest {
     my $key = $self->_key($table, $data);
 
     my $canon = $self->_find($table, $key);
-    my $reuse = !$canon && @{$self->{+STACK}} > 1 && ($canon = $self->_get(0, $table, $key));
+    $canon //= $self->_get(0, $table, $key) if @{$self->{+STACK}} > 1;    # a read inside a transaction may agree with the outside entry
     return $self->_store($table, $data, $key) unless $canon;
 
     # The same row either way, so a replacement carries over a mark that it was inserted.
@@ -651,7 +657,7 @@ sub ingest {
 
     # A merge only adds fields: rows holding the hash keep inflated values built from the fields it had.
     $canon->{$_} = $data->{$_} for grep { !exists $canon->{$_} } keys %$data;
-    $self->{+STACK}->[-1]->{$table}->{$key} = $canon if $reuse;
+    $self->_hold_in_txn($table, $key, $canon) if @{$self->{+STACK}} > 1;
     return $canon;
 }
 
@@ -1373,6 +1379,7 @@ sub _store {
     $self->_decanon(replaced => $old) if $self->{+DEBUG} && $old && $old != $data;
 
     if (@$stack > 1) {
+        $self->{+ROW_STATES}->_defer_stored($data);
         my $outside = $stack->[0]->{$table};
         my $held    = $outside && delete $outside->{$key};
         $self->_decanon(replaced => $held) if $self->{+DEBUG} && $held && $held != $data && (!$old || $held != $old);
@@ -1382,6 +1389,21 @@ sub _store {
     }
 
     return $data;
+}
+
+# A hash read inside a transaction moves to the top level, out of the levels below, and is marked stored there. If
+# that level rolls back, no level still holds the hash, so the next read builds new row data.
+sub _hold_in_txn {
+    my $self = shift;
+    my ($table, $key, $data) = @_;
+    my $stack = $self->{+STACK};
+    for my $i (0 .. $#$stack - 1) {
+        my $rows = $stack->[$i]->{$table} or next;
+        delete $rows->{$key} if $rows->{$key} && $rows->{$key} == $data;
+    }
+    $stack->[-1]->{$table}->{$key} = $data;
+    $self->{+ROW_STATES}->_defer_stored($data);
+    return;
 }
 
 sub _decanon {

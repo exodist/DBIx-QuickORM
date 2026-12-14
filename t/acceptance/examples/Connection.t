@@ -84,7 +84,7 @@ do_for_pg {
             raw => 1,
         );
 
-        my $cy = $conn->insert(users => {name => 'Cy'}, as_given => 1);    # {id => $new_id, name => 'Cy'}
+        my $cy = $conn->insert(users => {name => 'Cy'}, read_back => ['as_given']);    # {id => $new_id, name => 'Cy'}
 
         $conn->insert(users => {name => 'Di'}, void => 1);
 
@@ -97,7 +97,7 @@ do_for_pg {
 
     # insert_many
     {
-        my $rows  = $conn->insert_many(users => [{name => 'Ed'},  {name => 'Flo'}]);
+        my $rows  = $conn->insert_many(users => [{name => 'Ed'}, {name => 'Flo'}]);
         my $count = $conn->insert_many(
             users => [{name => 'Gus'}, {name => 'Hal'}],
             count => 1,
@@ -110,7 +110,7 @@ do_for_pg {
     # update_row
     {
         my $ann = $conn->insert(users => {name => 'Ann'});
-        my $new = $conn->update_row(users => $ann, {email => 'ann@example.com'});                   # $ann is stale now
+        my $new = $conn->update_row(users => $ann, {email => 'ann@example.com'});    # $ann is stale now
 
         my $renamed = $conn->update_row(
             users => $new,
@@ -151,7 +151,7 @@ do_for_pg {
             users  => $id,
             cache  => 0,
             fields => ['name'],
-        );    # {id => $id, name => 'Ann'}
+        );                                                           # {id => $id, name => 'Ann'}
 
         ref_is($found, $ann, "the cached entry");
         is($fresh->{name},                   'Ann',                      "cache => 0");
@@ -298,6 +298,13 @@ do_for_pg {
 
         is($db_form, {prefs => '{"theme":"dark"}'},                 "deflated");
         is($mixed,   {name  => 'Ann', prefs => '{"theme":"dark"}'}, "the marked value deflated under raw");
+    }
+
+    # maybe_enable_multi_statements
+    {
+        my $multi = $conn->maybe_enable_multi_statements;    # 1 on MySQL, 0 on PostgreSQL
+
+        is($multi, 0, "maybe_enable_multi_statements() returns 0 on PostgreSQL");
     }
 
     # release_inherited

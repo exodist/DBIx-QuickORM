@@ -7,7 +7,7 @@ use warnings;
 use Cpanel::JSON::XS qw/decode_json/;
 use FindBin;
 use lib "$FindBin::Bin/..";
-use BenchLib qw/db_names db_info/;
+use BenchLib qw/db_list db_info/;
 
 my (%r, %sizes);
 for my $file (@ARGV) {
@@ -20,12 +20,12 @@ for my $file (@ARGV) {
     }
 }
 
-my %DBNAME  = map { $_ => db_info($_)->{label} } db_names();
+my %DBNAME  = map { $_ => db_info($_)->{label} } db_list();
 my @CONFIGS = qw/dbi qorm_scan qorm_scan_raw qorm_classes dbic_plain dbic_inflate dbic_loader/;
 sub ms { defined $_[0] ? sprintf('%.0f', $_[0] * 1000) : '' }
 
 print "Process wall time in ms (median of the runs, after one warmup), then the in-process split: load (compile the code), build (construct the ORM or schema, QuickORM scans here), and the first query.\n\n";
-for my $db (grep { $r{$_} } db_names()) {
+for my $db (grep { $r{$_} } db_list()) {
     print "## $DBNAME{$db}\n\n| tables | config | wall | load | build | query | wall range |\n|---:|---|---:|---:|---:|---:|---:|\n";
     for my $n (sort { $a <=> $b } keys %sizes) {
         for my $c (@CONFIGS) {

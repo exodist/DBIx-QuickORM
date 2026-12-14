@@ -83,6 +83,11 @@ Transactions, savepoints, and C<retry>.
 
 Database errors, their kinds, and retrying.
 
+=item * L<DBIx::QuickORM::Manual::ReadBack>
+
+How a row gets updated data after a write. Covers the C<read_back> entries,
+their order, and what each database supports.
+
 =item * L<DBIx::QuickORM::Manual::Caching>
 
 The canonical copy of each row, and why a write can refuse a stale row.

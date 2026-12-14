@@ -4,8 +4,8 @@ use warnings;
 
 # Agent Note: dev-only startup benchmark. For each database and schema size, creates the schema, generates
 # QuickORM and DBIx::Class class trees for it, then times fresh perl processes (boot_one.pl) per configuration.
-# Usage: perl -Ilib agent_scripts/bench/boot/boot.pl --db NAME [--sizes 10,100,1000] [--runs 5] [--only cfg,cfg], NAME one of
-# BenchLib's db_names (mariadb-12.3, mariadb-13.1, mysql-8.4, mysql-26.10, pg, sqlite).
+# Usage: perl -Ilib agent_scripts/bench/boot/boot.pl --db NAME [--sizes 10,100,1000] [--runs 5] [--only cfg,cfg], NAME a database
+# BenchLib knows (mariadb-12.3, mariadb-13.1, mysql-8.4, mysql-26.10, pg, sqlite).
 
 use FindBin;
 use lib "$FindBin::Bin/..";

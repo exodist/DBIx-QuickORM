@@ -46,7 +46,8 @@ documentation uses.
     sub canon_status {
         my ($self, $table, $data) = @_;
         my $state = DBIx::QuickORM::RowState->state($data) or return undef;
-        return {cause => $state eq 'deleted' ? 'deleted' : 'not_in_db'};
+        my $gone = $state eq 'vivified' || (DBIx::QuickORM::RowState->rolled_back($data) // '') eq 'inserted';
+        return {cause => $gone ? 'not_in_db' : $state};
     }
 
     sub is_canon { my ($self, $table, $data) = @_; $self->canon_status($table, $data) ? 0 : 1 }
@@ -92,7 +93,7 @@ Compose the role in the root class of an implementation. Composing it again in a
 
 =item 4.
 
-Row state (deleted, vivified) belongs to L<DBIx::QuickORM::RowState>, not the lookup table. Mark the hashes you hold through C<row_states()> on the connection.
+Row state (deleted, vivified, rolled back) belongs to L<DBIx::QuickORM::RowState>, not the lookup table. Mark the hashes you hold through C<row_states()> on the connection. Inside a transaction, mark the row data you hand out with C<mark_stored()>, so a rollback blocks its writes.
 
 =item 5.
 
@@ -251,10 +252,12 @@ Call the role's version by its full name. C<SUPER::> cannot reach it from a clas
 =cut
 
 my %CANON_REASON = (
-    replaced      => ['the row was fetched or written again elsewhere in the code, leaving this copy stale.', 'Last replaced by'],
-    cache_cleared => ['its cached copy was cleared.',                                                         'Last cleared by'],
-    deleted       => ['the row was deleted.',                                                                 'Deleted by'],
+    replaced      => ['the row was fetched or written again elsewhere in the code, leaving this copy stale.',                                                                       'Last replaced by'],
+    cache_cleared => ['its cached copy was cleared.',                                                                                                                               'Last cleared by'],
+    deleted       => ['the row was deleted.',                                                                                                                                       'Deleted by'],
+    key_lost      => ['its primary key is unknown: a write set it with sql() that the database could not return, or an insert reported no row and may or may not have written it.', 'Written by'],
     not_in_db     => ['the row is not in the database.'],
+    rolled_back   => ['it was read or written in a transaction that rolled back.'],
     txn           => ['it was read before the open transaction began, and rows from before a transaction are not canonical in it.'],
     not_cached    => ['the row cache holds no copy of it (it was read around the cache, its transaction rolled back, or the cache was cleared).', 'Last cache clear:'],
 );
@@ -290,7 +293,7 @@ B<NOTES:>
 
 =item 1.
 
-If it returns false, C<lookup()> and C<lookup_value()> must return undef. C<cache> options then always miss, and the ORM croaks if C<retain_cache> is set.
+If it returns false, C<lookup()> and C<lookup_value()> must return undef. C<cache> options then always miss, and the ORM croaks if C<retain_cache> is true.
 
 =back
 

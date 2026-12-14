@@ -11,7 +11,7 @@ use warnings;
 use Cpanel::JSON::XS ();
 use FindBin;
 use lib "$FindBin::Bin";
-use BenchLib qw/db_names db_info summarize/;
+use BenchLib qw/db_list db_info summarize/;
 
 my ($dir, @boot) = @ARGV;
 die "usage: page_data.pl RESULTS_DIR [BOOT_JSONL...]\n" unless $dir;
@@ -32,5 +32,5 @@ for my $file (@boot) {
     }
 }
 
-my @db_order = map { [$_, db_info($_)->{label}] } grep { $sum->{dbs}->{$_} || $boot{$_} } db_names();
+my @db_order = map { [$_, db_info($_)->{label}] } grep { $sum->{dbs}->{$_} || $boot{$_} } db_list();
 print Cpanel::JSON::XS->new->canonical->encode({env => $sum->{env}, dbs => $sum->{dbs}, db_order => \@db_order, scenarios => \@scenarios, boot => \%boot});

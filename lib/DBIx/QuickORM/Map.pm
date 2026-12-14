@@ -55,7 +55,7 @@ A table record holds its C<name>, C<fields> (name to field record), C<pk> (an ar
 
 =item 4.
 
-A table record may also hold C<default_fields>, C<row_class> (undef when rows are hashrefs), and C<pk_types> (the C<orm_type> of each key field, set only when one has a type).
+A table record may also hold C<default_fields>, C<row_class> (undef when rows are hashrefs), C<pk_types> (the C<orm_type> of each key field, set only when a key field has a type), and C<read_back> (set only when the ORM was given a list for the table).
 
 =item 5.
 
@@ -67,7 +67,7 @@ A field record holds C<db_type> (as the database reports it), C<type> (its lower
 
 =item 7.
 
-A field record may also hold C<orm_type> and its hints C<format> and C<generate> (see L<DBIx::QuickORM::Role::Type>), C<passthrough> (C<inflate()> on its type changes nothing), C<db_fills> (the database fills it when an insert leaves it out), C<db_fills_after_insert> (it is filled after the insert, too late for C<RETURNING>), and C<db_refuses_value> (the database rejects a value for it).
+A field record may also hold C<orm_type> and its hints C<format> and C<generate> (see L<DBIx::QuickORM::Role::Type>), C<passthrough> (C<inflate()> on its type changes nothing), C<db_fills> (the database fills it when an insert leaves it out), C<db_fills_after_insert> (it is filled after the insert, too late for C<RETURNING>), C<db_refuses_value> (the database rejects a value for it), and C<auto_increment> (1 or 0, from a scan of the MySQL family only).
 
 =item 8.
 
@@ -247,7 +247,7 @@ $name - Required: The table or field name.
 sub table { $_[0]->{+TABLES}->{$_[1]} }
 
 sub table_ref {
-    my $t = $_[0]->{+TABLES}->{$_[1]} or return undef;
+    my $t = $_[0]->{+TABLES}->{$_[1]} // return undef;
     return $t->();
 }
 
@@ -260,7 +260,7 @@ sub dump {
 sub field {
     my $self = shift;
     my ($table, $name) = @_;
-    my $t = $self->{+TABLES}->{$table} or return undef;
+    my $t = $self->{+TABLES}->{$table} // return undef;
     return $t->()->{fields}->{$name};
 }
 
@@ -289,7 +289,7 @@ $table - Required: The table name. Croaks if there is no such table.
 sub pk {
     my $self    = shift;
     my ($table) = @_;
-    my $t       = $self->{+TABLES}->{$table} or croak "The table '$table' is not in the database map";
+    my $t       = $self->{+TABLES}->{$table} // croak "The table '$table' is not in the database map";
     return $t->()->{pk};
 }
 
@@ -356,7 +356,7 @@ sub normalize_pk {
         @values = @$pk;
     }
     else {
-        confess "Primary key must be a value, an arrayref, a hashref, or a row, but got $pk"                                                          if ref($pk) && !blessed($pk);
+        confess "Primary key must be a value, an arrayref, a hashref, or a row, but got $pk"                                                      if ref($pk) && !blessed($pk);
         confess "The table '$table' has a compound primary key ($names). Give a hashref of its fields or an arrayref of its values in that order" if @$fields > 1;
         @values = ($pk);
     }

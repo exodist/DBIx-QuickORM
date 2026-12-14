@@ -146,6 +146,25 @@ do_for_pg {
         is($kept->field('name'), 'Kept', "retain_cache keeps it");
     }
 
+    # CACHE HITS
+    {
+        my $orm     = DBIx::QuickORM->new(credentials => \%credentials);
+        my @queries = ();
+        my $watch   = on_execute { push @queries => $_[0] =~ m/\bFROM\s+"?(\w+)/ if $_[0] =~ m/^SELECT/ };
+
+        my $ann  = $orm->find(users => $id);                                       # a query
+        my $same = $orm->find(users => $id);                                       # a hit: $ann holds the canonical copy
+
+        my $post   = $orm->find(posts => $post_id);
+        my $author = $post->follow_fk('users')->only;                              # a hit too: the link is the user's primary key
+
+        undef $_ for $ann, $same, $author;
+        my $back = $orm->find(users => $id);                                       # a query: nothing held the copy
+
+        is(\@queries, [qw/users posts users/], "the second find and the follow are hits");
+        undef $watch;
+    }
+
     # CLEAR_CACHE
     {
         $ann->refresh;

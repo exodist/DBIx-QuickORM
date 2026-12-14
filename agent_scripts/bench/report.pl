@@ -9,11 +9,11 @@ use warnings;
 
 use FindBin;
 use lib "$FindBin::Bin";
-use BenchLib qw/db_names db_info summarize/;
+use BenchLib qw/db_list db_info summarize/;
 
 my $dir = shift or die "usage: report.pl RESULTS_DIR\n";
 my $sum = summarize($dir);
-my @dbs = grep { $sum->{dbs}->{$_} } db_names();
+my @dbs = grep { $sum->{dbs}->{$_} } db_list();
 
 sub fmt {
     my ($s) = @_;

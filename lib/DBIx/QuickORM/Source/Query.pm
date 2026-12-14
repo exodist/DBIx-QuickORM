@@ -46,7 +46,7 @@ The SQL is required and must not be blank. It is run as written.
 
 =item \@binds = $source->binds
 
-Returns an arrayref of the bind values for the SQL, empty unless some were given.
+Returns an arrayref of the bind values for the SQL. The default is an empty arrayref.
 
 B<NOTES:>
 

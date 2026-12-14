@@ -116,7 +116,7 @@ Keep the set small. Add a module only when a real need appears.
 | `DBIx::QuickORM::LookupTable::Scoped` | No cache, canon only within the transaction boundary (section 6). |
 | `DBIx::QuickORM::LookupTable::Unchecked` | No cache and no canon checks (section 6). |
 | `DBIx::QuickORM::Debug` | What `debug => 1` records: the caller slot, why hashes stopped being canon, the last clears (section 6.8). |
-| `DBIx::QuickORM::RowState` | Whether a row hash is stored (deleted, vivified), and the per-transaction undo of those marks (section 6.7). |
+| `DBIx::QuickORM::RowState` | Whether a row hash is stored (deleted, vivified, rolled_back, key_lost), and the per-transaction undo of those marks (section 6.7). |
 | `DBIx::QuickORM::Txn` | A transaction or savepoint: commit, rollback. |
 | `DBIx::QuickORM::Map` | The database map: one object over plain data, each table behind a `Map::Table`. |
 | `DBIx::QuickORM::Map::Table` | One table of the map: a blessed closure over its record, which rows keep. |
@@ -521,17 +521,16 @@ takes the connection, weakens it, and takes `db_map`, `retain`, `debug`, and
 so an implementation composes the role in its root class only.
 
 `Scoped` caches nothing (`caches` is false) and guards only the transaction
-boundary. Row data read or written inside a transaction is tagged with its
-level's token in an instance fieldhash. A savepoint commit forwards the token
-to its parent's, a root commit marks it outside, and a rollback marks it dead
-(`rolled_back`), as does `clear_txn_levels` for every open level, which then
-get fresh tokens. Untagged row data is outside: canon outside a transaction,
-`txn` inside one. Outside rows are never tagged, so outside a transaction a
+boundary. Row data read or written inside a transaction is marked stored with
+the RowState level token (section 6.7). A rolled-back token reads as
+`rolled_back` through the row state. Row data with no token, or with a live
+token that a root commit marked outside, counts as outside data. Outside a
+transaction it is canon. Inside one its status is `txn`. Scoped keeps only the
+transaction depth. Outside rows are never marked, so outside a transaction a
 read costs only returning the row. Its documented risks (`RULINGS.md`): no
 check at all outside a transaction (stale copies, rows inherited across a
 fork, raw hashes from another connection), and row data from before a
-transaction is canon again after it, even after a commit that changed the
-row.
+transaction is canon again after it, even after a commit that changed the row.
 
 `Unchecked` caches nothing and checks nothing: every method of the role does
 nothing, `is_canon` is true, and `canon_status` is undef. Row state still
@@ -702,8 +701,42 @@ only when it applies (`RULINGS.md`):
   keep `is_in_db` true until refreshed. A modified copy of a deleted hash
   holds the hash it follows instead of 1, and follows that hash's whole
   state, so unmarking that hash unmarks the copy.
-- `vivified`: built by `$orm->vivify`, never read from the database, or its
-  insert was rolled back.
+- `vivified`: built by `$orm->vivify`, never read from the database.
+- `stored` and `inserted`: the level token of the transaction or savepoint
+  that last stored the hash (a read or a write) and of the one that inserted
+  it. A level token is the RowState level record itself. A rollback turns it
+  into `{dead => 1}`, a savepoint commit into `{into => $parent}`, and a root
+  commit into `{outside => 1}`. `rolled_back($data)` follows each token to its
+  end and returns `'inserted'` or `'stored'` for a dead one. A rollback walks
+  only the hashes `_defer_stored` recorded (below). A new mark
+  (`mark_stored`, `mark_inserted`, or `carry_inserted`) replaces the hash's
+  token, with two exceptions. A dead token is never replaced, so a
+  rolled-back hash stored again stays `rolled_back`. `carry_inserted` copies
+  no token that a root commit made outside, so it never replaces the new
+  hash's own token with one. `rolled_back()` drops a token that resolves
+  outside. `state` reports either as `rolled_back`. Writes croak on either.
+  Fetches and `insert` croak on `'inserted'`, which `is_in_db` reports as
+  not in the database. `refresh` repairs `'stored'` by handing the row a new
+  hash. A refresh that finds the row gone marks the hash deleted and repairs
+  nothing (`RULINGS.md`, "2026-12-12 — row data from a rolled-back
+  transaction never writes", item 7). `insert`, `modify`, every write, and
+  every read that needs the database then croak, and `_blocked_reason()`
+  says to build a new row, not to refresh. `insert_refused()` refuses any
+  `rolled_back` hash, into any table, on the ORM's `insert()`,
+  `insert_many()` and `find_or_insert()`, and on the Connection's
+  `insert()` and `insert_many()` (`RULINGS.md`, item 8 of the same entry).
+  Its message is the row's: advice to refresh, or to build a new row for an
+  inserted or gone hash. Only a hash with row state pays more than one
+  lookup, and a copy of it has none, so a copy inserts. A raw SQL delete
+  marks nothing. A bulk `delete(mark_deleted => 1)` marks only the hashes
+  the lookup table holds, and the lookup table no longer holds a
+  rolled-back hash. So neither marks the hash gone. Until a refresh finds
+  it gone, every insert path refuses it with advice to refresh. After that,
+  the message says to build a new row. No path writes it.
+- `key_lost`: an insert or update set the primary key with `sql()` and the
+  database could not return the key (section 8.2). Holds the frame of the user's
+  call, taken from the Debug object's `caller` slot with `debug` on, or 1
+  without it.
 
 Nothing else is kept there: the lookup key string is built each time it is
 needed (`RULINGS.md`). Why and by which call a hash stopped being canon, or
@@ -712,22 +745,48 @@ was marked deleted, are `debug` notes the Debug object keeps (section 6.8).
 Row state follows the transaction. Each Connection holds a RowState instance
 (`row_states`) whose levels its transaction code pushes and pops directly,
 beside the lookup table's, so this works the same under any lookup table. Each
-level records the hashes it marked deleted (a list) and the hashes it inserted
-(a set keyed by address). `mark_inserted(@hashes)` records inserts. `insert`, and `insert_many` outside void context and without `count`,
-call it. Outside a transaction it records nothing. A write or refresh that
-gives an inserted row new row data (`update_row`, so `cas_update`, and
-`refresh_row` given a row) calls `carry_inserted($old, $new)`, which records
-the new hash in every open level that holds the old one. The Connection marks
-and carries the row data it is given. The lookup table marks the hashes only
-it holds (below, and an entry an ingest or an update replaces) through the same
-instance. A rollback of a level
-unmarks its deletes, then marks its inserted hashes vivified, so a row
-inserted and then deleted in it ends up vivified. A savepoint commit carries
-both records to its parent, and a root commit drops them. Inside a
-transaction, a delete or a row found gone also marks the hash the outside
-level holds for that key, recorded in the current level. A row's `is_in_db`
-and `was_deleted` read the state, so rows gain no attribute and `fast_bless`
-is unaffected. `is_canon` is false for a row not in the database. `update`,
+level records the hashes it marked deleted (a list) and the old hashes it
+marked `key_lost` (a list), and is the token above. `mark_inserted(@hashes)`
+records inserts. `insert`, and `insert_many` outside void context and without
+`count`, call it. A lookup table records what it hands out inside a
+transaction. Identity calls `_defer_stored($hash)` from `_store()`, and when a
+read merges into an entry. That entry then moves to the top level and out of
+the levels below, so a rollback leaves no level that holds a dead hash.
+`_defer_stored()` puts a weak reference in the level's stored set, keyed by the
+hash's address, and sets no token, so a transaction walks the hashes only when
+it rolls back (`RULINGS.md`, "2026-12-12 — stored marks wait for a
+rollback"). A live hash stored again adds nothing, and a freed hash leaves an
+undef value that a new hash at that address replaces. The level drops the undef
+values each time its key count has doubled since the last drop, so memory
+follows the distinct rows stored, not the stores. `rollback_level()` and
+`clear_levels()` walk the set and give each live hash the dead token. A
+savepoint commit merges its set into the parent's by the same rule, or moves it
+when the parent has none, and a root commit drops it. `copy` records
+`stored_via` on a copy of a hash with no stored token that is not vivified. It
+names the hash first copied, never a copy, so `rolled_back` follows one hop.
+That link outlasts the transaction, so a copy made outside one still follows a
+later rollback of its original. The owner accepted this limit (`RULINGS.md`,
+"2026-12-12 — stored marks wait for a rollback", item 5). Scoped calls
+`mark_stored(@hashes)` from every read and write, since its `canon_status`
+reads the token mid-transaction. Unchecked never calls it, so under it only
+inserts become `rolled_back` (`RULINGS.md`, "2026-12-12 — row data from a
+rolled-back transaction never writes", item 6). Outside a transaction neither
+records anything. A write or refresh that gives an inserted row new row data
+(`update_row`, so `cas_update`, and `refresh_row` given a row) calls
+`carry_inserted($old, $new)`, which gives the new hash the old one's `inserted`
+token unless that token resolves outside. The Connection marks and carries the
+row data it is given. The lookup table marks the hashes only it holds (below,
+and an entry an ingest or an update replaces) through the same instance. A
+rollback of a level unmarks its deletes and its `key_lost` marks, then kills
+its token. `clear_levels` kills every open level's token and gives each level a
+fresh one. A row inserted and then deleted in a rolled-back level ends up
+`rolled_back`. Every write refusal reads one predicate, `RowState->blocked`
+(`key_lost` or `rolled_back`), whatever `enforce_canon` says. A savepoint
+commit carries its records to its parent, and a root commit drops them. Inside
+a transaction, a delete or a row found gone also marks the hash the outside
+level holds for that key, recorded in the current level. A row's `is_in_db` and
+`was_deleted` read the state, so rows gain no attribute and `fast_bless` is
+unaffected. `is_canon` is false for a row not in the database. `update`,
 `cas_update`, `delete`, and `refresh` croak on such a row, and `insert` and
 `modify` croak on a stored one.
 
@@ -1011,7 +1070,7 @@ Arguments follow the project rule: required ones positional, optional ones
 named (`RULINGS.md`).
 
 ```perl
-my $data  = $orm->insert($table, \%fields, %opts);    # as_given => 1: section 8.2
+my $data  = $orm->insert($table, \%fields, %opts);    # read_back: section 8.2
 my $rows  = $orm->insert_many($table, \@rows, %opts);    # arrayref, data => 1 for row data
 my $count = $orm->insert_many($table, \@rows, count => 1);
 
@@ -1084,9 +1143,26 @@ come from each field's affinity (PostgreSQL `bytea`, DuckDB blobs).
 
 The single-row CRUD operations build their SQL text once per shape (table and
 field set) on the Connection and run it through `prepare_cached`. SQL holding
-an `sql()` or `binary()` marker, `insert_many`, and Handle SQL are prepared each
-time. Transaction-mode poolers (such as PgBouncer) need server-side prepares
-off (`pg_server_prepare => 0`).
+an `sql()` or `binary()` marker and `insert_many` are prepared each time.
+Handle reads (`one()`, `only()`, `all()`, iterators, `count()`) go through
+`prepare_cached()` when their SQL is the same for any values. That holds when
+the handle:
+
+- has no `limit()` or `offset()` of its own (the limits that `one()` and
+  `only()` add are fixed)
+- has no `group_by`, no `having` and no computed fields
+- does not read from a query source
+- has a `where` that `WhereBuilder::Simple` accepts, or none
+
+Other Handle SQL, and async, aside and forked reads, are prepared each time,
+so values written into the SQL text do not fill the statement cache.
+When a temporary table or view ends, the Connection also deletes DBI's cached
+statements whose SQL names it (matching the name as a word, so a column with
+the same name only causes an extra prepare). A new table under that name may change a column's type, and
+PostgreSQL refuses a statement prepared against the old one ("cached plan must
+not change result type"). The Connection does not notice DDL sent through the `dbh` directly.
+Transaction-mode poolers (such as PgBouncer) need server-side prepares off
+(`pg_server_prepare => 0`).
 
 One query method, `$conn->select($source, $sql, \@binds, %opts)`, runs SQL
 built elsewhere (the Handle) and returns the fetched rows, and the source's
@@ -1105,24 +1181,227 @@ runs a Handle's bulk `UPDATE` or `DELETE`. `mark_deleted => 1` (and, without
   for INSERT and DELETE, and MySQL never. That is the same statement, so the
   new canon hash is a fresh row. `refresh` (a `refresh_row` with no `fields`)
   likewise reads the default fields plus those the row holds.
-- Without `RETURNING`, the new hash holds only the primary key. Every other
-  field is "not fetched" and loads on demand. A field with
-  `db_fills_after_insert` (SQLite's trigger-numbered identity) is left out of
-  an insert's `RETURNING` the same way, since it would come back unfilled.
-- Sent values are never copied into row data: defaults, generated columns,
-  triggers, `ON UPDATE`, and deflation can all change them. The one exception
-  is asked for: `insert(..., as_given => 1)` (`RULINGS.md`, "insert as_given")
-  returns a copy of the deflated fields (`sql()` fields left out, absent, not
-  undef) with the primary key merged in, obtained by `RETURNING` the key
-  columns only, else as below. It is never stored in the lookup table, so it
-  is not canon. A missing field is fetched by primary key, and with no usable
-  primary key updates, deletes, refreshes, and fetches croak whatever
-  `enforce_canon` says. A keyless table returns the copy even without
-  `RETURNING`. Void context ignores it, and `insert_many` has no `as_given`.
+- Where `RETURNING` is missing but the dialect `supports_write_read_batch`
+  (MySQL and Percona for INSERT and UPDATE, MariaDB for UPDATE), the same
+  fields come back through one multi-statement batch (`RULINGS.md`,
+  "2026-12-11 — MySQL-family writes read back through one multi-statement
+  batch"): `BEGIN; <write>; SELECT <fields> ... FOR UPDATE; COMMIT` in
+  autocommit, `<write>; SELECT ... FOR UPDATE` in a transaction or
+  savepoint. The Connection's transaction API is not used for it. The
+  batch's own `BEGIN` ... `COMMIT` runs at the server's isolation level, an
+  exception to section 10.1, where every root transaction states its level.
+  `_batch_sql()` builds it inside the per-shape statement cache, keyed on
+  the form, and `_run_batch()` runs it with the dialect's
+  `batch_prepare_attrs` (server-side prepare off) and walks the results by
+  position. After an error once the batch is sent, it reads and discards the
+  results left on the handle, sends `ROLLBACK` in the autocommit form, and
+  rethrows the original error. A server error stops the batch before its
+  `COMMIT`, so the `ROLLBACK` undoes the write. An error raised after the
+  server ran the whole batch (a check of the row read, a `die` from a signal
+  handler or DBI callback while reading) comes after the `COMMIT`, so the
+  write stays committed, as with `RETURNING` on every database. Inflation is
+  lazy, so it never raises such an error while the row is read. Inside a transaction the
+  error marks that level failed, as any failed statement does.
+  - An insert selects by the key given, or by `LAST_INSERT_ID()` for a single
+    key it did not give. The key the write generated must match the row read,
+    since `LAST_INSERT_ID()` keeps an earlier key when the insert generated
+    none. `LAST_INSERT_ID()` ignores a key that `sql()` sets explicitly, so an
+    insert with a `sql()` key sends no batch: it reads `last_insert_id`, which
+    is the key written for an `AUTO_INCREMENT` field, and reads the row by it
+    in a second statement under `load_txn` or `load`. The MySQL-family scan gives each
+    field `auto_increment` (1 or 0). `_read_back()` refuses, before the write
+    and whatever the list, an insert whose `sql()` key field the map marks 0,
+    and the ORM's `_primitive()` resolves every insert without `RETURNING` so
+    that refusal croaks at the caller's line. The insert id is trusted only
+    when the field's `auto_increment` is 1, from the scan or from `identity`
+    in a declared schema (`Process::BuildSchema` passes it to
+    `field_facts()`). Otherwise, even when an id comes back,
+    `_insert_lost_key()` returns the plain values written, kept out of the
+    lookup table, marked `key_lost` and recorded as inserted. A key written
+    as 0 gives no id either. An update selects by its new key.
+  - The write's row count, not the `SELECT`, detects a compare-and-swap miss.
+    Inside a transaction a miss still takes the `FOR UPDATE` lock on the row
+    the `SELECT` finds, until the transaction ends. The docs show
+    `cas_update(..., read_back => ['load'])` to avoid it: that update sends
+    no batch, and a hit reads the row with a second query.
+  - The row read is stored as a `RETURNING` row is, after `_run_batch()`
+    returns, so after the batch's `COMMIT`. A read that finds no row croaks.
+  - `multi_statements` (1, 0, or `'auto'`) decides whether a connection can
+    send the batch. Not giving it works as `'auto'`, plus a warning.
+    `Connection::init` runs `_init_batch()` on every new handle where the
+    dialect has the batch: the dialect's `enable_multi_statements()` sets
+    the driver attribute and runs `SELECT 1; SELECT 2`. With 1 a failure
+    croaks. Under `'auto'` it is quiet and the connection has no batch. The
+    ORM warns once when the setting was not given.
+- How a write reads its row back is decided in one place, `_read_back()` on
+  the Connection (`RULINGS.md`, "2026-12-11 — read_back is an ordered list
+  of entries"). `read_back` is an ordered list, by default
+  `[qw/returning batch load_txn/]`, each of which reads the exact row this
+  write stored (`RULINGS.md`, "2026-12-13 — the default read_back reads the
+  stored row"). The write uses the first entry that applies:
+  - `returning`: applies where the dialect has `RETURNING` for this kind of
+    write. The row holds what the database stored, read by the write itself.
+  - `batch`: applies where the connection has the batch and the write can
+    use it. Not for a table with no primary key, an insert whose key is set
+    with `sql()`, or an update that sets a key with `sql()`.
+  - `as_given`: always applies. The deflated values written go in the new
+    hash beside the key, except `sql()` values and a
+    `db_fills_after_insert` field.
+  - `load_txn`: applies when there is a key to read by. The write, then a
+    `SELECT` by primary key of the fields `RETURNING` reads above, with
+    `FOR UPDATE` where the dialect `supports_select_for_update`
+    (PostgreSQL and the MySQL family). In autocommit both run inside a
+    transaction of their own (`RULINGS.md`, "2026-12-12 — the final
+    read_back entries").
+  - `load`: applies when there is a key to read by. The write, then the same
+    `SELECT` without `FOR UPDATE` and with no transaction of its own. There
+    is no key to read by on a keyless table, or for a write that sets the key
+    with `sql()` that the database cannot return.
+  - `as_given`: listed above.
+  - `key_only`: applies when the table has a primary key. The key only.
+  An entry that cannot apply is skipped. With none left, the write uses
+  `as_given`. `load_txn`, `load`, `as_given` and `key_only` are final, and
+  `_bad_read_back()` refuses a list with an entry after one.
+  `_read_back()` walks the list on every write and returns one entry.
+  There is no cache of the result. The statement-shape cache keys include
+  the entry and the fields read. An insert in void context reads nothing.
+- `%KEY_READ` in the Connection is the one read path for the entries that
+  read the row by key with SQL of their own: `batch` (one multi-statement
+  batch, locked), `load_txn` (two statements, locked) and `load` (two
+  statements, no lock). The closure that builds the write in
+  `_insert_statement()` or `update_row()` also builds the read
+  (`_key_read_sql()`), once per shape, so a write builds no SQL of its own.
+  `_run_batch()` and `_run_roundtrip()` run them and return the row count,
+  the row read and the key. They store nothing. The insert or update tail
+  stores the row after they return, which in autocommit is after their own
+  `COMMIT`, so a failed `COMMIT` dies before anything is stored. Their
+  `BEGIN` goes behind the Connection's transaction API, as the batch's does,
+  and an error sends `ROLLBACK` through `_end_batch()`.
+  - The read binds the key given, or an update's new key. In the two
+    statement forms a generated key comes from `RETURNING` of the key on the
+    write where the dialect has it, else from the driver's insert id. Only
+    the batch uses `LAST_INSERT_ID()` inside SQL.
+  - An update whose write changed no row (a compare-and-swap miss) sends no
+    read in the two statement forms.
+  - Under `load` in autocommit, another session can delete the row or change
+    its key between the write and the read (`RULINGS.md`, same entry). The
+    write then returns the plain values given with the key, marked deleted,
+    not stored, through `_gone()`, the tail `refresh_row()` uses for a row
+    it no longer finds. Under `batch` and `load_txn` a read that finds no
+    row croaks, since the write holds the row's lock.
+- When `load_txn`, `load` or `key_only` cannot apply, a list given to the write is
+  refused and a configured list falls back to `as_given` (`RULINGS.md`,
+  same entry). `_read_back()` returns the refusal instead of croaking, so
+  each entry point asks it before the write and croaks at its own level.
+  The ORM's `_primitive()` resolves a call's own list once, croaks at its
+  caller (or at the frame a row method, `find_or_insert()` or `insert_fk()`
+  passes in its leading `[$frame, $name, $entry]`), and hands the entry to
+  the Connection in the private `_read_back_entry` param, so the list is
+  not walked twice. `_find_or_insert()` resolves before the find and passes
+  its entry the same way. Without such a param, the Connection's own
+  `insert()` and `update_row()` resolve the list themselves.
+  `_apply_read_back()` puts the table lists into their records and checks
+  them in map setup, and checks every record only for a map given to
+  `new()`, the only map that may hold lists of its own. It croaks when a
+  table list asks for `load_txn`, `load` or `key_only` on a table with no
+  primary key.
+- A list given to an insert in void context is refused too, since that
+  insert returns no row (`RULINGS.md`, same entry). A configured list is
+  skipped there quietly. A row's `insert()` always reads its row back,
+  since it takes the new row data, so it never refuses a list for this.
+- An insert that reports no row never croaks for it (`RULINGS.md`,
+  "2026-12-12 — an insert that reports no row does not croak"). A trigger can
+  skip the row (SQLite's `RAISE(IGNORE)`, a PostgreSQL `BEFORE` trigger that
+  returns `NULL`) or write it where the count does not see it (a view's
+  `INSTEAD OF` trigger, a routing trigger into a child table). The insert sees
+  no `RETURNING` row, a `RETURNING` row with a `NULL` generated key, or a row
+  count of 0 where it reads nothing back, and `_insert_unsure()` decides:
+  - The row is read once by a key the caller gave, or by the key that the
+    query from `insert_id_after_no_row_sql()` gives. Connection runs that
+    query through `_run()`. On PostgreSQL that is the `currval` of the
+    sequence the key column owns, but only for an identity column or a
+    default that is exactly `nextval()` of that sequence, and only when the
+    session holds `SELECT` or `USAGE` on the sequence (`currval` checks it,
+    an identity draw does not). Defaults run before any `BEFORE` trigger, so
+    that sequence drew this insert's value, and `currval` is defined. The
+    query calls `currval` only then, so it cannot fail and abort a
+    transaction. Anything else gives no key. A default written another way
+    (`quote_all_identifiers` on, or a backslash in the table name) does not
+    match, so its key is unknown too. If a `BEFORE` trigger draws the
+    sequence again, the key is the trigger's draw. Other dialects give no
+    query, since an insert id after such an insert is stale.
+  - A row found by a key the caller gave in full is stored as a fetch stores
+    it, canonical and not recorded as inserted, since the row at that key may
+    predate the insert. A row found by a key this insert generated, in whole
+    or in part (the ORM's key generator, or a draw from the sequence), is its
+    own, so it is stored and recorded as inserted. No row at that key gives
+    the gone state of `_insert_gone()`, which also records the hash as
+    inserted, so a rollback leaves it `rolled_back`, not live.
+  - Under `load_txn` in autocommit, a read by the sequence's value runs after
+    the insert's own transaction commits, without a lock, as under `load`.
+  - Without a key, `_insert_lost_key()` returns the values given, marked
+    `key_lost` and recorded as inserted. A table with no primary key ends
+    here too.
+  - Only an insert that reports no row pays for this. A batch insert with no
+    key given ignores the row it read by `LAST_INSERT_ID()`, which may be an
+    earlier insert's. A void insert reads nothing back, so none of this runs.
+- Reading the key back is a separate step, not an entry. When the entry
+  used does not bring the key back and the write cannot otherwise know it,
+  the key is read first: `RETURNING` the key columns where the dialect has
+  it for the write (even under `as_given`, `load_txn`, `load` or
+  `key_only`), else `last_insert_id` on MySQL, with the batch's
+  `LAST_INSERT_ID()` cross-check. `as_given` cannot supply a generated key,
+  and `load_txn` and `load` select by the key this step gives. An update that sets a key with `sql()` reads
+  the new key with `RETURNING` where it exists, and is otherwise
+  `key_lost`. Nothing turns this step off but a write that returns no row:
+  a void `insert()`, or `insert_many()` in void context or with `count`.
+- `_read_back()` takes the call's `read_back`, else the table record's, else
+  the Connection's attribute. The ORM's `read_back` takes a list or
+  `{-default => \@entries, $table => \@entries}`. `-default` (or the plain
+  list) stays on the ORM, which passes it to every Connection in
+  `_connect()`. `_setup_map()` puts the table lists into their map records,
+  as it does for `omit`, so the map holds only tables given a list. Every
+  write (the ORM's `insert()`, `insert_fk()`, `update_row()`, `cas_update()`
+  and `find_or_insert()`, and a row's `insert()`, `update()` and
+  `cas_update()`) takes `read_back`. `find_or_insert()` applies it only to
+  its insert. One Connection helper, `_bad_read_back()`, checks a value
+  against `%READ_BACK_ENTRY`. `new()`, the DSL, the row methods, the ORM
+  and the Connection each call it and croak at their own level, so a bad
+  value names the caller's line. The ORM checks it only for the methods
+  that take it, so `insert_many()` and `refresh_row()` report it as an
+  unknown argument.
+- `as_given` trusts that the database stored the values written. If it
+  stored one differently (a trigger, coercion, DECIMAL rounding), the row
+  holds the given value until the first lazy fetch of another field. That
+  fetch reads the held fields back and replaces the canon hash. A written row
+  is stored in the lookup table whenever its key is known. `insert_many`
+  takes no `read_back`.
+- `RETURNING` may miss the value of a field a trigger changes, and this
+  depends on the backend. PostgreSQL and SQLite `RETURNING` do not see an
+  `AFTER` trigger's own update of the row. A `BEFORE` trigger that sets `NEW`
+  is seen where supported. MySQL-family triggers cannot update their own
+  table. The docs point such tables to `read_back => ['load_txn']`, which
+  reads the row before another session can change it, or to `refresh()`, since
+  `refresh()` reads every field again and `load()` fetches only missing ones.
+- An update that sets a key field with `sql()` where the new key cannot be
+  read back (no `RETURNING`, and the batch selects by key) still writes. The
+  row then leaves the lookup table, its new hash has no key fields, and every
+  hash of the row is marked `key_lost` in `RowState`. With `debug` on, the
+  mark records the frame of the user's call from the Debug object's `caller`
+  slot. No call stack is walked for it. A rollback unmarks the old hashes,
+  since the old key is back in the database. The new hash stays marked, so a
+  row object that holds the new hash must be fetched again by its old key. A
+  later fetch, update, or delete croaks with `canon_reason()` for the
+  `key_lost` cause. With `debug` on, the message names the call. Without it,
+  the message says to construct the ORM with `debug => 1` to record the call.
+  Where `RETURNING` exists, the new key is read back whatever entry applies.
 - `insert` in void context sends no `RETURNING`, stores nothing in the lookup
-  table, and builds no row. Otherwise a table without a primary key returns
-  the `RETURNING` row (bypassing the lookup table), and croaks where the
-  backend has no `RETURNING`. Inserting a row with no fields croaks.
+  table, and builds no row. An update in void context still reads its row
+  back, so a row object that `$row->update` writes stays current. A table
+  without a primary key returns a copy that bypasses the lookup table: the
+  `RETURNING` row when the insert reads one, otherwise the values written,
+  since nothing can read the row by key. Inserting a row with no fields
+  croaks.
 - Before deflating, `insert` and `insert_many` pass the table and the given
   values to one Connection function, `_generate_keys`. For each primary key
   field missing from the values whose type has `generate_key_value`, the
@@ -1131,11 +1410,14 @@ runs a Handle's bulk `UPDATE` or `DELETE`. `mark_deleted => 1` (and, without
   `supports_returning_insert` (the ORM must be able to read the key back), and
   `prefer_orm` always generates one. Given values always win. Generated values
   are inflated, deflated like given ones (even under `raw`), count as given,
-  and appear in `as_given`. Nothing in the Handle, the ORM, or the DSL decides
+  and appear in an `as_given` row. Nothing in the Handle, the ORM, or the DSL decides
   this.
 - An insert needs its new primary key: from the given values when they hold
-  all of it, otherwise `RETURNING`, otherwise (MySQL) `last_insert_id` for a
-  single auto-increment column. Anything else croaks.
+  all of it, otherwise `RETURNING`, otherwise (MySQL) the batch's
+  `LAST_INSERT_ID()` or `last_insert_id` for a single auto-increment column.
+  Anything else croaks. Every MySQL-family session adds
+  `NO_AUTO_VALUE_ON_ZERO` to its `sql_mode` in `init_session()`, so a given
+  0 is an ordinary key value there as on every other dialect.
 - A primary key change re-keys the lookup entry.
 - A compare-and-swap miss returns undef and leaves the lookup table alone.
   Compare-and-swap uses equality, so it does not suit PostgreSQL `json` (no
@@ -1307,12 +1589,15 @@ $orm->txn(isolation => 'serializable', sub { ... }); # root only
   `repeatable read`, `serializable` (any case), or `'server'`, which sends a
   plain `BEGIN` at the database's default. Anything else croaks, and so does
   `isolation` on a nested transaction. Savepoints inherit. The dialect's
-  `begin_sql($level)` gives the root's opening statements: PostgreSQL
-  `BEGIN ISOLATION LEVEL ...`, the MySQL family
-  `SET TRANSACTION ISOLATION LEVEL ...` (next transaction only) then `BEGIN`.
-  SQLite and DuckDB cannot set a level, so by default they send `BEGIN` alone
-  and an explicit level croaks when the transaction opens. Each retry begins
-  at the same level.
+  `begin_sql($level)` gives the root's opening statements: PostgreSQL `BEGIN
+  ISOLATION LEVEL ...`, the MySQL family `SET TRANSACTION ISOLATION LEVEL
+  ...` (next transaction only) then `BEGIN`. With multi-statements on,
+  `_begin()` joins the MySQL steps into one call through `_do_batch()`, which
+  reads every result and cleans up with `_end_batch()` on an error
+  (`RULINGS.md`, "2026-12-12 — MySQL states the level and BEGIN in one
+  call"). SQLite and DuckDB cannot set a level, so by default they send
+  `BEGIN` alone and an explicit level croaks when the transaction opens. Each
+  retry begins at the same level.
 - Commits and rollbacks also move or end the Connection's temporary tables
   and views (section 10.9). The owner accepted this one addition to
   transaction management beyond commit ordering and lookup levels
@@ -1382,10 +1667,11 @@ my @data = $h->data_only->all;          # row_class(undef)
   database reports deleted (with `RETURNING`, the keys returned). Where the
   dialect's `supports_returning_delete` is true (PostgreSQL, SQLite, DuckDB,
   MariaDB) the builder's `DELETE` gets `RETURNING <pk columns>`. MySQL runs
-  `SELECT <pk columns> ... FOR UPDATE` with the same `where`, then the same
-  `DELETE`, in its own transaction when none is open. Nothing is marked unless
-  the `DELETE` succeeds, and at `READ COMMITTED` a row another session commits
-  between the two can be deleted unmarked. A table without a primary key
+  `SELECT <pk columns> ... FOR UPDATE` with the same `where`, then deletes by
+  the selected keys (`WHERE <pk> IN (...)`, in chunks under the bind limit),
+  in its own transaction when none is open, so the rows deleted are the rows
+  marked at any isolation level. Nothing is marked unless the `DELETE`s
+  succeed. A table without a primary key
   croaks. Every key is held at once, so a huge delete costs memory
   (`RULINGS.md`).
 - The MVP modifiers are exactly `where`, `and`, `or`, `order_by`, `limit`,
@@ -1453,6 +1739,10 @@ syntax.
   parentheses. Nothing inside a side is touched. A handle never passes an
   empty `left`: its `and` and `or` croak without a `where` (section 10.2).
 - Each call returns new SQL and a new bind list. It executes nothing.
+- The default builder quotes a plain field list once per dialect and keeps
+  the result. The cache grows with each distinct field list and has no cap,
+  since handles send only the few lists that come from the schema and from
+  calls to `fields()`.
 - The default builder renders `WHERE` through the request's `where_builders`:
   the first whose `can_build_where($where)` is true builds it with
   `build_where($where, $source, $dialect)`. If none can, it croaks. `HAVING`
@@ -1975,8 +2265,8 @@ my $ns = $row->insert_many_fk($other_table, %opts, @fields);
 - A field missing from the row data is fetched (one `refresh_row` for the
   fields asked for), in either form. If that shows the row changed, the row
   adopts the new canon hash, like `refresh`. A field not in the table, a row
-  without a usable primary key, or a row not in the database (vivified or
-  deleted) croaks. Reading an omitted field in a loop queries once per row.
+  without a usable primary key, or a row not in the database (vivified,
+  deleted, or inserted in a rolled-back transaction) croaks. Reading an omitted field in a loop queries once per row.
   Documented.
 - `update`, `cas_update`, `delete`, and `refresh` croak on a row without a
   primary key, and so does `is_canon` on a row in the database.

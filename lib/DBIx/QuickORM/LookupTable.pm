@@ -176,7 +176,12 @@ sub _stored_status {
     my $self   = shift;
     my ($data) = @_;
     my $state  = DBIx::QuickORM::RowState->state($data) or return undef;
-    return {cause => 'not_in_db'} if $state eq 'vivified';
+    return {cause => 'not_in_db'}                                                                              if $state eq 'vivified';
+    return {cause => DBIx::QuickORM::RowState->rolled_back($data) eq 'inserted' ? 'not_in_db' : 'rolled_back'} if $state eq 'rolled_back';
+    if ($state eq 'key_lost') {
+        my $by = DBIx::QuickORM::RowState->key_lost_by($data);
+        return {cause => 'key_lost', ref($by) ? (by => $by) : ()};
+    }
     my $by = $self->{+DEBUG} && $self->{+DEBUG}->deleted_by(DBIx::QuickORM::RowState->deleted_origin($data));
     return {cause => 'deleted', $by ? (by => $by) : ()};
 }

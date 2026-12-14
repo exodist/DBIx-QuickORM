@@ -8,6 +8,7 @@ use Test2::V0;
 use lib 't/lib';
 
 use DBIx::QuickORM;
+use DBIx::QuickORM::Value qw/sql/;
 use DBIx::QuickORM::Test::Examples;
 
 do_for_pg {
@@ -195,11 +196,19 @@ do_for_pg {
         ok($user->is_canon, "refresh");
     }
 
-    # update with load
+    # update with read_back
     {
-        $user->update({name => 'Ann Lee'}, load => 1);
+        $user->update({name => 'Ann Lee'}, read_back => ['load']);        # the row as stored, read with a second query
+        $user->update({name => 'Ann Ray'}, read_back => ['as_given']);    # the key and name, with no read
 
-        is($user->row_data->{name}, 'Ann Lee', "update() with load => 1 leaves the row holding the field that the update changed");
+        is([sort keys %{$user->row_data}], [qw/id name/], "update() with ['as_given'] leaves the row holding the key and the value written");
+    }
+
+    # update with sql() and load
+    {
+        $user->update({name => 'Ann Lee', created => sql('NOW()')}, read_back => ['as_given'])->load;
+
+        ok(defined $user->row_data->{created}, "load() after an update under as_given fetches a value written with sql()");
     }
 
     # load
@@ -211,6 +220,15 @@ do_for_pg {
 
         ok(exists $user->row_data->{email}, "load() fetches the default fields");
         ok(exists $user->row_data->{prefs}, "and a listed one");
+    }
+
+    # load_all
+    {
+        my $user = $orm->handle('users')->no_cache->fields([qw/id/])->where({id => $id})->only;
+
+        $user->load_all;         # every missing field, prefs too
+
+        ok(exists $user->row_data->{prefs}, "load_all() fetches omitted fields too");
     }
 
     # canon_status
