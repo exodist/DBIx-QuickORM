@@ -149,6 +149,34 @@ subtest copy => sub {
     is($RS->state($copy), undef, "and that mark rolls back too");
 };
 
+subtest mark_key_lost => sub {
+    my $rs    = $RS->new;
+    my $frame = ['main', 'app.pl', 7, 'DBIx::QuickORM::update_row'];
+    my ($new, $old, $kept, $before) = map { {id => $_} } 1 .. 4;
+
+    $rs->mark_key_lost($frame, $before);
+    $rs->push_level;
+    $rs->push_level;
+    $rs->mark_key_lost($frame, $new, $old);
+    is([map { $rs->state($_) } $new, $old], ['key_lost', 'key_lost'], "mark_key_lost marks the new and the old row data");
+    ref_is($rs->key_lost_by($old), $frame, "and records the frame");
+    $rs->commit_level;
+    $rs->rollback_level;
+    is($rs->state($old),    undef,      "A rollback unmarks the old row data, carried up by a savepoint commit");
+    is($rs->state($new),    'key_lost', "but not the new row data, which has no key");
+    is($rs->state($before), 'key_lost', "nor a hash marked outside a transaction");
+
+    $rs->push_level;
+    $rs->mark_key_lost($frame, $new, $kept);
+    $rs->commit_level;
+    is($rs->state($kept), 'key_lost', "A root commit keeps the mark");
+
+    my $plain = {id => 5};
+    $rs->mark_key_lost(undef, $plain);
+    is($rs->state($plain),       'key_lost', "Without a frame the hash is still marked");
+    is($rs->key_lost_by($plain), 1,          "and key_lost_by() returns 1");
+};
+
 subtest clear_levels => sub {
     my $rs = $RS->new;
     my ($del, $ins) = map { {id => $_} } 1, 2;

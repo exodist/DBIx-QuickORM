@@ -70,15 +70,16 @@ do_for_all_dbs {
     is($first->field('ord'), 1, "$family: the inserted row reads its number");
 
     # SELECTs sent by the reads below. SQLite's RETURNING runs before the trigger, so it leaves the number out and the
-    # row reads it on first use. MySQL has no RETURNING, so its rows hold only the key and read each field on first
-    # use. The others return every field with the insert.
-    my ($after_one, $after_many) = @{{SQLite => [1, 3], MySQL => [2, 4]}->{$family} // [0, 0]};
+    # row reads it on first use. MySQL has no RETURNING: insert() reads its row back in the batch, and insert_many()
+    # rows hold the key and the values given, and read the
+    # rest on first use. The others return every field with the insert.
+    my ($after_one, $after_many) = @{{SQLite => [1, 3], MySQL => [0, 2]}->{$family} // [0, 0]};
 
     my $selects = 0;
     my $guard   = DBIx::QuickORM::Test::on_execute(sub { $selects++ if $_[0] =~ m/^\s*SELECT/i });
     my $one     = $orm->insert(runs => {id => 'f', name => 'y'});
     my $many    = $orm->insert_many(runs => [{id => 'g'}, {id => 'h'}]);
-    is($selects,                      0,             "$family: the inserts send no SELECT");
+    is($selects,                      0,             "$family: the inserts send no SELECT of their own");
     is([sort keys %{$one->row_data}], [qw/id name/], "SQLite: the inserted row holds every field but the number") if $family eq 'SQLite';
 
     my @got = ($one->field('ord'), $one->field('name'));

@@ -14,7 +14,7 @@ use DBIx::QuickORM::RowState;
         name => 'Ann',
     };
 
-    my $state = DBIx::QuickORM::RowState->state($row_data);    # 'deleted', 'vivified', or undef
+    my $state = DBIx::QuickORM::RowState->state($row_data);    # 'deleted', 'key_lost', 'vivified', or undef
 
     my $rs = DBIx::QuickORM::RowState->new;
     $rs->push_level;                                           # a transaction or savepoint begins
@@ -48,6 +48,20 @@ use DBIx::QuickORM::RowState;
     is($gone,                                  'deleted', "the copy reads as deleted");
     is($state,                                 undef,     "the rollback unmarked both");
     is(DBIx::QuickORM::RowState->state($data), undef,     "the original too");
+}
+
+# mark_key_lost / key_lost_by
+{
+    my $data = {name => 'Ann'};
+
+    my $rs = DBIx::QuickORM::RowState->new;
+    $rs->mark_key_lost(['main', 'app.pl', 7, 'DBIx::QuickORM::update_row'], $data);
+    my $state = DBIx::QuickORM::RowState->state($data);    # 'key_lost'
+
+    my $by = DBIx::QuickORM::RowState->key_lost_by($data);    # ['main', 'app.pl', 7, 'DBIx::QuickORM::update_row']
+
+    is($state, 'key_lost', "mark_key_lost");
+    is($by, ['main', 'app.pl', 7, 'DBIx::QuickORM::update_row'], "key_lost_by");
 }
 
 # carry_inserted

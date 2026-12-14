@@ -315,11 +315,11 @@ After a rollback, call C<refresh()> on each row the transaction updated, and ins
 
 =item 6.
 
-Where C<UPDATE> returns rows (PostgreSQL, SQLite), a rolled-back update leaves the written values in the row until you call C<refresh()>.
+A rolled-back update leaves the values it wrote in the row until you call C<refresh()>.
 
 =item 7.
 
-On MySQL and MariaDB the row keeps only its key, and reading a field fetches the current value.
+Under C<< read_back => ['key_only'] >>, the row keeps only its key, and reading a field fetches the current value.
 
 =item 8.
 

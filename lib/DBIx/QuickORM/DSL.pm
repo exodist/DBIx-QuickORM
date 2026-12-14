@@ -99,11 +99,11 @@ L<DBIx::QuickORM::Manual::SchemaBuilding>.
 =cut
 
 my @COLUMNS = qw/column db_type type not_null primary_key identity unique default check collate generated references indexed enum foreign_key add_index table_options/;
-my @TABLE   = qw/omit default_fields type fk pk row_class elective/;
+my @TABLE   = qw/omit default_fields type fk pk row_class elective read_back/;
 my @SCHEMA  = (qw/schema schema_sql view_sql/, @COLUMNS);
 # What each block's own keywords are.
 my %KEYWORDS = (
-    orm    => [qw/row_class autotype append_autotype auto_omit retain_cache tables override schema setting extension schema_header schema_footer table view/],
+    orm    => [qw/row_class autotype append_autotype auto_omit retain_cache read_back multi_statements tables override schema setting extension schema_header schema_footer table view/],
     table  => [@TABLE],
     view   => [@TABLE],
     row    => [qw/with_role parent/],
@@ -375,6 +375,29 @@ Sets the C<retain_cache> argument to C<new()>.
 
     orm { retain_cache 1 };
 
+=item read_back @entries
+
+Controls how a row gets updated data after a write. See
+L<DBIx::QuickORM::Manual::ReadBack>. In an C<orm> block it sets the
+C<-default> of the C<read_back> argument to C<new()>, and in a table or view
+sub it sets that table's entry. Croaks if the list is empty, holds an unknown
+entry, or has an entry after a final entry.
+
+    orm {
+        read_back qw/returning batch load/;    # every table
+
+        table posts => sub { read_back 'load' };    # posts only
+    };
+
+=item multi_statements $setting
+
+Controls whether several SQL statements are sent in one request on MySQL,
+Percona and MariaDB. The keyword sets the C<multi_statements> argument to
+C<new()>, and takes C<1>, C<0> or C<'auto'>. It is allowed only in an C<orm>
+block. See C<multi_statements> under L<DBIx::QuickORM/CONSTRUCTION>.
+
+    orm { multi_statements 0 };    # never read rows back in a multi-statement batch
+
 =item tables $namespace
 
 =item tables \@classes
@@ -415,7 +438,15 @@ sub autotype        { _building('autotype')->{spec}->{autotype}               = 
 sub append_autotype { _building('append_autotype')->{spec}->{append_autotype} = [@_] }
 sub auto_omit       { _building('auto_omit')->{spec}->{auto_omit}             = {@_} }
 sub retain_cache    { _building('retain_cache')->{spec}->{retain_cache}       = $_[0] }
-sub tables          { _building('tables')->{spec}->{tables}                   = $_[0] }
+
+sub read_back {
+    my $list = [@_];
+    require DBIx::QuickORM::Connection;
+    if (my $bad = DBIx::QuickORM::Connection->_bad_read_back($list)) { croak $bad }
+    _building('read_back')->{spec}->{read_back} = $list;
+}
+sub multi_statements { _building('multi_statements')->{spec}->{multi_statements} = $_[0] }
+sub tables           { _building('tables')->{spec}->{tables}                     = $_[0] }
 
 =pod
 

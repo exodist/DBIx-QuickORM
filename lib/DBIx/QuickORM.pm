@@ -56,6 +56,9 @@ use Object::HashBase qw{
     <ping_after
     +last_used
     <arrays_as
+    <read_back
+    +batch_warning
+    +read_back_tables
 };
 
 =pod
@@ -693,8 +696,10 @@ This example uses most of the options. The C<My::...> classes are your own:
         lookup           => 'Identity',                                               # the default, needed by retain_cache
         retain_cache     => 1,
         enforce_canon    => 1,
+        read_back        => {posts => ['load']},                                      # posts are read back with a second query after each write
         debug            => 1,
         isolation        => 'repeatable read',
+        multi_statements => 'auto',                                                   # read rows back in one batch on MySQL, when the server allows it
         ping_after       => 300,                                                      # ping a connection idle 5 minutes
         sql_builder      => 'DBIx::QuickORM::SQLBuilder::SQLAbstract',
         where_builders   => ['DBIx::QuickORM::WhereBuilder::Simple', 'DBIx::QuickORM::WhereBuilder::SQLAbstract'],
@@ -839,6 +844,31 @@ Optional. Keep cached rows until you call C<clear_cache()>.
 
 Optional. Refuse writes of rows that are not canonical. Default 1.
 
+=head2 read_back => \@entries | {'-default' => \@entries, $table => \@entries}
+
+Optional, C<[qw/returning batch as_given/]> by default. How the row is
+filled in after a write. See L<DBIx::QuickORM::Manual::ReadBack>.
+
+When C<insert()> or C<update_row()> writes a row, the ORM updates the Perl
+copy with the new values. It can read them with C<RETURNING> (PostgreSQL,
+DuckDB, SQLite), with a multi-statement batch (the MySQL family), or with a
+second query by the primary key, if there is one. It can also use the values
+as they were sent to the database. That does not work for generated values, or
+for values set by some triggers.
+
+Most code can leave this alone. The default reads back the row as the
+database stored it, on every database that can. To skip the read-back for
+speed, use C<['as_given']>. L<DBIx::QuickORM::Manual::ReadBack/ENTRIES> describes
+each entry.
+
+    my $orm = DBIx::QuickORM->new(
+        credentials => \%credentials,
+        read_back   => {
+            '-default' => [qw/returning batch as_given/],
+            posts      => ['load'],    # an AFTER trigger changes posts as they are written
+        },
+    );
+
 =head2 debug => $bool
 
 Optional. Record which call made a row stop being canonical.
@@ -846,6 +876,67 @@ Optional. Record which call made a row stop being canonical.
 =head2 isolation => $level
 
 Optional. The isolation level of outermost transactions.
+
+=head2 multi_statements => 1 | 0 | 'auto'
+
+Optional, C<'auto'> by default. On MySQL, Percona and MariaDB, a write without
+C<RETURNING> reads its row back in the same round trip. The write and a
+C<SELECT ... FOR UPDATE> by its key go to the server as one multi-statement
+batch. For this, the ORM turns multi-statements on for each connection it
+opens, and runs C<SELECT 1; SELECT 2> to check that they work. Other
+databases ignore this setting.
+
+=over 4
+
+=item * C<1> - Croak if multi-statements cannot be turned on.
+
+=item * C<0> - Never turn them on. The C<'batch'> entry of C<read_back> then never applies.
+
+=item * C<'auto'> - Use them if the server allows them. If not, the C<'batch'> entry of C<read_back> is skipped. C<'auto'> is the default when not provided.
+
+=back
+
+When C<'auto'> is used as the default, the ORM warns the first time
+multi-statements cannot be turned on. Pass C<'auto'> yourself to turn that warning off.
+
+    my $orm = DBIx::QuickORM->new(
+        credentials      => \%credentials,
+        multi_statements => 0,    # behind a proxy that refuses multi-statements
+    );
+
+Reasons to turn it off:
+
+=over 4
+
+=item * A host or proxy refuses multi-statements, as Vitess and PlanetScale do.
+
+=item * L<DBD::MariaDB> is older than 1.23. Older releases cannot turn them on for a connected handle.
+
+=item * Your code makes many writes and never reads the rows they return.
+
+=item * The rows are large, so reading each one back costs more than it is worth.
+
+=item * Your site's policy forbids multi-statements.
+
+=back
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+The ORM turns multi-statements on for each connection it opens, then runs a small two-statement query to check that they work.
+
+=item 2.
+
+Without multi-statements, each root transaction costs one more round trip. With the default C<read_back> list, when the dialect does not support C<RETURNING> for the write, the row is then read back with C<'load_txn'>, which sends C<BEGIN>, the write, the C<SELECT> and C<COMMIT> as separate requests.
+
+=item 3.
+
+With multi-statements on, SQL text you build by interpolating strings into C<sql()>, C<where> text, or raw statements can carry more than one statement. Bound values cannot.
+
+=back
 
 =head2 ping_after => $seconds
 
@@ -914,10 +1005,18 @@ sub init {
     $self->{+ROW_CLASS} = 'DBIx::QuickORM::Row' unless exists $self->{+ROW_CLASS};
     $self->{+ARRAYS_AS} //= 'in';
 
-    my %settings = map { exists($self->{$_}) ? ($_ => delete $self->{$_}) : () } qw/retain_cache enforce_canon isolation time_zone datetime_parsers dialect/;
+    # read_back: -default stays on the ORM and goes to each connection. The tables' values go into the map.
+    my $read_back = $self->{+READ_BACK};
+    my $per_table = ref($read_back) eq 'HASH';
+    my %tables    = $per_table ? %$read_back : ();
+    $self->{+READ_BACK}        = ($per_table ? delete($tables{'-default'}) : $read_back) // DBIx::QuickORM::Connection->_default_read_back;
+    $self->{+READ_BACK_TABLES} = \%tables;
+
+    my %settings = map { exists($self->{$_}) ? ($_ => delete $self->{$_}) : () } qw/retain_cache enforce_canon isolation time_zone datetime_parsers dialect multi_statements/;
+    $self->{+BATCH_WARNING} = exists($settings{multi_statements}) ? 0 : 1;                              # see _connect()
     $settings{lookup_class} = $self->_lookup_class(delete $self->{lookup}) if exists $self->{lookup};
     my $given = delete $self->{db_map};
-    $self->{+DEBUG} = $self->{+DEBUG} ? $self->_build_debug : undef;    # kept here too, so a call checks it without reaching the Connection
+    $self->{+DEBUG} = $self->{+DEBUG} ? $self->_build_debug : undef;                                    # kept here too, so a call checks it without reaching the Connection
     my $rescan = delete $self->{rescan};
     my @dbh;
     if ($offline) {
@@ -1092,6 +1191,10 @@ Returns the L<DBIx::QuickORM::Debug> object if you passed C<< debug => 1 >> to C
 
 Returns the isolation level of outermost transactions as a lowercase string, or undef if none was given.
 
+=item $setting = $orm->multi_statements
+
+Returns the C<multi_statements> setting, which is C<1>, C<0>, or C<'auto'>. The default is C<'auto'>.
+
 =item $zone = $orm->time_zone
 
 Returns the session time zone name as a string, C<UTC> by default.
@@ -1124,6 +1227,7 @@ sub retain_cache      { $_[0]->connection->retain_cache }
 sub enforce_canon     { $_[0]->connection->enforce_canon }
 sub set_enforce_canon { $_[0]->connection->set_enforce_canon($_[1]) }
 sub isolation         { $_[0]->connection->isolation }
+sub multi_statements  { $_[0]->connection->multi_statements }
 sub time_zone         { $_[0]->connection->time_zone }
 sub datetime_parsers  { $_[0]->connection->datetime_parsers }
 
@@ -1257,17 +1361,21 @@ C<deleted> - The row was deleted, or found gone.
 
 =item 5.
 
-C<not_in_db> - The row data came from C<vivify()>, or its insert was rolled back.
+C<key_lost> - An insert or update set the primary key with C<sql()>, and the database could not return the key. With C<debug> on, C<by> names the call that made the write.
 
 =item 6.
 
-C<not_cached> - The cache holds no copy of the row. It was read around the cache or rolled back, or its table or the whole cache was cleared.
+C<not_in_db> - The row data came from C<vivify()>, or its insert was rolled back.
 
 =item 7.
 
-C<rolled_back> - With C<< lookup => 'Scoped' >>, the row data was read or written in a transaction that rolled back.
+C<not_cached> - The row is not in the cache. It was read with the cache skipped, it was rolled back, or its table or the whole cache was cleared.
 
 =item 8.
+
+C<rolled_back> - With C<< lookup => 'Scoped' >>, the row data was read or written in a transaction that rolled back.
+
+=item 9.
 
 With C<< debug => 1 >>, C<by> (or C<last_clear> for C<not_cached>) names the call that did it.
 
@@ -1320,7 +1428,7 @@ These rules hold for C<insert()>, C<insert_many()>, C<update_row()>, C<refresh_r
 
 =item 2.
 
-In void context these methods do the work and return nothing.
+In void context these methods do the work and return nothing. In that case nothing is read back after an insert. The row is still read back after an update, so a row object written by C<update_row()> or C<< $row->update(...) >> stays current.
 
 =item 3.
 
@@ -1360,17 +1468,13 @@ With C<< raw => 1 >>, every value is sent as given. The markers of L<DBIx::Quick
 
 =item 12.
 
-A row written with C<RETURNING> holds the default fields, the fields written, and for an update the fields it held.
+See L<DBIx::QuickORM::Manual::ReadBack> for how a row gets updated data after a write, and for what stays committed when an error comes after the write.
 
 =item 13.
 
-Without C<RETURNING> (MySQL, and MariaDB for updates) the row holds only the primary key.
-
-=item 14.
-
 Writes replace the cached canonical copy of the row.
 
-=item 15.
+=item 14.
 
 Single-row operations use C<prepare_cached()>. Behind a pooler in transaction mode, turn off server-side prepares.
 
@@ -1410,7 +1514,7 @@ $table - Required: Table name.
 
 =item * row_class => $class - Optional: Build the row with this class. Pass undef for the row data.
 
-=item * as_given => $bool - Optional: Return the values as sent, plus the new key, without reading the row back.
+=item * read_back => \@entries - Optional: Controls how the row gets updated data after the write, for this call only. See L<DBIx::QuickORM::Manual::ReadBack>.
 
 =back
 
@@ -1562,6 +1666,8 @@ $row_or_data - Required: A row object (which takes the new data), or row data.
 
 =item * row_class => $class - Optional: Build the row with this class.
 
+=item * read_back => \@entries - Optional: Controls how the row gets updated data after the write, for this call only. See L<DBIx::QuickORM::Manual::ReadBack>.
+
 =back
 
     $orm->update_row(users => $ann, {name => 'Anne'});
@@ -1569,13 +1675,21 @@ $row_or_data - Required: A row object (which takes the new data), or row data.
     # writes only if email still holds what $ann read
     my $done = $orm->update_row(users => $ann, {email => 'anne@example.com'}, auto_cas => 1);
 
+If you set a primary key field with C<sql()> on a database that cannot return
+the new key, the row loses its key. The update is still written. After that,
+reading a primary key field, fetch, update, and delete will croak for that row.
+C<< $row->pk >> returns undef for each key field. With debug enabled the error
+message will report the problematic call.
+
+    my $moved = $orm->update_row(users => $ann, {id => sql('id + 1000')});    # on MySQL, $moved has no id
+
 B<NOTES:>
 
 =over 4
 
 =item 1.
 
-C<update()> on a row calls this method.
+C<update()> on a row does the same write.
 
 =item 2.
 
@@ -1633,6 +1747,8 @@ $row_or_data - Required: A row object, or any hashref holding the primary key an
 
 =item * canonical => $bool - Optional: Given a hashref, return the row cache's own hash instead of a copy.
 
+=item * read_back => \@entries - Optional: Controls how the row gets updated data after the write, for this call only. See L<DBIx::QuickORM::Manual::ReadBack>. Nothing is read on a conflict.
+
 =back
 
     my ($cy) = $orm->handle('users')->where({name => 'Cy'})->bare->all;
@@ -1657,30 +1773,41 @@ The row data's values are compared as the database returned them, without deflat
 
 =cut
 
-my %CAS_UPDATE_ARGS = map { $_ => 1 } qw/cas canonical raw row_class/;
+my %CAS_UPDATE_ARGS = map { $_ => 1 } qw/cas canonical raw row_class read_back/;
+
+# Croaks at the given frame. Without a frame it croaks at the caller, like croak().
+my $FAIL = sub { my ($frame, $msg) = @_; $frame ? croak_at($frame, $msg) : croak($msg) };
 
 sub cas_update {
-    my $self = shift;
-    my ($table, $row, $changes, @args) = @_;
-    croak "cas_update() needs a hashref of changes" unless ref($changes) eq 'HASH';
-    croak "Odd number of options to cas_update()" if @args % 2;
-    my %params  = @args;
-    my @unknown = sort grep { !$CAS_UPDATE_ARGS{$_} } keys %params;
-    croak "Unknown argument(s) to cas_update(): " . join(', ' => @unknown)                    if @unknown;
-    croak "cas_update() needs a field to compare (an empty list would write unconditionally)" if ref($params{cas}) eq 'ARRAY' && !@{$params{cas}};
-
+    my $self  = shift;
     my $debug = $self->{+DEBUG};
     local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};
+    return $self->_cas_update(undef, @_);
+}
+
+# A row's cas_update() passes its caller's frame, so a refused read_back croaks there.
+sub _cas_update {
+    my $self = shift;
+    my ($frame, $table, $row, $changes, @args) = @_;
+    $FAIL->($frame, "cas_update() needs a hashref of changes") unless ref($changes) eq 'HASH';
+    $FAIL->($frame, "Odd number of options to cas_update()") if @args % 2;
+    my %params  = @args;
+    my @unknown = sort grep { !$CAS_UPDATE_ARGS{$_} } keys %params;
+    $FAIL->($frame, "Unknown argument(s) to cas_update(): " . join(', ' => @unknown))                    if @unknown;
+    $FAIL->($frame, "cas_update() needs a field to compare (an empty list would write unconditionally)") if ref($params{cas}) eq 'ARRAY' && !@{$params{cas}};
 
     my $data = blessed($row) && $row->can('row_data') ? $row->row_data : $row;
-    croak "Cannot cas_update a row that is not in the database. Insert it first" if ref($data) eq 'HASH' && DBIx::QuickORM::RowState->state($data);
+    if (my $state = ref($data) eq 'HASH' && DBIx::QuickORM::RowState->state($data)) {
+        $FAIL->($frame, "Cannot cas_update the row: " . $self->connection->_key_lost_reason($data)) if $state eq 'key_lost';
+        $FAIL->($frame, "Cannot cas_update a row that is not in the database. Insert it first");
+    }
 
     # The row data is compared as fetched, so only the changes are deflated.
     $changes = $self->connection->deflate($table, $changes) unless delete $params{raw};
 
     my $cas  = $params{cas} // [keys %$changes];
     my @back = blessed($row) || exists $params{row_class} ? () : (data => 1);
-    return $self->_primitive(update_row => $table, $row, $changes, %params, @back, cas => $cas, enforce_canon => 0, raw => 1);
+    return $self->_primitive($frame ? [$frame, 'cas_update'] : (), update_row => $table, $row, $changes, %params, @back, cas => $cas, enforce_canon => 0, raw => 1);
 }
 
 =pod
@@ -1731,11 +1858,17 @@ The row data is marked deleted, even when no row matched.
 
 =cut
 
-sub delete_row {
-    my $self  = shift;
+sub delete_row { my $self = shift; $self->_delete_row($self->{+DEBUG} ? [(caller(0))[0 .. 3]] : [caller], @_) }
+
+# The handle's delete_row() comes here too, with its own caller's frame, so option errors name the user's line.
+sub _delete_row {
+    my $self = shift;
+    my ($frame, $table, $row, @opts) = @_;
+    croak_at($frame, "Odd number of options to delete_row()") if @opts % 2;
+    if (my @unknown = $self->connection->_unknown_params(delete_row => {@opts})) { croak_at($frame, "Unknown argument(s) to delete_row(): " . join(', ' => @unknown)) }
     my $debug = $self->{+DEBUG};
-    local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};
-    return $self->connection->delete_row(@_);
+    local $debug->{caller} = $frame if $debug && !$debug->{caller};
+    return $self->connection->delete_row($table, $row, @opts);
 }
 
 =pod
@@ -1885,6 +2018,8 @@ $table - Required: Table name.
 =item * canonical => $bool - Optional: With row data, return the row cache's own hash instead of a copy.
 
 =item * row_class => $class - Optional: Build the row with this class.
+
+=item * read_back => \@entries - Optional: Controls how a row it inserts gets updated data after the write, for this call only. See L<DBIx::QuickORM::Manual::ReadBack>.
 
 =back
 
@@ -2066,7 +2201,7 @@ $other_table - Required: The table to insert into.
 
 =item 5.
 
-%OPTS - Optional: C<link> and C<via> as for C<follow_fk()>, and the options of C<insert()> or C<insert_many()>.
+%OPTS - Optional: The C<link> and C<via> options of C<follow_fk()>, and any option of C<insert()> or C<insert_many()>. The C<read_back> option of C<insert()> controls how the row gets updated data after the write, for this call only. See L<DBIx::QuickORM::Manual::ReadBack>.
 
 =back
 
@@ -2491,6 +2626,10 @@ Returns the C<omit> hashref given to C<new()>, mapping table names to the fields
 
 Returns the C<default_fields> hashref given to C<new()>, mapping table names to the fields selected by default, or undef if it was not given.
 
+=item \@entries = $orm->read_back
+
+Returns the C<-default> list of the C<read_back> given to C<new()>, or the default list, C<[qw/returning batch as_given/]>, if none was given. The tables' own lists are in the database map. C<read_back> is how the row is filled in after a write. See L<DBIx::QuickORM::Manual::ReadBack>.
+
 =item \%auto_omit = $orm->auto_omit
 
 Returns the C<auto_omit> hashref given to C<new()>, holding the C<types> and C<db_types> lists, or undef if it was not given.
@@ -2547,25 +2686,44 @@ Returns the C<like_aggregates> arrayref of function names given to C<new()>, or 
 
 =cut
 
-my %TAKES_ROW = (update_row => 1, refresh_row => 1);
+my %TAKES_ROW  = (update_row => 1, refresh_row => 1);
+my %READS_BACK = (insert     => 1, update_row  => 1);    # the methods that take read_back
 
+# An optional first argument, [$frame, $name, $entry], comes from a caller that holds the user's frame and its own
+# method name (_insert_fk(), find_or_insert(), a row's writes). Errors then name that method and croak at that frame.
+# $entry is the read_back entry the caller already resolved for the call's own list, so it is not resolved again.
 sub _primitive {
     my $self = shift;
+    my ($frame, $name, $entry) = ref($_[0]) eq 'ARRAY' ? @{shift()} : ();
     my ($method, $table, $arg, @args) = @_;
+    $name //= $method;
 
     my @changes = $method eq 'update_row' ? (shift @args) : ();
-    croak "Odd number of options to $method()" if @args % 2;
+    $FAIL->($frame, "Odd number of options to $name()") if @args % 2;
     my %opts  = @args;
     my $data  = $opts{count} ? undef : delete $opts{data};             # with count, data is left for the Connection to refuse
     my @build = $self->_row_class_opt(\%opts, $data // $opts{data});
     my $void  = !defined wantarray;
     $opts{void} = 1 if $void && !$TAKES_ROW{$method};
+    my $conn = $self->connection;                                      # options are checked here, so the error names the caller's line
+    if (my @unknown = $conn->_unknown_params($method, \%opts)) { $FAIL->($frame, "Unknown argument(s) to $name(): " . join(', ' => @unknown)) }
+
+    # A call's own list is resolved once here, so a refusal croaks at the caller, and the Connection takes the entry.
+    # An insert without RETURNING is resolved here too, because it is refused when it sets a key with sql() that the
+    # database cannot return.
+    if ($READS_BACK{$method} && (defined($opts{read_back}) || ($method eq 'insert' && !$void && !$conn->dialect->supports_returning_insert))) {
+        unless (defined $entry) {
+            ($entry, my $refused) = $conn->_read_back($method, $table, \%opts, @changes ? (ref($changes[0]) eq 'HASH' ? $changes[0] : {}) : $conn->_row_data($arg));
+            $FAIL->($frame, $refused) if $refused;
+        }
+        $opts{_read_back_entry} = $entry;
+    }
 
     my $row = $TAKES_ROW{$method} && blessed($arg) && $arg->can('row_data') ? $arg : undef;
-    croak "A row object passed to $method() must take new data with set_row_data(). Pass \$row->row_data instead"
+    $FAIL->($frame, "A row object passed to $name() must take new data with set_row_data(). Pass \$row->row_data instead")
         if $row && (!$row->can('set_row_data') || $row->isa('DBIx::QuickORM::AggregateRow'));
 
-    my $out = $self->connection->$method($table, $arg, @changes, %opts);
+    my $out = $conn->$method($table, $arg, @changes, %opts);
     $row->set_row_data($out) if $row && $out;
 
     return if $void;
@@ -2580,7 +2738,7 @@ sub _primitive {
     return $self->_row($table, $out, @build);
 }
 
-my %FIND_OR_INSERT_ARGS = map { $_ => 1 } qw/by data canonical raw row_class/;
+my %FIND_OR_INSERT_ARGS = map { $_ => 1 } qw/by data canonical raw row_class read_back/;
 
 sub _find_or_insert {
     my $self = shift;
@@ -2591,6 +2749,8 @@ sub _find_or_insert {
     my @unknown = sort grep { !$FIND_OR_INSERT_ARGS{$_} } keys %opts;
     croak_at($frame, "Unknown argument(s) to find_or_insert(): " . join(', ' => @unknown)) if @unknown;
     croak_at($frame, "find_or_insert() needs the fields as a hashref") unless ref($fields) eq 'HASH';
+    my $conn  = $self->connection;
+    my @write = defined($opts{read_back}) ? (read_back => $opts{read_back}) : ();
     my @build = $self->_row_class_opt(\%opts, $opts{data});
 
     my $by = $opts{by} // $self->db_map->pk($table) // croak_at($frame, "find_or_insert() needs 'by': the table '$table' has no primary key");
@@ -2598,13 +2758,20 @@ sub _find_or_insert {
     my @missing = grep { !exists $fields->{$_} } @$by;
     croak_at($frame, "find_or_insert() finds by (" . join(', ' => @missing) . "), which the fields do not give") if @missing;
 
-    my $conn  = $self->connection;
     my $debug = $self->{+DEBUG};
     local $debug->{caller} = $frame if $debug && !$debug->{caller};    # the reads and the insert below can replace row data
     $conn->_check_fields($table, sort keys %$fields);
     my $where = $conn->deflate($table, {map { $_ => $fields->{$_} } @$by}, raw => $opts{raw});
     my @undef = grep { !defined $where->{$_} } @$by;
     croak_at($frame, "find_or_insert() cannot find by an undef value: (" . join(', ' => @undef) . ")") if @undef;
+
+    # Refused before the find, even when a row is found. As in _primitive(), an insert without RETURNING is checked
+    # too, for a key set with sql() that the database cannot return.
+    my $entry;
+    if (defined($opts{read_back}) || !$conn->dialect->supports_returning_insert) {
+        ($entry, my $refused) = $conn->_read_back(insert => $table, \%opts, $fields);
+        croak_at($frame, $refused) if $refused;
+    }
 
     my $h    = $self->handle($table)->data_only(canonical => 1)->where($where)->limit(2);
     my $find = sub {
@@ -2616,7 +2783,7 @@ sub _find_or_insert {
 
     my $data = $find->();
     unless ($data) {
-        my $insert = sub { $self->insert($table => $fields, data => 1, canonical => 1, raw => $opts{raw}) };
+        my $insert = sub { $self->_primitive([$frame, 'find_or_insert', $entry], insert => $table, $fields, data => 1, canonical => 1, raw => $opts{raw}, @write) };
         my $bare   = @{$conn->txns} && !$conn->dialect->supports_savepoints;
         unless (eval { $data = $bare ? $insert->() : $self->txn($insert); 1 }) {
             my $err = $@;
@@ -2715,6 +2882,8 @@ my $LINK = sub {
     ref($_[0]) eq 'HASH' && %{$_[0]} && !grep { !$STR->($_) } values %{$_[0]};
 };
 
+my $READ_BACK_OK = sub { !DBIx::QuickORM::Connection->_bad_read_back($_[0]) };
+
 my %SHAPES = (
     row_class      => ['a class name or undef',     $OPT_STR],
     row_namespace  => ['a package name',            sub { $STR->($_[0]) && $_[0] =~ m/^\w+(?:::\w+)*\z/ }],
@@ -2726,6 +2895,15 @@ my %SHAPES = (
     time_zone      => ['a time zone name',          $STR],
     ping_after     => ['a whole number of seconds', sub { !defined($_[0]) || (!ref($_[0]) && $_[0] =~ m/^\d+\z/) }],
     arrays_as      => ["'in' or 'or'",              sub { defined($_[0]) && !ref($_[0]) && $_[0] =~ m/^(?:in|or)\z/ }],
+
+    multi_statements => ["1, 0, or 'auto'", sub { defined($_[0]) && !ref($_[0]) && $_[0] =~ m/^(?:1|0|auto)\z/ }],
+
+    read_back => [
+        "a non-empty arrayref of 'returning', 'batch', 'load_txn', 'load', 'as_given' and 'key_only', or a hashref of -default and table names to those. Nothing may follow 'load_txn', 'load', 'as_given' or 'key_only'",
+        sub {
+            $READ_BACK_OK->($_[0]) || (ref($_[0]) eq 'HASH' && !grep { !$READ_BACK_OK->($_) } values %{$_[0]});
+        }
+    ],
 
     auto_omit => [
         'undef, or a hashref of types => [type names] and db_types => [type names]',
@@ -2795,7 +2973,7 @@ sub _follow_fk {
 }
 
 my %INSERT_FK_ARGS = (
-    insert      => {map { $_ => 1 } qw/link via raw data canonical as_given row_class/},
+    insert      => {map { $_ => 1 } qw/link via raw data canonical read_back row_class/},
     insert_many => {map { $_ => 1 } qw/link via raw data canonical count row_class savepoint/},
 );
 
@@ -2825,7 +3003,10 @@ sub _insert_fk {
 
     $data = $data->row_data if blessed($data) && $data->can('row_data');
     croak_at($frame, "$name() needs row data (a hashref) or a row object") unless ref($data) eq 'HASH';
-    croak_at($frame, "Cannot insert rows linked to a '$table' row that is not in the database") if DBIx::QuickORM::RowState->state($data);
+    if (my $state = DBIx::QuickORM::RowState->state($data)) {
+        croak_at($frame, "Cannot insert rows linked to a '$table' row: " . $conn->_key_lost_reason($data)) if $state eq 'key_lost';
+        croak_at($frame, "Cannot insert rows linked to a '$table' row that is not in the database");
+    }
     if (my @missing = grep { !exists $data->{$_} } sort keys %$link) {
         $data = $conn->refresh_row($table, $data, fields => $self->_with_held($table, $data, @missing)) or croak_at($frame, "Cannot insert linked rows: the row is no longer in the table '$table'");
     }
@@ -2840,7 +3021,7 @@ sub _insert_fk {
 
     my %link_values = map { ($_ => raw($values{$_})) } keys %values;    # row data is in database form already
     my @filled      = map { +{%$_, %link_values} } @rows;
-    return $self->_primitive($method, $other, $method eq 'insert' ? $filled[0] : \@filled, %opts);
+    return $self->_primitive([$frame, $name], $method, $other, $method eq 'insert' ? $filled[0] : \@filled, %opts);
 }
 
 sub _link_for {
@@ -3225,7 +3406,8 @@ sub _connect {
     my $self = shift;
     my %args = @_;
     $args{dbh} //= $self->{+CONNECTOR}->();
-    my $conn = DBIx::QuickORM::Connection->new(%args);
+    my $conn = DBIx::QuickORM::Connection->new(read_back => $self->{+READ_BACK}, %args);
+    $self->_warn_batch($conn) if $self->{+BATCH_WARNING};
     return $conn unless defined $self->{+PING_AFTER};
 
     # If a statement fails, the next connection() pings, so a busy process recovers from a lost connection instead
@@ -3238,6 +3420,16 @@ sub _connect {
         return $handler->(@_);
     };
     return $conn;
+}
+
+# When multi_statements was not given, the ORM warns once, on the first connection that cannot use multi-statements.
+sub _warn_batch {
+    my $self   = shift;
+    my ($conn) = @_;
+    my $err    = $conn->_batch_error // return;
+    $self->{+BATCH_WARNING} = 0;
+    carp "Multi-statements could not be enabled on this connection, so the 'batch' entry of read_back does not apply. Pass multi_statements => 'auto' to DBIx::QuickORM->new() to fall back without this warning, or multi_statements => 0 so QuickORM never turns multi-statements on itself.\nThe error: $err";
+    return;
 }
 
 sub _close_connection {
@@ -3261,7 +3453,7 @@ sub _close_connection {
 sub _connect_like {
     my $self = shift;
     my ($conn) = @_;
-    return $self->_connect(db_map => $self->{+FINISHED_MAP}, dialect => $conn->dialect, map { $_ => $conn->$_ } qw/retain_cache enforce_canon debug isolation time_zone datetime_parsers lookup_class/);
+    return $self->_connect(db_map => $self->{+FINISHED_MAP}, dialect => $conn->dialect, map { $_ => $conn->$_ } qw/retain_cache enforce_canon debug isolation time_zone datetime_parsers lookup_class multi_statements/);
 }
 
 my @DEFAULT_AUTOTYPE = qw/UUID JSON DateTime Boolean/;
@@ -3285,7 +3477,7 @@ sub _drop_absent_elective {
     my @absent = grep { !$map->table_ref($_) } @{$self->{+ELECTIVE} // []} or return;
     my %absent = map  { $_ => 1 } @absent;
 
-    for my $arg (TYPES(), OMIT(), DEFAULT_FIELDS(), PKS(), ROW_CLASSES()) {
+    for my $arg (TYPES(), OMIT(), DEFAULT_FIELDS(), PKS(), ROW_CLASSES(), READ_BACK_TABLES()) {
         my $given = $self->{$arg};
         next unless ref($given) eq 'HASH';
         $self->{$arg} = {map { $absent{$_} ? () : ($_ => $given->{$_}) } keys %$given};
@@ -3322,6 +3514,34 @@ sub _setup_map {
     $self->_apply_row_classes($map);
     $self->_apply_key_types($map);
     $self->_apply_passthrough($map);
+    $self->_apply_read_back($map, $given);
+}
+
+# Puts the tables' read_back lists into their map records, then checks each record's list. Only a map given to new()
+# may hold lists of its own, so only then is every record checked. A table's own list cannot ask for 'load_txn',
+# 'load' or 'key_only' on a table with no primary key.
+sub _apply_read_back {
+    my $self = shift;
+    my ($map, $given) = @_;
+    my $tables = $self->{+READ_BACK_TABLES} // {};
+    return unless $given || %$tables;
+
+    my %records;
+    for my $table (sort keys %$tables) {
+        my $record = $records{$table} = $map->table_ref($table) or croak "'read_back' names the table '$table', which is not in the database map";
+        $record->{read_back} = $tables->{$table};
+    }
+
+    my $records = $given ? $map->dump : \%records;
+    for my $table (sort keys %$records) {
+        my $list = $records->{$table}->{read_back} // next;
+        my $bad  = DBIx::QuickORM::Connection->_bad_read_back($list);
+        croak "$bad (the read_back of the table '$table')" if $bad;
+        my $pk = $records->{$table}->{pk};
+        next if $pk && @$pk;
+        my ($entry) = grep { m/^(?:load_txn|load|key_only)\z/ } @$list or next;
+        croak "The read_back of the table '$table' asks for '$entry', which needs a primary key, and the table has none";
+    }
 }
 
 sub _autotype {

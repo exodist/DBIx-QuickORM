@@ -101,12 +101,12 @@ subtest namespace_and_scan_key => sub {
 subtest init_session => sub {
     my ($dbh, $sql) = fake_dbh();
     $D->init_session($dbh, 'UTC');
-    is($sql,                              ["SET NAMES utf8mb4, time_zone = '+00:00'"], "utf8mb4 and UTC as an offset, in one statement");
-    is($dbh->{private_DBIx_QuickORM_pid}, $$,                                          "Records the owning pid");
+    is($sql,                              ["SET NAMES utf8mb4, time_zone = '+00:00', sql_mode = CONCAT_WS(',', NULLIF(\@\@session.sql_mode, ''), 'NO_AUTO_VALUE_ON_ZERO')"], "utf8mb4, UTC as an offset, and NO_AUTO_VALUE_ON_ZERO, in one statement");
+    is($dbh->{private_DBIx_QuickORM_pid}, $$,                                                                                                                                "Records the owning pid");
 
     ($dbh, $sql) = fake_dbh();
     $D->init_session($dbh, 'Europe/Paris');
-    is($sql->[-1], "SET NAMES utf8mb4, time_zone = 'Europe/Paris'", "Other names are passed through");
+    is($sql->[-1], "SET NAMES utf8mb4, time_zone = 'Europe/Paris', sql_mode = CONCAT_WS(',', NULLIF(\@\@session.sql_mode, ''), 'NO_AUTO_VALUE_ON_ZERO')", "Other names are passed through");
 };
 
 subtest error_kind => sub {

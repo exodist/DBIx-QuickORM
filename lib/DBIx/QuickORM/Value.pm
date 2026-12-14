@@ -263,15 +263,15 @@ B<NOTES:>
 
 =item 1.
 
-The ORM quotes nothing in the SQL.
+The ORM quotes nothing in the SQL. Pass values as binds, never interpolated into the text. On MySQL, Percona and MariaDB, multi-statements can be on unless C<multi_statements> is 0 (see L<DBIx::QuickORM/CONSTRUCTION>), so text interpolated into the SQL can add statements of its own. Bound values cannot.
 
 =item 2.
 
-The field's new value comes back through C<RETURNING>.
+The field's new value comes back through C<RETURNING>, or on MySQL through the batch that reads the row back. On MySQL, the batch is not used when an insert sets its key with C<sql()>. The row is then read back only with the C<'load_txn'> and C<'load'> entries of C<read_back>.
 
 =item 3.
 
-When there is no C<RETURNING> (an insert with C<< as_given => 1 >>, or an update on MySQL or MariaDB), the first read of the field from the row runs one more query.
+When the write reads nothing back, the first read of the field from the row runs one more query. A write reads nothing back under the C<'as_given'> and C<'key_only'> entries of C<read_back>. By default a write uses C<'as_given'> when the connection has neither C<RETURNING> nor the batch for it, which happens on MySQL and for MariaDB updates when C<multi_statements> is 0 or the C<'auto'> check failed.
 
 =item 4.
 
@@ -279,7 +279,7 @@ Croaks if used in compare-and-swap values or primary key lookups.
 
 =item 5.
 
-Croaks if used to set a primary key in an update without C<RETURNING>.
+If you use C<sql()> to set a primary key in an update, and the database does not support C<UPDATE ... RETURNING>, the row loses its key (see C<update_row()> in L<DBIx::QuickORM::Connection>).
 
 =item 6.
 

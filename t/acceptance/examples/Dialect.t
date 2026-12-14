@@ -10,6 +10,7 @@ use lib 't/lib';
 use DBIx::QuickORM;
 use DBIx::QuickORM::Dialect;
 use DBIx::QuickORM::Test::Examples;
+use DBIx::QuickORM::Test qw/do_for_all_dbs db_sets/;
 
 # The examples that define a dialect subclass, at file scope so their subs are defined once.
 
@@ -83,7 +84,7 @@ is([My::Dialect->datetime_format], ['DateTime::Format::MySQL', 'DateTime::Format
     my @text = $dialect->text_columns($sth, $fields);
     $dialect->text_from_db(@values[@text]);
 
-    is(\@text,   [0],                        "the non-binary column");
+    is(\@text,   [0],                       "the non-binary column");
     is(\@values, ["caf\x{e9}", "\xC3\xA9"], "decodes only the text");
 }
 
@@ -695,15 +696,15 @@ subtest postgresql => sub {
 
         # collate_sql
         {
-            my $sql = $dialect->collate_sql('C');                                                                    # COLLATE "C" on PostgreSQL, which quotes the name
+            my $sql = $dialect->collate_sql('C');    # COLLATE "C" on PostgreSQL, which quotes the name
 
             is($sql, 'COLLATE "C"', "the collation, quoted");
         }
 
         # quote_literal
         {
-            my $text = $dialect->quote_literal("it's");                                                              # 'it''s'
-            my $null = $dialect->quote_literal(undef);                                                               # NULL
+            my $text = $dialect->quote_literal("it's");    # 'it''s'
+            my $null = $dialect->quote_literal(undef);     # NULL
 
             is($text, q{'it''s'}, "a quote doubled");
             is($null, 'NULL',     "undef");
@@ -832,5 +833,32 @@ subtest postgresql => sub {
         }
     };
 };
+
+# supports_write_read_batch, enable_multi_statements, batch_prepare_attrs: on one MySQL-family server
+{
+    my ($name) = map { $_->{name} } grep { $_->{family} eq 'MySQL' || $_->{family} eq 'MariaDB' } db_sets();
+    local $ENV{QORM_TEST_SETS} = $name // '';
+
+    $name and do_for_all_dbs {
+        my ($db)    = @_;
+        my $dbh     = $db->connect;
+        my $dialect = DBIx::QuickORM::Dialect->for_dbh($dbh);
+
+        my $batch = $dialect->supports_write_read_batch;    # 1 on MySQL
+
+        my $lock = $dialect->supports_select_for_update;    # 1 on PostgreSQL and MySQL
+
+        $dialect->enable_multi_statements($dbh);
+
+        my $sth = $dbh->prepare('SELECT 1; SELECT 2', $dialect->batch_prepare_attrs);
+
+        $sth->execute;
+        my @got;
+        do { push @got => $sth->fetchrow_array } while $sth->more_results;
+        is($batch, 1,      "the batch is supported");
+        is($lock,  1,      "and so is SELECT ... FOR UPDATE");
+        is(\@got,  [1, 2], "and a multi-statement batch runs");
+    };
+}
 
 done_testing;

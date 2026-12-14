@@ -391,6 +391,28 @@ subtest debug => sub {
     is($?, 0, "A forked child's new Connection keeps the Debug object, which records the reconnect as clearing everything");
 };
 
+subtest delete_row_debug_caller => sub {
+    my $dbh = dbh();
+    $dbh->do('CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT)');
+    my $orm = DBIx::QuickORM->new(dbh => $dbh, debug => 1);
+    my @seen;
+    my $mock = mock('DBIx::QuickORM::Connection' => (around => [delete_row => sub { my $orig = shift; push @seen => $orm->debug->caller; $orig->(@_) }]));
+
+    my $line = __LINE__ + 1;
+    is($orm->handle('items')->delete_row($orm->insert(items => {name => 'a'})), 1,                                                               "A handle's delete_row() deletes the row");
+    is($seen[-1],                                                               ['main', __FILE__, $line, 'DBIx::QuickORM::Handle::delete_row'], "and records the handle's call as the debug caller");
+
+    $line = __LINE__ + 1;
+    $orm->delete_row(items => $orm->insert(items => {name => 'b'}));
+    is($seen[-1], ['main', __FILE__, $line, 'DBIx::QuickORM::delete_row'], "The ORM's delete_row() records its own call");
+
+    {
+        local $orm->debug->{caller} = my $set = ['X', 'f', 1, 'm'];
+        $orm->handle('items')->delete_row($orm->insert(items => {name => 'c'}));
+        is($seen[-1], $set, "A debug caller already set is kept");
+    }
+};
+
 subtest in_memory_fork => sub {
     skip_all "fork is emulated with threads on Windows" if $Config{d_pseudofork};
     my $orm = DBIx::QuickORM->new(connect => sub { dbh() });

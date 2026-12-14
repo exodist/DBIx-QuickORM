@@ -137,13 +137,18 @@ do_for_all_dbs {
         }
     );
     $ann->update({name => 'Ann B'});
-    # every field, but on MySQL, and on MariaDB after an update, only id
+    # every field, unless multi_statements => 0 on MySQL or MariaDB: then by default only id and name
     my @have = sort keys %{$ann->row_data};
     # 'Ann B' everywhere, since a field the row lacks is fetched when read
     my $name = $ann->field('name');
 
-    is(\@have, $KEY_ONLY{$family} ? ['id'] : ['email', 'id', 'name', 'prefs'], "$family: what the row holds after an update");
-    is($name,  'Ann B',                                                        "the field is there when read");
+    is(\@have, ['email', 'id', 'name', 'prefs'], "$family: what the row holds after an update");
+    if ($KEY_ONLY{$family}) {
+        my $off = DBIx::QuickORM->new(connect => sub { $db->connect }, multi_statements => 0);
+        my $bo  = $off->insert(users => {name => 'Bo'});
+        is([sort keys %{$bo->update({name => 'Bo B'})->row_data}], ['id', 'name'], "$family: with multi_statements => 0, only id and name");
+    }
+    is($name, 'Ann B', "the field is there when read");
 
     # SAVEPOINTS
     my $nested = eval {

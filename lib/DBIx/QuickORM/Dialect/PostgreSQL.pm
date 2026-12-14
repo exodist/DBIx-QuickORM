@@ -120,14 +120,15 @@ Cancelling a query inside a transaction makes PostgreSQL abort the transaction.
 
 =cut
 
-sub supports_isolation  { 1 }
-sub begin_sql           { $_[1] ? ("BEGIN ISOLATION LEVEL $_[1]") : ('BEGIN') }
-sub bind_limit          { 65535 }
-sub supports_async      { 1 }
-sub async_prepare_attrs { {pg_async => DBD::Pg::PG_ASYNC()} }
-sub async_ready         { $_[1]->pg_ready }
-sub async_result        { $_[1]->pg_result }
-sub cancel_async        { $_[1]->pg_cancel }
+sub supports_isolation         { 1 }
+sub supports_select_for_update { 1 }
+sub begin_sql                  { $_[1] ? ("BEGIN ISOLATION LEVEL $_[1]") : ('BEGIN') }
+sub bind_limit                 { 65535 }
+sub supports_async             { 1 }
+sub async_prepare_attrs        { {pg_async => DBD::Pg::PG_ASYNC()} }
+sub async_ready                { $_[1]->pg_ready }
+sub async_result               { $_[1]->pg_result }
+sub cancel_async               { $_[1]->pg_cancel }
 
 =pod
 

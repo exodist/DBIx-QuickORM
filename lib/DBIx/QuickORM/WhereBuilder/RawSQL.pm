@@ -48,7 +48,7 @@ B<NOTES:>
 
 =item 1.
 
-A plain string is used as written, with no binds. Never put untrusted input in one. Pass values through C<sql()>.
+A plain string is used as written, with no binds. Never put untrusted input in one. Pass values through C<sql()>. On MySQL, Percona and MariaDB, multi-statements can be on unless C<multi_statements> is 0 (see L<DBIx::QuickORM/CONSTRUCTION>), so text interpolated into the SQL can add statements of its own. Bound values cannot.
 
 =item 2.
 

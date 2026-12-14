@@ -49,7 +49,7 @@ do_for_pg {
         sub canon_status {
             my ($self, $table, $data) = @_;
             my $state = DBIx::QuickORM::RowState->state($data) or return undef;
-            return {cause => $state eq 'deleted' ? 'deleted' : 'not_in_db'};
+            return {cause => $state eq 'vivified' ? 'not_in_db' : $state};
         }
 
         sub is_canon { my ($self, $table, $data) = @_; $self->canon_status($table, $data) ? 0 : 1 }

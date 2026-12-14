@@ -147,6 +147,18 @@ the batch can return the new key (the batch selects by key, so it cannot):
   `load` falls back to `as_given`, and the row is marked.
 - The plainly written fields may stay in the row data.
 
+On MySQL, an insert that sets a single key field with `sql()` learns the key
+from the insert id, which is right for an `AUTO_INCREMENT` field (owner,
+review cycle 8):
+
+- The MySQL-family scan records whether each field is `AUTO_INCREMENT`. When
+  the map says the key field is not, the insert croaks before writing, at
+  the caller's line, whatever the list.
+- When the map does not say, the insert is written and the row is marked
+  `key_lost` as above, kept out of the lookup table, even when an insert id
+  comes back (owner, option 2). A declared schema says it with `identity` on
+  the key field.
+
 ### Inserts into a table with no primary key
 
 Unchanged: without `RETURNING` the copy holds the values given, `sql()`
@@ -228,6 +240,10 @@ servers. Document that 0 is an ordinary key value on every dialect.
 
 ## Documentation
 
+- DBIx::QuickORM::Manual::ReadBack holds the whole `read_back` explanation,
+  moved from the CONSTRUCTION entry and the write methods (owner, review
+  cycle 8). Every place `read_back` can be set has one short description
+  and a link to it. The CONSTRUCTION entry is the owner's own paragraphs.
 - CONSTRUCTION `=head2` entries for `read_back` and
   `multi_statements` (2026-12-10 CONSTRUCTION ruling), with examples. The
   `multi_statements` entry lists the reasons to turn it off: hosts and

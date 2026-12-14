@@ -213,7 +213,7 @@ B<NOTES:>
 
 =item 1.
 
-A string is used as written. Never put untrusted input in it: pass values as binds with C<sql('... ?', $value)>.
+A string is used as written. Never put untrusted input in it: pass values as binds with C<sql('... ?', $value)>. On MySQL, Percona and MariaDB, multi-statements can be on unless C<multi_statements> is 0 (see L<DBIx::QuickORM/CONSTRUCTION>), so text interpolated into the SQL can add statements of its own. Bound values cannot.
 
 =item 2.
 
@@ -1392,7 +1392,11 @@ C<mark_deleted> needs a primary key. The database returns every deleted key, so 
 
 =item 4.
 
-On MySQL C<mark_deleted> first selects the keys C<FOR UPDATE>. At C<READ COMMITTED> a row inserted between the two statements may be deleted unmarked.
+On MySQL and Percona, C<mark_deleted> first selects the keys with C<SELECT ... FOR UPDATE>, then deletes the rows with those keys. Both run in one transaction, which the ORM opens unless one is already open. Every row it deletes is reported to row objects you already fetched, at any isolation level.
+
+=item 5.
+
+With the C<Scoped> or C<Unchecked> lookup table, C<< $row->was_deleted >> stays false for row objects you already fetched, even with C<mark_deleted>.
 
 =back
 
@@ -1443,7 +1447,7 @@ B<Arguments:>
 
 =item 2.
 
-%opts - Optional: The options C<insert()> on the ORM takes.
+%opts - Optional: Any option of C<insert()> on the ORM. The C<read_back> option controls how the row gets updated data after the write, for this call only. See L<DBIx::QuickORM::Manual::ReadBack>.
 
 =back
 
@@ -1635,7 +1639,7 @@ $row_or_data - Required: A row, or its row data.
 
 =item 3.
 
-%opts - Optional: The options C<update_row()> on the ORM takes.
+%opts - Optional: Any option of C<update_row()> on the ORM. The C<read_back> option controls how the row gets updated data after the write, for this call only. See L<DBIx::QuickORM::Manual::ReadBack>.
 
 =back
 
@@ -1687,10 +1691,9 @@ $row_or_data - Required: A row, or its row data.
 
 sub delete_row {
     my $self  = shift;
-    my $debug = $self->{+ORM}->debug;
-    local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};
+    my $orm   = $self->{+ORM};
     my $table = $self->_row_table('delete_row');
-    return $self->{+ORM}->connection->delete_row($table, @_);
+    return $orm->_delete_row($orm->debug ? [(caller(0))[0 .. 3]] : [caller], $table, @_);
 }
 
 =pod

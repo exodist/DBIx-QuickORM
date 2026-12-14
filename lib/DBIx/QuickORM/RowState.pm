@@ -18,15 +18,16 @@ use Object::HashBase qw{
 
 =head1 NAME
 
-DBIx::QuickORM::RowState - Whether a row hash is deleted or not yet inserted.
+DBIx::QuickORM::RowState - Whether a row hash is deleted, is not yet inserted, or has lost its key.
 
 =head1 DESCRIPTION
 
 Keeps marks beside row hashes, never in them. The C<deleted> mark is for a row
 deleted from the database, and the C<vivified> mark is for a row not inserted
-yet. Rows read the marks through C<is_in_db()> and C<was_deleted()>. Each
-connection holds an instance that undoes or sets marks as its transactions roll
-back.
+yet. The C<key_lost> mark is for a row whose primary key an insert or update set
+with C<sql()>, where the database could not return the key. Rows read the
+marks through C<is_in_db()> and C<was_deleted()>. Each connection holds an
+instance that undoes or sets marks as its transactions roll back.
 
 =head1 SYNOPSIS
 
@@ -40,7 +41,7 @@ documentation uses.
         name => 'Ann',
     };
 
-    my $state = DBIx::QuickORM::RowState->state($row_data);    # 'deleted', 'vivified', or undef
+    my $state = DBIx::QuickORM::RowState->state($row_data);    # 'deleted', 'key_lost', 'vivified', or undef
 
     my $rs = DBIx::QuickORM::RowState->new;
     $rs->push_level;                  # a transaction or savepoint begins
@@ -57,7 +58,7 @@ The marks are global, shared by every connection. The class methods read and wri
 
 =item 2.
 
-When a level rolls back, it unmarks the hashes it marked deleted, and marks the hashes it inserted vivified.
+When a level rolls back, it unmarks the hashes it marked deleted and the old hashes it marked C<key_lost>, and marks the hashes it inserted vivified.
 
 =item 3.
 
@@ -93,7 +94,8 @@ With a L<DBIx::QuickORM::Debug>, C<mark_deleted()> notes the call that marked ea
 
 =cut
 
-# {deleted => 1 or the hash a copy follows, vivified => 1}, each only when it applies.
+# {deleted => 1 or the hash a copy follows, key_lost => the frame of the write or 1, vivified => 1}, each only when
+# it applies.
 fieldhash my %STATE;
 
 sub init { $_[0]->{+LEVELS} = [] }
@@ -104,7 +106,7 @@ sub init { $_[0]->{+LEVELS} = [] }
 
 =item $state = DBIx::QuickORM::RowState->state(\%row_data)
 
-Returns C<'deleted'> or C<'vivified'>, or undef if the hash has neither mark.
+Returns C<'deleted'>, C<'key_lost'> or C<'vivified'>, in that order, or undef if the hash has none of the marks.
 
     my $state = DBIx::QuickORM::RowState->state($row_data);
 
@@ -134,8 +136,68 @@ sub state {
     my $state = $STATE{$_[1]} or return undef;
     my $del   = $state->{deleted};
     return $_[0]->state($del) if ref $del;    # a copy follows the hash it was copied from
-    return $del ? 'deleted' : $state->{vivified} ? 'vivified' : undef;
+    return $del ? 'deleted' : $state->{key_lost} ? 'key_lost' : $state->{vivified} ? 'vivified' : undef;
 }
+
+=pod
+
+=over 4
+
+=item $rs->mark_key_lost(\@frame, \%new_row_data, @old_row_data)
+
+=item $rs->mark_key_lost(undef, \%new_row_data, @old_row_data)
+
+Marks each hash C<key_lost>. When a frame is given, it records it as the
+C<caller> frame of the write that lost the key. The connection marks a row this way when an update sets a
+primary key field with C<sql()> and the database cannot return the new key.
+C<\%new_row_data> is the row data the update returned, without the key.
+C<@old_row_data> are the hashes that still hold the old key.
+
+    my $rs = DBIx::QuickORM::RowState->new;
+    $rs->mark_key_lost(['main', 'app.pl', 7, 'DBIx::QuickORM::update_row'], $data);
+    my $state = DBIx::QuickORM::RowState->state($data);    # 'key_lost'
+
+=item $frame = DBIx::QuickORM::RowState->key_lost_by(\%row_data)
+
+Returns the frame recorded by C<mark_key_lost()>, 1 if the hash is marked without a frame, or undef if the hash is not marked.
+
+    my $by = DBIx::QuickORM::RowState->key_lost_by($data);    # ['main', 'app.pl', 7, 'DBIx::QuickORM::update_row']
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+A rollback never removes the mark from C<\%new_row_data>, since that hash has no key.
+
+=item 2.
+
+Inside a transaction, the innermost level records the marks on
+C<@old_row_data>, so rolling back that level unmarks them. The old key is
+then in the database again.
+
+=item 3.
+
+The connection passes the frame only with C<debug> on. It is the frame that the C<caller> slot of L<DBIx::QuickORM::Debug> holds.
+
+=back
+
+=back
+
+=cut
+
+sub mark_key_lost {
+    my $self = shift;
+    my ($frame, $new, @old) = @_;
+    $STATE{$_}->{key_lost} = $frame // 1 for $new, @old;
+
+    my $levels = $self->{+LEVELS};
+    push @{($levels->[-1] //= {})->{key_lost}} => @old if @$levels && @old;
+    return;
+}
+
+sub key_lost_by { my $state = $STATE{$_[1]} or return undef; $state->{key_lost} }
 
 =pod
 
@@ -226,8 +288,8 @@ records to its parent, and a root transaction drops them.
 
 =item $rs->rollback_level
 
-Tells the instance that the innermost level rolled back. It unmarks the hashes it marked deleted, then
-marks the hashes it inserted vivified.
+Tells the instance that the innermost level rolled back. It unmarks the hashes
+it marked deleted or key_lost, then marks the hashes it inserted vivified.
 
     $rs->rollback_level;
 
@@ -262,7 +324,8 @@ sub commit_level {
     return unless @$levels;
 
     my $into = $levels->[-1] //= {};
-    push @{$into->{deleted}} => @{$mark->{deleted}} if $mark->{deleted};
+    push @{$into->{deleted}}  => @{$mark->{deleted}}  if $mark->{deleted};
+    push @{$into->{key_lost}} => @{$mark->{key_lost}} if $mark->{key_lost};
     $into->{inserted}->{refaddr($_)} = $_ for values %{$mark->{inserted} // {}};
     return;
 }
@@ -270,9 +333,12 @@ sub commit_level {
 sub rollback_level {
     my $self = shift;
     my $mark = pop @{$self->{+LEVELS}} or return;
-    for my $data (@{$mark->{deleted} // []}) {
-        delete $STATE{$data}->{deleted};
-        delete $STATE{$data} unless %{$STATE{$data}};
+    for my $kind (qw/deleted key_lost/) {
+        for my $data (@{$mark->{$kind} // []}) {
+            next unless $STATE{$data};
+            delete $STATE{$data}->{$kind};
+            delete $STATE{$data} unless %{$STATE{$data}};
+        }
     }
     $STATE{$_}->{vivified} = 1 for values %{$mark->{inserted} // {}};
     return;

@@ -46,7 +46,7 @@ documentation uses.
     sub canon_status {
         my ($self, $table, $data) = @_;
         my $state = DBIx::QuickORM::RowState->state($data) or return undef;
-        return {cause => $state eq 'deleted' ? 'deleted' : 'not_in_db'};
+        return {cause => $state eq 'vivified' ? 'not_in_db' : $state};
     }
 
     sub is_canon { my ($self, $table, $data) = @_; $self->canon_status($table, $data) ? 0 : 1 }
@@ -251,9 +251,10 @@ Call the role's version by its full name. C<SUPER::> cannot reach it from a clas
 =cut
 
 my %CANON_REASON = (
-    replaced      => ['the row was fetched or written again elsewhere in the code, leaving this copy stale.', 'Last replaced by'],
-    cache_cleared => ['its cached copy was cleared.',                                                         'Last cleared by'],
-    deleted       => ['the row was deleted.',                                                                 'Deleted by'],
+    replaced      => ['the row was fetched or written again elsewhere in the code, leaving this copy stale.',     'Last replaced by'],
+    cache_cleared => ['its cached copy was cleared.',                                                             'Last cleared by'],
+    deleted       => ['the row was deleted.',                                                                     'Deleted by'],
+    key_lost      => ['a write set its primary key with sql(), and the database could not return the key.',       'Written by'],
     not_in_db     => ['the row is not in the database.'],
     txn           => ['it was read before the open transaction began, and rows from before a transaction are not canonical in it.'],
     not_cached    => ['the row cache holds no copy of it (it was read around the cache, its transaction rolled back, or the cache was cleared).', 'Last cache clear:'],

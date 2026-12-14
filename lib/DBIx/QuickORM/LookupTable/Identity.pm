@@ -477,6 +477,8 @@ B<What each cause means:>
 
 =item * C<deleted> - The row was deleted or found gone. When the call that marked it is known, C<by> names it.
 
+=item * C<key_lost> - An insert or update set the primary key with C<sql()>, and the database could not return the key. C<by> names the call that made the write.
+
 =item * C<not_in_db> - C<vivify()> built the hash, or its insert rolled back.
 
 =item * C<txn> - The hash is the entry from before the open transaction began.
@@ -503,7 +505,7 @@ Without C<debug>, a copy that was never canonical also gets the C<replaced> caus
 
 =item 3.
 
-If the hash lacks its key, C<canon_status()> croaks as C<lookup()> does, unless the hash is deleted or not in the database.
+If the hash lacks its key, C<canon_status()> croaks, unless the hash is deleted, has lost its key, or is not in the database.
 
 =back
 

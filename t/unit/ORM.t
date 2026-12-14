@@ -106,6 +106,19 @@ subtest deep_merge => sub {
     is($fk->table_ref('users')->{fk}, {orgs => [{bio => 'id'}]}, "new()'s keys to a target table replace the table class's to it");
 };
 
+subtest read_back => sub {
+    load('package DSLT::WriteORM; use DBIx::QuickORM::DSL qw/:orm/; orm { read_back "key_only"; override(read_back => {orgs => ["load"]}); table users => sub { read_back "as_given" } };');
+
+    my $lists = sub {
+        my $map = $_[0]->db_map;
+        [$_[0]->read_back, map { $map->table_ref($_)->{read_back} } qw/orgs users/];
+    };
+
+    is($lists->(DSLT::WriteORM->new(dbh => dbh())), [['key_only'], ['load'], ['as_given']], "read_back merges per key: the orm block's -default, override(), then the table");
+    is($lists->(DSLT::WriteORM->new(dbh => dbh(), read_back => ['batch'])),           [['batch'],    ['load'], ['as_given']], "A plain list given to new() replaces only -default");
+    is($lists->(DSLT::WriteORM->new(dbh => dbh(), read_back => {users => ['load']})), [['key_only'], ['load'], ['load']],     "and new()'s table entries replace the class's");
+};
+
 subtest view_pk => sub {
     my $dbh = dbh();
     $dbh->do("CREATE VIEW names AS SELECT id, name FROM users");

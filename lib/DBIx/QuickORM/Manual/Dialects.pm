@@ -97,7 +97,8 @@ a DBD::SQLite built against an older system library.
 =item * C<RETURNING>
 
 PostgreSQL, SQLite, and DuckDB support it on every statement, MariaDB on
-C<INSERT> and C<DELETE>, and MySQL on none (L</RETURNING>).
+C<INSERT> and C<DELETE>, and MySQL on none. Where it is missing, MySQL and
+MariaDB read a written row back in a multi-statement batch (L</RETURNING>).
 
 =item * Savepoints (nested transactions)
 
@@ -152,7 +153,7 @@ SQLite binds values as text (L</SQL YOU WRITE>).
     });
     $ann->update({name => 'Ann B'});
 
-    # every field, but on MySQL, and on MariaDB after an update, only id
+    # every field, unless multi_statements => 0 on MySQL or MariaDB: then by default only id and name
     my @have = sort keys %{$ann->row_data};
 
     # 'Ann B' everywhere, since a field the row lacks is fetched when read
@@ -160,9 +161,19 @@ SQLite binds values as text (L</SQL YOU WRITE>).
 
 With C<RETURNING>, C<insert()> and C<update()> on a row read back the default
 fields and the fields written. An update also reads back the fields the row
-held. Without C<RETURNING>, a written row holds only its primary key, and
-fetches a missing field when your code reads it (C<< $row->fields(@names) >>
-fetches several in one query).
+held. Where C<RETURNING> is missing (MySQL, and MariaDB for updates), the
+write and a C<SELECT ... FOR UPDATE> of the same fields by the row's key go to
+the server as one multi-statement batch, so the row comes back in the same
+round trip. In autocommit the batch is C<BEGIN>, the write, the C<SELECT> and
+C<COMMIT>, so no other session can change the row before it is read. Inside a
+transaction it is the write and the C<SELECT>.
+
+With C<multi_statements> set to 0, or under C<'auto'> on a server that
+refuses multi-statements (C<multi_statements> under
+L<DBIx::QuickORM/CONSTRUCTION>), the C<'batch'> entry of C<read_back> does
+not apply. Under the default list the written row then holds its primary key
+and the values written, and fetches a missing field when your code reads it
+(C<< $row->fields(@names) >> fetches several in one query).
 
 B<NOTES:>
 
@@ -174,11 +185,11 @@ QuickORM does not use MariaDB's C<UPDATE ... RETURNING>, which leaves out rows t
 
 =item 2.
 
-C<cas_update()> croaks after an update (on MySQL after an insert too) until the compared fields are read again (L<DBIx::QuickORM::Role::Row>).
+After a write under the C<'key_only'> entry of C<read_back>, C<cas_update()> croaks until the compared fields are read again (L<DBIx::QuickORM::Role::Row>).
 
 =item 3.
 
-On MySQL, C<insert()> into a table with no primary key needs C<< as_given => 1 >>, unless you call it in void context.
+On MySQL, C<insert()> into a table with no primary key returns the values written.
 
 =item 4.
 
@@ -186,7 +197,7 @@ On MySQL, C<insert()> needs the whole compound key. UUID key fields the ORM gene
 
 =item 5.
 
-On MySQL, C<insert()> takes a single-field key from the last insert id, which only C<AUTO_INCREMENT> sets. Without C<AUTO_INCREMENT>, the insert croaks after the row is written.
+On MySQL, C<insert()> without the key takes a single-field key from the last insert id, which only C<AUTO_INCREMENT> sets. Without C<AUTO_INCREMENT>, the insert croaks after the row is written. With the key given, the batch reads the row by that key. If the key is set with C<sql()>, the insert sends no batch, and the key comes from the insert id only when the map says the field is C<AUTO_INCREMENT>. The scan records that, and so does C<identity> in a declared schema. When the map says the field is not C<AUTO_INCREMENT>, that insert croaks before it writes. When the map does not say, the insert is written and the row loses its key (L<DBIx::QuickORM::Manual::ReadBack>). A key written as 0 gives no insert id, so that row loses its key too.
 
 =item 6.
 
@@ -194,15 +205,27 @@ On MySQL, C<insert_many()> returns rows only when every row carries its whole pr
 
 =item 7.
 
-On MySQL and MariaDB, C<update()> on a row croaks if it sets a primary key field to C<sql()>, since the new key could not be read back.
+On MySQL and MariaDB, if C<update()> on a row sets a primary key field to C<sql()>, the new key cannot be read back, since the batch reads the row by its key. The row loses its key. After that, fetch, update, and delete will croak for that row (C<update_row()> in L<DBIx::QuickORM>). If the C<read_back> you pass to that update reaches C<'load_txn'> or C<'load'>, the update croaks before it writes. If a configured list reaches one of them, C<'as_given'> is used instead.
 
 =item 8.
 
-On MySQL, C<< $h->delete(mark_deleted => 1) >> runs C<SELECT ... FOR UPDATE> for the keys, then the C<DELETE>, in its own transaction if none is open. At C<read committed>, if another session commits a row between the two statements, that row may be deleted without being marked (L<DBIx::QuickORM::Handle>).
+On MySQL and Percona, C<< $h->delete(mark_deleted => 1) >> first selects the keys with C<SELECT ... FOR UPDATE>, then deletes the rows with those keys. Both run in one transaction, which the ORM opens unless one is already open. Every row it deletes is reported to row objects you already fetched, at any isolation level (L<DBIx::QuickORM::Handle>).
 
 =item 9.
 
 Without C<RETURNING>, QuickORM generates a UUID key that the database would otherwise fill (L<DBIx::QuickORM::Manual::Keys>).
+
+=item 10.
+
+The batch's own transaction runs at the server's isolation level. That is enough, because the batch reads by key a row already locked by the write.
+
+=item 11.
+
+Inside a transaction, a C<cas_update()> that finds the row changed still takes the batch's C<FOR UPDATE> lock on the row it selects, until the transaction ends. To avoid the lock, pass C<< read_back => ['load'] >>. The update then sends no batch, so a miss takes no lock, and a hit reads the row with a second query.
+
+=item 12.
+
+If the server reports an error after the batch's write, such as a failed C<SELECT>, the error is rethrown. In autocommit, the batch's own transaction rolls back. Inside a transaction or savepoint, that level is marked failed, and rolling it back undoes the write. If the error comes after the server has run the whole batch, such as a check of the row read or a C<die> from a signal handler while the row is read, an autocommit write stays committed and you still get the error. Make the write inside C<txn()> if that matters.
 
 =back
 
@@ -555,6 +578,10 @@ On MySQL and MariaDB, the connection's handle quotes the values the ORM writes i
 
 SQL built with no connection (C<build_sql()>) escapes with backslashes, as MySQL's default mode does. That SQL is wrong on a server running C<NO_BACKSLASH_ESCAPES>.
 
+=item 7.
+
+On MySQL and MariaDB, multi-statements can be on unless C<multi_statements> is 0 (see L<DBIx::QuickORM/CONSTRUCTION>), so text interpolated into the SQL can add statements of its own. Bound values cannot. This covers C<sql()>, C<where()> text, and SQL given to C<select()> or C<bulk_write()> on the connection.
+
 =back
 
 =head1 BULK INSERTS
@@ -741,11 +768,14 @@ not use it.
 
 =item * QuickORM
 
-QuickORM takes a new key from the given values or the last insert id, and a
-row fetches any field it lacks when your code reads it. QuickORM generates a
-UUID key that the database would otherwise fill
-(L<DBIx::QuickORM::Manual::Keys>). C<mark_deleted> selects the keys
-C<FOR UPDATE> before deleting. L</RETURNING> lists what still differs.
+QuickORM sends the write and a C<SELECT ... FOR UPDATE> of the row as one
+multi-statement batch, and reads the row back by the given key or by
+C<LAST_INSERT_ID()>. With C<< multi_statements => 0 >>, the row takes the
+values written under the default C<read_back>, and fetches any other field
+when your code reads it. QuickORM generates a UUID key that the
+database would otherwise fill (L<DBIx::QuickORM::Manual::Keys>).
+On MySQL and Percona, deleting with C<mark_deleted> adds a query.
+L</RETURNING> lists what still differs.
 
 =back
 
@@ -855,12 +885,15 @@ reads when it connects. If a row is too big to share a statement, it goes alone.
 
 PostgreSQL reports a useful SQLSTATE. MySQL, MariaDB, and SQLite report a
 native code, and DuckDB reports only a message. A failed C<CHECK> is 3819 on
-MySQL but 4025 on MariaDB.
+MySQL but 4025 on MariaDB. MariaDB 11.6.2 and later report 1020 ("Record has
+changed since last read") at C<repeatable read> when a write finds the row
+changed since the transaction's snapshot.
 
 =item * QuickORM
 
-QuickORM maps each error to the same C<kind()> and C<retriable()>. It
-classifies DuckDB errors from their message. It turns on SQLite's extended
+QuickORM maps each error to the same C<kind()> and C<retriable()>. MariaDB's
+1020 is a C<serialization_failure>, so C<< txn(retry => $n) >> runs the block
+again for it. QuickORM classifies DuckDB errors from their message. It turns on SQLite's extended
 result codes, which tell a unique violation from other constraint failures.
 
 =back
@@ -1004,11 +1037,15 @@ MariaDB, and C<'\xAB\xCD'::BLOB> on DuckDB.
 =item * Natively
 
 PostgreSQL uses an identity column, MySQL and MariaDB use C<AUTO_INCREMENT>,
-SQLite uses its rowid, and DuckDB uses a sequence.
+SQLite uses its rowid, and DuckDB uses a sequence. MySQL and MariaDB generate
+a new value when 0 is written to an C<AUTO_INCREMENT> column, unless
+C<NO_AUTO_VALUE_ON_ZERO> is in the session's C<sql_mode>.
 
 =item * QuickORM
 
-C<< identity => 1 >> writes C<GENERATED BY DEFAULT AS IDENTITY>,
+QuickORM adds C<NO_AUTO_VALUE_ON_ZERO> to every MySQL and MariaDB session,
+keeping the modes already set, so 0 is an ordinary key value on every
+database. C<< identity => 1 >> writes C<GENERATED BY DEFAULT AS IDENTITY>,
 C<AUTO_INCREMENT>, an inline C<integer PRIMARY KEY>, or C<CREATE SEQUENCE>
 with C<DEFAULT nextval(...)>. On SQLite any other column gets an
 C<AUTOINCREMENT> helper table and a trigger that numbers new rows from it, so a

@@ -224,6 +224,11 @@ subtest orm => sub {
     ok(!has_sub('DSLT::ORM', $_), "'$_' is gone once the block finishes") for qw/orm row_class autotype append_autotype retain_cache tables override/;
     is($DSL->table_spec('DSLT::ORM'), undef, "No table spec");
 
+    load('package DSLT::Writes; use DBIx::QuickORM::DSL qw/:orm/; orm { read_back qw/batch load/; table t => sub { read_back "key_only" } };');
+    is($DSL->orm_spec('DSLT::Writes'),     {read_back => [qw/batch load/]},                                "read_back in an orm block sets its spec");
+    is($DSL->table_spec('DSLT::Writes/t'), {kind      => 'table', name => 't', read_back => ['key_only']}, "and in a table sub, the table's");
+    ok(!has_sub('DSLT::Writes', 'read_back'), "'read_back' is gone once the block finishes");
+
     load('package DSLT::Off; use DBIx::QuickORM::DSL qw/:orm/; orm { autotype };');
     is($DSL->orm_spec('DSLT::Off'), {autotype => []}, "autotype with no types turns autotyping off");
 

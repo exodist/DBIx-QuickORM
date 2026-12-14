@@ -465,11 +465,11 @@ C<update()> on a handle returns a count, and drops every canonical copy of the t
 
 =item 3.
 
-With C<RETURNING>, an C<insert()> that returns its row (without C<as_given>), or C<update()> on a row, reads back the default fields and the fields written. C<update()> on a row also reads back the fields the row held.
+With C<RETURNING>, the default fields and the fields written are read back after an C<insert()> that returns its row, and after C<update()> on a row. After C<update()> on a row, the fields already in the row are read back too.
 
 =item 4.
 
-MySQL has no C<RETURNING>, and QuickORM does not use MariaDB's on C<UPDATE> (L<DBIx::QuickORM::Manual::Dialects/RETURNING>). On those databases, a written row holds only its key, and other fields load when read.
+MySQL has no C<RETURNING>, and QuickORM does not use MariaDB's on C<UPDATE> (L<DBIx::QuickORM::Manual::Dialects/RETURNING>). On those databases, a write without C<RETURNING> reads its row back in the same round trip with a multi-statement batch. With C<multi_statements> at 0, or when the server refuses it, a written row by default holds its key and the values written, and other fields load when read (C<read_back> in L<DBIx::QuickORM/CONSTRUCTION>).
 
 =item 5.
 

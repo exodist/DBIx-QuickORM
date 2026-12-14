@@ -18,6 +18,39 @@ See `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-12-12 — the final read_back entries
+
+**Ruling: the read_back entries are `returning`, `batch`, `load_txn`,
+`load`, `as_given` and `key_only`. `load` reads fresh data after the write,
+and `load_txn` reads the exact row this write stored.**
+
+1. The entries are `returning`, `batch`, `load_txn`, `load` and `as_given`,
+   and `key_only` stays. `batch` is always the transaction form: a plain
+   batch measured the same, so it is not offered. There are no separate
+   entries for the two-statement forms without a transaction.
+2. `load`: the write, then a separate `SELECT` by key, with no transaction
+   ("fresh data after the write"). `load_txn`: in autocommit `BEGIN`, the
+   write, a `SELECT` by key (`FOR UPDATE` where the dialect supports it),
+   `COMMIT` ("exact row this write stored"). Inside an open transaction
+   both are the write and the `SELECT`, and `load_txn` adds `FOR UPDATE`.
+3. The default stays `[qw/returning batch as_given/]`. The owner may change
+   it later. (Changed by "2026-12-13 — the default read_back reads the
+   stored row".)
+4. A row gone at read time (reachable only under plain `load` in
+   autocommit, deleted or re-keyed by another session): no croak and no
+   warning. The row gets the existing deleted state, the same for a deleted
+   and a re-keyed row, is not canonical, and is out of the lookup table. Its
+   data holds the plain values given plus a known generated key. Fields the
+   database set (defaults, triggers, `sql()` values) are absent, never
+   undef. This amends point 4 of the 2026-12-10 ruling "call options say how
+   a write reads back, read_back_fallback covers the rest", which made a
+   written row canonical whenever its key is known.
+
+Evidence: the bench runs of the probe branch mysql-roundtrip-probe
+(7493b8edd, its second run with `bench.pl --read-back`), which compared the
+batch with and without its transaction and the two-statement forms on
+PostgreSQL, SQLite, MariaDB and MySQL, and the owner's decision on 2026-12-12.
+
 ## 2026-12-12 — ORM option checks on every write, delete_row() refuses odd lists
 
 **Ruling: the ORM checks every write's options itself, and delete_row() refuses an

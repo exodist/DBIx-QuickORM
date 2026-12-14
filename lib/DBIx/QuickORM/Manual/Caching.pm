@@ -158,6 +158,10 @@ The first time a row reads a field it lacks, it fetches that field with one quer
 
 =item 5.
 
+After a write under C<< read_back => ['as_given'] >>, the row can hold a value that the database changed as it stored it (L<DBIx::QuickORM::Manual::ReadBack/STORED VALUES AND TRIGGERS>). The query that fetches a missing field also reads the fields already in the row. If the row holds the canonical copy and any of those fields differ from the database, the row takes the database's values. Other row objects that held the old copy then need C<refresh()> before a write.
+
+=item 6.
+
 C<cas_update()> croaks if you pass it a field the row does not hold.
 
 =back
