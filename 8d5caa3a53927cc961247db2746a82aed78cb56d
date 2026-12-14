@@ -1,0 +1,333 @@
+package DBIx::QuickORM::Manual::ReadBack;
+use strict;
+use warnings;
+
+our $VERSION = '0.000038';
+
+1;
+
+__END__
+
+=pod
+
+=encoding UTF-8
+
+=head1 NAME
+
+DBIx::QuickORM::Manual::ReadBack - How a write fills in the row it returns
+
+=head1 DESCRIPTION
+
+After C<insert()> or C<update_row()> writes a row, the ORM fills in the Perl
+copy of it. C<read_back> is the ordered list of ways it may do that. This page
+covers the entries, how a write picks one, how the key is read, and where the
+databases differ.
+
+See L<DBIx::QuickORM::Manual::DocSchema> for the schema this project's
+documentation uses.
+
+=head1 ENTRIES
+
+=over 4
+
+=item * C<'returning'> - Applies where the dialect has C<RETURNING> for the write. The row holds what the database stored, read by the same statement.
+
+=item * C<'batch'> - Applies where the connection has the MySQL-family batch (see L</THE MYSQL BATCH>) and the write can use it. The row holds what the database stored, read in the same round trip.
+
+=item * C<'load_txn'> - Applies when the row has a key to read by. A second query reads the exact row this write stored, by that key, inside a transaction with the write.
+
+=item * C<'load'> - Applies when the row has a key to read by. A second query reads fresh data by that key after the write, with no transaction of its own.
+
+=item * C<'as_given'> - Always applies. The row holds its key and the plain values written.
+
+=item * C<'key_only'> - Applies when the table has a primary key. The row holds only its key.
+
+=back
+
+The default list is C<[qw/returning batch load_txn/]>. Each of these reads
+back the exact row this write stored. When none applies (a table with no
+primary key, or a key QuickORM cannot know), the write uses C<'as_given'>.
+C<'load'> is left out, since it can read another writer's change or find the
+row gone.
+
+=head1 SETTING THE LIST
+
+=for highlighter language=perl
+
+    my $orm = DBIx::QuickORM->new(
+        credentials => \%credentials,
+        read_back   => {
+            '-default' => [qw/returning batch load_txn/],
+            posts      => ['load_txn'],    # an AFTER trigger changes posts as they are written
+        },
+    );
+
+    my $ann = $orm->insert(users => {name => 'Ann'});                              # the default list
+    my $bo  = $orm->insert(users => {name => 'Bo'}, read_back => ['as_given']);    # {id => $new_id, name => 'Bo'}, with no read
+    my $di  = $orm->insert(users => {name => 'Di'}, read_back => ['load']);        # the row as stored, read with a second query
+    my $ed  = $orm->insert(users => {name => 'Ed'}, read_back => ['load_txn']);    # the same, with the write and the read in one transaction
+    my $fy  = $orm->insert(users => {name => 'Fy'}, read_back => ['key_only']);    # {id => $new_id}
+
+    $ann->update({name => 'Ann B'}, read_back => ['load']);
+    $orm->update_row(users => $bo, {name => 'Bo B'}, read_back => ['as_given']);
+
+Give one list for every table, or
+C<< {'-default' => \@entries, $table => \@entries} >>. A plain list sets
+C<-default>. A table you do not name takes C<-default>, or the default list
+without one. Every write also takes C<read_back> as an option, which wins over
+the table's list and C<-default>. The C<read_back> keyword of
+L<DBIx::QuickORM::DSL> sets the same lists in an ORM class.
+
+=head1 ENTRY ORDER
+
+The write uses the first entry in the list that applies. An entry that does
+not apply is skipped. When no entry applies, the write uses C<'as_given'>.
+C<'load_txn'>, C<'load'>, C<'as_given'>, and C<'key_only'> are final: the list
+ends with one of them, or has none.
+
+A list given to the write is an explicit request. If it reaches C<'load_txn'>,
+C<'load'> or C<'key_only'> and that entry cannot apply, the write croaks
+before anything is written. When a configured list (C<-default>, a plain list,
+or a table's list) reaches an entry that cannot apply, it falls back to
+C<'as_given'>. The one exception is a table's own list that asks for
+C<'load_txn'>, C<'load'> or C<'key_only'> on a table with no primary key,
+which croaks in C<new()>.
+
+=head1 LOAD AND LOAD_TXN
+
+Both send the write, then a C<SELECT> of the row by its key. They differ in
+autocommit.
+
+=over 4
+
+=item * C<'load'> - The write commits on its own, then the C<SELECT> reads whatever the row holds by then.
+
+=item * C<'load_txn'> - C<BEGIN>, the write, the C<SELECT>, then C<COMMIT>. The C<SELECT> uses C<FOR UPDATE> where the database has it (PostgreSQL and the MySQL family).
+
+=back
+
+Inside a transaction neither opens one of its own. Both send the write and the
+C<SELECT>, and C<'load_txn'> adds C<FOR UPDATE>.
+
+The read binds the key given, the new key of an update, or a generated key.
+A generated key comes from C<RETURNING> of the key columns where the dialect
+has it, else from the insert id of an C<AUTO_INCREMENT> key.
+
+Under C<'load'> in autocommit, another session may delete the row, or change
+its key, before the C<SELECT> reads it. The write then returns the row marked
+deleted, without a croak or a warning. Its data holds the plain values given
+and the key. Fields the database set, such as defaults and values written with
+C<sql()>, are absent. The row is not canonical and is not in the cache. Under
+C<'batch'> and C<'load_txn'>, a trigger that changes the key gives the same
+result.
+
+=head1 READING THE KEY
+
+Reading the key back is a separate step, not an entry, and nothing turns it
+off. When the entry used does not bring the key back, and the write cannot
+otherwise know it, the write reads the key first. It uses C<RETURNING> of the
+key columns where the dialect has it, even under C<'as_given'> or
+C<'key_only'>, else the insert id MySQL gives for an C<AUTO_INCREMENT> key.
+C<'load_txn'> and C<'load'> select the row by the key this step gives.
+
+When nothing can give the key, the row loses it. An update that sets the key
+with C<sql()> on MySQL or MariaDB does this. The update is written, then the
+row leaves the cache, its key fields are cleared, and any later fetch, update,
+or delete of it croaks. With C<debug> on, the error names the call that made
+the write.
+
+An insert that sets the key with C<sql()> on MySQL learns the key from the
+insert id, which is right only for an C<AUTO_INCREMENT> key. The scan of the
+database says which fields are, and so does C<identity> on a field of a
+declared schema. When the map says the key is not C<AUTO_INCREMENT>, the
+insert croaks before it writes. When the map does not say, the insert is
+written and the row loses its key, even when an insert id comes back, since
+that id may belong to another field.
+
+=head1 VOID INSERTS
+
+An C<insert()> in void context, or C<insert_many()> in void context or with
+C<count>, returns no row, so it reads nothing back, not even the key. A
+C<read_back> given to such an insert croaks before the write. A configured
+list is skipped. C<insert()> on a row always reads its row back.
+
+Such an insert is written even when it sets a key with C<sql()> that the
+database cannot return, since it reads no key.
+
+=head1 FIND_OR_INSERT()
+
+C<find_or_insert()> returns a row it finds as found. C<read_back> applies only
+to a row it inserts, but a C<read_back> that cannot apply croaks before the
+find, even when a row is found. The same call then works or fails whatever
+the data.
+
+=head1 STORED VALUES AND TRIGGERS
+
+Under C<'as_given'> the values given are trusted. If the database stores
+something other than the value written, the row holds the wrong value until it
+is read again. Triggers, MySQL coercion and truncation outside strict mode,
+DECIMAL rounding, CHAR padding, TIMESTAMP time zone conversion, and JSON the
+database reformats can all do this. For such a table, use an entry that reads
+the row, such as C<'load_txn'>, or call C<refresh()> on the row.
+
+C<RETURNING> may not give the value of a field that a trigger changes, and
+this depends on the database. PostgreSQL and SQLite C<RETURNING> do not see an
+C<AFTER> trigger's own update of the row. A C<BEFORE> trigger that sets
+C<NEW> is seen where the database supports one. MySQL-family triggers cannot
+update their own table. For the values a trigger sets, use C<'load_txn'>, or
+call C<refresh()> on the row. C<'load_txn'> reads the row in the write's own
+transaction, so no other session can change it first. C<'load'> also reads
+the trigger's values, but another session may change the row before the read.
+
+=head1 INSERTS THAT REPORT NO ROW
+
+A trigger can make an insert report no row. It may skip the row (SQLite's
+C<RAISE(IGNORE)>, a PostgreSQL C<BEFORE> trigger that returns C<NULL>), or
+write it where the count does not see it (a view's C<INSTEAD OF> trigger, a
+routing trigger into a child table). The insert does not croak, under any
+entry.
+
+=over 4
+
+=item * A known key - The key given, or on PostgreSQL the value the column's own default drew from its sequence (C<SERIAL> or C<IDENTITY>). One query reads the row by it. A row found by a key you gave in full is canonical, as from a fetch. A row found by a key this insert generated, in whole or in part (the ORM's key generator, or the sequence), is canonical and counts as inserted. No row at that key gives the deleted state, as under C<'load'>.
+
+=item * No known key - The row holds the values given, with no key, and is marked C<key_lost>, since it may or may not have been written. A write, C<refresh()>, or a fetch of a field it does not hold croaks, and names the insert's line when C<debug> is on.
+
+=back
+
+An insert in void context reads nothing back, so none of this applies to it.
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+On PostgreSQL, the key is unknown, and the row is C<key_lost>, when the key column's default is not C<nextval()> of the sequence it owns, when the session lacks C<SELECT> or C<USAGE> on the sequence, or when PostgreSQL writes the default another way (C<quote_all_identifiers> on, or a backslash in the table name). If a C<BEFORE> trigger draws that sequence again, the key read is the trigger's draw.
+
+=item 2.
+
+Under C<'load_txn'> in autocommit, a read by the sequence's value runs after the insert's own transaction commits, without C<FOR UPDATE>, as under C<'load'>.
+
+=item 3.
+
+A row found by a key you gave, in a transaction that rolls back, is not marked inserted, since the read cannot tell it from an older row with that key. A write then croaks and advises C<refresh()>. If the row was this insert's, the refresh finds it gone, and C<insert()> then croaks. Build a new row instead. If it was an older row, the refresh repairs it.
+
+=back
+
+=head1 THE MYSQL BATCH
+
+On MySQL, Percona and MariaDB, a write without C<RETURNING> reads its row back
+in the same round trip. The write and a C<SELECT ... FOR UPDATE> by its key go
+to the server as one multi-statement batch. C<multi_statements> under
+L<DBIx::QuickORM/CONSTRUCTION> turns the batch on and off.
+
+In autocommit the batch is C<BEGIN>, the write, the C<SELECT ... FOR UPDATE>,
+and C<COMMIT>, so no other session can change the row before it is read.
+Inside a transaction it is the write and the C<SELECT>.
+
+=head1 DIALECTS
+
+=over 4
+
+=item * PostgreSQL, SQLite and DuckDB - C<RETURNING> for inserts and updates.
+
+=item * MariaDB - C<RETURNING> for inserts, and the batch for updates.
+
+=item * MySQL and Percona - The batch for inserts and updates.
+
+=back
+
+L<DBIx::QuickORM::Manual::Dialects/RETURNING> has the details of each.
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+A row read back by C<'returning'>, C<'batch'>, C<'load_txn'> or C<'load'> holds the default fields, the fields written, and for an update the fields it held.
+
+=item 2.
+
+With C<'as_given'> or C<'key_only'>, fields the row does not hold load when your code reads them. These include database defaults, generated columns, and values written with C<sql()>. A SQLite trigger-numbered column never takes the value given for it.
+
+=item 3.
+
+When the database stored a value differently, the first lazy fetch of another field reads the stored values back and replaces the row data. Other references to the old row data are then no longer canonical.
+
+=item 4.
+
+C<'load_txn'> and C<'load'> have no key to read by on a table with no primary key, or for a write that sets the key with C<sql()> when the database cannot return it.
+
+=item 5.
+
+C<'batch'> does not apply to a table with no primary key, or to an insert or update that sets the key with C<sql()>.
+
+=item 6.
+
+An insert into a table with no primary key returns the values written, unless C<RETURNING> reads the row.
+
+=item 7.
+
+Outside a transaction, an error raised after the database has run a write leaves the write committed under C<'returning'>, C<'load'>, C<'as_given'> and C<'key_only'>, and you still get the error.
+
+=item 8.
+
+Under C<'batch'> and C<'load_txn'>, an error inside their own transaction, such as a C<die> from a signal handler or DBI callback while the row is read, rolls the write back. Nothing is cached until the C<COMMIT> succeeds.
+
+A write the database has run never croaks over what its read finds. A read by the primary key that finds no row, which a trigger that changes the key can cause, returns the row marked deleted, as under C<'load'>. An insert that gave no key, where the database generated none, returns the row without a key, marked C<key_lost>. Under C<'load_txn'> in autocommit, that insert croaks instead, inside its own transaction, which rolls it back. Inside a transaction it returns the row C<key_lost>, and that transaction decides whether the insert stays.
+
+=item 9.
+
+Inside a transaction, the write and the read are part of that transaction under every entry. If it matters, make the write inside C<txn()>.
+
+=item 10.
+
+Inside a transaction on MySQL or MariaDB, a C<cas_update()> that finds the row changed still takes the batch's C<FOR UPDATE> lock on the row it selects, until the transaction ends. To avoid the lock, pass C<< read_back => ['load'] >>. The update then sends no batch, so a miss takes no lock, and a hit reads the row with a second query.
+
+=item 11.
+
+After a write under C<'key_only'>, C<cas_update()> on the row croaks until the compared fields are read again.
+
+=item 12.
+
+Croaks if given anything but a non-empty list of these entries, an entry after a final one, or a table that the database lacks, unless the table is C<elective>.
+
+=item 13.
+
+After an insert that reports no row, the read by key cannot see a row whose key a trigger changed. Such a row reads as deleted though it was written.
+
+=back
+
+=head1 SOURCE
+
+The source code repository for DBIx-QuickORM can be found at
+L<https://github.com/exodist/DBIx-QuickORM>.
+
+=head1 MAINTAINERS
+
+=over 4
+
+=item Chad Granum E<lt>exodist7@gmail.comE<gt>
+
+=back
+
+=head1 AUTHORS
+
+=over 4
+
+=item Chad Granum E<lt>exodist7@gmail.comE<gt>
+
+=back
+
+=head1 COPYRIGHT
+
+Copyright Chad Granum E<lt>exodist7@gmail.comE<gt>.
+
+This program is free software; you can redistribute it and/or
+modify it under the same terms as Perl itself.
+
+See L<https://dev.perl.org/licenses/>
+
+=cut
