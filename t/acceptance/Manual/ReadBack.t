@@ -25,7 +25,7 @@ do_for_pg {
     );
 
     my $ann = $orm->insert(users => {name => 'Ann'});                              # the default list
-    my $bo  = $orm->insert(users => {name => 'Bo'}, read_back => ['as_given']);    # {id => $new_id, name => 'Bo'}, with no read
+    my $bo  = $orm->insert(users => {name => 'Bo'}, read_back => ['as_given']);    # {id => $new_id, name => 'Bo'}, with only the key read back
     my $di  = $orm->insert(users => {name => 'Di'}, read_back => ['load']);        # the row as stored, read with a second query
     my $ed  = $orm->insert(users => {name => 'Ed'}, read_back => ['load_txn']);    # the same, with the write and the read in one transaction
     my $fy  = $orm->insert(users => {name => 'Fy'}, read_back => ['key_only']);    # {id => $new_id}

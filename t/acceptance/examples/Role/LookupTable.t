@@ -197,7 +197,7 @@ do_for_pg {
     # lookup_value
     {
         my $ann  = $orm->find(users => $id);
-        my $data = $lookup->lookup_value(users => 'id', $id);    # as lookup(users => {id => $id})
+        my $data = $lookup->lookup_value(users => 'id', $id);    # the canonical row data for this id, or undef
 
         ref_is($data, $ann->row_data, "the canonical row data");
     }

@@ -61,15 +61,15 @@ C<as> is the component's alias in the SQL. C<type> is C<inner> or C<left>.
 
 =item 2.
 
-C<link> is C<< {from_field => field} >>. It maps fields of the component named C<from> to fields of this one.
+C<link> is C<< {from_field => field} >>. It maps fields of the component named C<from> to fields of this component.
 
 =item 3.
 
-Croaks if a table is not in the map, if a component name is already taken, or if C<from> names no earlier component.
+Croaks if a table is not in the map, if a component name is already taken, or if the C<from> option does not match an earlier component.
 
 =item 4.
 
-A join is immutable. C<extend()> returns a new one.
+A join is immutable. C<extend()> returns a new join.
 
 =back
 
@@ -176,7 +176,7 @@ B<NOTES:>
 
 =item 1.
 
-Croaks if C<$type> is anything else, and in the same cases as C<new()>.
+Croaks if C<$type> is not C<inner> or C<left>. Also croaks if C<$table> is not in the map, if the component name is already taken, or if the C<from> option does not match an earlier component.
 
 =back
 
@@ -436,7 +436,8 @@ sub results {
         push @rows => [\%data, \@parts];
     }
 
-    # Call ingest_many() once per table, with its parts in row order, so a table joined twice is ingested in the order one ingest() per part would use.
+    # Call ingest_many() once per table, with its parts in row order and, within a row, in join order. For each table,
+    # that matches the order that one ingest() call per part would use.
     if ($ingest) {
         my (@tables, %slots);
         for my $i (grep { $pks[$_] } 0 .. $#$components) {

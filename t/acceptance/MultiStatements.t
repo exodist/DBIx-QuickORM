@@ -117,7 +117,7 @@ do_for_all_dbs {
         $conn->dbh->do('INSERT INTO items VALUES (1, 1)');
         my $ids   = sub { [map { $_->[0] } @{$conn->dbh->selectall_arrayref('SELECT id FROM items ORDER BY id')}] };
         my $works = sub { is($orm->handle(\'SELECT 42 AS a')->data_only->one, {a => 42}, "The connection still works") };
-        my $rows  = qr/^Only the first statement of SQL that holds several can return rows, but a later one returned rows too\. Every statement ran/;
+        my $rows  = qr/^Only the first statement of SQL that holds several may be a query, but a later one is\. Every statement ran/;
 
         like(dies { $conn->select($src, 'SELECT * FROM items WHERE id = 1; SELECT * FROM nope', []) }, qr/nope/, "An error in a later statement of select() croaks");
         $works->();

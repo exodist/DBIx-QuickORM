@@ -14,13 +14,13 @@ __END__
 
 =head1 NAME
 
-DBIx::QuickORM::Manual::DocSchema - The schema the documentation's examples use.
+DBIx::QuickORM::Manual::DocSchema - The schema used by the examples in the documentation.
 
 =head1 DESCRIPTION
 
 Every example in this distribution's documentation runs against this schema
-unless it says otherwise. You can find the extended schema
-L<HERE|DBIx::QuickORM::Manual::DocSchema::Extended>.
+unless it says otherwise. Examples that need more tables use
+L<DBIx::QuickORM::Manual::DocSchema::Extended>.
 
 =head1 DIALECT AGNOSTIC SCHEMA
 
@@ -186,7 +186,7 @@ B<NOTES:>
 
 =item 1.
 
-The C<uuid> type needs MariaDB 10.7 or later. Older servers get C<binary(16)>, as MySQL does.
+The C<uuid> type needs MariaDB 10.7 or later. On older MariaDB servers, and on MySQL, the column is C<binary(16)>.
 
 =back
 

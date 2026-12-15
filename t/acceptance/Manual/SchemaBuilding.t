@@ -143,7 +143,7 @@ like(scalar(Frag::TableClass->build_sql(dialect => 'postgresql')), qr/CREATE TAB
     orm {
         table cols => schema {
             column id    => sub { db_type 'integer'; primary_key; identity };     # keywords
-            column email => {    # the same as keys
+            column email => {    # the same keywords, as hash keys
                 db_type  => 'citext',
                 not_null => 1,
                 unique   => 1,
@@ -288,7 +288,7 @@ SQL
                     duckdb     => 'nocase',
                 },
             };
-            column uuid => sub { type 'UUID' };    # the type picks the column type
+            column uuid => sub { type 'UUID' };    # no db_type: the column type comes from the type class
             column run => {
                 db_type  => 'bigint',
                 unique   => 1,

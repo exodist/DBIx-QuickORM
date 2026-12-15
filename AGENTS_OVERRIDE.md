@@ -70,4 +70,18 @@ Reason: `.perltidyrc` is an exact copy of
 Every deliberate departure from a universal rule, with its reason. A rule
 quietly ignored in the code is a bug. A rule overridden here is a decision.
 
-None.
+### DSL keywords in prose take no parentheses
+
+`DISCOURAGED_WRITING_STRUCTURES.md` section 3 asks for parentheses on every
+method and function name. In this project, prose writes a DSL keyword
+without them (`table_options`, `schema_header`), because schema code uses
+the keywords as bare declarations. Methods still take parentheses, including
+a method that shares a keyword's name, such as `table_options()` on
+`DBIx::QuickORM::SchemaBuilder::Table`. See `RULINGS.md`, 2026-12-14.
+
+### The POD names AI_AND_LLM_POLICY.md
+
+`DOCUMENTATION.md` says POD must not reference any `.md` file. The AI/LLM
+section of the `DBIx::QuickORM` POD ends by naming `AI_AND_LLM_POLICY.md`,
+which ships in the distribution for users. Auditors should not flag that
+sentence. See `RULINGS.md`, 2026-12-14.

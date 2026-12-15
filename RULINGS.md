@@ -18,6 +18,36 @@ See `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-12-14 — POD keeps the pointer to AI_AND_LLM_POLICY.md
+
+**Ruling: the AI/LLM section of the `DBIx::QuickORM` POD keeps its closing
+sentence naming `AI_AND_LLM_POLICY.md`, despite the shared rule that POD names
+no `.md` file.** The owner chose option 1: "1" (keep it, and record the
+exception in `AGENTS_OVERRIDE.md`, since the policy file ships and is for
+users).
+
+Evidence: the rule exists to keep agent documents out of user docs. This
+sentence is the owner's own policy text, and the file it names ships in the
+distribution for users to read. The exception is listed under "Overrides" in
+`AGENTS_OVERRIDE.md`.
+
+Revisit if: the policy file stops shipping, or the POD section changes.
+
+## 2026-12-14 — DSL keywords take no parentheses in prose
+
+**Ruling: documentation writes DSL keywords without parentheses, such as
+`table_options` and `schema_header`. Methods keep them, such as
+`enum_sql()` and `table_options()` on `DBIx::QuickORM::SchemaBuilder::Table`.**
+The owner: "dsl is intended to be used without parens in many cases, it is an
+exception."
+
+Evidence: schema code reads DSL keywords as declarations
+(`table users => sub { ... }`), and the pages mixed both forms. The shared
+rule that asks for parentheses on anything you call has no exception for DSL
+keywords, so the exception is listed under "Overrides" in `AGENTS_OVERRIDE.md`.
+
+Revisit if: the DSL stops being written as bare declarations.
+
 ## 2026-12-13 — in-transaction updates keep the batch read-back
 
 **Ruling: MySQL-family updates inside a transaction read back with `batch`,

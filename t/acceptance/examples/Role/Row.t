@@ -19,7 +19,12 @@ do_for_pg {
 
     # SYNOPSIS
     {
-        my $ann = $orm->insert(users => {name => 'Ann', prefs => {theme => 'dark'}});
+        my $ann = $orm->insert(
+            users => {
+                name  => 'Ann',
+                prefs => {theme => 'dark'},
+            },
+        );
 
         my $name  = $ann->field('name');
         my $theme = $ann->field('prefs')->{theme};    # inflated from JSON to Perl data
@@ -45,7 +50,12 @@ do_for_pg {
     {
         use JSON::PP;
 
-        my $ann  = $orm->insert(users => {name => 'Ann', prefs => {theme => 'dark'}});
+        my $ann = $orm->insert(
+            users => {
+                name  => 'Ann',
+                prefs => {theme => 'dark'},
+            },
+        );
         my $data = $ann->TO_JSON;                                                        # {id => 1, name => 'Ann', prefs => {theme => 'dark'}, created => '2024-02-03T04:05:06Z', ...}
         my $text = JSON::PP->new->convert_blessed->encode($ann);                         # calls TO_JSON()
 
@@ -72,7 +82,12 @@ do_for_pg {
             row_class   => 'My::Row',
         );
 
-        my $bob   = $orm->insert(users => {name => 'Bob', prefs => {theme => 'dark'}});
+        my $bob = $orm->insert(
+            users => {
+                name  => 'Bob',
+                prefs => {theme => 'dark'},
+            },
+        );
         my $text  = $bob->field('prefs');                                                 # the JSON text
         my $prefs = $bob->inflated_field('prefs');                                        # {theme => 'dark'}
 
@@ -206,7 +221,13 @@ do_for_pg {
 
     # update with sql() and load
     {
-        $user->update({name => 'Ann Lee', created => sql('NOW()')}, read_back => ['as_given'])->load;
+        $user->update(
+            {
+                name    => 'Ann Lee',
+                created => sql('NOW()'),
+            },
+            read_back => ['as_given'],
+        )->load;
 
         ok(defined $user->row_data->{created}, "load() after an update under as_given fetches a value written with sql()");
     }

@@ -27,10 +27,11 @@ DBIx::QuickORM::LookupTable - Base class for the lookup tables.
 
 =head1 DESCRIPTION
 
-The base class for lookup tables. A lookup table decides which row hashes are
+This is the base class for lookup tables. A lookup table decides which row hashes are
 canonical, and may cache rows by primary key. Each connection builds one, from
-the class named by the C<lookup> argument to the ORM. This base class holds what
-every implementation needs from its connection.
+the class named by the C<lookup> argument to the ORM. This base class provides
+the attributes every implementation takes from its connection: the map, the
+C<retain> setting, the debug object, and the row states.
 
 =head1 SYNOPSIS
 
@@ -86,7 +87,7 @@ Unless given to C<new()>, every attribute except C<connection> is taken from the
 
 =item $conn = $lookup->connection
 
-Returns the L<DBIx::QuickORM::Connection> this lookup table caches rows for.
+Returns the L<DBIx::QuickORM::Connection> this lookup table belongs to.
 
 B<NOTES:>
 
@@ -94,7 +95,7 @@ B<NOTES:>
 
 =item 1.
 
-Required. The lookup table holds the connection weakly, since the connection holds the lookup table.
+C<new()> croaks if it is not given. The lookup table holds the connection weakly, since the connection holds the lookup table.
 
 =item 2.
 
@@ -112,7 +113,7 @@ B<NOTES:>
 
 =item 1.
 
-The default is the connection's L<DBIx::QuickORM::Map>, which gives each table's primary key.
+The default is the connection's L<DBIx::QuickORM::Map>.
 
 =back
 
@@ -132,7 +133,7 @@ The default is the connection's C<retain_cache> setting.
 
 =item $debug = $lookup->debug
 
-Returns the L<DBIx::QuickORM::Debug> object the lookup table records into, or undef if there is none.
+Returns the L<DBIx::QuickORM::Debug> object the lookup table records into, or undef if no debug object is set.
 
 B<NOTES:>
 
@@ -140,7 +141,7 @@ B<NOTES:>
 
 =item 1.
 
-The default is the connection's L<DBIx::QuickORM::Debug> object, or undef when it has none.
+The default is the connection's L<DBIx::QuickORM::Debug> object, or undef when the connection has no debug object.
 
 =back
 
@@ -154,7 +155,7 @@ B<NOTES:>
 
 =item 1.
 
-The default is the connection's L<DBIx::QuickORM::RowState>. An implementation marks the hashes it holds through it.
+The default is the connection's L<DBIx::QuickORM::RowState>. An implementation uses this object to mark its row hashes.
 
 =back
 

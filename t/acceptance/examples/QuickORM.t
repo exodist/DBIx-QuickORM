@@ -729,9 +729,16 @@ do_for_pg {
             },
         );
 
-        my $mine = $orm->temp_table(name => 'mine', pk => ['id'], \['SELECT id, title FROM posts WHERE user_id = ?', $id]);
+        my $mine = $orm->temp_table(
+            name => 'mine',
+            pk   => ['id'],
+            \['SELECT id, title FROM posts WHERE user_id = ?', $id],
+        );
 
-        my $scratch = $orm->temp_table(name => 'scratch', \'CREATE TEMPORARY TABLE scratch (k TEXT PRIMARY KEY, v TEXT)');
+        my $scratch = $orm->temp_table(
+            name => 'scratch',
+            \'CREATE TEMPORARY TABLE scratch (k TEXT PRIMARY KEY, v TEXT)',
+        );
 
         is($orm->connection->db_map->pk($pairs->name), ['user_id', 'post_id'], "pk gives the table its key");
         $pairs->drop;
@@ -741,7 +748,11 @@ do_for_pg {
 
     # temp_view
     {
-        my $popular = $orm->temp_view(name => 'popular', pk => ['id'], \['SELECT id, title FROM posts WHERE views > ?', 100]);
+        my $popular = $orm->temp_view(
+            name => 'popular',
+            pk   => ['id'],
+            \['SELECT id, title FROM posts WHERE views > ?', 100],
+        );
 
         is($popular->handle->count, 1, "the view");
     }

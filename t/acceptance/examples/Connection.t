@@ -40,7 +40,12 @@ do_for_pg {
 
         my $dbh  = DBI->connect($dsn, $user, $pass, {RaiseError => 1, AutoCommit => 1});
         my $solo = DBIx::QuickORM::Connection->new(dbh => $dbh);
-        my $row  = $solo->insert(users => {name => 'Solo', prefs => '{"theme":"dark"}'});
+        my $row  = $solo->insert(
+            users => {
+                name  => 'Solo',
+                prefs => '{"theme":"dark"}',
+            },
+        );
 
         is($row->{name}, 'Solo', "a connection works without an ORM");
         like($row->{prefs}, qr/"theme": ?"dark"/, "prefs as JSON text");
@@ -238,7 +243,7 @@ do_for_pg {
     {
         my $txn = $conn->txn;
         $conn->insert(users => {name => 'Mo'});
-        $conn->commit_txn($txn);    # the same as $txn->commit
+        $conn->commit_txn($txn);    # commits the transaction
 
         is($named->('Mo'), 1, "committed");
     }

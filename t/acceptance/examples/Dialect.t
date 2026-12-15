@@ -403,7 +403,7 @@ subtest postgresql => sub {
 
             my $slow = $dbh->prepare('SELECT pg_sleep(10)', $dialect->async_prepare_attrs);
             $slow->execute;
-            $dialect->cancel_async($dbh, $slow);                        # gives up on it
+            $dialect->cancel_async($dbh, $slow);                        # cancels it
 
             is($async,                                 1, "PostgreSQL runs queries async");
             is($count,                                 1, "the async query's result");
