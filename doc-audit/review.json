@@ -1,5 +1,5 @@
 {
    "base" : "e4a498da9516d84fd1ba6a11d836aa6adcd0dc4d",
-   "head" : "doc-audit",
+   "head" : "6efd4b665125e7b7f5c02f9d34da41422ca36c1c",
    "title" : "Documentation audit: clearer POD and comments, a glossary, and build_schema"
 }
