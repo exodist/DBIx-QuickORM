@@ -875,15 +875,11 @@ These are every row where DBIx::Class is level or ahead, all within the run's no
 
 =back
 
-Where QuickORM is not faster:
+On PostgreSQL, QuickORM is 0.92x when rebuilding the ORM in a running process,
+within the noise. The comparison is not like for like. QuickORM reuses the
+process's scan, while DBIx::Class clones compiled classes.
 
-=over 4
-
-=item * Rebuilding the ORM in a running process on PostgreSQL is 0.92x, within the noise. The comparison is not like for like. QuickORM reuses the process's scan, while DBIx::Class clones compiled classes.
-
-=item * An earlier run on another machine compared plain hashrefs (see L<DBIx::QuickORM::Manual::Optimizations/"THE NUMBERS">). DBIx::Class's HashRefInflator was 1.09x to 1.30x faster than C<data_only()>, whose rows are copies. Two other QuickORM modes were faster than HashRefInflator: C<< data_only(canonical => 1) >> by 1.08x to 1.24x, and C<bare()> by 1.43x to 1.60x.
-
-=back
+An earlier run on another machine compared plain hashrefs (see L<DBIx::QuickORM::Manual::Optimizations/"THE NUMBERS">). DBIx::Class's HashRefInflator was 1.09x to 1.30x faster than C<data_only()>, whose rows are copies. Two other QuickORM modes were faster than HashRefInflator: C<< data_only(canonical => 1) >> by 1.08x to 1.24x, and C<bare()> by 1.43x to 1.60x.
 
 =head2 Startup
 

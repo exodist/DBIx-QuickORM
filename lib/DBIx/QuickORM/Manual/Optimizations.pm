@@ -377,7 +377,7 @@ With C<-in>, the database returns the rows in its own order, once each. Rebuild 
 
 =over 4
 
-=item * Following a post's key to its author, from the later run on another machine (L</LOOKUP TABLES>): 83 to 128 µs, DBIx::Class 434 to 541 µs. When the author is already held, QuickORM takes 42 µs.
+=item * Following a post's key to its author: 83 to 128 µs, DBIx::Class 434 to 541 µs. QuickORM takes 42 µs when the author is already held. These figures come from the later run in L</LOOKUP TABLES>.
 
 =item * Following a user's key back to their 10 posts: 78 to 117 µs, DBIx::Class 198 to 223 µs
 
@@ -480,7 +480,7 @@ On MySQL, C<insert_many()> returns rows only when every row carries its key.
 
     my $traced = DBIx::QuickORM->new(connect => $connect, debug => 1);    # records which call made a row stale
 
-Extra cost per operation, from a later run on another machine, at commit e4a498da9:
+Extra cost per operation, from the later run in L</LOOKUP TABLES> at commit e4a498da9:
 
 =over 4
 
@@ -538,7 +538,7 @@ Rates under C<Scoped> and C<Unchecked>, against C<Identity>, across the four dat
 
 =item * A join is 1.11x to 1.21x faster. Fetching all rows is 1.04x to 1.16x faster, iterating 1.04x to 1.10x, and a C<find()> by key 1.09x to 1.14x.
 
-=item * Following a key to a row that C<Identity> already holds is 0.34x to 0.55x, since C<Identity> finds the row in its cache.
+=item * Following a key to a row that is already held is 1.8x to 2.9x slower, because only C<Identity> keeps the row.
 
 =item * Deleting one row is 1.13x to 1.20x faster.
 
@@ -564,7 +564,7 @@ About the tables:
 
 =item * DBIx::Class's forms: C<as-given> is a plain C<create()> or C<update()>. C<returning> is C<create()> with C<retrieve_on_insert>, which uses C<RETURNING> only on PostgreSQL. C<load> is C<create()> or C<update()>, then C<discard_changes()>. C<load-txn> is that inside C<txn_do()>, with C<< discard_changes({for => 'update'}) >>. C<batch>, and C<returning> on an update, have no form.
 
-=item * Differences under about 10% are noise. MariaDB was the noisiest, and its bulk delete varied by more than half between passes.
+=item * Differences under about 10% are noise. MariaDB was the noisiest. Its fastest bulk delete pass was more than twice as fast as its slowest.
 
 =item * C<rebuild in process> is not like for like. QuickORM reuses the process's scan, while DBIx::Class clones compiled classes. Startup is not measured here (see L</STARTUP>).
 
