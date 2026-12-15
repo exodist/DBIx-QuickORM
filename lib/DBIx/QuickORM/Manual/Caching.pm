@@ -201,7 +201,7 @@ The call reported is the outermost public method. For example, the report shows 
 
 =item 4.
 
-C<debug> costs up to about 5 µs per C<update()>, up to about 10 µs per C<insert()> that returns the row, and under 1 µs per C<find()> (L<DBIx::QuickORM::Manual::Optimizations/DEBUG>). Use it while chasing a stale row, or in development and tests.
+C<debug> costs 11 to 25 µs per C<update()>, up to about 8 µs per C<insert()> that returns the row, and up to about 2 µs per C<find()> (L<DBIx::QuickORM::Manual::Optimizations/DEBUG>). Use it while chasing a stale row, or in development and tests.
 
 =back
 
@@ -255,13 +255,13 @@ These are the rates for finding 500 held users by primary key, in finds per seco
 
 =over 4
 
-=item * MariaDB 12.3: 92.0k on a hit, 18.4k on a miss, 54.1k with raw DBI
+=item * MariaDB 12.3: 94.3k on a hit, 18.5k on a miss, 56.0k with raw DBI
 
-=item * MySQL 8.4: 89.8k, 12.0k, 23.0k
+=item * MySQL 8.4: 96.1k, 12.1k, 22.9k
 
-=item * PostgreSQL 18: 89.0k, 15.9k, 37.2k
+=item * PostgreSQL 18: 94.7k, 16.1k, 37.2k
 
-=item * SQLite: 88.5k, 21.6k, 85.3k
+=item * SQLite: 91.9k, 22.1k, 85.2k
 
 =back
 
@@ -279,11 +279,11 @@ C<one()> and C<only()> on a handle from C<follow_fk()> also hit, when the link i
 
 =item 3.
 
-A hit is 4.1x to 7.5x faster than a miss. On the server databases it is 1.7x to 3.9x faster than a raw DBI query. On SQLite the two are about even.
+A hit is 4.2x to 8.0x faster than a miss. On the server databases it is 1.7x to 4.2x faster than a raw DBI query. On SQLite the two are about even.
 
 =item 4.
 
-The rates come from commit 0e1dd28dd with the default lookup table. The misses are the median of six passes, each in a fresh process (L<DBIx::QuickORM::Manual::Optimizations/"LOOKUP TABLES">). The hits and raw DBI are the median of three passes of an earlier run at the same commit.
+The rates come from two runs at commit e4a498da9 with the default lookup table, one for the misses and one for the hits and raw DBI queries. Each rate is the median of six passes, each pass in a fresh process (L<DBIx::QuickORM::Manual::Optimizations/"LOOKUP TABLES">).
 
 =item 5.
 
@@ -357,11 +357,11 @@ B<NOTES:>
 
 =item 1.
 
-C<Scoped> and C<Unchecked> are 1.09x to 1.15x faster on a C<find()> by key, up to 1.32x on writes of one row, and 1.45x to 1.58x on a join (L<DBIx::QuickORM::Manual::Optimizations/"LOOKUP TABLES">).
+C<Scoped> and C<Unchecked> are 1.09x to 1.14x faster on a C<find()> by key, up to 1.31x on writes of one row, and 1.11x to 1.21x on a join (L<DBIx::QuickORM::Manual::Optimizations/"LOOKUP TABLES">).
 
 =item 2.
 
-Even C<Identity> is faster than DBIx::Class: 5.3x to 7.6x on a C<find()> by key, 3.8x to 4.1x on a join, and 1.1x to 2.4x on one-row writes with no read-back (L<DBIx::QuickORM::Manual::DBIC/"PERFORMANCE COMPARISONS">). Its checks catch writes from stale data, and a repeated C<find()> sends no query when the row is still held.
+Even C<Identity> is faster than DBIx::Class: 5.4x to 7.8x on a C<find()> by key, 5.6x to 6.2x on a join, and 1.1x to 2.4x on one-row writes with no read-back (L<DBIx::QuickORM::Manual::DBIC/"PERFORMANCE COMPARISONS">). Its checks catch writes from stale data, and a repeated C<find()> sends no query when the row is still held.
 
 =item 3.
 
