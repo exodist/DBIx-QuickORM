@@ -295,8 +295,16 @@ do_for_all_dbs {
 
     subtest retry_1020 => sub {
         skip_all "Only MariaDB raises 1020" unless $family eq 'MariaDB';
-        my ($snapshot) = $dbh->selectrow_array('SELECT @@innodb_snapshot_isolation');
-        skip_all "innodb_snapshot_isolation is off" unless $snapshot;
+        # Older servers, such as 10.6 before 10.6.18, have no such variable, and reading it is an error there.
+        my $snapshot;
+        eval {
+            local $dbh->{PrintError} = 0;
+            ($snapshot) = $dbh->selectrow_array('SELECT @@innodb_snapshot_isolation');
+            1;
+        } or do {
+            die $@ unless $@ =~ /Unknown system variable/;
+        };
+        skip_all "innodb_snapshot_isolation is off or missing" unless $snapshot;
 
         $orm->insert(ticks => {id => 1, n => 0});
         my $tries = 0;
