@@ -1,4 +1,5 @@
 {{$NEXT}}
+    - new() on an ORM class takes build_schema in place of deploy, matching the build_schema() class method. deploy still works as another name for it.
     - New DBIx::QuickORM::Manual::Glossary defines the terms the documentation uses, such as canonical copy, lookup table, row data and dialect.
     - Joins under the Identity lookup table run about 40% to 55% faster.
     - Joins and row lookups spend less time reading table metadata from the database map.

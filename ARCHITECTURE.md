@@ -224,7 +224,7 @@ Run once on every new handle, whatever form produced it:
   skips that lookup: the given dialect (a class loaded when missing, or an
   object whose settings are copied) is built for each handle, the ORM's first
   and every later connection (`_connect_like`), and for schema building with
-  `new(deploy => 1)`. The Dialect base
+  `new(build_schema => 1)`. The Dialect base
   croaks, naming the method, when a dialect lacks one every dialect needs.
 - Without one, the dialect is chosen in the same step, for the first
   connection. Later connections (`_connect_like`) copy the first one's
@@ -2053,10 +2053,11 @@ differ, `RULINGS.md` wins.
 - The ORM class's `build_sql(dialect => $name, version => $v, tables => [...])`
   writes the SQL with no database, through `Dialect->for_name` (no version:
   the newest server). `build_schema(%connection)` runs it on a handle.
-  `new(deploy => 1)` hands `DBIx::QuickORM`'s `init` a private code ref that
-  runs it on the connector's first handle, then connects on that handle with
-  a rescan. Each assumes nothing exists, croaks on the first failure, and
-  uses no transaction. Running the statements empties the scan cache.
+  `new(build_schema => 1)` (alias `deploy`) hands `DBIx::QuickORM`'s `init` a
+  private code ref that runs it on the connector's first handle, then connects
+  on that handle with a rescan. Each assumes nothing exists, croaks on the
+  first failure, and uses no transaction. Running the statements empties the
+  scan cache.
 - `Process::BuildSchema` (the first Process module) orders the tables: a
   table after the tables its foreign keys name, raw SQL after its `depends`.
   When none is ready, one stuck builder table takes its keys to the stuck

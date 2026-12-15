@@ -94,7 +94,7 @@ builds itself by scanning the database.
             user => $user,
             pass => $pass,
         },
-        deploy      => 1,
+        build_schema => 1,
     );
 
 =head1 GENERATED RESULT: SQLite

@@ -540,11 +540,11 @@ do_for_pg {
             user => $user,
             pass => $pass,
         },
-        deploy      => 1,
+        build_schema => 1,
     );
 
     $orm->insert(users => {name => 'Ann'});
-    is($orm->handle('users')->count, 1, "deploy built the tables");
+    is($orm->handle('users')->count, 1, "build_schema built the tables");
 };
 
 do_for_pg {
@@ -577,7 +577,7 @@ do_for_pg {
             user => $user,
             pass => $pass,
         },
-        deploy      => 1,
+        build_schema => 1,
     );
     $blog->insert(users => {email => 'Boss@Example.com', role => 'admin'});
     my @admins = $blog->handle('admins')->all;

@@ -67,7 +67,7 @@ B<Arguments:>
 
 =over 4
 
-=item * deploy => $bool - Optional: Creates the schema first, then scans the database.
+=item * build_schema => $bool - Optional: Creates the schema first, then scans the database.
 
 =back
 
@@ -84,7 +84,7 @@ Creating the schema on a new, empty database:
             user => $user,
             pass => $pass,
         },
-        deploy => 1,
+        build_schema => 1,
     );
 
 B<NOTES:>
@@ -113,7 +113,7 @@ C<time_zone> and C<tz> count as one argument.
 
 =item 6.
 
-C<deploy> assumes that no part of the schema exists yet. Croaks if a statement fails.
+C<build_schema> assumes that no part of the schema exists yet. Croaks if a statement fails.
 
 =item 7.
 
@@ -166,7 +166,10 @@ sub new {
         $elective{$_} = 1 for grep { !$offline->{db_map}->table($_) } keys %$claimed;
     }
     $args{elective} = [sort keys %elective] if %elective;
-    if (delete $args{deploy}) {
+    # deploy is the name v0.000037 shipped, kept as an alias
+    my $build = delete $args{deploy};
+    $build = 1 if delete $args{build_schema};
+    if ($build) {
         my @classes = $class->_table_ids($tables);
         $args{_build_schema} = sub {
             my ($dbh) = @_;

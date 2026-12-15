@@ -73,7 +73,7 @@ Create the schema and use it:
             user => $user,
             pass => $pass,
         },
-        deploy      => 1,
+        build_schema => 1,
     );
     $blog->insert(users => {email => 'Boss@Example.com', role => 'admin'});
     my @admins = $blog->handle('admins')->all;
@@ -625,7 +625,7 @@ Put key and other scan overrides in the C<view> sub, so they apply over an exist
 
 =over 4
 
-=item * C<setting> - Runs C<SET>, or C<PRAGMA> on SQLite, on the connection that builds the schema. With C<< deploy => 1 >> that is the ORM's connection, so the setting stays in effect.
+=item * C<setting> - Runs C<SET>, or C<PRAGMA> on SQLite, on the connection that builds the schema. With C<< build_schema => 1 >> that is the ORM's connection, so the setting stays in effect.
 
 =item * C<extension> - Runs C<CREATE EXTENSION IF NOT EXISTS> on PostgreSQL, or C<INSTALL> and C<LOAD> on DuckDB. The build croaks on other databases.
 
@@ -658,7 +658,7 @@ These use C<My::ORM> from L<DBIx::QuickORM::Manual::DocSchema>.
             user => $user,
             pass => $pass,
         },
-        deploy      => 1,
+        build_schema => 1,
     );
 
 Or without making an ORM:

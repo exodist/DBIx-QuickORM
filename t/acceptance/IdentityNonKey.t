@@ -52,7 +52,7 @@ do_for_all_dbs {
     my $family = $set->{family};
     skip_all "identity columns need PostgreSQL 10" if $set->{name} =~ m/^postgresql-9\./;
 
-    my $orm = INK::ORM->new(connect => sub { $db->connect }, deploy => 1);
+    my $orm = INK::ORM->new(connect => sub { $db->connect }, build_schema => 1);
     my $dbh = $orm->connection->dbh;
     my $ord = sub { $dbh->selectall_arrayref('SELECT id, ord FROM runs ORDER BY ord') };
 
@@ -110,7 +110,7 @@ do_for_all_dbs {
     my $tables  = [sort keys %{INK::ORM->db_map_from_schema(dialect => lc $family)->tables}];
     is([sort keys %{$scanned->tables}], $tables, "$family: a scan lists the same tables as the offline map, leaving out SQLite's helper table");
 
-    my $clash = INK::Clash->new(connect => sub { $db->connect }, deploy => 1, rescan => 1);
+    my $clash = INK::Clash->new(connect => sub { $db->connect }, build_schema => 1, rescan => 1);
     $clash->insert(run   => {id => 'a'});
     $clash->insert(run_x => {id => $_}) for qw/b c/;
     my $clash_dbh = $clash->connection->dbh;

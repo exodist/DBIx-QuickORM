@@ -112,7 +112,7 @@ On SQLite, the setting is written as a C<PRAGMA>.
 
 =item 2.
 
-With C<deploy>, the schema is built on the ORM's own connection, so the setting stays in effect there.
+With C<build_schema>, the schema is built on the ORM's own connection, so the setting stays in effect there.
 
 =back
 
