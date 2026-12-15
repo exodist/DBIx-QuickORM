@@ -23,11 +23,11 @@ use Object::HashBase qw{
 
 =head1 NAME
 
-DBIx::QuickORM::LookupTable::Identity - The canonical row hash for each table and primary key, cached.
+DBIx::QuickORM::LookupTable::Identity - The default lookup table, which caches rows and keeps one copy of each row's data.
 
 =head1 DESCRIPTION
 
-The default lookup table (C<< lookup => 'Identity' >>). It keeps one
+This is the default lookup table (C<< lookup => 'Identity' >>). It keeps one
 canonical row hash per table and primary key, so every row object for a row
 shares it.
 
@@ -77,15 +77,15 @@ B<NOTES:>
 
 =item 1.
 
-Reads and writes replace or update the entry, inside and outside transactions.
+The lookup table keeps one entry for each table and primary key. After a read or a write, that entry is updated or replaced, both inside and outside transactions.
 
 =item 2.
 
-The lookup table holds a stack of levels. The bottom one is the outside level, and each open transaction or savepoint adds one. Writes go to the top level.
+The lookup table holds a stack of levels. The bottom level is the outside level, and each open transaction or savepoint adds a level. Writes go to the top level.
 
 =item 3.
 
-Reads inside a transaction never see the outside level, so rows from before it are not canonical in it.
+Inside a transaction, C<lookup()> does not return entries from the outside level, so row data read before the transaction is not canonical inside it.
 
 =item 4.
 
@@ -97,7 +97,7 @@ When the root transaction commits, its level merges into the outside level. When
 
 =item 6.
 
-Inside a transaction, when a write, a C<forget()>, or a read that replaces the entry touches a key, that key leaves the outside level at once.
+Inside a transaction, a key is removed from the outside level at once when its row is written, when C<forget()> is called for it, or when a read replaces its entry.
 
 =item 7.
 
@@ -121,8 +121,9 @@ For more details see L<DBIx::QuickORM::Manual::Caching>.
 
 =head1 ATTRIBUTES AND METHODS
 
-This class has those of L<DBIx::QuickORM::LookupTable>, plus the ones below.
-The examples use a separate lookup table, built as the SYNOPSIS shows.
+This class has the attributes and methods of L<DBIx::QuickORM::LookupTable>,
+plus the methods below. The examples use the separate lookup table built in the
+SYNOPSIS.
 
 =over 4
 
@@ -166,8 +167,9 @@ Returns true, since C<lookup()> finds rows by primary key.
 
 =item $row_data = $lookup->lookup_value($table, $field, $value)
 
-Does what C<lookup()> does, but takes a plain value, for a table keyed by one
-untyped field.
+Returns the canonical hash for a primary key given as a plain value, or undef if
+no entry exists for it. Use it for a table whose primary key is one untyped
+field.
 
 B<Arguments:>
 
@@ -206,7 +208,8 @@ If a subclass overrides C<lookup()>, C<lookup_value()> calls the override too.
 
 sub caches { 1 }
 
-# Outside a transaction this reads the outside level directly, as _find would, saving a call on the fast find.
+# Outside a transaction this reads the outside level directly instead of calling _find(), which saves a call on
+# the fast find.
 sub lookup_value {
     my ($self, $table, $field, $value) = @_;
     return $self->lookup($table, {$field => $value}) if $self->{+LOOKUP_OVERRIDDEN};
@@ -304,11 +307,11 @@ B<NOTES:>
 
 =item 1.
 
-When a savepoint commits, its entries and clear marks merge into its parent.
+When a savepoint commits, its entries are merged into its parent level, along with the record of the tables and rows cleared in the savepoint.
 
 =item 2.
 
-When the root transaction commits, what its clear marks name is cleared from the outside level. Then its entries merge in, held weakly unless C<retain> is set.
+When the root transaction commits, the tables and rows cleared during the transaction are cleared from the outside level. Then the transaction's entries are merged into the outside level. They are held weakly unless C<retain> is set.
 
 =item 3.
 
@@ -431,8 +434,8 @@ sub is_canon {
 
 =item $status = $lookup->canon_status($table, \%row_data)
 
-Returns undef while the hash is canonical. Otherwise it returns a hashref whose
-C<cause> says why not.
+Returns undef while the hash is canonical. Otherwise it returns a hashref, and its
+C<cause> key holds the reason.
 
 B<Arguments:>
 
@@ -489,7 +492,7 @@ B<What each cause means:>
 
 =item * C<cache_cleared> - The hash's key was cleared by itself, not with its whole table.
 
-=item * C<not_cached> - No entry holds the hash. It was read around the cache, rolled back, or its table was cleared.
+=item * C<not_cached> - The hash is not in the cache. It was read without the cache, or its table was cleared.
 
 =back
 
@@ -501,7 +504,7 @@ B<NOTES:>
 
 =item 1.
 
-C<by> and C<last_clear> are recorded only with C<debug> on, as the first four elements of C<caller(0)>.
+The C<by> and C<last_clear> keys each hold the first four elements of C<caller(0)> for the call they report.
 
 =item 2.
 
@@ -529,7 +532,8 @@ sub canon_status {
     return undef            if $canon         && $canon == $data;
     return {cause => 'txn'} if $self->_in_txn && ($self->_get(0, $table, $key) // 0) == $data;
 
-    return {cause => 'replaced'} if $canon && !$self->{+DEBUG};    # no note without debug, but another hash holds the key
+    # no note without debug, but another hash holds the key
+    return {cause => 'replaced'} if $canon && !$self->{+DEBUG};
     if (my $note = $self->{+DEBUG} && $self->{+DEBUG}->decanon($data)) {
         return {cause => $note->[0], $note->[1] ? (by => $note->[1]) : ()};
     }
@@ -544,7 +548,7 @@ sub canon_status {
 
 =item $row_data = $lookup->lookup($table, \%pk)
 
-Returns the canonical hash for the primary key, or undef if there is none.
+Returns the canonical hash for the primary key, or undef if no entry exists for that key.
 
 B<Arguments:>
 
@@ -556,7 +560,7 @@ $table - Required: The table name.
 
 =item 2.
 
-\%pk - Required: A hash holding the key fields. Row data works.
+\%pk - Required: A hash holding the key fields. You can also pass the row data.
 
 =back
 
@@ -602,7 +606,7 @@ $table - Required: The table name.
         },
     );
 
-    # every field both hold agrees, so the read's new field joins the entry
+    # the fields present in both hashes match, so the new field is added to the entry
     my $same = $lookup->ingest(
         users => {
             id    => 1,
@@ -649,10 +653,12 @@ sub ingest {
     my $key = $self->_key($table, $data);
 
     my $canon = $self->_find($table, $key);
-    $canon //= $self->_get(0, $table, $key) if @{$self->{+STACK}} > 1;    # a read inside a transaction may agree with the outside entry
+    # a read inside a transaction may agree with the outside entry
+    $canon //= $self->_get(0, $table, $key) if @{$self->{+STACK}} > 1;
     return $self->_store($table, $data, $key) unless $canon;
 
-    # The same row either way, so a replacement carries over a mark that it was inserted.
+    # The held hash is the same row whichever level it came from, so a replacement keeps the mark that the row
+    # was inserted.
     return $self->_replace($table, $canon, $data, $key) if $self->merge_or_replace($table, $canon, $data) eq 'replace';
 
     # A merge only adds fields: rows holding the hash keep inflated values built from the fields it had.
@@ -667,7 +673,7 @@ sub ingest {
 
 =item \@row_data = $lookup->ingest_many($table, \@rows)
 
-Does what C<ingest()> does for each row in order, and returns the canonical hashes.
+Takes in several rows read from the database, in order, and returns an arrayref of their canonical hashes.
 
 B<Arguments:>
 
@@ -727,7 +733,8 @@ sub ingest_many {
 
     # The table's entries are looked up again only after a replacement, which may clear the cache or open a
     # transaction (a hook). Once a transaction is open, the rest go through ingest().
-    # Made on the first store, so a batch that croaks on its first row leaves no trace in the levels.
+    # The table's entry hash is made on the first store, so a batch that croaks on its first row leaves no trace in
+    # the levels.
     my $entries = $stack->[0]->{$table};
     my @out;
     ROW: for my $i (0 .. $#$rows) {
@@ -746,7 +753,7 @@ sub ingest_many {
             next ROW;
         }
 
-        # As ingest, with differ inlined: NULL equals only NULL, otherwise compare as strings.
+        # differ() is inlined here. NULL equals only NULL, and other values are compared as strings.
         my $same = 1;
         my @new;
         for my $f (keys %$data) {
@@ -789,9 +796,9 @@ sub ingest_many {
 
 =item $choice = $lookup->merge_or_replace($table, \%canon, \%row_data)
 
-Decides what C<ingest()> does with a read of a row the lookup table holds.
-C<'merge'> keeps the held hash and adds the read's new fields. C<'replace'>
-makes the read the entry.
+Chooses what C<ingest()> does when it reads a row that already has an entry.
+With C<'merge'>, it keeps the held hash and adds the new fields from the read.
+With C<'replace'>, the read becomes the new entry.
 
 B<Arguments:>
 
@@ -846,11 +853,11 @@ B<NOTES:>
 
 =item 1.
 
-The default returns C<'replace'> when a field both hold differs (by C<differ()>), or when the read lacks a field the held hash has.
+The default returns C<'replace'> when a field present in both hashes differs according to C<differ()>, or when the read is missing a field that the held hash has.
 
 =item 2.
 
-A merge never changes a field the held hash already has, so merging despite a difference keeps the stale value.
+A merge never changes a field already present in the held hash, so merging despite a difference keeps the stale value.
 
 =back
 
@@ -875,8 +882,8 @@ sub merge_or_replace {
 
 =item $row_data = $lookup->store($table, \%row_data)
 
-The write path. It makes the hash the entry for its primary key, replacing any
-other, and returns the hash.
+Stores a row that was just written. The hash becomes the entry for its primary
+key, and any earlier entry for that key is replaced. Returns the hash.
 
 B<Arguments:>
 
@@ -916,7 +923,8 @@ sub store {
     my $self = shift;
     my ($table, $data) = @_;
     my $key = $self->_key($table, $data);
-    return $self->_store($table, $data, $key, $self->{+DEBUG} ? $self->_find($table, $key) : undef);    # the entry it replaces is only needed for the note
+    # the entry it replaces is only needed for the note
+    return $self->_store($table, $data, $key, $self->{+DEBUG} ? $self->_find($table, $key) : undef);
 }
 
 =pod
@@ -954,7 +962,7 @@ $table - Optional: The table name.
     );
 
     $lookup->push_level;
-    $lookup->clear('users');                             # hides the rows the levels below hold
+    $lookup->clear('users');                             # hides the rows held in the levels below
     my $hidden = $lookup->lookup(users => {id => 1});    # undef
     $lookup->rollback_level;
 
@@ -989,7 +997,8 @@ sub clear {
     my $stack = $self->{+STACK};
     my $top   = $stack->[-1];
 
-    # Inside a transaction a mark hides the same from the levels below, and a root commit applies it outside.
+    # Inside a transaction a mark hides the cleared entries from the levels below, and a root commit applies the
+    # clear to the outside level.
     my $mark = @$stack > 1 ? ($self->{+MARKS}->[-1] //= {}) : undef;
     if (!defined $table) {
         $stack->[-1] = {};
@@ -1013,8 +1022,8 @@ sub clear {
 
 =item $row_data = $lookup->update_entry($table, \%old_pk, \%old_data, \%row_data)
 
-The write path of an update. It makes C<%row_data> the entry for its primary
-key in place of the entry for C<%old_pk>, and returns C<%row_data>.
+Stores a row after an update. C<%row_data> becomes the entry for its primary
+key, and the entry for C<%old_pk> is removed. Returns C<%row_data>.
 
 B<Arguments:>
 
@@ -1090,7 +1099,8 @@ sub update_entry {
         $key = eval { $self->_key($table, $data) };
         $err = $@
     }
-    # A changed key, or one the row cache cannot hold (the write set it to NULL, say), drops the old entry.
+    # When the key changed, or no key can be built from the new data (the write set a key field to NULL, say), the
+    # old entry is dropped.
     unless (defined($key) && $key eq $old_key) {
         $self->_clear_key($table, $old_key, 'replaced');
         $self->_touch($table, $old_key, 'replaced');
@@ -1112,8 +1122,8 @@ sub update_entry {
 
 =item $lookup->forget($table, \%pk)
 
-Does what C<clear()> does. Inside a transaction, it also does the same to the
-outside level at once.
+Clears everything, one table, or one row from the top level. Inside a
+transaction, it also clears the same entries from the outside level at once.
 
 B<Arguments:>
 
@@ -1156,7 +1166,7 @@ C<clear_cache()>, deletes, rows found gone, and bulk updates and deletes all dro
 
 =item 2.
 
-When the root transaction commits, what it holds at that point merges in. When it rolls back, nothing comes back.
+When the root transaction commits, the entries in its level are merged into the outside level. When it rolls back, the entries forgotten from the outside level are not restored.
 
 =back
 
@@ -1185,7 +1195,7 @@ sub forget {
 
 =item $lookup->gone($table, \%pk)
 
-Forgets a row the database no longer has, and marks its entry deleted.
+Forgets a row that no longer exists in the database, and marks its entry deleted.
 
 B<Arguments:>
 
@@ -1218,7 +1228,7 @@ B<NOTES:>
 
 =item 1.
 
-The caller marks the row data it holds itself.
+C<gone()> marks only the entry. If the caller holds another copy of the row data, the caller must mark that copy.
 
 =item 2.
 
@@ -1235,7 +1245,8 @@ sub gone {
     my ($table, $key) = @_;
     my $canon = $self->lookup($table, $key);
 
-    # A lookup inside a transaction never reads the outside level, so its held hash is fetched directly before forget drops it.
+    # Inside a transaction, lookup() never reads the outside level, so the row's hash in the outside level is fetched
+    # directly before forget() drops it.
     my $outside = $self->_in_txn ? $self->_get(0, $table, $self->_key($table, $key)) : undef;
 
     $self->forget($table, $key);
@@ -1248,7 +1259,7 @@ sub gone {
 
 =item $lookup->remove_table($table)
 
-Drops every entry for the table from every level, with no marks. Use it for a
+Drops every entry for the table from every level. The row data is not marked as deleted. Use it for a
 temporary table or view that no longer exists.
 
 B<Arguments:>
@@ -1261,7 +1272,7 @@ $table - Required: The table name.
 
 =back
 
-    my $jo = $lookup->store(users => {id => 16, name => 'Jo'});    # held while $jo is
+    my $jo = $lookup->store(users => {id => 16, name => 'Jo'});    # held for as long as $jo exists
     $lookup->remove_table('users');
     my $none = $lookup->lookup(users => {id => 16});                # undef
 
@@ -1303,7 +1314,7 @@ B<NOTES:>
 
 =item 1.
 
-The outside level is kept. Keys the transaction touched are already gone from it.
+The outside level is kept. Keys touched by the transaction are already gone from it.
 
 =item 2.
 

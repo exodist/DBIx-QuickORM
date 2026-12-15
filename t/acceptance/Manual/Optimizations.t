@@ -28,7 +28,7 @@ do_for_pg {
         my @fresh = $orm->handle('posts')->no_cache->all;                      # row objects, not in the row cache
         my @data  = $orm->handle('posts')->data_only->all;                     # copies of the row cache's hashes
         my @canon = $orm->handle('posts')->data_only(canonical => 1)->all;    # the row cache's own hashes, read-only
-        my @bare  = $orm->handle('posts')->bare->all;                          # hashrefs the row cache never sees
+        my @bare  = $orm->handle('posts')->bare->all;                          # hashrefs that are never put in the row cache
 
         my $views = $bare[0]->{views};
 

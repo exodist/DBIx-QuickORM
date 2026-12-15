@@ -123,7 +123,7 @@ Use the scan instead of table classes, and turn off C<autotype> when you need no
     my @fresh = $orm->handle('posts')->no_cache->all;                      # row objects, not in the row cache
     my @data  = $orm->handle('posts')->data_only->all;                     # copies of the row cache's hashes
     my @canon = $orm->handle('posts')->data_only(canonical => 1)->all;    # the row cache's own hashes, read-only
-    my @bare  = $orm->handle('posts')->bare->all;                          # hashrefs the row cache never sees
+    my @bare  = $orm->handle('posts')->bare->all;                          # hashrefs that are never put in the row cache
 
     my $views = $bare[0]->{views};
 
@@ -171,7 +171,7 @@ Rows read with C<no_cache()> are not canonical. To write one, use C<cas_update()
 
 =item 3.
 
-C<data_only()> hands out copies. Each hashref is a shallow copy of the row cache's hash, so you may change it.
+C<data_only()> returns copies. Each hashref is a shallow copy of the row cache's hash, so you may change it.
 
 =item 4.
 
@@ -179,7 +179,7 @@ C<< data_only(canonical => 1) >> returns the row cache's own hashes without copy
 
 =item 5.
 
-C<bare()> skips the row cache. It gives hashrefs straight from the fetch, with no inflation and no row methods.
+C<bare()> skips the row cache. It returns hashrefs straight from the fetch, with no inflation and no row methods.
 
 =item 6.
 
@@ -241,8 +241,8 @@ Building the DateTime is nearly all of the date cost, for both ORMs.
 =item 5.
 
 In a row class of your own, test the table object from C<qorm_table()> with
-C<ref()>, not for truth. A truth test calls its C<bool> overload, a Perl sub
-call on every read (L<DBIx::QuickORM::Map::Table>).
+C<ref()>, not for truth. A truth test calls the C<bool> overload, which adds a
+Perl sub call on every read (L<DBIx::QuickORM::Map::Table>).
 
 =back
 
@@ -298,7 +298,7 @@ The gain grows with the field's size. It is 17x on MySQL, which is slow to send 
 
 =item 2.
 
-C<auto_omit> leaves fields out by ORM type or database type. It skips tables without a primary key, and tables whose default fields C<omit>, C<default_fields>, or a given C<db_map> set.
+C<auto_omit> leaves fields out by ORM type or database type. It skips tables without a primary key. It also skips tables whose default fields are already set by C<omit>, C<default_fields>, or a C<db_map> you passed.
 
 =item 3.
 
@@ -306,11 +306,11 @@ C<auto_omit> keeps primary, unique, and foreign key fields.
 
 =item 4.
 
-C<< omit => {users => ['prefs']} >> leaves out named fields of one table. C<default_fields> lists what to keep instead (L<DBIx::QuickORM>).
+C<< omit => {users => ['prefs']} >> leaves out named fields of one table. Use C<default_fields> to name the fields to keep instead (L<DBIx::QuickORM>).
 
 =item 5.
 
-C<omit> refuses primary key fields, and C<default_fields> adds them.
+C<omit> croaks if it names a primary key field. C<default_fields> always includes the primary key fields, even when you leave them out.
 
 =item 6.
 
@@ -322,19 +322,11 @@ On a row object, the first read of a left-out field sends a query for that row. 
 
 =item 8.
 
-If a read lacks a field that the canonical copy holds, the read replaces that copy. So with C<auto_omit> or C<omit>, listing a table replaces the canonical copy of every row object that holds a left-out field.
+With C<auto_omit> or C<omit>, a row object that has read a left-out field becomes stale when a later query fetches the same row without that field. After that, C<update()> and C<delete()> on the row will croak until you call C<refresh()> on it. C<cas_update()> still works. To avoid this, pass every field already in the row to C<fields()> on that query (L<DBIx::QuickORM::Manual::Caching/FIELDS LEFT OUT OF A SELECT>).
 
 =item 9.
 
-For example, insert a row with its JSON, list the table, then update the row. The update croaks, saying the row data is no longer canonical.
-
-=item 10.
-
-To fix this, call C<refresh()> before the write, use C<cas_update()>, or name every field the row holds in the C<fields()> call of the listing (L<DBIx::QuickORM::Manual::Caching>).
-
-=item 11.
-
-C<canon_status()> on a row says why the row is not canonical, and with C<debug> on, which call replaced it.
+C<canon_status()> on a row returns the reason the row is not canonical. With C<debug> on, it also reports the call that replaced the row.
 
 =back
 
@@ -409,7 +401,7 @@ A grouped read is 1.3x to 1.5x faster than DBIx::Class, and only 1.11x to 1.16x 
 
 =item 3.
 
-Aggregate rows are blessed directly, and C<field()> skips inflation unless the field has a type.
+Aggregate rows are blessed directly, so they are cheap to build. C<field()> inflates only fields that have a type.
 
 =item 4.
 
@@ -468,7 +460,7 @@ In void context, C<insert_many()> is 1.7x to 2.2x faster than C<populate()> on t
 
 =item 2.
 
-C<update()> on a handle returns a count, and drops every canonical copy of the table's rows.
+C<update()> on a handle returns a count, and drops the table's rows from the cache. Row objects you already fetched from the table are no longer current, and need C<refresh()> before a write.
 
 =item 3.
 
@@ -508,7 +500,7 @@ B<NOTES:>
 
 =item 1.
 
-With C<debug> on, C<canon_status()> and the error for writing a stale row name the call that replaced the row (L<DBIx::QuickORM::Manual::Caching>).
+With C<debug> on, C<canon_status()> and the error for writing a stale row report the call that replaced the row (L<DBIx::QuickORM::Manual::Caching>).
 
 =item 2.
 
@@ -1128,11 +1120,11 @@ In the earlier startup run, turning C<autotype> off also saved 4.7 to 6.6 ms of 
 
 =item 6.
 
-The first scan of a database is kept for the process, so another ORM for the same database and session does not scan again.
+The first scan of a database is kept for the process, so another ORM for the same database and session does not run the scan again.
 
 =item 7.
 
-In-memory SQLite and DuckDB databases, and PostgreSQL sessions with temporary tables, always scan.
+In-memory SQLite and DuckDB databases, and PostgreSQL sessions with temporary tables, always run the scan.
 
 =item 8.
 

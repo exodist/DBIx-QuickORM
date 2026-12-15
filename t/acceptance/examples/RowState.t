@@ -99,7 +99,7 @@ use DBIx::QuickORM::RowState;
     $rs->push_level;        # a transaction
     $rs->push_level;        # a savepoint
     $rs->mark_inserted($data);
-    $rs->commit_level;      # the savepoint hands its record to the transaction
+    $rs->commit_level;      # the savepoint's record moves to the transaction
     $rs->rollback_level;    # so the transaction's rollback makes $data rolled_back
 
     is(DBIx::QuickORM::RowState->state($data), 'rolled_back', "carried to the transaction");

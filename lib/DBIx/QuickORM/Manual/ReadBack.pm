@@ -66,11 +66,20 @@ them.
 =back
 
 The default list is C<[qw/returning batch load_txn/]>. Each of these reads
-back exactly the row stored by the write. If no entry in the list applies,
-C<'as_given'> is used. With the default list, that happens only for a write
-that has no C<RETURNING> on that database, such as an update on MariaDB, and
-only for a table with no primary key or a key that QuickORM cannot know. The
-C<'load'> entry is not in the default list, because it can read a change made
+back the row stored by the write, except for some values set by triggers
+(L</STORED VALUES AND TRIGGERS>). If no entry in the list applies,
+C<'as_given'> is used. With the default list, C<'as_given'> is used only when
+both of these hold:
+
+=over 4
+
+=item * The database has no C<RETURNING> for the write, such as an update on MariaDB.
+
+=item * The table has no primary key, or a key that QuickORM cannot know.
+
+=back
+
+The C<'load'> entry is not in the default list, because it can read a change made
 by another writer, or find that the row no longer exists.
 
 =head1 SETTING THE LIST
@@ -86,7 +95,7 @@ by another writer, or find that the row no longer exists.
     );
 
     my $ann = $orm->insert(users => {name => 'Ann'});                              # the default list
-    my $bo  = $orm->insert(users => {name => 'Bo'}, read_back => ['as_given']);    # {id => $new_id, name => 'Bo'}, with no read
+    my $bo  = $orm->insert(users => {name => 'Bo'}, read_back => ['as_given']);    # {id => $new_id, name => 'Bo'}, with only the key read back
     my $di  = $orm->insert(users => {name => 'Di'}, read_back => ['load']);        # the row as stored, read with a second query
     my $ed  = $orm->insert(users => {name => 'Ed'}, read_back => ['load_txn']);    # the same, with the write and the read in one transaction
     my $fy  = $orm->insert(users => {name => 'Fy'}, read_back => ['key_only']);    # {id => $new_id}
@@ -97,8 +106,8 @@ by another writer, or find that the row no longer exists.
 Give a single list to use for every table, or a hashref, C<< {'-default' =>
 \@entries, $table => \@entries} >>. A plain list sets C<-default>. A table
 that you do not name uses C<-default>. If C<-default> is not set, the table
-uses the default list. Every write also takes C<read_back> as an option. When
-given, it is used instead of the table's list and C<-default>. The
+uses the default list. Each write that returns a row also takes C<read_back> as an
+option. When given, it is used instead of the table's list and C<-default>. The
 C<read_back> keyword of L<DBIx::QuickORM::DSL> sets the same lists in an ORM
 class.
 
@@ -112,9 +121,10 @@ entry.
 
 If you pass a list to the write itself, the list is treated as a firm request.
 The call croaks before anything is written if C<'load_txn'>, C<'load'> or
-C<'key_only'> is reached and cannot apply. A configured list is
-C<-default>, a plain list, or the list of a table. It is more forgiving. If an
-entry in it cannot apply, C<'as_given'> is used. There is one exception.
+C<'key_only'> is reached and cannot apply. A configured list
+(C<-default>, a plain list, or a table's list) is more forgiving. If the ORM reaches
+C<'load_txn'>, C<'load'> or C<'key_only'> in such a list and that entry cannot
+apply, it uses C<'as_given'> instead. There is one exception.
 C<new()> croaks if the list of a table with no primary key has C<'load_txn'>,
 C<'load'> or C<'key_only'>.
 
@@ -132,7 +142,8 @@ differ in autocommit.
 =back
 
 Inside a transaction, neither entry opens its own transaction. Both send the
-write and the C<SELECT>, and C<'load_txn'> adds C<FOR UPDATE>.
+write and the C<SELECT>, and C<'load_txn'> adds C<FOR UPDATE> where the database
+has it.
 
 The C<SELECT> finds the row by the key you gave, the new key of an update, or
 a generated key. A generated key is read with C<RETURNING> where the dialect
@@ -236,12 +247,12 @@ An insert can succeed and still report that it wrote no row. A trigger causes
 this. It may skip the row (SQLite's C<RAISE(IGNORE)>, a PostgreSQL C<BEFORE>
 trigger that returns C<NULL>), or write it somewhere the insert's row count
 does not include (a view's C<INSTEAD OF> trigger, or a trigger that routes the row into a child
-table, as in trigger-based partitioning on PostgreSQL). This can happen on any
+table, for example in trigger-based partitioning on PostgreSQL). This can happen on any
 database, with or without C<RETURNING>, and under any C<read_back> entry. The
 insert does not croak.
 
-After such an insert the ORM looks for the row once, by its key. What you get
-back depends on what it finds:
+After such an insert the ORM looks for the row once, by its key. You get back
+one of these:
 
 =over 4
 
@@ -348,7 +359,7 @@ Under C<'returning'>, C<'load'>, C<'as_given'> and C<'key_only'>, a write outsid
 
 =item 8.
 
-Outside a transaction, C<'batch'> and C<'load_txn'> run the write and the read in a transaction of their own. If an error is raised inside it, such as a C<die> from a signal handler or DBI callback while the row is read, the write is rolled back. Nothing is cached until the C<COMMIT> succeeds.
+Outside a transaction, C<'batch'> and C<'load_txn'> run the write and the read in a transaction of their own. Under C<'load_txn'>, if an error is raised before the C<COMMIT>, such as a C<die> from a signal handler or DBI callback while the row is read, the write is rolled back. Nothing is cached until the C<COMMIT> succeeds. Under C<'batch'>, the server can finish the whole batch, including its C<COMMIT>, before Perl has read the results. If Perl then dies while reading them, such as in a signal handler or DBI callback, the write stays committed, but the ORM never gets the row, and you get the error (L<DBIx::QuickORM::Manual::Dialects/The batch>).
 
 A successful write never croaks because the read-back failed. Instead,
 the row object you get back may need fixing before you can use it: it
@@ -359,11 +370,11 @@ The one exception is an insert under C<'load_txn'> outside a transaction that re
 
 =item 9.
 
-Inside a transaction, the write and the read are part of that transaction under every entry, so a rollback undoes both. If you need that, make the write inside C<txn()>.
+Inside a transaction, the write and the read are part of that transaction under every entry, so a rollback undoes both. To be able to roll a write back, make it inside C<txn()>.
 
 =item 10.
 
-Inside a transaction on MySQL or MariaDB, if C<cas_update()> finds that the row has changed, the batch's C<SELECT ... FOR UPDATE> still locks that row until the transaction ends. To avoid the lock, pass C<< read_back => ['load'] >>. The update then sends no batch. If the row has changed, no lock is taken. If the update succeeds, the row is read with a second query.
+Inside a transaction on MySQL or MariaDB, if C<cas_update()> finds that the row has changed, the batch's C<SELECT ... FOR UPDATE> still locks that row until the transaction ends. To avoid the lock, pass C<< read_back => ['load'] >>. The ORM then sends no batch. If the row has changed, no lock is taken. If the update succeeds, the row is read with a second query.
 
 =item 11.
 

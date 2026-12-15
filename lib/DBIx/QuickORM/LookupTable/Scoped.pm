@@ -17,13 +17,12 @@ use Object::HashBase qw{
 
 =head1 NAME
 
-DBIx::QuickORM::LookupTable::Scoped - Guard transaction boundaries, with no row cache.
+DBIx::QuickORM::LookupTable::Scoped - A lookup table that checks rows at transaction boundaries and caches nothing.
 
 =head1 DESCRIPTION
 
-This is the lookup table for C<< lookup => 'Scoped' >>. It caches nothing, so
-rows work much as they do in L<DBIx::Class>. Its only checks are at transaction
-boundaries.
+This is the lookup table for C<< lookup => 'Scoped' >>. It caches nothing, and
+its only checks are at transaction boundaries.
 
 =head1 SYNOPSIS
 
@@ -58,7 +57,7 @@ Row data from a transaction or savepoint that rolled back is not canonical anywh
 
 =item 4.
 
-When a savepoint commits, its rows pass to the enclosing level. When the root transaction commits, they become outside rows.
+When a savepoint commits, row data read or written in it counts as read in the enclosing transaction. When the root transaction commits, that row data counts as read outside a transaction.
 
 =item 5.
 
@@ -70,15 +69,15 @@ Row data read before a transaction is canonical again once it ends, even when th
 
 =item 7.
 
-Rows read around the lookup table (with C<no_cache()> or C<bare()>) are canonical outside a transaction. Inside one, they count as read before it began.
+Rows read with C<no_cache()> or C<bare()> are canonical outside a transaction. Inside a transaction, they count as read before the transaction began.
 
 =item 8.
 
-The lookup table does not catch raw row data from another connection, or from a connection a forked child inherited.
+The lookup table does not catch raw row data from another connection, or from a connection inherited by a forked child.
 
 =item 9.
 
-The ORM croaks if C<retain_cache> is true, and C<cache> options always miss.
+C<new()> on the ORM croaks if C<retain_cache> is true. Reads always query the database, whatever their C<cache> option.
 
 =item 10.
 
@@ -100,7 +99,7 @@ sub init {
 
 This class has the methods of L<DBIx::QuickORM::Role::LookupTable>. The ones
 that drop rows (C<gone()>, C<forget()>, C<clear()>, C<remove_table()>) do
-nothing, since the lookup table holds nothing. The methods below differ from
+nothing, since the lookup table holds nothing. The method below differs from
 the role's description.
 
 =cut
@@ -133,7 +132,7 @@ sub ingest_many {
 
 =item $status = $lookup->canon_status($table, \%row_data)
 
-Returns undef while the row data is canonical. Otherwise it returns a hashref whose C<cause> says why not.
+Returns undef while the row data is canonical. Otherwise it returns a hashref. Its C<cause> key holds the reason.
 
 B<Arguments:>
 
@@ -163,7 +162,7 @@ B<What each cause means:>
 
 =over 4
 
-=item * C<deleted>, C<not_in_db> - The row's L<DBIx::QuickORM::RowState> marks it so.
+=item * C<deleted>, C<key_lost>, C<not_in_db> - The row was deleted, lost its primary key, or is not in the database, as recorded in L<DBIx::QuickORM::RowState>.
 
 =item * C<txn> - The row data is from outside the open transaction.
 
@@ -182,10 +181,10 @@ sub canon_status {
     my $stored = $self->_stored_status($data);
     return $stored if $stored;
 
-    # Outside a transaction all row data is canonical, even data another connection's open transaction stored.
-    # Inside one, the row state's token for the level that stored it says where it is from. Row data never stored
-    # in a transaction, and data from before the open transaction, are both "outside". A rolled-back token was
-    # reported above.
+    # _stored_status() has already reported vivified, rolled-back, key-lost and deleted row data. Outside a
+    # transaction, all other row data is canonical, even data stored by another connection's open transaction.
+    # Inside a transaction, row data counts as from outside it if the data was never stored in a transaction, or was
+    # stored before the current transaction opened. The row state's token for the storing level tells which it is.
     return undef unless $self->{+DEPTH};
     my $token = DBIx::QuickORM::RowState->_stored_token($data);
     return {cause => 'txn'} if !$token || $token->{outside};

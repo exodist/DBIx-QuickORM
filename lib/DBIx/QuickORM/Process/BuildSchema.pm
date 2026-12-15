@@ -53,7 +53,7 @@ The C<dialect> argument to C<new()> is required.
 
 =item \@tables = $build->tables
 
-Returns an arrayref of the table and view definitions to build, as C<table_schema()> in L<DBIx::QuickORM::DSL> returns them.
+Returns an arrayref of the table and view definitions to build.
 
 B<NOTES:>
 
@@ -65,17 +65,17 @@ The C<tables> argument to C<new()> is required.
 
 =item 2.
 
-Each entry is C<< {name => $name, spec => \%spec} >> from a C<schema> block, C<< {name => $name, view => \%view} >> from one that gives C<view_sql>, or C<< {name => $name, raw => \@entries} >> from C<schema_sql>.
+Each entry is C<< {name => $name, spec => \%spec} >> from a C<schema> block, C<< {name => $name, view => \%view} >> from a block that sets C<view_sql>, or C<< {name => $name, raw => \@entries} >> from C<schema_sql>.
 
 =back
 
 =item \%spec = $build->orm
 
-Returns the C<spec()> hashref of the C<orm> block's C<schema> block (L<DBIx::QuickORM::SchemaBuilder::ORM>), or undef if there is none. The hashref holds the settings, extensions, C<header>, and C<footer>.
+Returns the C<spec()> hashref of the C<orm> block's C<schema> block (L<DBIx::QuickORM::SchemaBuilder::ORM>), or undef if the C<orm> block has no C<schema> block. The hashref holds the settings, extensions, C<header>, and C<footer>.
 
 =item $class = $build->namespace
 
-Returns the name of the ORM class that defines the enums a column's C<enum> names, or undef if there is none.
+Returns the name of the ORM class that defines the named enums a column can use with C<enum>, or undef if it was not set.
 
 =item $bool = $build->pretty
 
@@ -106,7 +106,7 @@ sub init {
 
 =item @groups = $build->groups
 
-C<statements()> returns the statements in an order that works. C<groups()>
+C<statements()> returns the statements in the order they must run. C<groups()>
 returns the same statements as arrayrefs, in groups.
 
 B<NOTES:>
@@ -119,7 +119,7 @@ The order is: the C<orm> block's settings, extensions, named enums, and C<header
 
 =item 2.
 
-A table comes after the tables its foreign keys name, a view after the views it reads.
+A table comes after the tables that its foreign keys reference. A view comes after the views that it reads.
 
 =item 3.
 
@@ -127,7 +127,7 @@ Foreign keys between tables that reference each other are added with C<ALTER TAB
 
 =item 4.
 
-Croaks if a table is defined twice, a type or collation is missing for the database, a column names an enum that nothing defines, raw SQL is missing for the database, or raw SQL tables or views form a cycle.
+Croaks if a table is defined twice, a type or collation is missing for the database, a column uses an enum that is not defined, raw SQL is missing for the database, or raw SQL tables or views form a cycle.
 
 =back
 
@@ -157,8 +157,8 @@ sub groups {
         }
     }
 
-    # Create whatever has its dependencies in place. When nothing does, the rest
-    # are in cycles: one builder table among them takes its keys to them later.
+    # Create whatever has its dependencies in place. When nothing does, the tables left include a cycle, so one
+    # builder table among them is created first and adds its foreign keys to the others later.
     my (@order, %later);
     my %left = map { $_ => 1 } keys %table;
     while (%left) {
@@ -201,7 +201,7 @@ sub groups {
 
 =item @sql = $build->enum_statements
 
-Returns the statements that create the named enums the tables use, sorted by name.
+Returns the statements that create the named enums used by the tables, sorted by name.
 
 =back
 
@@ -330,7 +330,7 @@ sub _view_order {
 
 =item \%tables = $build->map_tables
 
-Returns the tables of the L<DBIx::QuickORM::Map> that the definitions describe, before the ORM's setup.
+Returns the tables of the L<DBIx::QuickORM::Map> described by the definitions, before the ORM's setup.
 
 B<NOTES:>
 
@@ -338,7 +338,7 @@ B<NOTES:>
 
 =item 1.
 
-The result holds a record for each table a C<schema> block describes and each view built from a handle. Tables and views given as SQL are left out.
+The result holds a record for each table defined by a C<schema> block and each view built from a handle. Tables and views given as SQL are left out.
 
 =item 2.
 
@@ -397,7 +397,8 @@ sub _table_record {
         }
         my $fills   = exists($f->{default}) || $f->{identity} || defined($f->{generated}) || $f->{name} eq $rowid;
         my $refuses = defined($f->{generated});
-        my $auto    = $f->{identity} ? 1 : undef;                                                                    # a MySQL-family dialect marks it auto_increment, so its insert id is trusted
+        # a MySQL-family dialect marks it auto_increment, so its insert id is trusted
+        my $auto = $f->{identity} ? 1 : undef;
         $fields{$f->{name}} = {%{$dialect->field_facts($f->{db_type}, undef, $fills, $refuses, $after{$f->{name}}, $auto)}, table => $name, name => $f->{name}};
     }
 

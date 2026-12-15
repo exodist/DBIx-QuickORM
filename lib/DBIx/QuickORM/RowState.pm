@@ -21,19 +21,27 @@ use constant STORED_MIN => 32;
 
 =head1 NAME
 
-DBIx::QuickORM::RowState - Tracks row hashes that are deleted, not yet inserted, from a rolled-back transaction, or without their key.
+DBIx::QuickORM::RowState - Tracks row hashes that are deleted, not yet inserted, rolled back, or missing their key.
 
 =head1 DESCRIPTION
 
-Keeps marks beside row hashes, never in them. The C<deleted> mark is for a row
-deleted from the database, and the C<vivified> mark is for a row that C<vivify()> built, not inserted
-yet. The C<rolled_back> mark is for row data that a transaction or savepoint
-stored and then rolled back. The C<key_lost> mark is for a row whose primary key
-is unknown. Either a write set the key with C<sql()> and the database could not
-return it, or an insert reported no row. After an insert that reported no row,
-the row may or may not have been written. Rows
-read the marks through C<is_in_db()> and C<was_deleted()>. Each connection holds an
-instance that undoes or sets marks as its transactions roll back.
+This class tracks which row hashes are deleted, not yet inserted, rolled back,
+or missing their primary key. It keeps a mark beside
+each row hash and never changes the hash. Rows read the marks through
+C<is_in_db()> and C<was_deleted()>. Each connection holds an instance that
+undoes or sets marks as its transactions roll back.
+
+=over 4
+
+=item * C<deleted> - The row was deleted from the database.
+
+=item * C<vivified> - The row was built by C<vivify()> and is not inserted yet.
+
+=item * C<rolled_back> - The row data was stored by a transaction or savepoint that then rolled back.
+
+=item * C<key_lost> - The primary key of the row is unknown. Either a write set the key with C<sql()> and the database could not return it, or an insert reported no row. After an insert that reported no row, the row may or may not have been written.
+
+=back
 
 =head1 SYNOPSIS
 
@@ -64,11 +72,11 @@ The marks are global, shared by every connection. The class methods read and wri
 
 =item 2.
 
-When a level rolls back, it unmarks the hashes it marked deleted and the old hashes it marked C<key_lost>. The hashes it stored or inserted become C<rolled_back>.
+When a level rolls back, it unmarks the hashes marked deleted in that level, and the old hashes marked C<key_lost> in that level. The hashes stored or inserted in that level become C<rolled_back>.
 
 =item 3.
 
-When a savepoint commits, it hands its records to its parent. When a root transaction commits, it drops them.
+When a savepoint commits, its records move to its parent. When a root transaction commits, its records are discarded.
 
 =item 4.
 
@@ -115,7 +123,7 @@ sub init { $_[0]->{+LEVELS} = [] }
 
 =item $state = DBIx::QuickORM::RowState->state(\%row_data)
 
-Returns C<'deleted'>, C<'rolled_back'>, C<'key_lost'> or C<'vivified'>, in that order, or undef if the hash has none of the marks.
+Returns the mark of the hash as a string: C<'deleted'>, C<'rolled_back'>, C<'key_lost'> or C<'vivified'>. If the hash has several marks, the first one in that list is returned. Returns undef if the hash is not marked.
 
     my $state = DBIx::QuickORM::RowState->state($row_data);
 
@@ -168,7 +176,8 @@ sub mark_vivified { $STATE{$_[1]}->{vivified} = 1; return }
 sub state {
     my $state = $STATE{$_[1]} or return undef;
     my $del   = $state->{deleted};
-    return $_[0]->state($del) if ref $del;                                                                                        # a copy follows the hash it was copied from
+    # a copy follows the hash it was copied from
+    return $_[0]->state($del) if ref $del;
     return 'deleted'          if $del;
     return 'rolled_back'      if ($state->{stored} || $state->{inserted} || $state->{stored_via}) && $_[0]->rolled_back($_[1]);
     return $state->{key_lost} ? 'key_lost' : $state->{vivified} ? 'vivified' : undef;
@@ -194,7 +203,7 @@ sub blocked { my $state = $STATE{$_[1]} or return undef; $state->{key_lost} || $
 sub insert_refused {
     my $class = shift;
     for my $item (@_) {
-        # A plain hash costs one lookup. A copy, since @_ aliases the caller's rows.
+        # A plain hash costs one lookup. $data is a new variable, because $item aliases the caller's rows.
         my $data  = ref($item) eq 'HASH' ? $item : blessed($item) && $item->can('row_data') ? $item->row_data : next;
         my $state = ref($data) eq 'HASH'                          && $STATE{$data} or next;
         return $data if ($state->{inserted} || $state->{stored} || $state->{stored_via}) && $class->rolled_back($data);
@@ -206,8 +215,8 @@ sub insert_refused {
 # new row).
 sub _gone_rolled_back { ($_[0]->state($_[1]) // '') eq 'deleted' && ($_[0]->rolled_back($_[1]) // '') eq 'stored' }
 
-# Records the hash as stored by the innermost level, as mark_stored() does, but with no token until that level rolls
-# back: the level keeps a weak reference by address, and only a rollback or clear_levels() walks them. Until then
+# Records the hash as stored by the innermost level, but sets no token until that level rolls back. The level keeps
+# weak references to the hashes by address, and only a rollback or clear_levels() sets their tokens. Until then
 # nothing can tell which level stored the hash, so Scoped, whose canon_status() reads that token, calls mark_stored()
 # instead. A live hash stored again adds nothing. A freed hash leaves an undef value, which a new hash at the same
 # address replaces: that hash was stored in this level too.
@@ -225,7 +234,8 @@ sub _defer_stored {
     return;
 }
 
-# Drops the addresses of freed hashes from a level's stored set, and compacts again once the set doubles.
+# Drops the addresses of freed hashes from a level's stored set. The next compaction comes once the set grows past
+# twice its live size, or past STORED_MIN when that is larger.
 sub _compact_stored {
     my $self    = shift;
     my ($level) = @_;
@@ -238,8 +248,8 @@ sub _compact_stored {
 
 sub mark_stored { my $self = shift; my $levels = $self->{+LEVELS}; $self->_mark_token(stored => $levels->[-1], @_) if @$levels; return }
 
-# The given token replaces the one a hash holds: a commit's 'into' chain already leads an older level's token to
-# the current one. A dead token stays, so storing a rolled-back hash again never makes it writable.
+# The given token replaces the hash's current token, since a commit's 'into' chain already leads an older level's
+# token to the current token. A dead token stays, so storing a rolled-back hash again never makes it writable.
 sub _mark_token {
     my $self = shift;
     my ($kind, $token, @data) = @_;
@@ -254,7 +264,8 @@ sub _mark_token {
     return;
 }
 
-# The live token a hash was last stored under, resolved through savepoint commits, or undef.
+# Returns the token a hash was last stored under, resolved through savepoint commits, or undef if the hash has
+# no stored token.
 sub _stored_token {
     my $state = $STATE{$_[1]}    or return undef;
     my $token = $state->{stored} or return undef;
@@ -274,18 +285,12 @@ Marks each hash C<key_lost>. When a frame is given, the frame is recorded as
 the C<caller> frame of the write that lost the key. The connection marks a row this way when a write sets a
 primary key field with C<sql()> that the database cannot return, or when an
 insert reports no row and the key is unknown.
-C<\%new_row_data> is the row data the update returned, without the key.
+C<\%new_row_data> is the row data returned by the write, without the key.
 C<@old_row_data> are the hashes that still hold the old key.
 
     my $rs = DBIx::QuickORM::RowState->new;
     $rs->mark_key_lost(['main', 'app.pl', 7, 'DBIx::QuickORM::update_row'], $data);
     my $state = DBIx::QuickORM::RowState->state($data);    # 'key_lost'
-
-=item $frame = DBIx::QuickORM::RowState->key_lost_by(\%row_data)
-
-Returns the frame recorded by C<mark_key_lost()>, 1 if the hash is marked without a frame, or undef if the hash is not marked.
-
-    my $by = DBIx::QuickORM::RowState->key_lost_by($data);    # ['main', 'app.pl', 7, 'DBIx::QuickORM::update_row']
 
 B<NOTES:>
 
@@ -303,9 +308,15 @@ then in the database again.
 
 =item 3.
 
-The connection passes the frame only with C<debug> on. It is the frame that the C<caller> slot of L<DBIx::QuickORM::Debug> holds.
+The connection passes the frame only with C<debug> on. It is the frame held in the C<caller> slot of L<DBIx::QuickORM::Debug>.
 
 =back
+
+=item $frame = DBIx::QuickORM::RowState->key_lost_by(\%row_data)
+
+Returns the frame recorded by C<mark_key_lost()>, 1 if the hash is marked without a frame, or undef if the hash is not marked.
+
+    my $by = DBIx::QuickORM::RowState->key_lost_by($data);    # ['main', 'app.pl', 7, 'DBIx::QuickORM::update_row']
 
 =back
 
@@ -330,7 +341,7 @@ sub key_lost_by { my $state = $STATE{$_[1]} or return undef; $state->{key_lost} 
 =item $origin = DBIx::QuickORM::RowState->deleted_origin(\%row_data)
 
 For a hash that reads as deleted, returns the hash that was marked first. That
-is the hash itself, or for a copy, the hash the copy follows. The example under
+is the hash itself, or for a copy, the hash it was first copied from. The example under
 C<copy()> shows this.
 
     my $origin = DBIx::QuickORM::RowState->deleted_origin($copy);
@@ -351,11 +362,18 @@ sub deleted_origin {
 
 =item DBIx::QuickORM::RowState->copy(\%from, \%to)
 
-Gives a copy of a row hash the original's marks. A deleted copy follows the
-original, so a rollback that unmarks the original unmarks the copy too. A copy
-of a hash that is not yet marked stored follows the original hash, even for a
-copy of a copy. A later rollback that makes that hash C<rolled_back> then does
-the same to the copy. A copy of a vivified hash follows nothing.
+Copies the marks of C<\%from> to C<\%to>, a copy of that row hash. The
+C<key_lost> mark is not copied.
+
+=over 4
+
+=item * If C<\%from> is deleted, C<\%to> is deleted too, and a rollback that unmarks C<\%from> also unmarks C<\%to>.
+
+=item * If C<\%from> is not yet marked stored, a later rollback that makes C<\%from> C<rolled_back> does the same to C<\%to>. This holds for a copy of a copy.
+
+=item * If C<\%from> is vivified, C<\%to> is vivified too, and is not linked to C<\%from>.
+
+=back
 
     my $rs   = DBIx::QuickORM::RowState->new;
     my $data = {
@@ -381,8 +399,9 @@ the same to the copy. A copy of a vivified hash follows nothing.
 sub copy {
     my (undef, $from, $to) = @_;
     my $state = $STATE{$from};
-    # _defer_stored() gives no token until a rollback, so a copy of a hash that holds none follows the hash first
-    # copied, one hop away. A vivified hash is never stored, so its copies follow nothing.
+    # _defer_stored() sets no token until a rollback, so when $from has no 'stored' token, $to links straight to
+    # the first hash in $from's copy chain, so no copy is more than one link from that hash. A vivified hash is never
+    # stored, so its copies get no link.
     $STATE{$to}->{stored_via} = ($state && $state->{stored_via}) || $from unless $state && ($state->{stored} || $state->{vivified});
     return                                                                unless $state;
     $STATE{$to}->{$_} = $state->{$_} for grep { $state->{$_} } qw/vivified stored inserted/;
@@ -402,8 +421,9 @@ Tells the instance that a transaction or savepoint began.
 
 =item $rs->commit_level
 
-Tells the instance that the innermost level committed. A savepoint hands its
-records to its parent, and a root transaction drops them.
+Tells the instance that the innermost level committed. When a savepoint
+commits, its records move to its parent. When a root transaction commits, its
+records are discarded.
 
     my $rs   = DBIx::QuickORM::RowState->new;
     my $data = {
@@ -414,14 +434,14 @@ records to its parent, and a root transaction drops them.
     $rs->push_level;        # a transaction
     $rs->push_level;        # a savepoint
     $rs->mark_inserted($data);
-    $rs->commit_level;      # the savepoint hands its record to the transaction
+    $rs->commit_level;      # the savepoint's record moves to the transaction
     $rs->rollback_level;    # so the transaction's rollback makes $data rolled_back
 
 =item $rs->rollback_level
 
 Tells the instance that the innermost level rolled back. It unmarks the hashes
-it marked deleted or key_lost. The hashes it stored or inserted become
-C<rolled_back>.
+marked deleted or C<key_lost> in that level. The hashes stored or inserted in
+that level become C<rolled_back>.
 
     $rs->rollback_level;
 
@@ -429,7 +449,7 @@ C<rolled_back>.
 
 Call this when the outcome of a transaction is unknown. Every hash stored or
 inserted in any level becomes C<rolled_back>. The records of the levels are then
-discarded, and the number of levels stays. A later C<rollback_level()> marks and
+discarded, and the number of levels stays the same. A later C<rollback_level()> marks and
 unmarks nothing.
 
     my $rs   = DBIx::QuickORM::RowState->new;
@@ -458,7 +478,7 @@ Marks on deleted and C<key_lost> hashes stay, since the database may hold either
 =cut
 
 # Each level is its own token (see %STATE). It holds the deleted and key_lost hashes to unmark on a rollback, and
-# its stored set: weak references, by address, to the hashes _defer_stored() recorded, to mark on a rollback.
+# its stored set: weak references, by address, to the hashes recorded by _defer_stored(), to mark on a rollback.
 sub push_level { push @{$_[0]->{+LEVELS}} => {}; return }
 
 sub clear_levels {
@@ -538,7 +558,7 @@ sub mark_deleted {
     my $level  = @$levels ? $levels->[-1] : undef;
     for my $data (@_) {
         next if ($self->state($data) // '') eq 'deleted';
-        $STATE{$data}->{deleted} = 1;    # also replaces a copy's stale follow of an unmarked hash
+        $STATE{$data}->{deleted} = 1;    # also replaces a copy's link to a hash not marked deleted
         $self->{+DEBUG}->note_deleted($data) if $self->{+DEBUG};
         push @{$level->{deleted}} => $data if $level;
     }
@@ -559,8 +579,8 @@ hash that is already C<rolled_back> stays so.
 
 =item $rs->carry_inserted(\%old, \%new)
 
-When a write or refresh gave a row new row data, records the new hash as
-inserted by the level that inserted the old one. A rollback of that level then
+When a row gets new row data from a write or refresh, records the new hash
+as inserted by the level that inserted the old hash. A rollback of that level then
 makes both C<rolled_back>. A hash that is already C<rolled_back> stays so. Does
 nothing when a root commit already made the old hash's insert final.
 

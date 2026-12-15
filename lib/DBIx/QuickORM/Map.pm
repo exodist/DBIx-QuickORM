@@ -22,7 +22,7 @@ DBIx::QuickORM::Map - The database map: tables, fields, and keys.
 
 =head1 DESCRIPTION
 
-Internal to this distribution. It holds the tables, fields, and keys the ORM knows, with each table a L<DBIx::QuickORM::Map::Table> over its record.
+Internal to this distribution. A map holds the tables, fields, and keys known to the ORM. Each table is a L<DBIx::QuickORM::Map::Table> object that wraps the table's record.
 
 =head1 ATTRIBUTES AND METHODS
 
@@ -34,8 +34,8 @@ Returns the hashref of table names to L<DBIx::QuickORM::Map::Table> objects that
 
 =item \%records = $map->dump
 
-Returns a hash of table names to table records, with each table object's
-closure called. Use it to read or dump the whole map.
+Returns a hashref of table names to plain table records. Use it to read or
+dump the whole map.
 
 B<NOTES:>
 
@@ -67,7 +67,7 @@ A field record holds C<db_type> (as the database reports it), C<type> (its lower
 
 =item 7.
 
-A field record may also hold C<orm_type> and its hints C<format> and C<generate> (see L<DBIx::QuickORM::Role::Type>), C<passthrough> (C<inflate()> on its type changes nothing), C<db_fills> (the database fills it when an insert leaves it out), C<db_fills_after_insert> (it is filled after the insert, too late for C<RETURNING>), C<db_refuses_value> (the database rejects a value for it), and C<auto_increment> (1 or 0, from a scan of the MySQL family only).
+A field record may also hold C<orm_type> and its hints C<format> and C<generate> (see L<DBIx::QuickORM::Role::Type>), C<passthrough> (C<inflate()> on its type changes nothing), C<db_fills> (the database fills it when an insert leaves it out), C<db_fills_after_insert> (it is filled after the insert, too late for C<RETURNING>), C<db_refuses_value> (the database rejects a value for it), and C<auto_increment> (1 or 0, MySQL family only, from a scan or from an identity field in a declared schema).
 
 =item 8.
 
@@ -92,8 +92,8 @@ sub init {
 
 =item $map = DBIx::QuickORM::Map->new(tables => \%tables)
 
-Builds a map over C<\%tables>, which maps table names to records (as C<dump()>
-returns them) or to L<DBIx::QuickORM::Map::Table> objects. Records are wrapped,
+Builds a map over C<\%tables>, which maps table names to plain records, in
+the form C<dump()> returns, or to L<DBIx::QuickORM::Map::Table> objects. Records are wrapped,
 not copied, and a record without a C<name> gains one in place. Use C<clone()>
 for a map that shares nothing with the given hashes.
 
@@ -175,7 +175,7 @@ $name - Required: The table name.
 
 =item 2.
 
-\%record - Required: Its table record, or a L<DBIx::QuickORM::Map::Table>.
+\%record - Required by C<add_table()>: The table record, or a L<DBIx::QuickORM::Map::Table>.
 
 =back
 
@@ -224,7 +224,7 @@ Returns the table's L<DBIx::QuickORM::Map::Table> object, or undef if there is n
 
 =item \%field = $map->field($table, $name)
 
-Returns the table or field record, or undef if there is none.
+Returns the table or field record, or undef if it is not in the map.
 
 B<Arguments:>
 
@@ -232,11 +232,11 @@ B<Arguments:>
 
 =item 1.
 
-$table - Required: The table name.
+Required: The table name, given as C<$name> to C<table_ref()> and as C<$table> to C<field()>.
 
 =item 2.
 
-$name - Required: The table or field name.
+$name - Required by C<field()>: The field name.
 
 =back
 
@@ -270,7 +270,7 @@ sub field {
 
 =item \@fields = $map->pk($table)
 
-Returns the primary key fields in key order, or undef if the table has none.
+Returns the primary key fields in key order, or undef if the table has no primary key.
 
 B<Arguments:>
 
@@ -321,7 +321,7 @@ B<NOTES:>
 
 =item 1.
 
-The values come back as given. Deflating them is the caller's job.
+The values are returned as given. The caller must deflate them.
 
 =item 2.
 
@@ -368,13 +368,12 @@ sub normalize_pk {
     return \@values;
 }
 
-# A record given as plain data becomes a table object, its name filled in.
 sub _wrap {
     my $self = shift;
     my ($name, $record) = @_;
     return $record if blessed($record) && $record->isa('DBIx::QuickORM::Map::Table');
     croak "The database map's table '$name' must be a hashref" unless ref($record) eq 'HASH';
-    $record->{name} //= $name;    # in place: whoever built the record keeps adding to it, as temp tables do
+    $record->{name} //= $name;    # set in place, since the record's builder may keep adding to it (temp tables do)
     return DBIx::QuickORM::Map::Table->new($record);
 }
 
@@ -383,7 +382,8 @@ sub _copy {
     my ($data) = @_;
 
     my $type = ref($data) or return $data;
-    return $data                                                 if $type eq 'CODE';    # a field's format, which nothing changes
+    # a field's format, which nothing changes
+    return $data                                                 if $type eq 'CODE';
     return {map { $_ => $self->_copy($data->{$_}) } keys %$data} if $type eq 'HASH';
     return [map { $self->_copy($_) } @$data]                     if $type eq 'ARRAY';
     croak "The database map holds only strings, hashes, arrays, and code references, but found a '$type' reference";

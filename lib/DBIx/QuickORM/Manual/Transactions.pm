@@ -10,12 +10,12 @@ our $VERSION = '0.000038';
 
 =head1 NAME
 
-DBIx::QuickORM::Manual::Transactions - Transactions, savepoints, isolation, retries, and the rows you hold.
+DBIx::QuickORM::Manual::Transactions - Transactions, savepoints, isolation, retries, and row objects across transactions.
 
 =head1 DESCRIPTION
 
 This manual shows how to use transactions: the block and object forms, savepoints, isolation
-levels, retries, and what happens to the rows you hold.
+levels, retries, and how a transaction affects row objects you already fetched.
 
 See L<DBIx::QuickORM::Manual::DocSchema> for the schema this project's
 documentation uses.
@@ -67,7 +67,8 @@ If a transaction object goes out of scope unfinished, the transaction rolls back
 
 =head1 SAVEPOINTS
 
-A transaction opened inside another is a savepoint.
+If you open a transaction while a transaction is already open, the new
+transaction is a savepoint.
 
     $orm->txn(sub {
         $orm->insert(users => {name => 'Fay'});
@@ -130,15 +131,15 @@ If a statement fails, its transaction is marked failed, even when your code catc
 
 =item 2.
 
-In a failed transaction, every statement except the rollback croaks. A commit rolls back and then croaks.
+In a failed transaction, you can only roll back. Any other statement croaks. If you commit, the transaction is rolled back and the commit croaks.
 
 =item 3.
 
-To recover, run what may fail in a nested transaction. If it fails there, only the savepoint is marked failed, and rolling the savepoint back lets the outer transaction go on.
+To recover, run the statement that may fail in a nested transaction. If it fails there, only the savepoint is marked failed, and rolling the savepoint back lets the outer transaction go on.
 
 =item 4.
 
-C<find_or_insert()> does this for you.
+C<find_or_insert()> runs its insert in a nested transaction for you.
 
 =item 5.
 
@@ -166,8 +167,8 @@ On DuckDB (no savepoints) a failed transaction can only roll back.
     );
 
 The levels are C<read uncommitted>, C<read committed>, C<repeatable read>,
-and C<serializable> (in any case), or C<server> for the database's own
-default.
+and C<serializable>. Upper and lower case are both accepted. C<server> uses
+the database's own default.
 
 =over 4
 
@@ -187,7 +188,7 @@ B<NOTES:>
 
 =item 1.
 
-The level comes from the C<txn()> call. If that call gives none, it comes from the C<isolation> option of the ORM (given to C<new()>, or with C<override> in the DSL). If neither gives one, the level is C<read committed>.
+The C<isolation> argument to C<txn()> sets the level. If it is not given, the ORM's C<isolation> option is used (given to C<new()>, or set with C<override> in the DSL). The default is C<read committed>, or C<server> on SQLite and DuckDB, which have no levels.
 
 =item 2.
 
@@ -203,7 +204,7 @@ A retried block begins at the same level each time.
 
 =item 5.
 
-The ORM croaks if given any other level.
+The ORM croaks if given a level that is not in the list above.
 
 =item 6.
 
@@ -258,8 +259,8 @@ To avoid lost updates without retrying, use C<sql()> (L<DBIx::QuickORM::Manual::
 
 =head1 CANONICAL ROWS ACROSS TRANSACTIONS
 
-C<< $row->is_canon >> says whether a row holds the ORM's canonical copy of
-its data (L<DBIx::QuickORM::Manual::Caching>).
+C<< $row->is_canon >> returns true when the row object holds the ORM's
+canonical copy of its data (L<DBIx::QuickORM::Manual::Glossary/"canonical copy">, L<DBIx::QuickORM::Manual::Caching>).
 
     my $post = $orm->find(posts => $post_id);    # canonical
 
@@ -276,7 +277,7 @@ its data (L<DBIx::QuickORM::Manual::Caching>).
         my $txn = shift;
         my $tmp = $orm->insert(users => {name => 'Jo'});
         $txn->rollback;
-        $gone = $tmp->is_canon;    # false: a rollback forgets what the transaction held
+        $gone = $tmp->is_canon;    # false: the rollback removed the transaction's rows from the cache
     });
 
     my $stale;
@@ -299,7 +300,7 @@ After a commit, the rows read or written in the transaction stay in the cache. T
 
 =item 2.
 
-Rows from before that the transaction did not touch are canonical again once it ends.
+Once the transaction ends, a row object you fetched before it is canonical again if the transaction did not write, delete, clear, or read that row.
 
 =item 3.
 
@@ -307,7 +308,7 @@ After the transaction ends, a row object you fetched before it may no longer be 
 
 =item 4.
 
-A bulk C<update()> or C<delete()> drops every copy of its table's rows from before the transaction.
+After a bulk C<update()> or C<delete()> on a table, row objects you fetched from that table before the transaction are no longer canonical.
 
 =item 5.
 
@@ -315,31 +316,35 @@ A row inserted in a transaction that rolls back keeps the values it holds, and t
 
 =item 6.
 
-A row read or written in a transaction that rolls back cannot be written until you call C<refresh()>. Until then, the row object still shows the values written by the rolled-back update. If the refresh finds the row gone, the row stays blocked. C<insert()>, C<modify()>, every write, and reading a field missing from the row will croak. Build a new row to insert it again.
+After a rollback, a row object that was read or written in the transaction cannot be written until you call C<refresh()>. Until then it still shows the values it held when the transaction rolled back.
 
 =item 7.
 
-Under C<< read_back => ['key_only'] >>, the row keeps only its key, and reading a field fetches the current value.
+If C<refresh()> on a row object from a rolled-back transaction croaks because the database no longer has the row, the row object stays unusable. C<insert()>, C<modify()>, every write, and reading a field it does not already have will croak. Build a new row object to insert the row again.
 
 =item 8.
 
-A savepoint rollback restores the cache to its state before the savepoint. Row data that was read from the database or written inside the savepoint cannot be written until you call C<refresh()>. A row that came from the cache inside the savepoint is the copy of the enclosing transaction, and it stays writable. If a row was read again from the database inside the savepoint, its earlier cached copy is lost.
+If a row was updated under C<< read_back => ['key_only'] >> in a transaction that rolls back, the row keeps only its key, and reading a field fetches the current value from the database.
 
 =item 9.
 
-A rollback undoes the transaction's deletes (C<was_deleted()> is false again) and inserts (C<is_in_db()> is false again). A savepoint rollback undoes only its own.
+A savepoint rollback restores the cache to its state before the savepoint. Row data that was read from the database or written inside the savepoint cannot be written until you call C<refresh()>. A row that came from the cache inside the savepoint is the copy of the enclosing transaction, and it stays writable. If a row was read again from the database inside the savepoint, its earlier cached copy is lost.
 
 =item 10.
 
-When the commit or rollback statement itself fails, the outcome is unknown and the error says so. The ORM sets row state as if the transaction rolled back. Re-read the rows before trusting them.
+A rollback undoes the transaction's deletes (C<was_deleted()> is false again) and inserts (C<is_in_db()> is false again). A savepoint rollback undoes only the deletes and inserts made inside the savepoint.
 
 =item 11.
 
-If a row was inserted in the transaction and then re-read with changed data (not by C<update()> or C<refresh()>), C<is_in_db()> may still return true after the rollback. Writes to that row will still croak. Call C<refresh()> on it to find out whether it is in the database.
+When the commit or rollback statement itself fails, the outcome is unknown and the error says so. The ORM treats your row objects as if the transaction rolled back. Call C<refresh()> on them before trusting them.
 
 =item 12.
 
-With C<< lookup => 'Unchecked' >>, rows read or updated in a transaction that rolls back can still be written, because that lookup table records nothing. Writes will still croak for rows inserted by that transaction.
+If a row was inserted in the transaction and then re-read with changed data (not by C<update()> or C<refresh()>), C<is_in_db()> may still return true after the rollback. Writes to that row will still croak. Call C<refresh()> on it to find out whether it is in the database.
+
+=item 13.
+
+With C<< lookup => 'Unchecked' >>, rows read or updated in a transaction that rolls back can still be written. The ORM does not stop you from writing stale values. Writes will still croak for rows inserted by that transaction.
 
 =back
 
@@ -350,7 +355,7 @@ With C<< lookup => 'Unchecked' >>, rows read or updated in a transaction that ro
     $orm->txn(sub {
         my $ok = eval { $post->update({views => 5}); 1 };    # croaks: $post is not canonical here
 
-        $post->cas_update({views => 5}) or die "Changed elsewhere\n";    # only if views is still what $post read
+        $post->cas_update({views => 5}) or die "Changed elsewhere\n";    # writes only if views still matches the value last fetched into $post
     });
 
     $orm->txn(sub {
@@ -364,7 +369,7 @@ B<NOTES:>
 
 =item 1.
 
-Inside a transaction, C<update()> and C<delete()> require a canonical row, whatever the C<enforce_canon> setting is. Pass C<< enforce_canon => 0 >> to skip the check (L<DBIx::QuickORM::Manual::Caching/ENFORCE_CANON>).
+Inside a transaction, C<update()> and C<delete()> require a canonical row, even when the ORM was built with C<< enforce_canon => 0 >>. To skip the check for one call, pass C<< enforce_canon => 0 >> to that call (L<DBIx::QuickORM::Manual::Caching/ENFORCE_CANON>).
 
 =item 2.
 
