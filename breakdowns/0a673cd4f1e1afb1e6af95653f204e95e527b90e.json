@@ -1,0 +1,216 @@
+[
+   {
+      "doc_lines" : [
+         [
+            12,
+            19
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            20,
+            25
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            26,
+            84
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            85,
+            289
+         ],
+         [
+            695,
+            775
+         ]
+      ],
+      "name" : "ATTRIBUTES AND METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            293,
+            338
+         ]
+      ],
+      "first_line" : "sub is_inflated { undef }",
+      "lines" : [
+         [
+            340,
+            340
+         ]
+      ],
+      "name" : "is_inflated"
+   },
+   {
+      "doc_lines" : [
+         [
+            342,
+            391
+         ]
+      ],
+      "first_line" : "sub deflate_in_queries { 0 }",
+      "lines" : [
+         [
+            393,
+            393
+         ]
+      ],
+      "name" : "deflate_in_queries"
+   },
+   {
+      "doc_lines" : [
+         [
+            395,
+            423
+         ]
+      ],
+      "first_line" : "sub db_type_for { undef }",
+      "lines" : [
+         [
+            425,
+            425
+         ]
+      ],
+      "name" : "db_type_for"
+   },
+   {
+      "doc_lines" : [
+         [
+            427,
+            454
+         ]
+      ],
+      "first_line" : "sub inflated_is_immutable_for_cache { 0 }",
+      "lines" : [
+         [
+            456,
+            456
+         ]
+      ],
+      "name" : "inflated_is_immutable_for_cache"
+   },
+   {
+      "doc_lines" : [
+         [
+            458,
+            486
+         ]
+      ],
+      "first_line" : "sub inflate_on_each_read { 0 }",
+      "lines" : [
+         [
+            488,
+            488
+         ]
+      ],
+      "name" : "inflate_on_each_read"
+   },
+   {
+      "doc_lines" : [
+         [
+            490,
+            531
+         ]
+      ],
+      "first_line" : "sub inflate_is_identity { 0 }",
+      "lines" : [
+         [
+            533,
+            533
+         ]
+      ],
+      "name" : "inflate_is_identity"
+   },
+   {
+      "doc_lines" : [
+         [
+            535,
+            598
+         ]
+      ],
+      "first_line" : "sub TO_JSON { $_[-1] }",
+      "lines" : [
+         [
+            600,
+            600
+         ]
+      ],
+      "name" : "TO_JSON"
+   },
+   {
+      "doc_lines" : [
+         [
+            602,
+            676
+         ]
+      ],
+      "first_line" : "sub clone_inflated {",
+      "lines" : [
+         [
+            678,
+            686
+         ]
+      ],
+      "name" : "clone_inflated"
+   },
+   {
+      "first_line" : "sub _for_field {",
+      "lines" : [
+         [
+            688,
+            693
+         ]
+      ],
+      "name" : "_for_field"
+   },
+   {
+      "doc_lines" : [
+         [
+            781,
+            785
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            786,
+            793
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            794,
+            801
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            802,
+            811
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

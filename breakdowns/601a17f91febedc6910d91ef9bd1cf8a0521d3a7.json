@@ -1,0 +1,101 @@
+[
+   {
+      "doc_lines" : [
+         [
+            11,
+            18
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            19,
+            27
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            28,
+            41
+         ]
+      ],
+      "name" : "KEY FORMS"
+   },
+   {
+      "doc_lines" : [
+         [
+            42,
+            62
+         ]
+      ],
+      "name" : "COMPOSITE KEYS"
+   },
+   {
+      "doc_lines" : [
+         [
+            63,
+            112
+         ]
+      ],
+      "name" : "KEYLESS TABLES AND VIEWS"
+   },
+   {
+      "doc_lines" : [
+         [
+            113,
+            191
+         ]
+      ],
+      "name" : "TYPED KEYS"
+   },
+   {
+      "doc_lines" : [
+         [
+            192,
+            245
+         ]
+      ],
+      "name" : "GENERATED KEYS"
+   },
+   {
+      "doc_lines" : [
+         [
+            246,
+            250
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            251,
+            258
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            259,
+            266
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            267,
+            276
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

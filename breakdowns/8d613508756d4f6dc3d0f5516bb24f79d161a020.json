@@ -1,0 +1,62 @@
+[
+   {
+      "first_line" : "sub matches                         { $_[1] eq 'title' }",
+      "lines" : [
+         [
+            19,
+            19
+         ]
+      ],
+      "name" : "My::Type::Trimmed->matches"
+   },
+   {
+      "first_line" : "sub inflate                         { $_[1] }",
+      "lines" : [
+         [
+            20,
+            20
+         ]
+      ],
+      "name" : "My::Type::Trimmed->inflate"
+   },
+   {
+      "first_line" : "sub deflate                         { $_[1] =~ s/^\\s+|\\s+\\z//gr }",
+      "lines" : [
+         [
+            21,
+            21
+         ]
+      ],
+      "name" : "My::Type::Trimmed->deflate"
+   },
+   {
+      "first_line" : "sub is_inflated                     { 1 }",
+      "lines" : [
+         [
+            22,
+            22
+         ]
+      ],
+      "name" : "My::Type::Trimmed->is_inflated"
+   },
+   {
+      "first_line" : "sub inflated_is_immutable_for_cache { 1 }",
+      "lines" : [
+         [
+            23,
+            23
+         ]
+      ],
+      "name" : "My::Type::Trimmed->inflated_is_immutable_for_cache"
+   },
+   {
+      "first_line" : "sub orm_classes {",
+      "lines" : [
+         [
+            39,
+            48
+         ]
+      ],
+      "name" : "main->orm_classes"
+   }
+]

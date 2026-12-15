@@ -1,0 +1,19 @@
+{
+   "anchors" : [
+      {
+         "blob" : "bd60e194031eeca61fa7aab12e02bea46eebc66e",
+         "lines" : [
+            [
+               638,
+               638
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/MySQL.pm"
+      }
+   ],
+   "color" : "red",
+   "detail" : "The owner ruled on 2026-12-14 that no \"as for X\"-style comparison should appear anywhere in POD or comments. The sweep looked for \"as for\", \"as with\", \"as in\", \"as under\", \"as X does\" and \"like X\", but not \"as on\" or \"like any other\". Lines left at the head, all older than this branch: lib/DBIx/QuickORM/Dialect/MySQL.pm:638 (\"is stored as 0, as on every other database\"), lib/DBIx/QuickORM/Manual/Aggregates.pm:252 (\"Fields are named table.field, as on any join\"), and lib/DBIx/QuickORM/Manual/Dialects.pm:648 (\"the error is handled like any other failed statement\"). The first two already state the result, so the comparison can go. The third points at another rule and a link, so it would need the result written out. The owner should confirm these count under the ruling. Found by the review builder with a grep, no code changed.",
+   "kind" : "note",
+   "sentence" : "A few analogy comparisons survived the sweep the owner asked for, such as \"as on every other database\" here.",
+   "time" : 1797301293
+}

@@ -1,0 +1,112 @@
+[
+   {
+      "first_line" : "subtest built => sub {",
+      "lines" : [
+         [
+            180,
+            221
+         ]
+      ],
+      "name" : "built"
+   },
+   {
+      "first_line" : "subtest offline => sub {",
+      "lines" : [
+         [
+            223,
+            241
+         ]
+      ],
+      "name" : "offline"
+   },
+   {
+      "first_line" : "subtest skipped_on_a_dialect => sub {",
+      "lines" : [
+         [
+            243,
+            247
+         ]
+      ],
+      "name" : "skipped_on_a_dialect"
+   },
+   {
+      "first_line" : "subtest table_options => sub {",
+      "lines" : [
+         [
+            249,
+            266
+         ]
+      ],
+      "name" : "table_options"
+   },
+   {
+      "first_line" : "subtest quoting => sub {",
+      "lines" : [
+         [
+            268,
+            280
+         ]
+      ],
+      "name" : "quoting"
+   },
+   {
+      "first_line" : "subtest quoting_mysql_session_modes => sub {",
+      "lines" : [
+         [
+            282,
+            312
+         ]
+      ],
+      "name" : "quoting_mysql_session_modes"
+   },
+   {
+      "first_line" : "subtest binary_literals_mysql => sub {",
+      "lines" : [
+         [
+            314,
+            323
+         ]
+      ],
+      "name" : "binary_literals_mysql"
+   },
+   {
+      "first_line" : "subtest cycles => sub {",
+      "lines" : [
+         [
+            325,
+            334
+         ]
+      ],
+      "name" : "cycles"
+   },
+   {
+      "first_line" : "subtest indexes => sub {",
+      "lines" : [
+         [
+            336,
+            348
+         ]
+      ],
+      "name" : "indexes"
+   },
+   {
+      "first_line" : "subtest again => sub {",
+      "lines" : [
+         [
+            350,
+            357
+         ]
+      ],
+      "name" : "again"
+   },
+   {
+      "first_line" : "subtest citext_unique => sub {",
+      "lines" : [
+         [
+            359,
+            370
+         ]
+      ],
+      "name" : "citext_unique"
+   }
+]

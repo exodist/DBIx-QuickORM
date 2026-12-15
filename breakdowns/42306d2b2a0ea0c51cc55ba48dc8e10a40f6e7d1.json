@@ -1,0 +1,137 @@
+[
+   {
+      "doc_lines" : [
+         [
+            7,
+            14
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            15,
+            22
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            23,
+            67
+         ]
+      ],
+      "name" : "A ROW CLASS FOR ONE TABLE"
+   },
+   {
+      "doc_lines" : [
+         [
+            68,
+            99
+         ]
+      ],
+      "name" : "A ROW CLASS FOR EVERY TABLE"
+   },
+   {
+      "doc_lines" : [
+         [
+            100,
+            141
+         ]
+      ],
+      "name" : "A ROW BLOCK"
+   },
+   {
+      "doc_lines" : [
+         [
+            142,
+            211
+         ]
+      ],
+      "name" : "A CLASS PER TABLE, BY NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            212,
+            265
+         ]
+      ],
+      "name" : "HASHREFS"
+   },
+   {
+      "doc_lines" : [
+         [
+            266,
+            304
+         ]
+      ],
+      "name" : "ROWS NOT IN THE DATABASE"
+   },
+   {
+      "doc_lines" : [
+         [
+            305,
+            331
+         ]
+      ],
+      "name" : "JSON"
+   },
+   {
+      "doc_lines" : [
+         [
+            332,
+            381
+         ]
+      ],
+      "name" : "THE ROLE"
+   },
+   {
+      "doc_lines" : [
+         [
+            382,
+            428
+         ]
+      ],
+      "name" : "WHICH ROW CLASS IS USED"
+   },
+   {
+      "doc_lines" : [
+         [
+            434,
+            438
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            439,
+            446
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            447,
+            454
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            455,
+            464
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

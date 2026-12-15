@@ -1,0 +1,110 @@
+[
+   {
+      "doc_lines" : [
+         [
+            7,
+            14
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            15,
+            23
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            24,
+            42
+         ]
+      ],
+      "name" : "CATCHING A DATABASE ERROR"
+   },
+   {
+      "doc_lines" : [
+         [
+            43,
+            70
+         ]
+      ],
+      "name" : "WHAT AN ERROR CARRIES"
+   },
+   {
+      "doc_lines" : [
+         [
+            71,
+            85
+         ]
+      ],
+      "name" : "THE ORM'S OWN ERRORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            86,
+            90
+         ]
+      ],
+      "name" : "UNKNOWN ERRORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            91,
+            121
+         ]
+      ],
+      "name" : "RETRYING"
+   },
+   {
+      "doc_lines" : [
+         [
+            122,
+            168
+         ]
+      ],
+      "name" : "AFTER AN ERROR IN A TRANSACTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            174,
+            178
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            179,
+            186
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            187,
+            194
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            195,
+            204
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

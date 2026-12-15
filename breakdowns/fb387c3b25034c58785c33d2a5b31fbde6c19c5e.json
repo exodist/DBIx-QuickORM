@@ -1,0 +1,171 @@
+[
+   {
+      "doc_lines" : [
+         [
+            18,
+            25
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            26,
+            29
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            30,
+            64
+         ]
+      ],
+      "name" : "ATTRIBUTES AND METHODS"
+   },
+   {
+      "first_line" : "sub init {",
+      "lines" : [
+         [
+            66,
+            73
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            75,
+            82
+         ]
+      ],
+      "first_line" : "sub pk        { $_[0]->{+DB_MAP}->pk($_[0]->{+TABLE}) }",
+      "lines" : [
+         [
+            91,
+            91
+         ]
+      ],
+      "name" : "pk"
+   },
+   {
+      "doc_lines" : [
+         [
+            83,
+            89
+         ]
+      ],
+      "first_line" : "sub query_sql { () }",
+      "lines" : [
+         [
+            92,
+            92
+         ]
+      ],
+      "name" : "query_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            94,
+            114
+         ]
+      ],
+      "first_line" : "sub field_records {",
+      "lines" : [
+         [
+            116,
+            123
+         ]
+      ],
+      "name" : "field_records"
+   },
+   {
+      "doc_lines" : [
+         [
+            125,
+            155
+         ]
+      ],
+      "first_line" : "sub select_fields {",
+      "lines" : [
+         [
+            157,
+            171
+         ]
+      ],
+      "name" : "select_fields"
+   },
+   {
+      "doc_lines" : [
+         [
+            173,
+            193
+         ]
+      ],
+      "first_line" : "sub from_sql {",
+      "lines" : [
+         [
+            195,
+            199
+         ]
+      ],
+      "name" : "from_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            201,
+            237
+         ]
+      ],
+      "first_line" : "sub results {",
+      "lines" : [
+         [
+            239,
+            249
+         ]
+      ],
+      "name" : "results"
+   },
+   {
+      "doc_lines" : [
+         [
+            255,
+            259
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            260,
+            267
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            268,
+            275
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            276,
+            285
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

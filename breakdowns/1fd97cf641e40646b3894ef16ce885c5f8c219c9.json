@@ -1,0 +1,92 @@
+[
+   {
+      "doc_lines" : [
+         [
+            7,
+            14
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            15,
+            23
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            24,
+            73
+         ]
+      ],
+      "name" : "INSERTING MANY ROWS"
+   },
+   {
+      "doc_lines" : [
+         [
+            74,
+            117
+         ]
+      ],
+      "name" : "ALL OR NOTHING"
+   },
+   {
+      "doc_lines" : [
+         [
+            118,
+            151
+         ]
+      ],
+      "name" : "INSERTING WITHOUT A SAVEPOINT"
+   },
+   {
+      "doc_lines" : [
+         [
+            152,
+            186
+         ]
+      ],
+      "name" : "ROWS RETURNED ON MYSQL"
+   },
+   {
+      "doc_lines" : [
+         [
+            192,
+            196
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            197,
+            204
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            205,
+            212
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            213,
+            222
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

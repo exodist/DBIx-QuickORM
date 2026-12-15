@@ -1,0 +1,206 @@
+[
+   {
+      "doc_lines" : [
+         [
+            19,
+            26
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            27,
+            32
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            33,
+            80
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            81,
+            95
+         ]
+      ],
+      "name" : "ATTRIBUTES AND METHODS"
+   },
+   {
+      "first_line" : "sub init {",
+      "lines" : [
+         [
+            97,
+            109
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            111,
+            118
+         ]
+      ],
+      "first_line" : "sub name { $_[0]->{+TABLE} }",
+      "lines" : [
+         [
+            167,
+            167
+         ]
+      ],
+      "name" : "name"
+   },
+   {
+      "doc_lines" : [
+         [
+            119,
+            124
+         ]
+      ],
+      "first_line" : "sub handle {",
+      "lines" : [
+         [
+            169,
+            173
+         ]
+      ],
+      "name" : "handle"
+   },
+   {
+      "doc_lines" : [
+         [
+            125,
+            147
+         ]
+      ],
+      "first_line" : "sub drop {",
+      "lines" : [
+         [
+            175,
+            179
+         ]
+      ],
+      "name" : "drop"
+   },
+   {
+      "doc_lines" : [
+         [
+            148,
+            165
+         ]
+      ],
+      "first_line" : "sub is_live {",
+      "lines" : [
+         [
+            181,
+            187
+         ]
+      ],
+      "name" : "is_live"
+   },
+   {
+      "doc_lines" : [
+         [
+            189,
+            198
+         ]
+      ],
+      "first_line" : "sub pk            { my $self = shift; $self->_check; $self->SUPER::pk(@_) }",
+      "lines" : [
+         [
+            245,
+            245
+         ]
+      ],
+      "name" : "pk"
+   },
+   {
+      "doc_lines" : [
+         [
+            199,
+            214
+         ]
+      ],
+      "first_line" : "sub select_fields { my $self = shift; $self->_check; $self->SUPER::select_fields(@_) }",
+      "lines" : [
+         [
+            246,
+            246
+         ]
+      ],
+      "name" : "select_fields"
+   },
+   {
+      "doc_lines" : [
+         [
+            215,
+            243
+         ]
+      ],
+      "first_line" : "sub from_sql      { my $self = shift; $self->_check; $self->SUPER::from_sql(@_) }",
+      "lines" : [
+         [
+            247,
+            247
+         ]
+      ],
+      "name" : "from_sql"
+   },
+   {
+      "first_line" : "sub _check {",
+      "lines" : [
+         [
+            249,
+            261
+         ]
+      ],
+      "name" : "_check"
+   },
+   {
+      "doc_lines" : [
+         [
+            267,
+            271
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            272,
+            279
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            280,
+            287
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            288,
+            297
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

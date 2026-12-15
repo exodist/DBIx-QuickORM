@@ -1,0 +1,72 @@
+[
+   {
+      "first_line" : "sub same_request {",
+      "lines" : [
+         [
+            25,
+            31
+         ]
+      ],
+      "name" : "My::Recorder->same_request"
+   },
+   {
+      "first_line" : "sub new { bless {inner => DBIx::QuickORM::SQLBuilder::SQLAbstract->new}, shift }",
+      "lines" : [
+         [
+            51,
+            51
+         ]
+      ],
+      "name" : "My::SQLBuilder->new"
+   },
+   {
+      "first_line" : "sub select {",
+      "lines" : [
+         [
+            53,
+            57
+         ]
+      ],
+      "name" : "My::SQLBuilder->select"
+   },
+   {
+      "first_line" : "sub count         { my $self = shift; $self->{inner}->count(@_) }",
+      "lines" : [
+         [
+            59,
+            59
+         ]
+      ],
+      "name" : "My::SQLBuilder->count"
+   },
+   {
+      "first_line" : "sub update        { my $self = shift; $self->{inner}->update(@_) }",
+      "lines" : [
+         [
+            60,
+            60
+         ]
+      ],
+      "name" : "My::SQLBuilder->update"
+   },
+   {
+      "first_line" : "sub delete        { my $self = shift; $self->{inner}->delete(@_) }",
+      "lines" : [
+         [
+            61,
+            61
+         ]
+      ],
+      "name" : "My::SQLBuilder->delete"
+   },
+   {
+      "first_line" : "sub combine_where { my $self = shift; $self->{inner}->combine_where(@_) }",
+      "lines" : [
+         [
+            62,
+            62
+         ]
+      ],
+      "name" : "My::SQLBuilder->combine_where"
+   }
+]

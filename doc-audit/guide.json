@@ -1,0 +1,232 @@
+[
+   {
+      "commentary": "This branch is a documentation audit, shown as the docs read now rather than commit by commit. Nearly every change rewrites POD or comments to be clearer, and checks each fact against the code. Two small code changes come along, an error message and a renamed argument for building the schema, which is the last stop.",
+      "target": {}
+   },
+   {
+      "commentary": "Start with the new glossary page. The owner ruled that words like lookup table and canonical copy are public terms, so the docs use them freely and link here for the meaning. Notice the lookup table entry, which gives the tradeoff of each choice in one line.",
+      "highlight": [
+         [
+            40,
+            47
+         ],
+         [
+            134,
+            151
+         ]
+      ],
+      "target": {
+         "block": "TERMS",
+         "mode": "asis",
+         "path": "lib/DBIx/QuickORM/Manual/Glossary.pm"
+      }
+   },
+   {
+      "commentary": "Here the main module leans on the glossary. The lookup option says what it does in one sentence and links to the definition, instead of explaining lookup tables again. The canonical option a few lines down works the same way.",
+      "highlight": [
+         [
+            839,
+            851
+         ]
+      ],
+      "target": {
+         "block": "CONSTRUCTION",
+         "path": "lib/DBIx/QuickORM.pm"
+      }
+   },
+   {
+      "commentary": "A common fix in this audit was turning a dense paragraph into a list. This note on pinging used to run every condition together in one paragraph. Now each case that triggers a ping is its own item, and the exception gets its own line.",
+      "highlight": [
+         [
+            1083,
+            1093
+         ]
+      ],
+      "target": {
+         "block": "connection",
+         "path": "lib/DBIx/QuickORM.pm"
+      }
+   },
+   {
+      "commentary": "In the connection docs, look at the binds argument. It used to say only that it worked the same way another method did, which sends the reader off to look. The owner banned that kind of comparison, so each spot now states the shape directly. The second note below also had a fact fixed about when the locking select runs.",
+      "highlight": [
+         [
+            1740,
+            1740
+         ],
+         [
+            1771,
+            1773
+         ]
+      ],
+      "target": {
+         "block": "bulk_write",
+         "path": "lib/DBIx/QuickORM/Connection.pm"
+      }
+   },
+   {
+      "commentary": "The handle's delete shows a fact fix. Marking fetched rows as deleted only works under the default lookup table, and the option now says so on the same line, in place of a separate note. The owner also asked to keep the full note on how MySQL finds the rows to delete, even though the dialects page has it too.",
+      "highlight": [
+         [
+            1387,
+            1387
+         ],
+         [
+            1421,
+            1421
+         ]
+      ],
+      "target": {
+         "block": "delete",
+         "path": "lib/DBIx/QuickORM/Handle.pm"
+      }
+   },
+   {
+      "commentary": "This croak line shows the repetition rule. A short fact repeats word for word at each place it applies, so update, compare and swap, delete and refresh all carry this same sentence. A longer explanation lives in one place, and the others link to it.",
+      "highlight": [
+         [
+            482,
+            482
+         ]
+      ],
+      "target": {
+         "block": "update",
+         "path": "lib/DBIx/QuickORM/Role/Row.pm"
+      }
+   },
+   {
+      "commentary": "In the read back manual, this paragraph closes a real gap. The two entries that wrap a write in its own transaction do not fail the same way when Perl dies while reading the row. The locking load rolls the write back. The batch may have committed on the server already, so the write stays and only the row is lost.",
+      "highlight": [
+         [
+            362,
+            362
+         ]
+      ],
+      "target": {
+         "block": "DIALECTS",
+         "path": "lib/DBIx/QuickORM/Manual/ReadBack.pm"
+      }
+   },
+   {
+      "commentary": "The dialects page had many facts checked against the code. This one is about letter case in UUIDs. The ORM always sends them in lower case, so on PostgreSQL, SQLite and DuckDB a text column holding upper case written by other code will not match. The MySQL family matches any case by default.",
+      "highlight": [
+         [
+            1058,
+            1062
+         ]
+      ],
+      "target": {
+         "block": "DIFFERENCES THE ORM HIDES",
+         "path": "lib/DBIx/QuickORM/Manual/Dialects.pm"
+      }
+   },
+   {
+      "commentary": "In the caching manual, the rollback summary now splits two cases the old text merged. Rows that a rolled-back transaction read or updated can be written again once you refresh them. A row it inserted never can, so you build a new one.",
+      "highlight": [
+         [
+            319,
+            322
+         ]
+      ],
+      "target": {
+         "block": "TRANSACTIONS",
+         "path": "lib/DBIx/QuickORM/Manual/Caching.pm"
+      }
+   },
+   {
+      "commentary": "These two notes use the owner's wording. They say when a row you fetched before a transaction is current again, and when it is not. Both name the same four things the transaction might have done to that row, so the pair reads as one rule.",
+      "highlight": [
+         [
+            303,
+            307
+         ]
+      ],
+      "target": {
+         "block": "CANONICAL ROWS ACROSS TRANSACTIONS",
+         "path": "lib/DBIx/QuickORM/Manual/Transactions.pm"
+      }
+   },
+   {
+      "commentary": "The schema building page shows the parentheses ruling. DSL keywords are written bare in prose, the way schema code uses them, while methods keep their parentheses. Two headings here also gained a word, so the offline and order sections now say what they cover.",
+      "highlight": [
+         [
+            380,
+            380
+         ],
+         [
+            405,
+            405
+         ]
+      ],
+      "target": {
+         "block": "TABLES",
+         "path": "lib/DBIx/QuickORM/Manual/SchemaBuilding.pm"
+      }
+   },
+   {
+      "commentary": "Now the comment pass. Long comments written by agents were cut down, and this is the biggest one. An eighteen line description of the shared query hash became six lines, a length the owner approved. Elsewhere, side comments that ran past 120 columns moved onto their own line above the code.",
+      "highlight": [
+         [
+            126,
+            131
+         ]
+      ],
+      "target": {
+         "path": "lib/DBIx/QuickORM/Iterator.pm"
+      }
+   },
+   {
+      "commentary": "Here is the first code change. The error said a later statement returned rows, but the check fires for any later query, even one that returns nothing. So the message now says a later statement is a query, and its test and the Changes entry match.",
+      "highlight": [
+         [
+            3220,
+            3220
+         ]
+      ],
+      "target": {
+         "block": "_more_results",
+         "path": "lib/DBIx/QuickORM/Connection.pm",
+         "view": "diff"
+      }
+   },
+   {
+      "commentary": "The command's help text lives in code, apart from its POD, and the two had drifted. These option descriptions now say what the POD says. Notice that the dialect option leads with the word Required, the same as its POD entry.",
+      "highlight": [
+         [
+            76,
+            106
+         ]
+      ],
+      "target": {
+         "path": "lib/DBIx/QuickORM/Command/GenerateSQL.pm",
+         "view": "diff"
+      }
+   },
+   {
+      "commentary": "Two rulings depart from a shared writing rule, so they are recorded here as overrides, each with an entry in the rulings file. DSL keywords appear in prose without parentheses. And the main POD keeps naming the AI policy file, since that file ships for users.",
+      "highlight": [
+         [
+            73,
+            87
+         ]
+      ],
+      "target": {
+         "block": "Overrides",
+         "path": "AGENTS_OVERRIDE.md"
+      }
+   },
+   {
+      "commentary": "Last, the rename. The argument that builds the schema when you create an ORM was called deploy, a word from another ORM. It is now build_schema, matching the class method of that name. A released version already shipped deploy, so it still works as another name, and a unit test checks that.",
+      "highlight": [
+         [
+            169,
+            172
+         ]
+      ],
+      "target": {
+         "block": "new",
+         "path": "lib/DBIx/QuickORM/ORM.pm",
+         "view": "diff"
+      }
+   }
+]
