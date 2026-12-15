@@ -1,0 +1,218 @@
+[
+   {
+      "doc_lines" : [
+         [
+            11,
+            18
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            19,
+            27
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            28,
+            95
+         ]
+      ],
+      "name" : "CONCEPT MAP"
+   },
+   {
+      "doc_lines" : [
+         [
+            96,
+            212
+         ]
+      ],
+      "name" : "DEFINING THE SCHEMA"
+   },
+   {
+      "doc_lines" : [
+         [
+            213,
+            249
+         ]
+      ],
+      "name" : "CONNECTING"
+   },
+   {
+      "doc_lines" : [
+         [
+            250,
+            301
+         ]
+      ],
+      "name" : "CREATE, READ, UPDATE, DELETE"
+   },
+   {
+      "doc_lines" : [
+         [
+            302,
+            382
+         ]
+      ],
+      "name" : "QUERIES"
+   },
+   {
+      "doc_lines" : [
+         [
+            383,
+            401
+         ]
+      ],
+      "name" : "LITERAL SQL"
+   },
+   {
+      "doc_lines" : [
+         [
+            402,
+            430
+         ]
+      ],
+      "name" : "PLAIN HASHREFS"
+   },
+   {
+      "doc_lines" : [
+         [
+            431,
+            463
+         ]
+      ],
+      "name" : "RELATIONSHIPS"
+   },
+   {
+      "doc_lines" : [
+         [
+            464,
+            502
+         ]
+      ],
+      "name" : "JOINS AND PREFETCH"
+   },
+   {
+      "doc_lines" : [
+         [
+            503,
+            566
+         ]
+      ],
+      "name" : "INFLATION"
+   },
+   {
+      "doc_lines" : [
+         [
+            567,
+            602
+         ]
+      ],
+      "name" : "TRANSACTIONS"
+   },
+   {
+      "doc_lines" : [
+         [
+            603,
+            630
+         ]
+      ],
+      "name" : "BULK WRITES"
+   },
+   {
+      "doc_lines" : [
+         [
+            631,
+            669
+         ]
+      ],
+      "name" : "COUNTS AND AGGREGATES"
+   },
+   {
+      "doc_lines" : [
+         [
+            670,
+            705
+         ]
+      ],
+      "name" : "ONE COPY PER ROW"
+   },
+   {
+      "doc_lines" : [
+         [
+            706,
+            777
+         ]
+      ],
+      "name" : "ROW METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            778,
+            808
+         ]
+      ],
+      "name" : "SCHEMA BUILDING"
+   },
+   {
+      "doc_lines" : [
+         [
+            809,
+            844
+         ]
+      ],
+      "name" : "WHAT YOU WRITE YOURSELF"
+   },
+   {
+      "doc_lines" : [
+         [
+            845,
+            993
+         ]
+      ],
+      "name" : "PERFORMANCE COMPARISONS"
+   },
+   {
+      "doc_lines" : [
+         [
+            994,
+            998
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            999,
+            1006
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            1007,
+            1014
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            1015,
+            1024
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

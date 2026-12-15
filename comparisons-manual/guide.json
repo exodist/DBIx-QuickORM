@@ -1,0 +1,76 @@
+[
+    {
+        "commentary": "You asked for one page that compares all the ORMs, the lookup tables, the defaults and the databases, laid out like the benchmark web report. This branch adds that page, Manual Comparisons, and moves the comparison tables out of the Optimizations and DBIC pages into it. Most of the review is a tour of the new page.",
+        "target": {}
+    },
+    {
+        "commentary": "The page opens with its conclusions, so a reader can stop here. This part says where QuickORM leads, with each claim as a range across the four databases. Below it, a geometric mean sums up each other ORM against the default lookup table in one line.",
+        "highlight": [[32, 68]],
+        "target": {"block": "AT A GLANCE", "mode": "asis", "path": "lib/DBIx/QuickORM/Manual/Comparisons.pm"}
+    },
+    {
+        "commentary": "Notice the page is just as plain about where the others win. Rose DB Object is faster on single row updates and deletes, and Teng inserts one row faster on some databases. Each loss names the condition, so it reads as a fair comparison rather than an advert.",
+        "highlight": [[70, 86]],
+        "target": {"block": "AT A GLANCE", "mode": "asis", "path": "lib/DBIx/QuickORM/Manual/Comparisons.pm"}
+    },
+    {
+        "commentary": "This is the feature matrix, one row per feature and one column per ORM. Each cell was checked against that ORM's own documentation or source. It explains many of the dashes in the speed tables later, since an ORM with no form of an operation shows no rate.",
+        "highlight": [[145, 175]],
+        "target": {"block": "FEATURES", "mode": "asis", "path": "lib/DBIx/QuickORM/Manual/Comparisons.pm"}
+    },
+    {
+        "commentary": "Here is how the numbers were taken. The point to check is the noise paragraph, which says differences under ten percent mean nothing. It also warns that single row writes swing a lot between passes, so readers should trust the geometric means over single cells.",
+        "highlight": [[182, 200]],
+        "target": {"block": "HOW THESE WERE MEASURED", "mode": "asis", "path": "lib/DBIx/QuickORM/Manual/Comparisons.pm"}
+    },
+    {
+        "commentary": "This section compares the three lookup tables. It keeps the same advice as the glance, that Identity is safest, Scoped is the balance, and Unchecked has no net. Then it gives the speed of the other two against Identity, and notes that Identity still beats DBIC.",
+        "highlight": [[212, 246]],
+        "target": {"block": "LOOKUP TABLES", "mode": "asis", "path": "lib/DBIx/QuickORM/Manual/Comparisons.pm"}
+    },
+    {
+        "commentary": "This covers changing the defaults. For read back it counts the round trips each entry costs, which is what decides its speed over a network. Teng without its ping gets a short part too, since the tables show it as its own column.",
+        "highlight": [[250, 289]],
+        "target": {"block": "CHANGES FROM THE DEFAULTS", "mode": "asis", "path": "lib/DBIx/QuickORM/Manual/Comparisons.pm"}
+    },
+    {
+        "commentary": "Here is one database's set of tables, MariaDB on localhost. There is one table per transaction context, then one for reads, with every ORM as a column and QuickORM split by lookup table. The other three databases repeat this shape, so one is enough to check.",
+        "highlight": [[298, 420]],
+        "target": {"block": "ALL ORMS ON LOCALHOST", "mode": "asis", "path": "lib/DBIx/QuickORM/Manual/Comparisons.pm"}
+    },
+    {
+        "commentary": "This flips the view, holding QuickORM fixed and putting the databases side by side. A dash here means the database cannot do that read back entry, not that it was skipped. The glance near the top sums up which database won.",
+        "highlight": [[784, 815]],
+        "target": {"block": "DATABASES ON LOCALHOST", "mode": "asis", "path": "lib/DBIx/QuickORM/Manual/Comparisons.pm"}
+    },
+    {
+        "commentary": "This is the network run, with the servers on a second machine, once on a plain LAN and once with a millisecond added. The highlighted points say when latency takes over. Work that saves round trips keeps its lead, while single row reads sink to the same rate for QuickORM and DBIC alike.",
+        "highlight": [[914, 943]],
+        "target": {"block": "OVER A NETWORK", "mode": "asis", "path": "lib/DBIx/QuickORM/Manual/Comparisons.pm"}
+    },
+    {
+        "commentary": "As you asked, data still being collected is left out rather than guessed. There are four Not yet measured lines, two here in the network tables and two earlier, in the measuring notes and the Teng ping part. Each one names what is missing, so it can be replaced when the data arrives.",
+        "highlight": [[206, 206], [289, 289], [1203, 1203], [1575, 1575]],
+        "target": {"block": "ALL ORMS OVER A NETWORK", "mode": "asis", "path": "lib/DBIx/QuickORM/Manual/Comparisons.pm"}
+    },
+    {
+        "commentary": "The tables are generated by this script, which rewrites only the regions between the generated begin and end markers. The header says how to run it, with one directory option per network level. Any column with no figures is dropped and named in a Not yet measured line.",
+        "highlight": [[5, 9], [46, 62]],
+        "target": {"mode": "asis", "path": "agent_scripts/bench/comparisons-pod.pl"}
+    },
+    {
+        "commentary": "This line hides a bench bug found along the way. The bench ran DBIC and DBIO inserts with returning inside a transaction on a second connection, outside that transaction, so those cells were wrong. They are skipped until the bench players are fixed, which is what the first Not yet measured line on the page reports.",
+        "highlight": [[75, 77]],
+        "target": {"block": "load", "mode": "asis", "path": "agent_scripts/bench/comparisons-pod.pl"}
+    },
+    {
+        "commentary": "Now the trims. Optimizations lost its five hundred lines of lookup table tables. What stays is the prose on what each lookup table checks, a link to the comparison, and the advice to pick one for its checks rather than its speed.",
+        "highlight": [[530, 538]],
+        "target": {"block": "LOOKUP TABLES", "view": "diff", "path": "lib/DBIx/QuickORM/Manual/Optimizations.pm"}
+    },
+    {
+        "commentary": "The DBIC page keeps a short summary against DBIC and links to the new page for the tables. Notice the speedup for inserts with returning on PostgreSQL is gone, because it came from the same bench bug. Its startup figures stay, since they are about DBIC alone.",
+        "highlight": [[851, 868]],
+        "target": {"block": "PERFORMANCE COMPARISONS", "view": "diff", "path": "lib/DBIx/QuickORM/Manual/DBIC.pm"}
+    }
+]

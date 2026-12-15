@@ -1,0 +1,164 @@
+[
+   {
+      "doc_lines" : [
+         [
+            11,
+            18
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            19,
+            29
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            30,
+            87
+         ]
+      ],
+      "name" : "IF SOMETHING FEELS SLOW"
+   },
+   {
+      "doc_lines" : [
+         [
+            88,
+            117
+         ]
+      ],
+      "name" : "THE NUMBERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            118,
+            193
+         ]
+      ],
+      "name" : "READING MANY ROWS"
+   },
+   {
+      "doc_lines" : [
+         [
+            194,
+            248
+         ]
+      ],
+      "name" : "READING FIELDS"
+   },
+   {
+      "doc_lines" : [
+         [
+            249,
+            332
+         ]
+      ],
+      "name" : "LEAVING FIELDS OUT"
+   },
+   {
+      "doc_lines" : [
+         [
+            333,
+            370
+         ]
+      ],
+      "name" : "FINDING ROWS"
+   },
+   {
+      "doc_lines" : [
+         [
+            371,
+            411
+         ]
+      ],
+      "name" : "FOLLOWING KEYS AND JOINS"
+   },
+   {
+      "doc_lines" : [
+         [
+            412,
+            478
+         ]
+      ],
+      "name" : "WRITING"
+   },
+   {
+      "doc_lines" : [
+         [
+            479,
+            514
+         ]
+      ],
+      "name" : "DEBUG"
+   },
+   {
+      "doc_lines" : [
+         [
+            515,
+            1047
+         ]
+      ],
+      "name" : "LOOKUP TABLES"
+   },
+   {
+      "doc_lines" : [
+         [
+            1048,
+            1140
+         ]
+      ],
+      "name" : "STARTUP"
+   },
+   {
+      "doc_lines" : [
+         [
+            1141,
+            1156
+         ]
+      ],
+      "name" : "SEE ALSO"
+   },
+   {
+      "doc_lines" : [
+         [
+            1157,
+            1161
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            1162,
+            1169
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            1170,
+            1177
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            1178,
+            1187
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

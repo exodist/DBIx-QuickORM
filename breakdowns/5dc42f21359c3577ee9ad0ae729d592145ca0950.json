@@ -1,0 +1,62 @@
+[
+   {
+      "first_line" : "## Measure",
+      "lines" : [
+         [
+            8,
+            70
+         ]
+      ],
+      "name" : "Measure"
+   },
+   {
+      "first_line" : "## Compare the lookup tables",
+      "lines" : [
+         [
+            72,
+            117
+         ]
+      ],
+      "name" : "Compare the lookup tables"
+   },
+   {
+      "first_line" : "## Lay out the Comparisons page",
+      "lines" : [
+         [
+            119,
+            144
+         ]
+      ],
+      "name" : "Lay out the Comparisons page"
+   },
+   {
+      "first_line" : "## What produces what",
+      "lines" : [
+         [
+            146,
+            156
+         ]
+      ],
+      "name" : "What produces what"
+   },
+   {
+      "first_line" : "## Turn results into the page's figures",
+      "lines" : [
+         [
+            158,
+            180
+         ]
+      ],
+      "name" : "Turn results into the page's figures"
+   },
+   {
+      "first_line" : "## Recheck",
+      "lines" : [
+         [
+            182,
+            196
+         ]
+      ],
+      "name" : "Recheck"
+   }
+]

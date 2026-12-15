@@ -1,0 +1,152 @@
+[
+   {
+      "first_line" : "sub load {",
+      "lines" : [
+         [
+            65,
+            82
+         ]
+      ],
+      "name" : "load"
+   },
+   {
+      "first_line" : "sub write_row { my ($r) = @_; defined($r->{entry}) ? \"$r->{label}, \" . ($r->{entry} =~ s/_/-/gr) : $r->{label} }",
+      "lines" : [
+         [
+            84,
+            84
+         ]
+      ],
+      "name" : "write_row"
+   },
+   {
+      "first_line" : "sub median {",
+      "lines" : [
+         [
+            86,
+            90
+         ]
+      ],
+      "name" : "median"
+   },
+   {
+      "first_line" : "sub rate {",
+      "lines" : [
+         [
+            92,
+            97
+         ]
+      ],
+      "name" : "rate"
+   },
+   {
+      "first_line" : "sub cell { my ($level, $db, $group, $row, $col) = @_; median(@{$D{$level}{$db}{$group}{$row}{$col} // []}) }",
+      "lines" : [
+         [
+            99,
+            99
+         ]
+      ],
+      "name" : "cell"
+   },
+   {
+      "first_line" : "sub rows {",
+      "lines" : [
+         [
+            103,
+            116
+         ]
+      ],
+      "name" : "rows"
+   },
+   {
+      "first_line" : "sub read_order {",
+      "lines" : [
+         [
+            121,
+            132
+         ]
+      ],
+      "name" : "read_order"
+   },
+   {
+      "first_line" : "sub table {",
+      "lines" : [
+         [
+            136,
+            161
+         ]
+      ],
+      "name" : "table"
+   },
+   {
+      "first_line" : "sub best {",
+      "lines" : [
+         [
+            163,
+            168
+         ]
+      ],
+      "name" : "best"
+   },
+   {
+      "first_line" : "sub dbs_at {",
+      "lines" : [
+         [
+            170,
+            173
+         ]
+      ],
+      "name" : "dbs_at"
+   },
+   {
+      "first_line" : "sub orm_level {",
+      "lines" : [
+         [
+            176,
+            203
+         ]
+      ],
+      "name" : "orm_level"
+   },
+   {
+      "first_line" : "sub databases {",
+      "lines" : [
+         [
+            206,
+            214
+         ]
+      ],
+      "name" : "databases"
+   },
+   {
+      "first_line" : "sub flat_rows {",
+      "lines" : [
+         [
+            217,
+            224
+         ]
+      ],
+      "name" : "flat_rows"
+   },
+   {
+      "first_line" : "sub network_levels {",
+      "lines" : [
+         [
+            227,
+            240
+         ]
+      ],
+      "name" : "network_levels"
+   },
+   {
+      "first_line" : "sub network_dbs {",
+      "lines" : [
+         [
+            243,
+            267
+         ]
+      ],
+      "name" : "network_dbs"
+   }
+]
