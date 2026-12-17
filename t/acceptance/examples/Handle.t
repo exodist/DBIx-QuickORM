@@ -453,6 +453,16 @@ do_for_pg {
         is([map { $_->field('title') } @$posts], ['Post 1', 'Post 2'], "insert_many gives the rows");
     }
 
+    # upsert
+    {
+        my $users = $orm->handle('users');
+        my $ann   = $users->upsert({email => 'ann@example.com', name => 'Ann'}, by => ['email']);
+
+        is($ann->field('name'), 'Ann', "the row");
+
+        $ann->delete;
+    }
+
     # find
     {
         my $users = $orm->handle('users');

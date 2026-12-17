@@ -265,4 +265,14 @@ subtest maybe_enable_multi_statements => sub {
     is($mysql->maybe_enable_multi_statements(undef), 1, "It returns 1 when enabling works");
 };
 
+subtest upsert => sub {
+    my $t = {name => 'users', pk => ['id']};
+    is($D->supports_upsert($t, undef, []),                                            0,                                                                            "The base has no native upsert");
+    is($D->upsert_value_sql('name'),                                                  'excluded."name"',                                                            "The proposed value is read from excluded");
+    is($D->upsert_sql($t, ['email'], [['name', 'excluded."name"'], ['visits', '?']]), 'ON CONFLICT ("email") DO UPDATE SET "name" = excluded."name", "visits" = ?', "A conflict sets each field to its SQL");
+    is($D->upsert_sql($t, ['a', 'b'], []),                                            'ON CONFLICT ("a", "b") DO NOTHING',                                          "With no updates, a conflict does nothing");
+    is($D->_update_returning_refused($t, undef),                                      0,                                                                            "UPDATE ... RETURNING is never refused");
+    is($D->_upsert_any_key,                                                           0,                                                                            "The conflict clause fires only on the by key");
+};
+
 done_testing;

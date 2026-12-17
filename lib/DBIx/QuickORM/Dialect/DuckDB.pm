@@ -96,6 +96,30 @@ DuckDB sets no limit, but bulk inserts measured about 30% slower at 65535 binds 
 
 =back
 
+=item $bool = $dialect->supports_upsert(\%table, $map, \@updates)
+
+Returns false for a view, and when C<\@updates> is not empty and another
+table's foreign key references the table. Otherwise it returns true.
+
+    my $map   = $orm->connection->db_map;
+    my $posts = $duckdb->supports_upsert($map->table_ref('posts'), $map, [['title', 'excluded."title"']]);    # 1
+    my $users = $duckdb->supports_upsert($map->table_ref('users'), $map, [['name', 'excluded."name"']]);      # 0, posts references users
+    my $kept  = $duckdb->supports_upsert($map->table_ref('users'), $map, []);                                 # 1
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+DuckDB 2.0 raises a foreign key error for C<ON CONFLICT DO UPDATE> on a row that another table references, even when no key field changes. C<ON CONFLICT DO NOTHING> works. Where this returns false, C<upsert()> reads the row first, then updates or inserts it.
+
+=item 2.
+
+DuckDB also refuses C<UPDATE ... RETURNING> on such a row. So when C<upsert()> updates it, the row is read back with a second query in the same transaction, unless the call gives C<read_back>.
+
+=back
+
 =back
 
 =cut
@@ -103,6 +127,26 @@ DuckDB sets no limit, but bulk inserts measured about 30% slower at 65535 binds 
 sub supports_savepoints        { 0 }
 sub supports_second_connection { 0 }
 sub bind_limit                 { 7000 }
+
+sub supports_upsert {
+    my $self = shift;
+    my ($t, $map, $updates) = @_;
+    return 0 if $t->{view};
+    return 1 unless @$updates;
+    return $self->_referenced($t, $map) ? 0 : 1;
+}
+
+# DuckDB refuses UPDATE ... RETURNING on a row that another table references, so the composed upsert reads it back
+# with a second query.
+sub _update_returning_refused { $_[0]->_referenced($_[1], $_[2]) }
+
+# True when another table's foreign key in the map references the table.
+sub _referenced {
+    my $self = shift;
+    my ($t, $map) = @_;
+    my $name = $t->{name};
+    return (grep { ($_->fk // {})->{$name} } values %{$map->tables}) ? 1 : 0;
+}
 
 =pod
 

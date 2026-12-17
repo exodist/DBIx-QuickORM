@@ -1,0 +1,518 @@
+# Test origin: AI
+use Test2::V0;
+use Test2::Tools::Mock qw/mock/;
+use lib 't/lib';
+
+use POSIX();
+use Scalar::Util qw/blessed/;
+use DBIx::QuickORM;
+use DBIx::QuickORM::Test qw/do_for_all_dbs on_execute/;
+use DBIx::QuickORM::Value qw/sql/;
+
+# upsert() on the ORM, Connection, and table handles: every update form, every by form, the refusals, the native
+# and composed paths, the MySQL any-key case, DuckDB's foreign key rule, the race, read-back, and canon.
+
+my %AUTO_PK = (
+    PostgreSQL => 'SERIAL PRIMARY KEY',
+    MySQL      => 'INTEGER AUTO_INCREMENT PRIMARY KEY',
+    MariaDB    => 'INTEGER AUTO_INCREMENT PRIMARY KEY',
+    SQLite     => 'INTEGER PRIMARY KEY AUTOINCREMENT',
+    DuckDB     => "INTEGER PRIMARY KEY DEFAULT nextval('users_seq')",
+);
+
+# Stores names in upper case, so a test can tell whether a value was deflated.
+package Upsert::Type::Upper {
+    use Role::Tiny::With qw/with/;
+    with 'DBIx::QuickORM::Role::Type';
+
+    sub matches                         { 0 }
+    sub inflate                         { $_[1] }
+    sub deflate                         { defined($_[1]) ? uc($_[1]) : undef }
+    sub is_inflated                     { 1 }
+    sub inflated_is_immutable_for_cache { 1 }
+}
+
+my $V7 = qr/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/;
+
+sub build_schema {
+    my ($dbh, $family) = @_;
+    $dbh->do("CREATE SEQUENCE users_seq") if $family eq 'DuckDB';
+    $dbh->do($_)
+        for (
+        "CREATE TABLE users (id $AUTO_PK{$family}, email VARCHAR(100) UNIQUE, name VARCHAR(100), visits INTEGER DEFAULT 0 NOT NULL)",
+        "CREATE TABLE pairs (a INTEGER NOT NULL, b INTEGER NOT NULL, val VARCHAR(20), PRIMARY KEY (a, b))",
+        "CREATE TABLE uukeys (key_uuid VARCHAR(36) NOT NULL PRIMARY KEY, email VARCHAR(100) UNIQUE, name VARCHAR(40))",
+        "CREATE TABLE twokeys (id INTEGER NOT NULL PRIMARY KEY, code VARCHAR(20) UNIQUE, email VARCHAR(100) UNIQUE, name VARCHAR(20))",
+        "CREATE TABLE nokey (email VARCHAR(100) UNIQUE, name VARCHAR(40))",
+        "CREATE TABLE codes (id $AUTO_PK{$family}, code VARCHAR(20) UNIQUE, email VARCHAR(100) UNIQUE, name VARCHAR(20))",
+        "CREATE TABLE parents (id INTEGER NOT NULL PRIMARY KEY, name VARCHAR(20))",
+        "CREATE TABLE children (id INTEGER NOT NULL PRIMARY KEY, parent_id INTEGER REFERENCES parents (id))",
+        );
+    # A trigger that diverts each insert to another table and skips it
+    $dbh->do($_)
+        for $family ne 'SQLite' ? () : (
+        "CREATE TABLE diverted (id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT)",
+        "CREATE TABLE side (email TEXT)",
+        "CREATE TRIGGER divert BEFORE INSERT ON diverted BEGIN INSERT INTO side VALUES (NEW.email); SELECT RAISE(IGNORE); END",
+        );
+}
+
+# The SQL of every statement sent while $code runs.
+sub sql_of {
+    my ($code) = @_;
+    my @sql;
+    my $guard = on_execute { push @sql => $_[0] };
+    $code->();
+    return \@sql;
+}
+
+sub native_sent {
+    (grep { m/ON CONFLICT|ON DUPLICATE KEY/ } @{$_[0]}) ? 1 : 0;
+}
+
+do_for_all_dbs {
+    my ($db, $set) = @_;
+    my $family = $set->{family};
+    my $dbh    = $db->connect;
+    build_schema($dbh, $family);
+
+    my $orm     = DBIx::QuickORM->new(dbh => $dbh, row_class => undef);
+    my $dialect = $orm->connection->dialect;
+    my $native  = $dialect->supports_upsert($orm->db_map->table_ref('users'), $orm->db_map, [['name', 'x']]);
+    my $row_of  = sub { $dbh->selectrow_hashref("SELECT * FROM $_[0] WHERE $_[1] = ?", undef, $_[2]) };
+
+    is($native, ($family eq 'PostgreSQL' && $dbh->{pg_server_version} < 90500) ? 0 : 1, "$set->{name}: the native path applies where the dialect has it");
+
+    subtest update_forms => sub {
+        my $ann = $orm->upsert(users => {email => 'ann@x', name => 'Ann'}, by => ['email'], data => 1);
+        like($ann, {id => D(), email => 'ann@x', name => 'Ann', visits => 0}, "a new row is inserted and read back");
+
+        my $again = $orm->upsert(users => {email => 'ann@x', name => 'Ann B'}, by => ['email'], data => 1);
+        is($again, {%$ann, name => 'Ann B'}, "the default update set changes the given fields other than the key");
+
+        $orm->upsert(users => {email => 'ann@x', name => 'Ann C', visits => 5}, by => ['email'], update => ['visits']);
+        is($row_of->('users', email => 'ann@x'), {%$ann, name => 'Ann B', visits => 5}, "an arrayref changes only the fields it names");
+
+        my $bumped = $orm->upsert(users => {email => 'ann@x', name => 'Ann D'}, by => ['email'], update => {visits => sql('users.visits + 1')}, data => 1);
+        is($bumped, {%$ann, name => 'Ann B', visits => 6}, "a hashref sets its own values, and sql() reads the stored value through the table name");
+
+        my $kept = $orm->upsert(users => {email => 'ann@x', name => 'Ann E'}, by => ['email'], update => [], data => 1);
+        is($kept, {%$ann, name => 'Ann B', visits => 6}, "[] leaves the stored row as it is, and reads it back");
+
+        my $new = $orm->upsert(users => {email => 'bo@x', name => 'Bo'}, by => ['email'], update => [], data => 1);
+        like($new, {email => 'bo@x', name => 'Bo'}, "[] still inserts a new row");
+
+        my $only = $orm->upsert(users => {email => 'bo@x'}, by => ['email'], data => 1);
+        is($only->{name}, 'Bo', "with only the by fields given, the default update set is empty, and a conflict changes nothing");
+
+        my $cy = $orm->upsert(users => {email => 'cy@x', name => 'Cy'}, by => ['email'], update => {visits => sql('users.visits + 1')}, data => 1);
+        is($cy->{visits}, 0, "on the insert path the hashref update is not applied");
+    };
+
+    subtest by_forms => sub {
+        my $id  = $orm->insert(users => {email => 'pk@x', name => 'Pk'}, data => 1)->{id};
+        my $got = $orm->upsert(users => {id => $id, email => 'pk@x', name => 'Pk 2'}, data => 1);
+        is($got->{name}, 'Pk 2', "by defaults to the primary key");
+
+        $orm->upsert(pairs => {a => 1, b => 2, val => 'one'});
+        my $pair = $orm->upsert(pairs => {b => 2, a => 1, val => 'two'}, by => ['b', 'a'], data => 1);
+        is($pair,                                               {a => 1, b => 2, val => 'two'}, "a compound key, in any order");
+        is($dbh->selectrow_array("SELECT COUNT(*) FROM pairs"), 1,                              "one row");
+
+        my $err = dies { $orm->upsert(users => {email => 'x@x', name => 'X'}, by => ['name']) };
+        like($err,                                                                                   qr/needs 'by' to be the primary key or a unique key, and \(name\) is neither\. The table's keys: \(id\), \(email\)/, "a set that is not a key croaks and lists the keys");
+        like(dies { $orm->upsert(users => {email => undef, name => 'X'}, by => ['email']) },         qr/needs a defined value that is not sql\(\) for each 'by' field: \(email\)/,                                        "an undef by value croaks");
+        like(dies { $orm->upsert(users => {email => sql(q{'s@x'}), name => 'X'}, by => ['email']) }, qr/needs a defined value that is not sql\(\)/,                                                                       "a sql() by value croaks");
+        like(dies { $orm->upsert(users => {name => 'X'}, by => ['email']) },                         qr/writes by \(email\), which the fields do not give/,                                                               "a missing by field croaks");
+        like(dies { $orm->upsert(nokey => {email => 'x@x'}) },                                       qr/needs 'by': the table has no primary key/,                                                                        "a keyless table needs by");
+        like(dies { $orm->upsert(users => {email => 'x@x'}, by => []) },                             qr/'by' must be a non-empty arrayref/,                                                                               "an empty by croaks");
+        is($dbh->selectrow_array("SELECT COUNT(*) FROM users WHERE email IN ('x\@x', 's\@x')"), 0, "nothing was written");
+    };
+
+    subtest update_refusals => sub {
+        my $fields = {email => 'r@x', name => 'R'};
+        like(dies { $orm->upsert(users => $fields, by => ['email'], update => ['email']) },      qr/cannot change the 'by' field\(s\): email/,         "update may not name a by field");
+        like(dies { $orm->upsert(users => $fields, by => ['email'], update => {email => 'z'}) }, qr/cannot change the 'by' field\(s\): email/,         "update may not set a by field either");
+        like(dies { $orm->upsert(users => $fields, by => ['email'], update => {}) },             qr/must not be an empty hashref/,                     "an empty hashref croaks");
+        like(dies { $orm->upsert(users => $fields, by => ['email'], update => ['visits']) },     qr/updates \(visits\), which the fields do not give/, "an arrayref names given fields only");
+        like(dies { $orm->upsert(users => $fields, by => ['email'], update => {nope => 1}) },    qr/has no field 'nope'/,                              "a hashref names fields of the table");
+        like(dies { $orm->upsert(users => $fields, by => ['email'], update => 'name') },         qr/must be an arrayref of field names or a hashref/,  "other shapes croak");
+        like(dies { my $r = $orm->upsert(users => $fields, by => ['email'], update => {id => sql('1')}) }, qr/can set the primary key field 'id' with sql\(\) on a conflict only in void context/, "a primary key set with sql() croaks outside void context");
+        like(dies { $orm->upsert(users => $fields, bogus => 1) },                                          qr/Unknown argument\(s\) to upsert\(\): bogus/,                                         "unknown options croak");
+        is($dbh->selectrow_array("SELECT COUNT(*) FROM users WHERE email = 'r\@x'"), 0, "nothing was written");
+    };
+
+    subtest pk_sql => sub {
+        my $bump = {id => sql('users.id + 1000')};
+        my $held = DBIx::QuickORM->new(dbh => $dbh);
+        my $row  = $held->insert(users => {email => 'pks@x', name => 'P'});
+        my $id   = $row->field('id');
+
+        $held->upsert(users => {email => 'pks@x', name => 'P'}, by => ['email'], update => $bump);
+        is($row_of->('users', email => 'pks@x')->{id}, $id + 1000, "in void context, a conflict sets the primary key with sql()");
+        ok(!$row->is_canon, "and the lookup table forgets the table's rows");
+
+        $held->upsert(users => {email => 'pks2@x', name => 'P2'}, by => ['email'], update => $bump);
+        ok($row_of->('users', email => 'pks2@x'), "with no conflict, the row is inserted");
+
+        is([$orm->connection->upsert(users => {email => 'pks@x', name => 'P'}, by => ['email'], update => $bump, void => 1)], [],         "the Connection takes void => 1 and returns nothing");
+        is($row_of->('users', email => 'pks@x')->{id},                                                                        $id + 2000, "and sets the key");
+
+        {
+            my $mock = mock ref($dialect) => (override => [supports_upsert => sub { 0 }]);
+            my $sql  = sql_of(sub { $orm->upsert(users => {email => 'pks@x', name => 'P'}, by => ['email'], update => $bump) });
+            is($row_of->('users', email => 'pks@x')->{id}, $id + 3000, "the composed path sets the key too");
+            is(scalar(grep { m/^SELECT/ } @$sql),          1,          "and reads only the row it finds first");
+        }
+
+        my $orm_none = $orm->upsert(users => {email => 'pks@x', name => 'P'}, by => ['email'], update => $bump, void => 1);
+        is($orm_none,                                  undef,      "the ORM's upsert() takes void => 1 and returns nothing");
+        is($row_of->('users', email => 'pks@x')->{id}, $id + 4000, "and sets the key");
+    };
+
+    subtest default_set_keeps_generated_keys => sub {
+        my $first = $orm->upsert(uukeys => {email => 'u@x', name => 'U'}, by => ['email'], data => 1);
+        like($first->{key_uuid}, $V7, "the ORM generates the key on insert");
+        my $second = $orm->upsert(uukeys => {email => 'u@x', name => 'U 2'}, by => ['email'], data => 1);
+        is($second,                                                                   {%$first, name => 'U 2'}, "a conflict leaves the stored key alone");
+        is($dbh->selectrow_array("SELECT key_uuid FROM uukeys WHERE email = 'u\@x'"), $first->{key_uuid},       "in the database too");
+    };
+
+    subtest any_key => sub {
+        $orm->insert(twokeys => {id => 1, code => 'x', email => 'e1@x', name => 'one'});
+        my $err = dies {
+            $orm->upsert(twokeys => {id => 2, code => 'x', email => 'e2@x', name => 'two'}, by => ['email']);
+        };
+        is($err->kind,                                            'unique_violation',                                     "a conflict with another unique key croaks as a unique violation");
+        is($row_of->('twokeys', id => 1),                         {id => 1, code => 'x', email => 'e1@x', name => 'one'}, "and the other row is untouched");
+        is($dbh->selectrow_array("SELECT COUNT(*) FROM twokeys"), 1,                                                      "nothing was inserted");
+
+        my $ok = $orm->upsert(twokeys => {id => 1, code => undef, email => 'e1@x', name => 'uno'}, by => ['email'], data => 1);
+        is($ok->{name}, 'uno', "with code undef and the primary key matching the same row, the upsert by email updates it");
+    };
+
+    subtest referenced_row => sub {
+        $orm->insert(parents  => {id => 1, name      => 'old'});
+        $orm->insert(children => {id => 1, parent_id => 1});
+        my $got;
+        my $sql = sql_of(sub { $got = $orm->upsert(parents => {id => 1, name => 'new'}) });
+        is($got,                                  {id => 1, name => 'new'},                "the returned row holds the update");
+        is($row_of->('parents', id => 1)->{name}, 'new',                                   "a row another table references is updated with the default read_back");
+        is(native_sent($sql),                     $family eq 'DuckDB' || !$native ? 0 : 1, "DuckDB, or a dialect with no native upsert, reads first, then updates");
+        ok(!(grep { m/^UPDATE .* RETURNING / } @$sql), "DuckDB reads the update back with a second query") if $family eq 'DuckDB';
+
+        if ($family eq 'DuckDB') {
+            like(dies { $orm->upsert(parents => {id => 1, name => 'given'}, read_back => ['returning']) }, qr/foreign key constraint/, "a read_back list the call gives is used as given");
+        }
+
+        my $kept = sql_of(sub { $orm->upsert(parents => {id => 1, name => 'newer'}, update => []) });
+        is(native_sent($kept), $native ? 1 : 0, "a conflict that changes nothing still takes the native path");
+    };
+
+    subtest native_cases => sub {
+        skip_all "no native upsert" unless $native;
+
+        my $sql = sql_of(sub { $orm->upsert(codes => {code => undef, email => 'cd@x', name => 'Cd'}, by => ['email']) });
+        is(native_sent($sql), 1, "a unique key whose field is given as undef cannot collide, so the native path applies");
+        $sql = sql_of(sub { $orm->upsert(codes => {code => undef, email => 'cd@x', name => 'Cd 2'}, by => ['email']) });
+        is([native_sent($sql), $row_of->('codes', email => 'cd@x')->{name}], [1, 'Cd 2'], "and the conflict updates the row");
+
+        my $nk = sql_of(sub {
+            $orm->upsert(nokey => {email => 'nn@x', name => 'Nn'},   by => ['email']);
+            $orm->upsert(nokey => {email => 'nn@x', name => 'Nn 2'}, by => ['email']);
+        });
+        is(native_sent($nk),                                                          1,      "a table without a primary key takes the native path");
+        is($row_of->('nokey', email => 'nn@x')->{name},                               'Nn 2', "and the conflict updates the row");
+        is($dbh->selectrow_array("SELECT COUNT(*) FROM nokey WHERE email = 'nn\@x'"), 1,      "one row");
+
+        $orm->upsert(nokey => {email => 'nl@x', name => 'Nl'}, by => ['email'], read_back => ['load']);
+        is($orm->db_map->pk('nokey'), undef, "a read back by load leaves the keyless table without a primary key in the map");
+    };
+
+    subtest deflate => sub {
+        my $upper = DBIx::QuickORM->new(dbh => $dbh, row_class => undef, types => {users => {name => '+Upsert::Type::Upper'}});
+        $upper->upsert(users => {email => 'df@x', name => 'a'}, by => ['email']);
+        $upper->upsert(users => {email => 'df@x', name => 'b'}, by => ['email'], update => {name => 'low'});
+        is($row_of->('users', email => 'df@x')->{name}, 'LOW', "a hashref update is deflated");
+        $upper->upsert(users => {email => 'df@x', name => 'b'}, by => ['email'], update => {name => 'raw'}, raw => 1);
+        is($row_of->('users', email => 'df@x')->{name}, 'raw', "and with raw => 1 it is not");
+    };
+
+    subtest composed => sub {
+        my $mock = mock ref($dialect) => (override => [supports_upsert => sub { 0 }]);
+
+        my $sql = sql_of(sub {
+            my $one = $orm->upsert(users => {email => 'co@x', name => 'Co'}, by => ['email'], data => 1);
+            like($one, {id => D(), email => 'co@x', name => 'Co', visits => 0}, "keyed: inserted");
+            my $two = $orm->upsert(users => {email => 'co@x', name => 'Co 2'}, by => ['email'], data => 1);
+            is($two, {%$one, name => 'Co 2'}, "keyed: updated");
+            my $three = $orm->upsert(users => {email => 'co@x', name => 'Co 3'}, by => ['email'], update => {visits => sql('users.visits + 1')}, data => 1);
+            is($three, {%$one, name => 'Co 2', visits => 1}, "keyed: a hashref with sql()");
+            my $four = $orm->upsert(users => {email => 'co@x', name => 'Co 4'}, by => ['email'], update => [], data => 1);
+            is($four, $three, "keyed: [] reads the stored row");
+            my $five = $orm->upsert(users => {email => 'co@x', name => 'Co 5', visits => 9}, by => ['email'], update => ['name'], data => 1);
+            is($five, {%$three, name => 'Co 5'}, "keyed: an arrayref changes only the fields it names");
+
+            my $nk = $orm->upsert(nokey => {email => 'nk@x', name => 'Nk'}, by => ['email'], data => 1);
+            is($nk, {email => 'nk@x', name => 'Nk'}, "keyless: inserted");
+            $nk = $orm->upsert(nokey => {email => 'nk@x', name => 'Nk 2'}, by => ['email'], data => 1);
+            is($nk,                                                                       {email => 'nk@x', name => 'Nk 2'}, "keyless: updated");
+            is($dbh->selectrow_array("SELECT COUNT(*) FROM nokey WHERE email = 'nk\@x'"), 1,                                 "keyless: one row");
+
+            $orm->txn(sub { $orm->upsert(users => {email => 'co@x', name => 'Co 6'}, by => ['email']) });
+            is($row_of->('users', email => 'co@x')->{name}, 'Co 6', "inside a transaction");
+        });
+        is(native_sent($sql), 0, "no native statement was sent");
+        ok((grep { m/FOR UPDATE/ } @$sql), "the row is read under FOR UPDATE") if $dialect->supports_select_for_update;
+    };
+
+    subtest old_postgresql => sub {
+        skip_all "PostgreSQL before 9.5 only" unless $family eq 'PostgreSQL' && $dbh->{pg_server_version} < 90500;
+        my $sql = sql_of(sub { $orm->upsert(users => {email => 'old@x', name => 'Old'}, by => ['email']) });
+        is(native_sent($sql), 0, "PostgreSQL before 9.5 takes the composed path");
+    };
+
+    subtest race => sub {
+        skip_all "needs a second connection" unless $dialect->supports_second_connection($dbh);
+        $dbh->sqlite_busy_timeout(10_000) if $family eq 'SQLite';
+
+        pipe(my $r, my $w) or die "pipe: $!";
+        my $pid = fork // die "Could not fork: $!";
+        unless ($pid) {
+            close($w);
+            my $ok = eval {
+                my $child = DBIx::QuickORM->new(connect => sub { my $h = $db->connect; $h->sqlite_busy_timeout(10_000) if $family eq 'SQLite'; $h }, row_class => undef);
+                $child->connection;
+                <$r>;
+                $child->upsert(users => {email => "race$_\@x", name => 'child'}, by => ['email']) for 1 .. 20;
+                1;
+            };
+            warn $@ unless $ok;
+            POSIX::_exit($ok ? 0 : 1);
+        }
+        close($r);
+        print $w "go\n";
+        close($w);
+        my $ok = eval { $orm->upsert(users => {email => "race$_\@x", name => 'parent'}, by => ['email']) for 1 .. 20; 1 };
+        ok($ok, "every upsert in this process succeeded") or diag($@);
+        waitpid($pid, 0);
+        is($?,                                                                           0,  "every upsert in the other process succeeded");
+        is($dbh->selectrow_array("SELECT COUNT(*) FROM users WHERE email LIKE 'race%'"), 20, "one row per key");
+    };
+
+    subtest composed_race => sub {
+        skip_all "needs a second connection, and SQLite cannot write from one while the other reads in a transaction"
+            if $family eq 'SQLite' || !$dialect->supports_second_connection($dbh);
+
+        my $mock  = mock ref($dialect) => (override => [supports_upsert => sub { 0 }]);
+        my $other = $db->connect;
+        my $done  = 0;
+        my $guard = on_execute {
+            return unless $_[0] =~ m/^INSERT INTO\s+\W?users\W?\s/ && !$done++;
+            $other->do("INSERT INTO users (email, name) VALUES ('cr\@x', 'other')");
+        };
+        my $row = $orm->upsert(users => {email => 'cr@x', name => 'mine'}, by => ['email'], data => 1);
+        undef $guard;
+        is($done,                                                                     1,      "the other connection inserted the row between the read and the insert");
+        is($row->{name},                                                              'mine', "the insert failed, the row was read again, and updated");
+        is($dbh->selectrow_array("SELECT COUNT(*) FROM users WHERE email = 'cr\@x'"), 1,      "one row");
+    };
+
+    subtest read_back => sub {
+        my $returning = $dialect->supports_returning_insert && $dialect->supports_returning_update;
+        # The batch is opt-in, so it gets an ORM that turns multi-statements on where the server allows it.
+        my $batch_orm = DBIx::QuickORM->new(dbh => $dbh, row_class => undef, multi_statements => 'auto');
+        for my $entry (qw/returning batch load_txn load/) {
+            my $o = $entry eq 'batch' ? $batch_orm : $orm;
+            next if $entry eq 'returning' && !$returning;
+            next if $entry eq 'batch'     && ($o->connection->_read_back(upsert => 'users', {read_back => ['batch', 'load']}))[0] ne 'batch';
+            my $email = "rb_$entry\@x";
+            my $first = $o->upsert(users => {email => $email, name => 'A'}, by => ['email'], read_back => [$entry], data => 1);
+            like($first, {id => D(), email => $email, name => 'A', visits => 0}, "$entry: the inserted row");
+            my $second = $o->upsert(users => {email => $email, name => 'B'}, by => ['email'], read_back => [$entry], data => 1);
+            is($second, {%$first, name => 'B'}, "$entry: the updated row");
+            my $same = $o->upsert(users => {email => $email, name => 'B'}, by => ['email'], read_back => [$entry], data => 1);
+            is($same, $second, "$entry: a row left unchanged is read back");
+            my $kept = $o->upsert(users => {email => $email, name => 'C'}, by => ['email'], update => [], read_back => [$entry], data => 1);
+            is($kept, $second, "$entry: a row the statement skipped is read back");
+        }
+
+        if ($native && $returning) {
+            my $sql = sql_of(sub { $orm->upsert(users => {email => 'rb_returning@x', name => 'D'}, by => ['email'], update => []) });
+            like($sql->[-1], qr/^SELECT .* FOR UPDATE$/, "a row skipped by DO NOTHING is read under FOR UPDATE") if $dialect->supports_select_for_update;
+            is(scalar(grep { m/^SELECT/ } @$sql), 1, "with one SELECT, and the write is not sent again");
+        }
+
+        like(dies { $orm->upsert(users => {email => 'q@x'}, by => ['email'], read_back => ['as_given']) },              qr/cannot name 'as_given' or 'key_only'/, "as_given is refused");
+        like(dies { $orm->upsert(users => {email => 'q@x'}, by => ['email'], read_back => ['returning', 'key_only']) }, qr/cannot name 'as_given' or 'key_only'/, "key_only is refused");
+
+        my $given = DBIx::QuickORM->new(dbh => $dbh, row_class => undef, read_back => ['as_given']);
+        my $sql   = sql_of(sub { $given->upsert(users => {email => 'q@x', name => 'Q'}, by => ['email']) });
+        is([grep { !m/^(?:BEGIN|COMMIT)/ } @$sql], [match qr/^INSERT /, match qr/^SELECT .*FOR UPDATE$|^SELECT [^;]*$/], "a configured as_given list reads the row back with load_txn")
+            if $native;
+    };
+
+    subtest retry => sub {
+        for my $bad (-1, 'x', 1.5) {
+            like(dies { $orm->upsert(users => {email => 'rt@x'}, by => ['email'], update => [], retry => $bad) }, qr/'retry' must be a count of retries/, "retry => '$bad' croaks");
+        }
+        like(dies { $orm->upsert(users => {email => 'rt@x'}, by => ['email'], update => [], retry => "\x{663}") }, qr/'retry' must be a count of retries/, "croaks on a non-ASCII digit");
+        like(dies { $orm->connection->upsert(users => {email => 'rt@x'}, by => ['email'], retry => -1) },          qr/'retry' must be a count of retries/, "on the Connection too");
+        is($dbh->selectrow_array("SELECT COUNT(*) FROM users WHERE email = 'rt\@x'"), 0, "nothing was written");
+
+        skip_all "needs the native path" unless $native;
+
+        # Deletes the row before each of the first $deletes SELECTs, as another session could. With $reseed, it stores the
+        # row again before each INSERT. Returns the guard and the list of INSERTs sent.
+        my $race = sub {
+            my ($email, $deletes, $reseed) = @_;
+            my ($busy, @inserts);
+            my $guard = on_execute {
+                return if $busy;
+                $busy = 1;
+                if ($_[0] =~ m/^INSERT/) {
+                    push @inserts => $_[0];
+                    $dbh->do("INSERT INTO users (email, name) VALUES (?, 'stored')", undef, $email) if $reseed;
+                }
+                elsif ($_[0] =~ m/^SELECT/ && $deletes-- > 0) {
+                    $dbh->do("DELETE FROM users WHERE email = ?", undef, $email);
+                }
+                $busy = 0;
+            };
+            return ($guard, \@inserts);
+        };
+        my $seed  = sub { $dbh->do("INSERT INTO users (email, name) VALUES (?, 'stored')", undef, $_[0]) };
+        my $count = sub { $dbh->selectrow_array("SELECT COUNT(*) FROM users WHERE email = ?", undef, $_[0]) };
+
+        $seed->('rt_write@x');
+        my ($guard, $inserts) = $race->('rt_write@x', 1);
+        like(
+            dies { $orm->upsert(users => {email => 'rt_write@x', name => 'mine'}, by => ['email'], update => ['name'], read_back => ['load'], retry => 3) },
+            qr/upsert\(\) into 'users' wrote the row, but found no row by \(email\) when it read the row back/,
+            "after a real write, upsert() croaks if the row is gone at the read-back",
+        );
+        undef $guard;
+        is(scalar(@$inserts), 1, "and the write is not sent again");
+
+        skip_all "the MySQL family writes pk = pk, never DO NOTHING" if $dialect->_upsert_any_key;
+        my $returning = ($orm->connection->_read_back(upsert => 'users', {}))[0] eq 'returning';
+        for my $entry (qw/returning load_txn load/) {
+            next if $entry eq 'returning' && !$returning;
+            my @back = (read_back => [$entry]);
+
+            $seed->("rt_none_$entry\@x");
+            ($guard, $inserts) = $race->("rt_none_$entry\@x", 1);
+            like(
+                dies { $orm->upsert(users => {email => "rt_none_$entry\@x", name => 'mine'}, by => ['email'], update => [], @back) },
+                qr/upsert\(\) into 'users' found no row by \(email\) after its statement\. Either the stored row was deleted before the read-back, or a trigger skipped the insert/,
+                "$entry: by default, upsert() croaks if the row is deleted before the read-back",
+            );
+            undef $guard;
+            is(scalar(@$inserts),             1, "$entry: the INSERT was sent once");
+            is($count->("rt_none_$entry\@x"), 0, "$entry: and nothing was written");
+
+            $seed->("rt_key_$entry\@x");
+            ($guard, $inserts) = $race->("rt_key_$entry\@x", 1);
+            like(
+                dies { $orm->upsert(users => {email => "rt_key_$entry\@x"}, by => ['email'], @back) },
+                qr/found no row by \(email\) after its statement\. Either the stored row was deleted before the read-back/,
+                "$entry: with no update option, and only the 'by' fields given, upsert() croaks too",
+            );
+            undef $guard;
+            is(scalar(@$inserts), 1, "$entry: the INSERT was sent once");
+
+            $seed->("rt_one_$entry\@x");
+            ($guard, $inserts) = $race->("rt_one_$entry\@x", 1);
+            my $row = $orm->upsert(users => {email => "rt_one_$entry\@x", name => 'mine'}, by => ['email'], update => [], retry => 1, data => 1, @back);
+            undef $guard;
+            is($row->{name},                 'mine', "$entry: with retry => 1, the second INSERT inserts the row");
+            is(scalar(@$inserts),            2,      "$entry: after two INSERTs");
+            is($count->("rt_one_$entry\@x"), 1,      "$entry: as one row");
+
+            ($guard, $inserts) = $race->("rt_all_$entry\@x", 3, 1);
+            like(
+                dies { $orm->upsert(users => {email => "rt_all_$entry\@x", name => 'mine'}, by => ['email'], update => [], retry => 2, @back) },
+                qr/found no row by \(email\) after its statement\. Either the stored row was deleted/,
+                "$entry: upsert() croaks if the row is deleted before every read-back",
+            );
+            undef $guard;
+            is(scalar(@$inserts), 3, "$entry: after three INSERTs");
+        }
+    };
+
+    subtest skipping_trigger => sub {
+        skip_all "SQLite only" unless $family eq 'SQLite';
+        my $side      = sub { $dbh->selectrow_array("SELECT COUNT(*) FROM side WHERE email = ?", undef, $_[0]) };
+        my $returning = ($orm->connection->_read_back(upsert => 'diverted', {}))[0] eq 'returning';
+        for my $entry (qw/returning load_txn load/) {
+            next if $entry eq 'returning' && !$returning;
+            for my $retry (0, 2) {
+                my $email = "tr_${entry}_$retry\@x";
+                like(
+                    dies { $orm->upsert(diverted => {email => $email, name => 'A'}, by => ['email'], update => [], retry => $retry, read_back => [$entry]) },
+                    qr/found no row by \(email\) after its statement\. Either the stored row was deleted before the read-back, or a trigger skipped the insert/,
+                    "$entry, retry => $retry: upsert() croaks if a trigger skips the insert",
+                );
+                is($side->($email), $retry + 1, "$entry, retry => $retry: the trigger ran once per try");
+            }
+        }
+
+        for my $entry (qw/returning load_txn load/) {
+            next if $entry eq 'returning' && !$returning;
+            my $email = "tr_update_$entry\@x";
+            like(
+                dies { $orm->upsert(diverted => {email => $email, name => 'A'}, by => ['email'], update => ['name'], retry => 2, read_back => [$entry]) },
+                qr/upsert\(\) into 'diverted' found no row by \(email\) after its statement\. A trigger may have skipped the insert/,
+                "$entry, with an update set: upsert() croaks if a trigger skips the insert",
+            );
+            is($side->($email), 1, "$entry, with an update set: upsert() does not retry");
+        }
+    };
+
+    subtest canon => sub {
+        my $rows = DBIx::QuickORM->new(dbh => $dbh);
+        my $row  = $rows->upsert(users => {email => 'ca@x', name => 'Ca'}, by => ['email']);
+        my $held = $rows->find(users => $row->field('id'));
+        ok($held->is_canon, "the upserted row is cached");
+
+        $rows->upsert(users => {email => 'ca@x', name => 'Ca 2'}, by => ['email']);
+        ok(!$held->is_canon, "an upsert in void context replaces the cached row");
+        is($rows->find(users => $row->field('id'))->field('name'), 'Ca 2', "with the stored data");
+
+        my ($new, $kept);
+        ok(
+            !eval {
+                $rows->txn(sub { $new = $rows->upsert(users => {email => 'cb@x', name => 'Cb'}, by => ['email']); die "roll back\n" });
+            },
+            "the transaction rolled back"
+        );
+        like(dies { $new->refresh }, qr/no longer in the table/, "after a rollback, refresh() finds an inserted row gone");
+        ok($new->was_deleted, "and marks it deleted");
+
+        ok(
+            !eval {
+                $rows->txn(sub { $kept = $rows->upsert(users => {email => 'ca@x', name => 'Ca 3'}, by => ['email']); die "roll back\n" });
+            },
+            "the transaction rolled back"
+        );
+        $kept->refresh;
+        is($kept->field('name'), 'Ca 2', "after a rollback, refresh() finds an updated row with its old data");
+
+        my $old_id = $row->field('id');
+        my $moved  = $rows->find(users => $old_id);
+        $rows->upsert(users => {email => 'ca@x', id => $old_id + 1000}, by => ['email'], update => ['id']);
+        is($rows->connection->lookup->lookup(users => {id => $old_id}), undef, "an update of the primary key forgets the old cached entry");
+        ok(!$moved->is_canon, "so a row fetched before is not canonical");
+    };
+
+    subtest handle => sub {
+        my $users = $orm->handle('users');
+        my $row   = $users->upsert({email => 'h@x', name => 'H'}, by => ['email']);
+        is($row->{name}, 'H', "a table handle upserts");
+        like(dies { $users->where({name => 'H'})->upsert({email => 'h@x'}, by => ['email']) }, qr/upsert\(\) works on the whole table/, "a handle with a condition croaks");
+        my $conn = $orm->connection->upsert(users => {email => 'h@x', name => 'H 2'}, by => ['email']);
+        is($conn->{name}, 'H 2', "the Connection upserts too");
+    };
+};
+
+done_testing;

@@ -87,6 +87,43 @@ C<SELECT ... FOR UPDATE> sent in the same multi-statement batch as the write.
 
     my $batch = $mysql->supports_write_read_batch;    # 1
 
+=item $bool = $dialect->supports_upsert(\%table, $map, \@updates)
+
+Returns true, except for a view.
+
+    my $map    = $orm->connection->db_map;
+    my $native = $mysql->supports_upsert($map->table_ref('users'), $map, []);    # 1
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+C<ON DUPLICATE KEY UPDATE> fires on a conflict with any unique key, not only the C<by> key of C<upsert()>. So C<upsert()> also reads the row first, then updates or inserts it, whenever a value given for another unique key could collide.
+
+=back
+
+=item $sql = $dialect->upsert_sql(\%table, \@by, \@updates)
+
+=item $sql = $dialect->upsert_value_sql($field)
+
+C<upsert_sql()> returns an C<ON DUPLICATE KEY UPDATE> clause. That clause
+names no conflict target, so C<\@by> is used only when C<\@updates> is empty.
+In that case the clause sets the first primary key field to itself, or the
+first C<\@by> field on a table without a primary key. C<INSERT IGNORE> is never
+used, because it would also turn data errors into warnings.
+
+On MySQL 8.0.19 and later, the clause starts with the row alias
+C<AS _qorm_new>, and C<upsert_value_sql()> returns C<_qorm_new.`field`>. On
+older MySQL it returns C<VALUES(`field`)>.
+
+    my $users = $orm->connection->db_map->table_ref('users');
+    my $sql   = $mysql->upsert_sql($users, ['email'], [['name', $mysql->upsert_value_sql('name')]]);
+    # AS _qorm_new ON DUPLICATE KEY UPDATE `name` = _qorm_new.`name`
+
+    my $none = $mysql->upsert_sql($users, ['email'], []);    # AS _qorm_new ON DUPLICATE KEY UPDATE `id` = `users`.`id`
+
 =item $dialect->enable_multi_statements($dbh)
 
 Sets C<mariadb_multi_statements> on the handle, then runs C<SELECT 1; SELECT 2>
@@ -371,6 +408,8 @@ sub supports_returning_update  { 0 }
 sub supports_returning_delete  { 0 }
 sub supports_write_read_batch  { 1 }
 sub supports_select_for_update { 1 }
+sub supports_upsert            { $_[1]->{view} ? 0 : 1 }
+sub _upsert_any_key            { 1 }
 sub batch_prepare_attrs        { {mariadb_server_prepare => 0} }
 sub supports_isolation         { 1 }
 sub begin_sql                  { $_[1] ? ("SET TRANSACTION ISOLATION LEVEL $_[1]", 'BEGIN') : ('BEGIN') }
@@ -384,6 +423,29 @@ sub supports_temp_views    { 0 }
 sub temp_ddl_transactional { 0 }
 sub db_type_keys           { ('mysql', 'any_mysql', 'any') }
 sub identity_sql           { 'AUTO_INCREMENT' }
+
+# MySQL 8.0.20 deprecated VALUES(f) in favor of a row alias, which 8.0.19 added. MariaDB has no row alias.
+sub _upsert_alias { ($_[0]->server_version // 0) >= 8_000_019 ? '_qorm_new' : undef }
+
+sub upsert_value_sql {
+    my $self  = shift;
+    my $field = $self->quote_identifier($_[0]);
+    my $alias = $self->_upsert_alias;
+    return $alias ? "$alias.$field" : "VALUES($field)";
+}
+
+sub upsert_sql {
+    my $self = shift;
+    my ($t, $by, $updates) = @_;
+    my $alias = $self->_upsert_alias;
+    my @set   = @$updates;
+    unless (@set) {
+        # The table name keeps the field apart from the row alias's field of the same name.
+        my $field = $t->{pk} && @{$t->{pk}} ? $t->{pk}->[0] : $by->[0];
+        @set = ([$field, $self->quote_identifier($t->{name}) . '.' . $self->quote_identifier($field)]);
+    }
+    return ($alias ? "AS $alias " : '') . 'ON DUPLICATE KEY UPDATE ' . join(', ' => map { $self->quote_identifier($_->[0]) . " = $_->[1]" } @set);
+}
 
 # MySQL rejects a CURRENT_TIMESTAMP default whose precision differs from its column's, for example in datetime(6).
 sub _default_sql {

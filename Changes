@@ -4,6 +4,7 @@
     - The insert() documentation in DBIx::QuickORM now says that raw still deflates values wrapped in inflated() and objects with qorm_deflate().
     - The find_or_insert() documentation in DBIx::QuickORM now says that find_or_insert() can die with a unique key error at repeatable read when another session inserts the row.
     - The Dialects manual now says that update() croaks on DuckDB for a row referenced by a foreign key in another table, unless read_back is ['load'].
+    - Add upsert() on the ORM, Connection, and table handles: insert a row or update the stored row by a unique key.
 
 0.000039  2026-12-17 08:45:29-08:00 America/Los_Angeles
     - multi_statements is now 0 by default, so on MySQL, Percona and MariaDB the ORM no longer reads a written row back in the same request. Pass multi_statements => 'auto' or 1 to restore that.

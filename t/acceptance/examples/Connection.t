@@ -112,6 +112,18 @@ do_for_pg {
         is($count,                      2,             "count");
     }
 
+    # upsert
+    {
+        my $ann = $conn->upsert(users => {email => 'ann@example.com', name => 'Ann'}, by => ['email']);
+
+        # the same email, so this updates the name of the row above
+        my $new = $conn->upsert(users => {email => 'ann@example.com', name => 'Ann B'}, by => ['email']);
+
+        is([$new->{id}, $new->{name}], [$ann->{id}, 'Ann B'], "the same row, with the new name");
+
+        $conn->delete_row(users => $new);
+    }
+
     # update_row
     {
         my $ann = $conn->insert(users => {name => 'Ann'});

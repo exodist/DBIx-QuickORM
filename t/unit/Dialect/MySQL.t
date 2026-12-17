@@ -175,4 +175,18 @@ subtest json_text => sub {
     is($values[2], undef,                  "undef stays undef");
 };
 
+subtest upsert => sub {
+    my $t   = {name => 'users', pk => ['id']};
+    my $new = DBIx::QuickORM::Dialect->for_name('mysql', '8.0.19');
+    my $old = DBIx::QuickORM::Dialect->for_name('mysql', '8.0.18');
+    is($new->supports_upsert($t, undef, []),               1,                                                 "Every MySQL has ON DUPLICATE KEY UPDATE");
+    is($new->supports_upsert({%$t, view => 1}, undef, []), 0,                                                 "except for a view");
+    is($new->_upsert_any_key,                              1,                                                 "It fires on any unique key");
+    is($new->upsert_value_sql('name'),                     '_qorm_new.`name`',                                "8.0.19 reads the proposed value through the row alias");
+    is($old->upsert_value_sql('name'),                     'VALUES(`name`)',                                  "older MySQL through VALUES()");
+    is($new->upsert_sql($t, ['email'], [['name', '?']]),   'AS _qorm_new ON DUPLICATE KEY UPDATE `name` = ?', "The alias comes first");
+    is($old->upsert_sql($t, ['email'], []),                'ON DUPLICATE KEY UPDATE `id` = `users`.`id`',     "No updates set the first primary key field to itself");
+    is($old->upsert_sql({name => 'nk'}, ['email'], []),    'ON DUPLICATE KEY UPDATE `email` = `nk`.`email`',  "or the first by field without a primary key");
+};
+
 done_testing;

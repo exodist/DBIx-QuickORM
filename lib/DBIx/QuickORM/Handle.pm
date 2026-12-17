@@ -1533,6 +1533,47 @@ sub insert_many {
 
 =over 4
 
+=item $row = $h->upsert(\%fields)
+
+=item $row = $h->upsert(\%fields, %opts)
+
+Writes a row of the handle's table by a unique key. If no row has the C<by>
+values, it inserts the row. Otherwise it updates the stored row. Returns the
+stored row as an object of the handle's row class. Croaks on a handle with a
+condition or other query state.
+
+B<Arguments:>
+
+=over 4
+
+=item 1.
+
+\%fields - Required: The values to insert, including every C<by> field.
+
+=item 2.
+
+%opts - Optional: Any option of C<upsert()> on the ORM, such as C<by> and C<update>.
+
+=back
+
+    my $users = $orm->handle('users');
+    my $ann   = $users->upsert({email => 'ann@example.com', name => 'Ann'}, by => ['email']);
+
+=back
+
+=cut
+
+sub upsert {
+    my $self  = shift;
+    my $debug = $self->{+ORM}->debug;
+    local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};
+    $self->_primitive(upsert => @_);
+}
+
+=pod
+
+=over 4
+
 =item $row = $h->find($pk)
 
 =item $row = $h->find($pk, %opts)

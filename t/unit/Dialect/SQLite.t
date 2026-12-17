@@ -105,4 +105,11 @@ my $mem  = mock {} => (add => [sqlite_db_filename => sub { '' }]);
 is($D->supports_second_connection($file), 1, "A database file can be opened by a second connection");
 is($D->supports_second_connection($mem),  0, "an in-memory database cannot");
 
+subtest upsert => sub {
+    my $t = {name => 'users', pk => ['id']};
+    is(DBIx::QuickORM::Dialect->for_name('sqlite', '3.35')->supports_upsert($t,               undef, []), 1, "SQLite 3.35 has ON CONFLICT DO UPDATE");
+    is(DBIx::QuickORM::Dialect->for_name('sqlite', '3.23')->supports_upsert($t,               undef, []), 0, "3.23 does not");
+    is(DBIx::QuickORM::Dialect->for_name('sqlite', '3.35')->supports_upsert({%$t, view => 1}, undef, []), 0, "A view takes the composed path");
+};
+
 done_testing;

@@ -107,6 +107,14 @@ Returns 32766, SQLite's default limit since 3.32.0.
 
     my $max = $sqlite->bind_limit;    # 32766
 
+=item $bool = $dialect->supports_upsert(\%table, $map, \@updates)
+
+Returns true on SQLite 3.24 and later, the first version with
+C<INSERT ... ON CONFLICT DO UPDATE>. Returns false for a view.
+
+    my $map    = $orm->connection->db_map;
+    my $native = $sqlite->supports_upsert($map->table_ref('users'), $map, []);    # 1
+
 =back
 
 =cut
@@ -115,6 +123,7 @@ sub namespace       { 'main' }
 sub unsupported     { $_[0]->_too_old(3_035_000, 'SQLite 3.35', 'RETURNING') }
 sub datetime_format { ('DateTime::Format::Pg', undef) }
 sub bind_limit      { 32766 }
+sub supports_upsert { !$_[1]->{view} && ($_[0]->server_version // 0) >= 3_024_000 ? 1 : 0 }
 
 =pod
 

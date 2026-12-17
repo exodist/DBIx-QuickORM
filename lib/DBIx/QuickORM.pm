@@ -1465,11 +1465,11 @@ B<NOTES:>
 
 =item 1.
 
-These rules hold for C<insert()>, C<insert_many()>, C<update_row()>, C<refresh_row()>, C<find()>, C<find_or_insert()>, C<insert_fk()>, and C<insert_many_fk()>.
+These rules hold for C<insert()>, C<insert_many()>, C<upsert()>, C<update_row()>, C<refresh_row()>, C<find()>, C<find_or_insert()>, C<insert_fk()>, and C<insert_many_fk()>.
 
 =item 2.
 
-In void context these methods do the work and return nothing. In that case nothing is read back after an insert. The row is still read back after an update, so a row object written by C<update_row()> or C<< $row->update(...) >> stays current.
+In void context these methods do the work and return nothing. In that case nothing is read back after an insert. The row is still read back after an update and after a single-row C<upsert()>, so a row object written by C<update_row()> or C<< $row->update(...) >> stays current. The exception is an C<upsert()> whose C<update> option sets the primary key with C<sql()>.
 
 =item 3.
 
@@ -1657,6 +1657,168 @@ sub insert_many {
     my $debug = $self->{+DEBUG};
     local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};
     $self->_primitive(insert_many => @_);
+}
+
+=pod
+
+=over 4
+
+=item $row = $orm->upsert($table => \%fields)
+
+=item $row = $orm->upsert($table => \%fields, by => \@fields)
+
+=item $row = $orm->upsert($table => \%fields, %OPTS)
+
+Writes a row by a unique key. If no row has the C<by> values, it inserts the
+row. Otherwise it updates the stored row. Returns the stored row.
+
+B<Arguments:>
+
+=over 4
+
+=item 1.
+
+$table - Required: Table name.
+
+=item 2.
+
+\%fields - Required: The values to insert, including every C<by> field.
+
+=back
+
+=over 4
+
+=item * by => \@fields - Optional: The fields of the primary key or of one unique key, in any order. The default is the primary key.
+
+=item * update => \@fields | \%values | [] - Optional: The fields to change when a row with the C<by> values already exists. The default is every field in C<\%fields> except the C<by> fields and the primary key.
+
+=item * raw => $bool - Optional: The values in C<\%fields>, and in a hashref C<update>, are in database form already. Nothing is deflated.
+
+=item * void => $bool - Optional: Return nothing. Void context does the same.
+
+=item * data => $bool - Optional: Return a copy of the row data, not a row.
+
+=item * canonical => $bool - Optional: With row data, return the row cache's own hash instead of a copy.
+
+=item * row_class => $class - Optional: Build the row with this class. Pass undef for the row data.
+
+=item * read_back => \@entries - Optional: Controls how the row gets updated data after the write, for this call only. C<'as_given'> and C<'key_only'> are refused. See L<DBIx::QuickORM::Manual::ReadBack>.
+
+=item * retry => $count - Optional: Sends the C<INSERT> again, up to C<$count> more times, when a conflict changes nothing and the row is then not found when read back. Another session may have deleted it, or a trigger may have skipped the insert. On MySQL, Percona and MariaDB, the statement always locks the stored row, so C<retry> never applies there. The default is 0. See note 6.
+
+=back
+
+    my $ann = $orm->upsert(users => {email => 'ann@example.com', name => 'Ann'}, by => ['email']);
+
+    # the same email, so the stored row gets the new name
+    $ann = $orm->upsert(users => {email => 'ann@example.com', name => 'Ann B'}, by => ['email']);
+
+The C<update> option takes three forms. An arrayref changes only the fields it names, to
+their values in C<\%fields>. A hashref sets fields to its own values. In
+C<sql()>, qualify a field with the table name to read the stored value.
+C<[]> changes nothing, so the row is inserted or left as it is.
+
+    my $post = $orm->insert(posts => {user_id => $ann->field('id'), title => 'Hello'});
+    my $id   = $post->field('id');
+
+    my %post = (id => $id, user_id => $ann->field('id'), title => 'Hi');
+
+    $orm->upsert(posts => \%post, update => ['title']);
+    $orm->upsert(posts => \%post, update => {views => sql('posts.views + 1')});
+    $orm->upsert(posts => \%post, update => []);
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+Croaks before writing in these cases:
+
+=over 4
+
+=item * No fields are given.
+
+=item * The C<by> fields are not the primary key or a unique key.
+
+=item * A C<by> value is missing, undef, or C<sql()>.
+
+=item * The C<update> option includes a C<by> field, or is an empty hashref.
+
+=item * An arrayref C<update> names a field missing from C<\%fields>.
+
+=item * The C<update> option sets a primary key field with C<sql()>, without C<< void => 1 >> and outside void context.
+
+=item * The C<retry> option is not a whole number of 0 or more.
+
+=back
+
+=item 2.
+
+Nothing reports whether the row was inserted or updated.
+
+=item 3.
+
+On PostgreSQL 9.5 and later, SQLite 3.24 and later, DuckDB, and the MySQL family, C<upsert()> usually writes the row with one C<INSERT> statement. Otherwise it reads the row first, with C<SELECT ... FOR UPDATE> where the database supports it, then updates or inserts it in a transaction, which takes extra queries. The result is the same either way.
+
+=item 4.
+
+C<upsert()> also takes the slower path in these cases:
+
+=over 4
+
+=item * The table is a view.
+
+=item * On the MySQL family, a unique key other than C<by>, the primary key included, could match a stored row. A key cannot match when one of its fields is given as undef, is generated by the ORM, or is a left-out C<AUTO_INCREMENT> field.
+
+=item * On DuckDB, a conflict changes a table that another table references.
+
+=back
+
+=item 5.
+
+In void context, or with C<< void => 1 >>, the C<update> option may set a primary key field with C<sql()>. The row is then not read back, and row objects you already fetched from the table are no longer canonical.
+
+    $orm->upsert(users => {email => 'ann@example.com', name => 'Ann'}, by => ['email'], update => {id => sql('users.id + 1000')});
+
+=item 6.
+
+On a conflict, C<upsert()> leaves the stored row unchanged in two cases:
+
+=over 4
+
+=item * You pass C<< update => [] >>.
+
+=item * You do not pass C<update>, and every field in C<\%fields> is a C<by> field or a primary key field.
+
+=back
+
+In those cases, another session can delete the stored row after the C<INSERT> skips it and before the ORM reads it back. This can happen on PostgreSQL, SQLite and DuckDB. By default C<upsert()> then croaks, and nothing was written. Pass C<< retry => $count >> to send the C<INSERT> again, up to C<$count> more times. If the row is still missing after the last try, C<upsert()> croaks.
+
+    my $row = $orm->upsert(
+        users  => {email => 'ann@example.com', name => 'Ann'},
+        by     => ['email'],
+        update => [],
+        retry  => 2,
+    );
+
+On PostgreSQL and SQLite, C<BEFORE INSERT> row triggers fire even when the C<INSERT> skips the row, so they fire again on every try. Each try may also use up a sequence value, such as the next key of a C<SERIAL> column.
+
+C<upsert()> also croaks in those cases if a trigger skips the insert, such as a SQLite trigger that calls C<RAISE(IGNORE)>. The ORM cannot tell this apart from a deleted row. With C<retry>, the trigger runs again on every try.
+
+When the C<update> option changes fields, C<upsert()> croaks if a trigger skips the insert of a new row, and C<retry> does not apply. If the row already exists, a C<BEFORE INSERT> trigger that skips the insert skips the update too, and C<upsert()> returns the existing row unchanged.
+
+=back
+
+=back
+
+=cut
+
+sub upsert {
+    my $self  = shift;
+    my $debug = $self->{+DEBUG};
+    local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};
+    $self->_primitive(upsert => @_);
 }
 
 =pod
@@ -2757,6 +2919,7 @@ Returns the C<like_aggregates> arrayref of function names given to C<new()>, or 
 
 my %TAKES_ROW  = (update_row => 1, refresh_row => 1);
 my %READS_BACK = (insert     => 1, update_row  => 1);    # the methods that take read_back
+my %VOID       = (insert     => 1, insert_many => 1);    # the methods that read nothing back in void context
 
 # An optional first argument, [$frame, $name, $entry], comes from a caller that holds the user's frame and its own
 # method name (_insert_fk(), find_or_insert(), a row's writes). Errors then name that method and croak at that frame.
@@ -2774,7 +2937,8 @@ sub _primitive {
     my $data  = $opts{count} ? undef : delete $opts{data};
     my @build = $self->_row_class_opt(\%opts, $data // $opts{data});
     my $void  = !defined wantarray;
-    $opts{void} = 1 if $void && !$TAKES_ROW{$method};
+    # upsert() takes void too, so its update may set the primary key with sql(), which skips the read-back
+    $opts{void} = 1 if $void && ($VOID{$method} || $method eq 'upsert');
     # options are checked here, so the error names the caller's line
     my $conn = $self->connection;
     if (my @unknown = $conn->_unknown_params($method, \%opts)) { $FAIL->($frame, "Unknown argument(s) to $name(): " . join(', ' => @unknown)) }
@@ -2790,10 +2954,15 @@ sub _primitive {
         }
         $opts{_read_back_entry} = $entry;
     }
+    elsif ($method eq 'upsert' && defined($opts{read_back})) {
+        ($entry, my $refused) = $conn->_read_back(upsert => $table, \%opts) unless defined $entry;
+        $FAIL->($frame, $refused) if $refused;
+        $opts{_read_back_entry} = $entry;
+    }
 
     # Row data from a rolled-back transaction is not inserted, from the row or from its hash.
-    if ($method eq 'insert' || $method eq 'insert_many') {
-        my $dead = DBIx::QuickORM::RowState->insert_refused($method eq 'insert' ? $arg : ref($arg) eq 'ARRAY' ? @$arg : ());
+    if ($method eq 'insert' || $method eq 'insert_many' || $method eq 'upsert') {
+        my $dead = DBIx::QuickORM::RowState->insert_refused(ref($arg) eq 'ARRAY' ? @$arg : $arg);
         $FAIL->($frame, "Cannot $name a row: " . $conn->_blocked_reason($dead)) if $dead;
     }
 

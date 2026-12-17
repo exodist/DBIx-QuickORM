@@ -608,6 +608,49 @@ do_for_pg {
         is($count,         2, "the count");
     }
 
+    # upsert
+    {
+        my $ann = $orm->upsert(users => {email => 'ann@example.com', name => 'Ann'}, by => ['email']);
+
+        # the same email, so the stored row gets the new name
+        $ann = $orm->upsert(users => {email => 'ann@example.com', name => 'Ann B'}, by => ['email']);
+
+        is($ann->field('name'), 'Ann B', "the stored row was updated");
+
+        my $post = $orm->insert(posts => {user_id => $ann->field('id'), title => 'Hello'});
+        my $id   = $post->field('id');
+
+        my %post = (id => $id, user_id => $ann->field('id'), title => 'Hi');
+
+        $orm->upsert(posts => \%post, update => ['title']);
+        $orm->upsert(posts => \%post, update => {views => sql('posts.views + 1')});
+        $orm->upsert(posts => \%post, update => []);
+
+        my $stored = $orm->find(posts => $id);
+        is([$stored->field('title'), $stored->field('views')], ['Hi', 1], "the title changed once, the views went up once");
+
+        my $row = $orm->upsert(
+            users  => {email => 'ann@example.com', name => 'Ann'},
+            by     => ['email'],
+            update => [],
+            retry  => 2,
+        );
+        is($row->field('name'), 'Ann B', "with update => [] and retry, the stored row is returned unchanged");
+
+        $orm->delete_row(posts => $stored);
+        my $ann_id = $ann->field('id');
+        {
+            # its own ORM, so forgetting the table's rows does not touch rows held by later examples
+            my $orm = DBIx::QuickORM->new(credentials => {dsn => $dsn, user => $user, pass => $pass});
+
+            $orm->upsert(users => {email => 'ann@example.com', name => 'Ann'}, by => ['email'], update => {id => sql('users.id + 1000')});
+
+            my $moved = $orm->find(users => $ann_id + 1000);
+            ok($moved, "in void context, the conflict moved the row to a new key");
+            $orm->delete_row(users => $moved);
+        }
+    }
+
     # update_row
     {
         $orm->update_row(users => $ann, {name => 'Anne'});
