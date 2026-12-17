@@ -313,8 +313,8 @@ subtest driver_transaction_statements => sub {
 };
 
 {
-    # A dialect whose driver opens the transaction and whose set_driver_isolation() sets its level. It records each level
-    # it is given, with the value of AutoCommit at that moment.
+    # A dialect whose driver opens the transaction and whose set_driver_isolation() sets its level. Firebird works this
+    # way. It records each level it is given, with the value of AutoCommit at that moment.
     package TxnT::DriverLevelDialect;
     use parent -norequire, 'TxnT::DriverDialect';
     our (@LEVELS, $FAIL_LEVEL);

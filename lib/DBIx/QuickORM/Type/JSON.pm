@@ -158,7 +158,7 @@ B<NOTES:>
 
 =item 1.
 
-The column type is C<jsonb> on PostgreSQL 9.4 and later, and C<json> elsewhere.
+The column type is C<jsonb> on PostgreSQL 9.4 and later, C<blob sub_type text> on Firebird, and C<json> elsewhere.
 
 =back
 
@@ -166,9 +166,11 @@ The column type is C<jsonb> on PostgreSQL 9.4 and later, and C<json> elsewhere.
 
 =cut
 
+my %DB_TYPE = (Firebird => 'blob sub_type text');
+
 sub base_types           { qw/json jsonb/ }
-sub db_type_for          { $_[1]->name eq 'PostgreSQL' && ($_[1]->server_version // 0) >= 90400 ? 'jsonb' : 'json' }
-sub is_inflated          { ref($_[1])                                                           ? 1       : undef }
+sub db_type_for          { my ($n, $v) = ($_[1]->name, $_[1]->server_version // 0); $DB_TYPE{$n} // ($n eq 'PostgreSQL' && $v >= 90400 ? 'jsonb' : 'json') }
+sub is_inflated          { ref($_[1]) ? 1 : undef }
 sub inflate_on_each_read { 1 }
 
 =pod

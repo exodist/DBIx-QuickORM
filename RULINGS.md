@@ -18,6 +18,91 @@ See `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-12-17 — A txn() level under 'server' on Firebird sets it, then resets to snapshot
+
+**Ruling: keep the current behavior. Under `isolation => 'server'`, a `txn()`
+that names a level other than `repeatable read` sets that level with
+`fb_set_tx_param()`, and the session returns to `snapshot` after it. This
+replaces the user's other transaction parameters. The ORM does not guard
+against it.** Asked about this case after the ruling below, the owner chose
+"A": "A. We can document the behavior and issues, but we will not add
+complicated protection logic."
+
+Evidence: `_init_session()` records `REPEATABLE READ` as the session's level
+and baseline under `'server'`, since a new handle starts at `snapshot`. A
+`txn()` at another level differs from it, so `_root_begin()` sets the level and
+`_after_root()` returns the session to the baseline. A `txn()` at `repeatable
+read` sets nothing. The Firebird POD says this, and says the caller can set
+other parameters again after such a transaction.
+
+---
+
+## 2026-12-17 — Under 'server', the ORM leaves Firebird's transaction parameters alone
+
+**Ruling: keep the documented behavior. Setting a level with
+`fb_set_tx_param()` replaces all of the handle's transaction parameters.
+`isolation => 'server'` is the way to manage them yourself: under it, the ORM
+never calls `fb_set_tx_param()`, on connecting, at the start of a transaction,
+or after one, unless a `txn()` names a level other than `repeatable read`
+(see "A txn() level under 'server' on Firebird sets it, then resets to
+snapshot" above).** Asked whether the ORM should keep a user's other
+transaction parameters when it sets a level, the owner chose "c".
+
+Evidence: DBD::Firebird 1.68 has no way to change one transaction parameter.
+`fb_set_tx_param()` replaces the whole set. A docker test sets read committed
+and a 7 second lock timeout on the handle in `connect`, runs committed, rolled
+back, and nested transactions under `'server'`, and reads both settings back
+from `MON$TRANSACTIONS` each time. `set_driver_isolation()` is never called.
+
+Choices of the coordinator and the implementer, not owner rulings:
+
+- The docs say that a call to `fb_set_tx_param()` of the user's own changes
+  the level without the ORM knowing, unless the ORM runs under `'server'` and
+  no `txn()` gives a level.
+- At `SERIALIZABLE` (`snapshot_table_stability`), measured on docker, the
+  other session's insert in the race waits for the transaction, since the
+  transaction reserves the tables it reads (it timed out after 3 seconds in
+  the probe, failing to lock `up_codes`). The upsert succeeds. A row the
+  other session commits after the transaction begins but before its first
+  read of the table stays hidden, and the upsert dies with the unique key
+  error, as at `REPEATABLE READ`. Two processes upserting the same 20 keys
+  hit no error. Both cases are documented, not tested. The waiting session
+  would block the test, and the helper stages its insert only between the
+  read and the insert.
+- With the server's `ReadConsistency = 0`, `READ COMMITTED` runs as
+  `record_version`. The docs say the tests do not cover it.
+
+---
+
+## 2026-12-17 — Firebird sets isolation levels through its driver
+
+**Ruling: the Firebird dialect honors isolation levels. It maps the ORM's
+levels to DBD::Firebird's `fb_set_tx_param()`, and defaults to read committed
+like the other databases.** Asked how upsert should handle its race on
+Firebird, the owner chose "a".
+
+Evidence: every Firebird transaction ran at the driver's default, snapshot.
+When another session inserted the same new row while `upsert()` ran, the read
+after the failed insert missed that row, and `upsert()` died with the unique
+key error, even outside a transaction. Two processes upserting the same 20 new
+keys got about 4 such errors. With the handles at read committed, `upsert()`
+recovered from the race, and the two-process test passed.
+
+Implementer choices, not owner rulings:
+
+- `READ COMMITTED` maps to `read_committed` with `record_version`. Firebird 4
+  and later run it as `READ CONSISTENCY` while the server's `ReadConsistency`
+  setting is on, which is its default (measured on Firebird 5:
+  `MON$ISOLATION_MODE` 4). DBD::Firebird 1.68 has no value for read
+  consistency itself. The race and concurrent checks pass with it.
+- `REPEATABLE READ` maps to `snapshot`, and `SERIALIZABLE` to
+  `snapshot_table_stability`. Firebird has no `READ UNCOMMITTED`, so the
+  dialect does not offer it.
+- The level is set through one base hook, `set_driver_isolation($dbh,
+  $level)`, which the ORM calls only when `begin_sql_before_driver()` is true.
+
+---
+
 ## 2026-12-17 — multi-statements and the batch are opt-in
 
 **Ruling: the default for `multi_statements` is 0. MySQL, Percona and MariaDB

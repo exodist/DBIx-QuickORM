@@ -176,7 +176,7 @@ B<NOTES:>
 
 =item 1.
 
-The column type is C<timestamptz> on PostgreSQL and DuckDB, C<datetime(6)> on MySQL and MariaDB, and C<datetime> on SQLite.
+The column type is C<timestamptz> on PostgreSQL and DuckDB, C<datetime(6)> on MySQL and MariaDB, C<datetime> on SQLite, and C<timestamp with time zone> on Firebird.
 
 =back
 
@@ -184,7 +184,7 @@ The column type is C<timestamptz> on PostgreSQL and DuckDB, C<datetime(6)> on My
 
 =cut
 
-my %DB_TYPE = (PostgreSQL => 'timestamptz', DuckDB => 'timestamptz', MySQL => 'datetime(6)', MariaDB => 'datetime(6)', SQLite => 'datetime');
+my %DB_TYPE = (PostgreSQL => 'timestamptz', DuckDB => 'timestamptz', MySQL => 'datetime(6)', MariaDB => 'datetime(6)', SQLite => 'datetime', Firebird => 'timestamp with time zone');
 
 sub base_types                      { ('date', 'datetime', 'timestamp', 'timestamptz', 'timestamp without time zone', 'timestamp with time zone') }
 sub is_inflated                     { blessed($_[1]) && ($_[1]->isa('DateTime') || $_[1]->isa('DBIx::QuickORM::Type::DateTime::Lazy')) ? 1 : 0 }

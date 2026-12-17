@@ -203,9 +203,10 @@ is([My::Dialect->datetime_format], ['DateTime::Format::MySQL', 'DateTime::Format
 # dialect_keys
 {
     my @keys = DBIx::QuickORM::Dialect->dialect_keys;
-    # ('postgresql', 'mysql', 'mariadb', 'sqlite', 'duckdb', 'any_mysql', 'any')
+    # ('postgresql', 'mysql', 'mariadb', 'sqlite', 'duckdb', 'firebird',
+    #  'any_mysql', 'any')
 
-    is(\@keys, ['postgresql', 'mysql', 'mariadb', 'sqlite', 'duckdb', 'any_mysql', 'any'], "the dialect keys");
+    is(\@keys, ['postgresql', 'mysql', 'mariadb', 'sqlite', 'duckdb', 'firebird', 'any_mysql', 'any'], "the dialect keys");
 }
 
 # dialect_pairs

@@ -1700,6 +1700,8 @@ before sending anything, and both give the same result.
   | MariaDB with `innodb_snapshot_isolation` (default from 11.6.2) | error 1020 (retriable) |
   | MySQL and Percona | the upsert finds the row and updates it, since the read-back locks |
   | every database, `find_or_insert()` | the unique key error |
+  | Firebird at REPEATABLE READ (snapshot) | the unique key error |
+  | Firebird at SERIALIZABLE (snapshot table stability) | after the transaction's first read of the table, the other session's insert waits, since the transaction reserves the tables it reads. A row committed after the transaction began but before that read: the unique key error |
 
   `txn(retry => $n)` retries the serialization failure and error 1020, never
   the unique key error.
@@ -1879,16 +1881,17 @@ $orm->txn(isolation => 'serializable', sub { ... }); # root only
 - A transaction's level is decided in one place, the Connection's `_begin`:
   the `txn` call's `isolation`, else the ORM's `isolation` argument, else
   `read committed` where the dialect's `supports_isolation` is true
-  (PostgreSQL, the MySQL family), else `'server'`. A level is a name the
-  dialect accepts: the dialect validates it with `check_isolation()` against
-  its own `isolation_levels()`, and the ORM keeps no list of names
-  (`RULINGS.md`, "2026-12-16 — Dialects own their special cases").
-  PostgreSQL and the MySQL family take the four standard levels (`read
-  uncommitted`, `read committed`, `repeatable read`, `serializable`), and
-  SQLite and DuckDB none. `'server'` states no level, so the transaction runs
-  at the session's level. A level the dialect refuses croaks at the `txn()`
-  call, and an ORM-wide one at connect. `isolation` on a nested transaction
-  croaks. Savepoints inherit, and each retry begins at the same level.
+  (PostgreSQL, the MySQL family, Firebird), else `'server'`. A level is a name
+  the dialect accepts: the dialect validates it with `check_isolation()`
+  against its own `isolation_levels()`, and the ORM keeps no list of names
+  (`RULINGS.md`, "2026-12-16 — Dialects own their special cases"). PostgreSQL
+  and the MySQL family take the four standard levels (`read uncommitted`,
+  `read committed`, `repeatable read`, `serializable`), Firebird all but `read
+  uncommitted`, and SQLite and DuckDB none. `'server'` states no level, so the
+  transaction runs at the session's level. A level the dialect refuses croaks
+  at the `txn()` call, and an ORM-wide one at connect. `isolation` on a nested
+  transaction croaks. Savepoints inherit, and each retry begins at the same
+  level.
 - The dialect's `begin_sql($level)` gives the root's opening statements:
   PostgreSQL `BEGIN ISOLATION LEVEL ...` and the MySQL family `SET TRANSACTION
   ISOLATION LEVEL ...` (next transaction only) then `BEGIN`. With
@@ -1897,7 +1900,12 @@ $orm->txn(isolation => 'serializable', sub { ... }); # root only
   an error (`RULINGS.md`, "2026-12-12 — MySQL states the level and BEGIN in
   one call"). On these two, every root transaction not at `'server'` states
   its level, so a changed or injected server or session setting cannot alter
-  it. SQLite and DuckDB send `BEGIN` alone.
+  it. Firebird has no statement for the level, so its `begin_sql()` returns
+  nothing. The Connection calls the dialect's `set_driver_isolation()`
+  before the driver transaction (`begin_sql_before_driver()`), only when the
+  wanted level differs from the tracked session level. It sets the level with
+  DBD::Firebird's `fb_set_tx_param()`, which replaces the handle's whole
+  transaction parameter block. SQLite and DuckDB send `BEGIN` alone.
 - The session has a baseline level too, for statements outside transactions
   (`RULINGS.md`, "2026-12-16 — The ORM manages the session's isolation
   baseline"): the ORM's `isolation` argument, else `read committed` where the
@@ -1906,7 +1914,10 @@ $orm->txn(isolation => 'serializable', sub { ... }); # root only
   differs from the dialect's `session_isolation_level()` (the level a new
   session starts at) or that is undef, as on the MySQL family and PostgreSQL,
   whose servers choose it. Under an ORM-wide `'server'` nothing is set at
-  connect.
+  connect. On Firebird, `set_driver_isolation()` returns the session to the
+  baseline after a transaction at another level, and
+  `session_isolation_level()` is `REPEATABLE READ`, since DBD::Firebird
+  starts a handle at `snapshot`.
 - Commits and rollbacks also move or end the Connection's temporary tables
   and views (section 10.9). The owner accepted this one addition to
   transaction management beyond commit ordering and lookup levels

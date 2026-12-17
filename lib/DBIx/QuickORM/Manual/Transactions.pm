@@ -180,6 +180,8 @@ the session's level.
 
 =item * DuckDB - The ORM sends C<BEGIN>. DuckDB has no levels and uses snapshot isolation.
 
+=item * Firebird - The driver opens the transaction. Firebird has no statement that sets the level, so the ORM sets it through the driver. A new session starts at C<snapshot>, so the ORM sets C<read committed> when it connects. It changes the level only before a transaction at another level, and returns the session to the baseline when the transaction ends. Firebird calls C<repeatable read> C<snapshot>, and C<serializable> C<snapshot table stability>. At C<serializable>, other transactions cannot write the tables that this transaction reads. Firebird has no C<read uncommitted>. Setting the level discards the handle's other transaction parameters, such as a lock timeout. To manage them yourself, use C<'server'> and give no level to C<txn()> (L<DBIx::QuickORM::Dialect::Firebird>).
+
 =back
 
 B<NOTES:>
@@ -188,7 +190,7 @@ B<NOTES:>
 
 =item 1.
 
-The C<isolation> argument to C<txn()> sets the level. If it is not given, the ORM's C<isolation> option is used (given to C<new()>, or set with C<override> in the DSL). The default is C<read committed>, or C<server> on SQLite and DuckDB, which have no levels.
+The C<isolation> argument to C<txn()> sets the level. If it is not given, the ORM's C<isolation> option is used (given to C<new()>, or set with C<override> in the DSL). The default is C<read committed>, or C<server> on SQLite and DuckDB, where the ORM cannot set a level.
 
 =item 2.
 

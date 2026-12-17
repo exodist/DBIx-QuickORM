@@ -4244,9 +4244,10 @@ sub _root_rollback {
 }
 
 # Runs the statements from after_txn_sql() once the root transaction has ended, such as SQL Server's reset of the
-# session's isolation level, which returns the session to its baseline (see _init_session()). They go straight to the
-# handle, since the ended transaction may still be on the stack. The transaction is over by then, so a failure only
-# warns, and only while the connection still works. After a failure, the session's level is unknown.
+# session's isolation level, which returns the session to its baseline (see _init_session()). Firebird has no such
+# statement, so set_driver_isolation() on the dialect returns the session to its baseline instead. The statements go
+# straight to the handle, since the ended transaction may still be on the stack. The transaction is over by then, so a
+# failure only warns, and only while the connection still works. After a failure, the session's level is unknown.
 sub _after_root {
     my $self     = shift;
     my $level    = delete $self->{+ROOT_LEVEL};

@@ -33,7 +33,8 @@ do_for_pg {
 
     # ASKING THE DIALECT
     my $dialect = $orm->connection->dialect;
-    # 'PostgreSQL', 'MySQL', 'MariaDB', 'SQLite', or 'DuckDB'
+    # 'PostgreSQL', 'MySQL', 'MariaDB', 'SQLite', 'DuckDB',
+    # or 'Firebird'
     my $name = $dialect->name;
     # 170004 for PostgreSQL 17.4 (its own number), and elsewhere
     # major * 1_000_000 + minor * 1_000 + patch: 8000036 for MySQL 8.0.36
@@ -250,7 +251,7 @@ do_for_all_dbs {
     # OFFSET without LIMIT
     my @offset_sql;
     my $offset_guard = on_execute { push @offset_sql => $_[0] };
-    # ... LIMIT 9223372036854775807 OFFSET 1, on every database
+    # ... LIMIT 9223372036854775807 OFFSET 1, or OFFSET 1 ROWS on Firebird
     my @rest = $orm->handle('users')->order_by('id')->offset(1)->all;
     undef $offset_guard;
 
@@ -269,7 +270,7 @@ do_for_all_dbs {
     $scratch->drop;    # on MySQL and MariaDB the DROP waits for the commit
     $txn->rollback;
 
-    my $live = $scratch->is_live;    # true on every database: the drop is undone
+    my $live = $scratch->is_live;    # true wherever temp_table() works: the drop is undone
     undef $drop_guard;
 
     ok($live, "$family: the rollback undid the drop");
@@ -288,7 +289,7 @@ do_for_all_dbs {
         # PostgreSQL: "mood" text, ... CHECK ("mood" IN ('happy', 'sad'))
         $moods->handle->insert({id => 1, mood => 'sad'});
 
-        # undef on every database (in strict mode on MySQL and MariaDB), since 'meh' is not one of the values
+        # undef wherever temp_table() works (in strict mode on MySQL and MariaDB), since 'meh' is not one of the values
         my $ok = eval { $moods->handle->insert({id => 2, mood => 'meh'}); 1 };
         undef $create_guard;
         my $strict = !$mysql || $orm->connection->dbh->selectrow_array('SELECT @@session.sql_mode') =~ m/STRICT_(?:TRANS|ALL)_TABLES/;

@@ -71,6 +71,7 @@ my @COVERED = qw{
     DBIx::QuickORM::Dialect::MariaDB
     DBIx::QuickORM::Dialect::SQLite
     DBIx::QuickORM::Dialect::DuckDB
+    DBIx::QuickORM::Dialect::Firebird
     DBIx::QuickORM::Role::SQLBuilder
     DBIx::QuickORM::Role::WhereBuilder
     DBIx::QuickORM::SQLBuilder::SQLAbstract

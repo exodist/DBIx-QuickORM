@@ -155,8 +155,9 @@ With C<< count => 1 >> or C<< void => 1 >>, or in void context, no rows are retu
 On PostgreSQL 9.5 and later, SQLite 3.24 and later, and DuckDB, C<upsert()> sends
 C<INSERT ... ON CONFLICT>. On MySQL and MariaDB it sends
 C<INSERT ... ON DUPLICATE KEY UPDATE>. Elsewhere it reads the row first, then
-updates or inserts it in a transaction. The read takes a lock where the database
-has C<SELECT ... FOR UPDATE>, which DuckDB and SQLite do not. If another session
+updates or inserts it in a transaction. The read locks the row with
+C<SELECT ... FOR UPDATE>. On DuckDB, SQLite, and Firebird the read takes no
+lock. If another session
 inserts the row first, the insert fails, and the row is read again, then
 updated or returned as it is. The result is the same either way.
 
@@ -186,11 +187,13 @@ In a C<REPEATABLE READ> transaction, and on PostgreSQL in a C<SERIALIZABLE> one 
 
 =item * Error 1020 at C<REPEATABLE READ>, on MariaDB when the C<innodb_snapshot_isolation> setting is on, which it is by default from 11.6.2.
 
-=item * The unique key error from the insert.
+=item * The unique key error from the insert. You get this error on Firebird at C<REPEATABLE READ>.
 
 =back
 
-On MySQL and Percona, C<upsert()> and C<upsert_many()> find the row and update it, since they read it back with C<SELECT ... FOR UPDATE>. C<< txn(retry => $n) >> runs the block again after a serialization failure or error 1020. It does not retry the unique key error. If other sessions may insert the same rows at the same time, run the upserts at C<READ COMMITTED>, the ORM's default isolation level on PostgreSQL and the MySQL family.
+On MySQL and Percona, C<upsert()> and C<upsert_many()> find the row and update it, since they read it back with C<SELECT ... FOR UPDATE>.
+
+C<< txn(retry => $n) >> runs the block again after a serialization failure or error 1020. It does not retry the unique key error. If other sessions may insert the same rows at the same time, run the upserts at C<READ COMMITTED>, the ORM's default isolation level on every database that has levels.
 
 =back
 

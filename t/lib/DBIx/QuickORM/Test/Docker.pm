@@ -21,7 +21,7 @@ DBIx::QuickORM::Test::Docker - Start one database server in docker for a dialect
 
 =head1 DESCRIPTION
 
-Dialects with no DBIx::QuickDB driver are tested against a
+The Firebird dialect is tested against a
 server in a docker container, one container per test file. C<docker_db()>
 starts it on a free port of 127.0.0.1, waits until it answers a query, and
 removes it when the test ends.
@@ -46,7 +46,7 @@ client library it needs is missing, or the server does not come up.
 
 =item $db = docker_db($name)
 
-Starts the server for C<$name>, a database this module has settings for. Returns an object with two methods. C<connect()> returns a new
+Starts the server for C<$name>: C<firebird>. Returns an object with two methods. C<connect()> returns a new
 handle with C<RaiseError> and C<AutoCommit> on. C<name()> returns C<$name>.
 Calls C<skip_all()> when the test cannot run. Each server starts with an empty schema of its
 own.
@@ -68,6 +68,14 @@ If an image is not present, docker pulls it first, which can take minutes.
 my $PASS = 'Qorm_Test_Pw1';
 
 my %SPEC = (
+    firebird => {
+        dbd   => 'DBD::Firebird',
+        image => 'firebirdsql/firebird:5',
+        port  => 3050,
+        args  => ['-e', "FIREBIRD_ROOT_PASSWORD=$PASS", '-e', 'FIREBIRD_DATABASE=qorm.fdb', '-e', 'FIREBIRD_DATABASE_DEFAULT_CHARSET=UTF8'],
+        dsn   => sub { ("dbi:Firebird:db=/var/lib/firebird/data/qorm.fdb;host=127.0.0.1;port=$_[0];ib_charset=UTF8", 'SYSDBA', $PASS, {ib_enable_utf8 => 1}) },
+        probe => 'SELECT 1 FROM rdb$database',
+    },
 );
 
 my @CONTAINERS;

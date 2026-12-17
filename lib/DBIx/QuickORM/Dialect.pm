@@ -160,7 +160,7 @@ B<NOTES:>
 
 =item 1.
 
-The supported drivers are L<DBD::Pg>, L<DBD::MariaDB>, L<DBD::SQLite>, and L<DBD::DuckDB>. Croaks for any other driver.
+The supported drivers are L<DBD::Pg>, L<DBD::MariaDB>, L<DBD::SQLite>, L<DBD::DuckDB>, and L<DBD::Firebird>. Croaks for any other driver.
 
 =item 2.
 
@@ -173,10 +173,11 @@ The driver's dialect may pick another dialect after checking the server (see C<d
 =cut
 
 my %DRIVERS = (
-    Pg      => 'PostgreSQL',
-    MariaDB => 'MySQL',
-    SQLite  => 'SQLite',
-    DuckDB  => 'DuckDB',
+    Pg       => 'PostgreSQL',
+    MariaDB  => 'MySQL',
+    SQLite   => 'SQLite',
+    DuckDB   => 'DuckDB',
+    Firebird => 'Firebird',
 );
 
 sub for_dbh {
@@ -210,7 +211,7 @@ B<Arguments:>
 
 =item 1.
 
-$name - Required: C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, or C<duckdb>, in any case. It may instead be a dialect class (loaded when missing) or object of your own.
+$name - Required: C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, or C<firebird>, in any case. It may instead be a dialect class (loaded when missing) or object of your own.
 
 =item 2.
 
@@ -287,7 +288,14 @@ L<DBIx::QuickORM::Dialect::PostgreSQL> returns numbers in the server's own form,
 
 =cut
 
-my %NAMES = (postgresql => 'PostgreSQL', mysql => 'MySQL', mariadb => 'MariaDB', sqlite => 'SQLite', duckdb => 'DuckDB');
+my %NAMES = (
+    postgresql => 'PostgreSQL',
+    mysql      => 'MySQL',
+    mariadb    => 'MariaDB',
+    sqlite     => 'SQLite',
+    duckdb     => 'DuckDB',
+    firebird   => 'Firebird',
+);
 
 use constant NEWEST_VERSION => 999_999_999;
 
@@ -670,6 +678,8 @@ default is undef.
 
     my $rows = $dialect->insert_rows_limit;    # undef on PostgreSQL
 
+The Firebird dialect returns 1, because Firebird has no multi-row C<VALUES>.
+
 =item $bool = $dialect->reruns_failed_statements
 
 Returns true if the driver can run a prepared statement again after it
@@ -969,6 +979,10 @@ B<NOTES:>
 =item 1.
 
 The ORM calls it only when C<begin_sql_before_driver()> is true. It calls it when a root transaction opens at a level other than the session's, and again after that transaction ends, to return the session to its baseline.
+
+=item 2.
+
+Firebird uses it, since its driver holds the transaction settings.
 
 =back
 
@@ -2389,7 +2403,8 @@ B<Arguments:>
 Returns the keys a per-database value may use.
 
     my @keys = DBIx::QuickORM::Dialect->dialect_keys;
-    # ('postgresql', 'mysql', 'mariadb', 'sqlite', 'duckdb', 'any_mysql', 'any')
+    # ('postgresql', 'mysql', 'mariadb', 'sqlite', 'duckdb', 'firebird',
+    #  'any_mysql', 'any')
 
 B<NOTES:>
 
@@ -2729,7 +2744,7 @@ sub pick_entry {
     return;
 }
 
-my @DIALECT_KEYS = qw/postgresql mysql mariadb sqlite duckdb any_mysql any/;
+my @DIALECT_KEYS = qw/postgresql mysql mariadb sqlite duckdb firebird any_mysql any/;
 my %DIALECT_KEY  = map { $_ => 1 } @DIALECT_KEYS;
 
 sub dialect_keys { @DIALECT_KEYS }

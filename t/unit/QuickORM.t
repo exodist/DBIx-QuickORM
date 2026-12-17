@@ -589,7 +589,7 @@ subtest driver_rejection => sub {
     my $dbh = DBI->connect('dbi:NullP:', '', '', {RaiseError => 1});
     like(
         dies { DBIx::QuickORM->new(dbh => $dbh) },
-        qr/^Unsupported database driver 'DBD::NullP'\. Supported drivers are: DBD::DuckDB, DBD::MariaDB, DBD::Pg, DBD::SQLite/,
+        qr/^Unsupported database driver 'DBD::NullP'\. Supported drivers are: DBD::DuckDB, DBD::Firebird, DBD::MariaDB, DBD::Pg, DBD::SQLite/,
         "A driver missing from the table croaks, naming the supported ones",
     );
 };

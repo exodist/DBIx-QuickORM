@@ -19,8 +19,12 @@ DBIx::QuickORM::Manual::Dialects - What differs between the supported databases.
 =head1 DESCRIPTION
 
 This page covers what still differs between the supported databases, and what
-the ORM makes the same on all of them. PostgreSQL is the baseline: everything in the other
-pages works on it as shown.
+the ORM makes the same on all of them. The supported databases are PostgreSQL,
+MySQL, MariaDB, SQLite, DuckDB, and Firebird. PostgreSQL is the baseline:
+everything in the other pages works on it as shown.
+
+Each database's dialect module, such as L<DBIx::QuickORM::Dialect::Firebird>,
+has the details this page leaves out.
 
 See L<DBIx::QuickORM::Manual::DocSchema> for the schema this project's
 documentation uses.
@@ -31,7 +35,8 @@ documentation uses.
 
     my $dialect = $orm->connection->dialect;
 
-    # 'PostgreSQL', 'MySQL', 'MariaDB', 'SQLite', or 'DuckDB'
+    # 'PostgreSQL', 'MySQL', 'MariaDB', 'SQLite', 'DuckDB',
+    # or 'Firebird'
     my $name = $dialect->name;
 
     # 170004 for PostgreSQL 17.4 (its own number), and elsewhere
@@ -98,20 +103,32 @@ The ORM tells MySQL and MariaDB apart by the server's version string, which name
 =item * Drivers
 
 L<DBD::Pg>, L<DBD::MariaDB> for both MySQL and MariaDB (L<DBD::mysql> is not
-supported), L<DBD::SQLite>, L<DBD::DuckDB>.
+supported), L<DBD::SQLite>, L<DBD::DuckDB>, L<DBD::Firebird>.
 
 =item * Minimum versions
 
-MariaDB 10.5 (for C<INSERT ... RETURNING>) and SQLite library 3.35. With an
-older version, connecting croaks and names the version found. The ORM refuses
-a DBD::SQLite built against an older system library.
+MariaDB 10.5 (for C<INSERT ... RETURNING>), SQLite library 3.35, and Firebird
+5.0. With an older version, connecting croaks and names the version found. The
+ORM refuses a DBD::SQLite built against an older system library.
+
+DBD::Firebird has no minimum that QuickORM checks. The Firebird dialect needs DBD::Firebird 1.49 or
+later, which has the C<fb_> attribute names it sets. The tested version is
+DBD::Firebird 1.68. A DBD::Firebird older than 1.49 ignores those attributes
+without an error, so text comes back as undecoded bytes.
 
 =item * C<RETURNING>
 
-PostgreSQL, SQLite, and DuckDB support it on every statement. MariaDB supports
-it on C<INSERT> and C<DELETE>, and MySQL does not support it. Where it is missing, MySQL and
-MariaDB read a written row back with the batch when C<multi_statements> is on
-(L</The batch>), and with C<'load_txn'> when it is off, which is the default.
+PostgreSQL, SQLite, DuckDB, and Firebird support it on every statement.
+MariaDB supports it on C<INSERT> and C<DELETE>, and MySQL does not support it.
+Where it is missing, MySQL and MariaDB read a written row back with the batch
+when C<multi_statements> is on (L</The batch>), and with C<'load_txn'> when it is
+off, which is the default.
+
+=item * Transactions
+
+Firebird opens and ends the root transaction through the driver, since it
+cannot run C<BEGIN> while the handle commits each statement
+(L</Failed statements in a transaction>).
 
 =item * Savepoints (nested transactions)
 
@@ -119,7 +136,8 @@ Every database except DuckDB (L</TRANSACTIONS>).
 
 =item * Isolation levels
 
-PostgreSQL, MySQL, and MariaDB. SQLite and DuckDB croak if you name a level.
+PostgreSQL, MySQL, MariaDB, and Firebird. Firebird has no
+C<read uncommitted>. SQLite and DuckDB croak if you name a level.
 
 =item * C<async()> and C<aside()>
 
@@ -130,9 +148,14 @@ PostgreSQL, MySQL, and MariaDB (L</BACKGROUND QUERIES AND FORKING>).
 Servers and database files, but not DuckDB, an in-memory SQLite database, or
 an ORM given a C<dbh>.
 
+=item * Temporary tables
+
+Every database except Firebird, where C<temp_table()> croaks
+(L</TEMPORARY TABLES AND VIEWS>).
+
 =item * Temporary views
 
-Every database except MySQL and MariaDB.
+PostgreSQL, SQLite, and DuckDB.
 
 =item * Session time zone
 
@@ -141,7 +164,8 @@ zone names. DuckDB takes zone names only (L</TIME ZONES>).
 
 =item * Foreign key actions
 
-Every database except DuckDB.
+Every database except DuckDB. C<restrict> and C<no action> work everywhere but
+DuckDB, since they ask only that the change be refused (L</SCHEMA BUILDING>).
 
 =item * Tables that reference each other, in schema building
 
@@ -149,12 +173,12 @@ Croaks on SQLite and DuckDB.
 
 =item * Errors
 
-PostgreSQL gives a SQLSTATE. MySQL, MariaDB, and SQLite give a native code,
-and DuckDB gives only a message (L</ERRORS>).
+PostgreSQL gives a SQLSTATE. MySQL, MariaDB, SQLite, and Firebird give a
+native code, and DuckDB gives only a message (L</ERRORS>).
 
 =item * SQL with several statements
 
-MySQL, Percona and MariaDB run them all when multi-statements are on. So does PostgreSQL when the SQL has no binds. SQLite runs the first statement, and DuckDB croaks (L</SQL WITH SEVERAL STATEMENTS>).
+MySQL, Percona and MariaDB run them all when multi-statements are on. So does PostgreSQL when the SQL has no binds. SQLite runs the first statement, and DuckDB croaks. QuickORM promises nothing for Firebird (L</SQL WITH SEVERAL STATEMENTS>).
 
 =item * Values bound as text
 
@@ -317,9 +341,11 @@ databases:
 
 =over 4
 
+=item * On Firebird, C<temp_table()> and C<temp_view()> croak. The ORM cannot use its temporary tables (the dialect's documentation says why).
+
 =item * MySQL and MariaDB have no temporary views, so C<temp_view()> croaks there.
 
-=item * Creating and dropping a temporary table roll back with the transaction on every database (L</Temporary tables in transactions>).
+=item * Creating and dropping a temporary table roll back with the transaction on every database where C<temp_table()> works (L</Temporary tables in transactions>).
 
 =item * An enum column is C<text> with a C<CHECK>, except on MySQL and MariaDB (L</Enums in temporary tables>).
 
@@ -346,6 +372,8 @@ What the scan (C<new()> in L<DBIx::QuickORM>) reads:
 =item * SQLite: C<main>, with views. Attached databases are not read.
 
 =item * DuckDB: the current database and schema, with views.
+
+=item * Firebird: the whole database, with views, since Firebird 5 has no schemas.
 
 =back
 
@@ -379,6 +407,10 @@ MariaDB's C<JSON> is autotyped by name only (L</JSON>).
 
 =item 7.
 
+Firebird stores a name written without quotes in upper case, so the map holds it that way (L</SQL YOU WRITE>).
+
+=item 8.
+
 The scan reads each database's catalog into the same map (L</Schema scanning>).
 
 =back
@@ -394,13 +426,13 @@ databases:
 
 =item * Tables that reference each other get their foreign keys afterward, through C<ALTER TABLE>. SQLite and DuckDB cannot add a key to a table, so they croak.
 
-=item * On DuckDB, schema building croaks if a foreign key declares an action.
+=item * On DuckDB, schema building croaks if a foreign key declares an action. Firebird writes C<restrict> as C<NO ACTION>, which refuses the same changes.
 
 =item * C<identity> needs PostgreSQL 10 or later. On MySQL and MariaDB the column must be a key. On SQLite, an identity column in the primary key must be the only primary key column and must be declared C<integer>. An identity column outside the primary key is numbered by a trigger and cannot be C<NOT NULL> (L</Identity columns>).
 
-=item * A C<generated> column is stored, except on DuckDB, which computes it on read. It needs PostgreSQL 12 or later.
+=item * A C<generated> column is stored on PostgreSQL, MySQL, MariaDB, and SQLite. DuckDB and Firebird compute it on read. It needs PostgreSQL 12 or later.
 
-=item * C<using> (the index type) works on PostgreSQL, MySQL, and MariaDB, and croaks on SQLite and DuckDB.
+=item * C<using> (the index type) works on PostgreSQL, MySQL, and MariaDB, and croaks on the other databases.
 
 =item * On MySQL and MariaDB, index declarations go inside C<CREATE TABLE>, and an index given as a whole statement runs after it.
 
@@ -427,17 +459,20 @@ C<My::Feelings> is defined in L</Enums in schema building>.
 
 =item * UUID
 
-C<uuid>, or C<binary(16)> on MySQL and on MariaDB before 10.7 (L</UUIDs>).
+C<uuid> on PostgreSQL, SQLite, DuckDB, and MariaDB 10.7 and later.
+C<binary(16)> on MySQL, older MariaDB, and Firebird (L</UUIDs>).
 
 =item * JSON
 
-C<jsonb> on PostgreSQL 9.4 and later, C<json> elsewhere.
+C<jsonb> on PostgreSQL 9.4 and later. C<blob sub_type text> on Firebird.
+C<json> elsewhere (L</JSON>).
 
 =item * DateTime
 
-C<timestamptz> on PostgreSQL and DuckDB (an instant). C<datetime(6)> on MySQL
-and MariaDB, C<datetime> on SQLite (wall clocks with no zone). For an instant
-on those databases, give C<db_type> (C<timestamp> on MySQL and MariaDB).
+Instants: C<timestamptz> on PostgreSQL and DuckDB, and
+C<timestamp with time zone> on Firebird. Wall clocks with no zone:
+C<datetime(6)> on MySQL and MariaDB, and C<datetime> on SQLite. For an instant
+on those three, give C<db_type> (C<timestamp> on MySQL and MariaDB).
 
 =item * Boolean
 
@@ -476,7 +511,7 @@ An offset works without the server's time zone tables:
     );
 
 C<time_zone> (default C<UTC>) becomes the session time zone on PostgreSQL,
-MySQL, MariaDB, and DuckDB.
+MySQL, MariaDB, DuckDB, and Firebird.
 
 B<NOTES:>
 
@@ -522,9 +557,13 @@ MariaDB stores C<JSON> as C<longtext> with a validity check. Autotype claims it 
 
 =item 2.
 
-Compare-and-swap (C<cas_update()>, or C<cas> on C<update()>) compares with C<=>. PostgreSQL C<json> has no C<=> (C<jsonb> does), so the database raises an error. Compare a plain field instead.
+On Firebird, the JSON type stores text (L</COLUMN TYPES>), so autotype claims those fields by name only too.
 
 =item 3.
+
+Compare-and-swap (C<cas_update()>, or C<cas> on C<update()>) compares with C<=>. PostgreSQL C<json> has no C<=> (C<jsonb> does), so the database raises an error. Compare a plain field instead.
+
+=item 4.
 
 MySQL compares a text bind with a C<JSON> column as a JSON string, so a stored object or array never equals it, and C<cas_update()> returns undef.
 
@@ -551,6 +590,16 @@ MySQL compares a text bind with a C<JSON> column as a JSON string, so a stored o
 Code against C<kind()> and C<retriable()>, not C<state()> or C<native()>
 (L</Error kinds>, L<DBIx::QuickORM::Manual::Errors>).
 
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+Firebird reports C<S1000> as the SQLSTATE of every error. The native code is the SQLCODE (-803 for a unique violation).
+
+=back
+
 =head1 SQL YOU WRITE
 
     # "users", or `users` on MySQL and MariaDB
@@ -567,25 +616,29 @@ The ORM quotes every name it writes, spelled as the scan reports it. A quoted na
 
 =item 2.
 
-DuckDB matches names without regard to case, quoted or not.
+Firebird stores a name written without quotes in upper case. A table made with C<CREATE TABLE users> is C<USERS>, so name it C<USERS> in calls to the ORM.
 
 =item 3.
 
-SQLite binds values as text. Column comparisons still work through affinity, but C<< sql('COUNT(*) > ?', 1) >> in C<having()> matches nothing. Write C<sql('COUNT(*) > 1')> or C<< sql('COUNT(*) > CAST(? AS INTEGER)', $min) >>.
+DuckDB matches names without regard to case, quoted or not.
 
 =item 4.
 
-C<having()> may name a computed field on every database (L</A computed field in HAVING>). On MySQL and MariaDB, give the computed field a name that no grouped field has, since a grouped field of that name takes precedence.
+SQLite binds values as text. Column comparisons still work through affinity, but C<< sql('COUNT(*) > ?', 1) >> in C<having()> matches nothing. Write C<sql('COUNT(*) > 1')> or C<< sql('COUNT(*) > CAST(? AS INTEGER)', $min) >>.
 
 =item 5.
 
-On MySQL and MariaDB, the connection's handle quotes the values the ORM writes into SQL (an enum value, a default, a view's bind). The handle follows the session's SQL mode, C<NO_BACKSLASH_ESCAPES> included.
+C<having()> may name a computed field on every database (L</A computed field in HAVING>). On MySQL and MariaDB, give the computed field a name that no grouped field has, since a grouped field of that name takes precedence.
 
 =item 6.
 
-SQL built with no connection (C<build_sql()>) escapes with backslashes, which MySQL's default mode reads as escapes. On a server running C<NO_BACKSLASH_ESCAPES>, that SQL writes the wrong strings.
+On MySQL and MariaDB, the connection's handle quotes the values the ORM writes into SQL (an enum value, a default, a view's bind). The handle follows the session's SQL mode, C<NO_BACKSLASH_ESCAPES> included.
 
 =item 7.
+
+SQL built with no connection (C<build_sql()>) escapes with backslashes, which MySQL's default mode reads as escapes. On a server running C<NO_BACKSLASH_ESCAPES>, that SQL writes the wrong strings.
+
+=item 8.
 
 On MySQL, Percona, MariaDB and PostgreSQL, text interpolated into the SQL can add statements of its own (L</SQL WITH SEVERAL STATEMENTS>). Bound values cannot. This covers C<sql()>, C<where()> text, and SQL given to C<select()> or C<bulk_write()> on the connection.
 
@@ -633,6 +686,10 @@ Only the first statement runs. The rest are ignored without an error.
 =item * DuckDB
 
 The query croaks.
+
+=item * Firebird
+
+The result is not tested, and QuickORM promises nothing. Send one statement at a time.
 
 =back
 
@@ -686,7 +743,8 @@ of more round trips.
 
 C<insert_many()> puts as many rows in one statement as C<bind_limit()> and
 C<insert_rows_limit()> on the dialect allow (L</Bind limits>,
-L<DBIx::QuickORM::Manual::BulkInsert>).
+L<DBIx::QuickORM::Manual::BulkInsert>). On Firebird each C<INSERT> writes
+one row.
 
 =head1 UPSERT
 
@@ -700,6 +758,18 @@ MariaDB. Elsewhere it reads the row first, then updates or inserts it
 DuckDB locks its database file for one connection. Close any other handle on
 the file before the ORM opens it. A second connection in the same process does
 not see tables created by the first.
+
+=head1 FIREBIRD
+
+See L<DBIx::QuickORM::Dialect::Firebird>.
+
+=over 4
+
+=item * The DSN must hold C<ib_charset=UTF8>, or connecting croaks.
+
+=item * If a bound string is longer than the C<VARCHAR> column it is compared with or written to, L<DBD::Firebird> croaks with "String truncation", even in a C<WHERE>.
+
+=back
 
 =head1 DIFFERENCES THE ORM HIDES
 
@@ -716,7 +786,7 @@ all of them.
     $scratch->drop;    # on MySQL and MariaDB the DROP waits for the commit
     $txn->rollback;
 
-    my $live = $scratch->is_live;    # true on every database: the drop is undone
+    my $live = $scratch->is_live;    # true wherever temp_table() works: the drop is undone
 
 =over 4
 
@@ -730,7 +800,7 @@ the open transaction.
 
 =item * QuickORM
 
-With QuickORM, every database rolls them back. On MySQL and MariaDB, QuickORM
+With QuickORM, every database where C<temp_table()> works rolls them back. On MySQL and MariaDB, QuickORM
 itself drops a table created in a rolled-back transaction or savepoint. If you
 drop a table inside a transaction, the ORM stops using the table at once, and
 sends the C<DROP> when the outermost transaction commits. Indexes are declared inside C<CREATE TEMPORARY TABLE>, and
@@ -779,13 +849,16 @@ or view until that transaction ends.
 
 PostgreSQL enums are named types (C<CREATE TYPE ... AS ENUM>). DuckDB has
 named types and inline C<ENUM(...)>. MySQL and MariaDB have only inline
-C<ENUM(...)>, so an enum cannot be shared. SQLite has no enums.
+C<ENUM(...)>, so an enum cannot be shared. SQLite and Firebird have no enums.
 
 =item * QuickORM
 
-Both a named enum and a column's own list of values work on every database. A
-type made for a column's own values is named after its table and numbered in
-column order. QuickORM uses the same named types on DuckDB as on PostgreSQL.
+Both a named enum and a column's own list of values work on PostgreSQL, MySQL,
+MariaDB, SQLite, DuckDB, and Firebird. A type made for a column's
+own values is named after its table and numbered in column order. QuickORM
+uses the same named types on DuckDB as on PostgreSQL. On SQLite
+and Firebird, the column holds text with a C<CHECK>.
+Firebird sizes the text for the longest value.
 
 =item * Still different
 
@@ -806,7 +879,7 @@ QuickORM keeps the server's strict mode setting. It only adds C<NO_AUTO_VALUE_ON
     # PostgreSQL: "mood" text, ... CHECK ("mood" IN ('happy', 'sad'))
     $moods->handle->insert({id => 1, mood => 'sad'});
 
-    # undef on every database (in strict mode on MySQL and MariaDB), since 'meh' is not one of the values
+    # undef wherever temp_table() works (in strict mode on MySQL and MariaDB), since 'meh' is not one of the values
     my $ok = eval { $moods->handle->insert({id => 2, mood => 'meh'}); 1 };
 
 =over 4
@@ -891,7 +964,8 @@ L</RETURNING> lists what still differs.
 =item * Natively
 
 PostgreSQL and DuckDB refuse every statement after one fails, until rollback.
-MySQL, MariaDB, and SQLite undo only the failed statement and go on.
+MySQL, MariaDB, SQLite, and Firebird undo only the failed statement and go
+on.
 
 =item * QuickORM
 
@@ -901,8 +975,12 @@ work that may fail, run that work in a nested transaction.
 
 =item * Also
 
-C<BEGIN>, C<SAVEPOINT>, C<COMMIT>, and C<ROLLBACK> are sent as SQL everywhere,
-not through C<begin_work()> in DBI, which behaves differently on each driver.
+On PostgreSQL, MySQL, MariaDB, SQLite, and DuckDB, C<BEGIN>, C<COMMIT>, and
+C<ROLLBACK> are sent as SQL, not through C<begin_work()> in DBI, which behaves
+differently on each driver. Firebird cannot run
+C<BEGIN> while the handle commits each statement, so there the root
+transaction opens by turning C<AutoCommit> off and ends through C<commit()> or
+C<rollback()> on the handle. Savepoints are SQL everywhere.
 
 =back
 
@@ -924,14 +1002,18 @@ every root transaction, unless the isolation is C<server>. The default level is
 C<read committed>. You can set a different level on the ORM or in the C<txn()>
 call. Unless the ORM's isolation is C<server>, QuickORM also sets the
 session's level, the baseline, to the ORM's level when it connects, so
-statements outside transactions run at it too. On SQLite and DuckDB it sends a
-plain C<BEGIN>.
+statements outside transactions run at it too. On Firebird, QuickORM sets
+the session's level only before a transaction at another level than the one it
+tracks, and returns the session to the baseline when the transaction ends. It
+sets the level through the driver, since Firebird has no statement for it. A
+level set through the raw handle is not seen there. On SQLite and DuckDB it
+sends a plain C<BEGIN>.
 
 =back
 
 =head2 OFFSET without LIMIT
 
-    # ... LIMIT 9223372036854775807 OFFSET 1, on every database
+    # ... LIMIT 9223372036854775807 OFFSET 1, or OFFSET 1 ROWS on Firebird
     my @rest = $orm->handle('users')->order_by('id')->offset(1)->all;
 
 =over 4
@@ -939,11 +1021,13 @@ plain C<BEGIN>.
 =item * Natively
 
 MySQL, MariaDB, and SQLite reject C<OFFSET> without C<LIMIT>. PostgreSQL and
-DuckDB take it.
+DuckDB take it. Firebird pages with C<OFFSET ... ROWS FETCH NEXT ... ROWS ONLY>,
+which needs no limit.
 
 =item * QuickORM
 
-QuickORM adds the largest signed 64-bit integer as the C<LIMIT>.
+Where C<LIMIT> is needed, QuickORM adds the largest signed 64-bit integer as
+the C<LIMIT>.
 
 =back
 
@@ -958,8 +1042,8 @@ SQLite prefers a table column of the same name.
 
 =item * QuickORM
 
-QuickORM sends the alias to MySQL and MariaDB. On PostgreSQL, SQLite, and
-DuckDB it sends the computed field's SQL in its place
+QuickORM sends the alias to MySQL and MariaDB. On the other databases it sends
+the computed field's SQL in its place
 (L<DBIx::QuickORM::Manual::Aggregates>).
 
 =back
@@ -972,16 +1056,16 @@ DuckDB it sends the computed field's SQL in its place
 
 PostgreSQL, MySQL, and MariaDB allow 65535 binds per statement (their
 protocols' limit). SQLite allows 32766 since 3.32.0, and 999 before that.
-DuckDB has no fixed limit. L<DBD::MariaDB> also writes the binds into the
-statement, which must fit in the server's C<max_allowed_packet>.
+DuckDB has no fixed limit. Firebird allows 32767. L<DBD::MariaDB> also writes the binds into the statement, which must fit
+in the server's C<max_allowed_packet>.
 
 =item * QuickORM
 
 C<insert_many()> splits the rows into statements that each stay under
 C<bind_limit()>. The statements run in one transaction, so either every row is
 inserted or no row is. C<bind_limit()> returns 65535 on PostgreSQL, MySQL, and
-MariaDB, 32766 on SQLite, and 7000 on DuckDB. On DuckDB, bulk inserts ran
-about 30% slower at 65535. On MySQL and MariaDB a statement also ends before
+MariaDB, 32766 on SQLite, 7000 on DuckDB, and 32767 on Firebird. On DuckDB,
+bulk inserts ran about 30% slower at 65535. On MySQL and MariaDB a statement also ends before
 its values pass C<byte_limit()>, half of C<max_allowed_packet>, which the ORM
 reads when it connects. If a row is too big to share a statement, it goes alone.
 
@@ -993,8 +1077,9 @@ reads when it connects. If a row is too big to share a statement, it goes alone.
 
 =item * Natively
 
-PostgreSQL reports a useful SQLSTATE. MySQL, MariaDB, and SQLite report a
-native code, and DuckDB reports only a message. A failed C<CHECK> is 3819 on
+PostgreSQL reports a useful SQLSTATE. MySQL, MariaDB, SQLite, and Firebird
+report a native code, and DuckDB reports only a message. A failed C<CHECK> is
+3819 on
 MySQL but 4025 on MariaDB. MariaDB 11.6.2 and later report 1020 ("Record has
 changed since last read") at C<repeatable read> when a write finds the row
 changed since the transaction's snapshot.
@@ -1021,13 +1106,16 @@ settings.
 
 Text goes in and comes out as characters: C<client_encoding> C<UTF8> and
 C<pg_enable_utf8> on PostgreSQL, C<SET NAMES utf8mb4> on MySQL and MariaDB,
-the strict Unicode string mode on SQLite. On DuckDB, QuickORM encodes and
-decodes each value itself. MySQL still sends C<JSON> values as bytes, and
-QuickORM decodes them too.
+the strict Unicode string mode on SQLite, and C<fb_enable_utf8> on Firebird.
+On DuckDB, QuickORM encodes and decodes each value itself. MySQL still sends
+C<JSON> values as bytes, and QuickORM decodes them too. On Firebird, QuickORM
+upgrades a Latin-1 string before binding it, since the driver sends a
+string's internal bytes as they are.
 
 =item * Still different
 
-SQLite's strict mode croaks on reading text that is not valid UTF-8.
+SQLite's strict mode croaks on reading text that is not valid UTF-8. Firebird
+needs C<ib_charset=UTF8> in the DSN (L</FIREBIRD>).
 
 =back
 
@@ -1055,9 +1143,9 @@ it also sets C<DateStyle> to C<ISO, YMD>, the form it parses.
 
 =item * Natively
 
-PostgreSQL and DuckDB have C<TIMESTAMP WITH TIME ZONE>. On MySQL and MariaDB
-C<TIMESTAMP> holds an instant, read and written in the session zone. SQLite
-stores text.
+PostgreSQL, DuckDB, and Firebird have C<TIMESTAMP WITH TIME ZONE>. On MySQL and
+MariaDB C<TIMESTAMP> holds an instant, read and written in the session zone.
+SQLite stores text.
 
 =item * QuickORM
 
@@ -1082,6 +1170,10 @@ already fetched.
 L<DateTime::Format::MySQL> 0.08 ignores an offset after fractional seconds
 when reading text (L<DBIx::QuickORM::Type::DateTime>).
 
+Firebird keeps time to a ten-thousandth of a second, so QuickORM cuts a finer
+fraction to four digits. A Firebird value stored with a zone name, rather than an
+offset, comes back in UTC at the same instant.
+
 =back
 
 =head2 UUIDs
@@ -1090,23 +1182,23 @@ when reading text (L<DBIx::QuickORM::Type::DateTime>).
 
 =item * Natively
 
-MySQL, and MariaDB before 10.7, have no C<uuid> type.
+MySQL, MariaDB before 10.7, and Firebird have no C<uuid> type.
 
 =item * QuickORM
 
-The UUID type stores 16 bytes in a C<binary> column and returns the
-lower-case 36-character string. A UUID string given to C<where()> is sent as
-the 16 bytes too. On other columns, the type writes the string in lower case,
-and returns the text as stored.
+The UUID type stores 16 bytes in a C<binary> column (on MySQL, older MariaDB,
+and Firebird) and returns the lower-case 36-character string. A UUID string
+given to C<where()> is sent as the 16 bytes too. On other columns, the type writes the string in
+lower case, and returns the text as stored.
 
 =item * Still different
 
-The ORM sends a UUID in lower case, both when it writes a UUID field and when it queries one. A
-native C<uuid> column matches it in any case. On PostgreSQL, SQLite and DuckDB,
-a text column matches only rows stored in lower case, so upper-case text
-written by other code is not found. On MySQL, Percona and MariaDB, a text
-column with the default collation matches any case.
-For a text UUID key, a C<format> hint can fix the case in writes and queries
+The ORM sends a UUID in lower case, both when it writes a UUID field and when
+it queries one. A native C<uuid> column matches it in any case. On PostgreSQL,
+SQLite, DuckDB, and Firebird, a text column matches only rows stored in lower
+case, so upper-case text written by other code is not found. On MySQL,
+Percona and MariaDB, a text column with the default collation matches any
+case. For a text UUID key, a C<format> hint can fix the case in writes and queries
 alike (L<DBIx::QuickORM::Role::Type>).
 
 =back
@@ -1139,8 +1231,8 @@ literal.
 
 QuickORM binds a field of C<binary> affinity, or a C<binary()> marker, with the
 driver's type (C<bytea> on PostgreSQL, C<SQL_BLOB> elsewhere). A view writes
-bytes as C<'\x...'::bytea> on PostgreSQL, C<X'...'> on SQLite, MySQL, and
-MariaDB, and C<'\xAB\xCD'::BLOB> on DuckDB.
+bytes as C<'\x...'::bytea> on PostgreSQL, C<X'...'> on SQLite, MySQL,
+MariaDB, and Firebird, and C<'\xAB\xCD'::BLOB> on DuckDB.
 
 =back
 
@@ -1150,8 +1242,9 @@ MariaDB, and C<'\xAB\xCD'::BLOB> on DuckDB.
 
 =item * Natively
 
-PostgreSQL uses an identity column, MySQL and MariaDB use C<AUTO_INCREMENT>,
-SQLite uses its rowid, and DuckDB uses a sequence. MySQL and MariaDB generate
+PostgreSQL and Firebird use an identity column, MySQL and MariaDB use
+C<AUTO_INCREMENT>, SQLite uses its rowid, and DuckDB uses a sequence. MySQL
+and MariaDB generate
 a new value when 0 is written to an C<AUTO_INCREMENT> column, unless
 C<NO_AUTO_VALUE_ON_ZERO> is in the session's C<sql_mode>.
 
@@ -1172,6 +1265,8 @@ C<< identity => 1 >> declares the column this way on each database:
 =item * SQLite: an inline C<integer PRIMARY KEY>. Any other identity column gets an C<AUTOINCREMENT> helper table and a trigger that numbers new rows from it, so a number is never reused.
 
 =item * DuckDB: C<CREATE SEQUENCE> with C<DEFAULT nextval(...)>.
+
+=item * Firebird: C<GENERATED BY DEFAULT AS IDENTITY>.
 
 =back
 
@@ -1209,7 +1304,11 @@ Each database describes its tables in its own catalog, in its own terms.
 
 =item * A SQLite foreign key that names no column on the other table points at its primary key.
 
-=item * On DuckDB, unique indexes are reported as unique keys along with unique constraints.
+=item * On DuckDB and Firebird, unique indexes are reported as unique keys along with unique constraints.
+
+=item * A Firebird domain keeps its name as the field's type and takes its base type's affinity.
+
+=item * On Firebird, identity and computed fields are marked as filled by the database, and as refusing a value when the database refuses one.
 
 =item * The scan cache key is per database (the server and session, or the file's path). An in-memory SQLite or DuckDB database is never cached.
 
@@ -1223,8 +1322,8 @@ Each database describes its tables in its own catalog, in its own terms.
 
 =item * Natively
 
-PostgreSQL, SQLite, and DuckDB quote names with double quotes, MySQL and
-MariaDB with backticks. A string literal doubles a quote. MySQL and MariaDB by
+MySQL and MariaDB quote names with backticks, and the other databases with
+double quotes. A string literal doubles a quote. MySQL and MariaDB by
 default also escape with a backslash. Under C<NO_BACKSLASH_ESCAPES>, a
 backslash is an ordinary character.
 
@@ -1241,15 +1340,16 @@ MariaDB connection it quotes through the handle, following the session's SQL mod
 
 =item * Natively
 
-A session setting is C<SET>, or C<PRAGMA> on SQLite. An extension is
+A session setting is C<SET>, C<PRAGMA> on SQLite, and C<SET name value> with
+no C<=> on Firebird. An extension is
 C<CREATE EXTENSION> on PostgreSQL, C<INSTALL> then C<LOAD> on DuckDB, and a
 loadable library on SQLite.
 
 =item * QuickORM
 
-The schema builder's C<setting> keyword writes C<SET> or C<PRAGMA>. Its
+The schema builder's C<setting> keyword writes each database's form. Its
 C<extension> keyword writes PostgreSQL's and DuckDB's statements, and croaks
-on MySQL, MariaDB, and SQLite.
+on the other databases.
 
 =back
 
