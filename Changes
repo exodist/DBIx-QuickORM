@@ -1,4 +1,5 @@
 {{$NEXT}}
+    - Inserts under read_back 'as_given' are faster.
 
 0.000039  2026-12-17 08:45:29-08:00 America/Los_Angeles
     - multi_statements is now 0 by default, so on MySQL, Percona and MariaDB the ORM no longer reads a written row back in the same request. Pass multi_statements => 'auto' or 1 to restore that.

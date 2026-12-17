@@ -83,7 +83,8 @@ subtest markers => sub {
     like(dies { $orm->insert(things => {id => 3, plain => inflated(['x'])}) }, qr/has no type to deflate a reference with/, "an inflated reference without a type croaks");
 
     $orm->insert(things => {id => 4, plain => binary("\x00\xff")});
-    is(stored($orm, 'SELECT typeof(plain) FROM things WHERE id = 4'), 'blob', "binary() is bound as binary on any field");
+    is(stored($orm, 'SELECT typeof(plain) FROM things WHERE id = 4'),                      'blob',                  "binary() is bound as binary on any field");
+    is($orm->insert(things => {id => 5, plain => binary('b')}, read_back => ['as_given']), {id => 5, plain => 'b'}, "as_given row data holds the plain value given with binary()");
 
     $orm->update_row('things', {id => 1}, {plain => sql('plain || ?', '!')}, enforce_canon => 0);
     is(stored($orm, 'SELECT plain FROM things WHERE id = 1'), 'ABC!', "sql() in changes is inlined");

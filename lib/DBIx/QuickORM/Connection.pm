@@ -667,18 +667,21 @@ sub insert {
     my $given_pk  = $pk && !grep { !defined($values->{$_}) || is_sql($values->{$_}) } @$pk;
     confess "insert() into '$table' needs every primary key field, since the database cannot return a compound key it generates" if $pk && !$given_pk && @$pk > 1 && !$returning && !$void;
 
-    # When the call gives no list, and the table's or the connection's list starts with 'returning', the entry is
-    # 'returning' if the database has INSERT RETURNING. This skips the call to _read_back().
-    $entry //= 'returning' if !defined($params{read_back}) && $returning && ($t->{read_back} // $self->{+READ_BACK})->[0] eq 'returning';
+    # Use the first read_back entry directly, without calling _read_back(), when all of these hold:
+    #   - the call gave no read_back list
+    #   - the table's list, or else the connection's, starts with 'returning' or 'as_given'
+    #   - the database has INSERT RETURNING
+    # _read_back() would return the same entry, so this only saves the call.
+    if (!defined($entry) && !defined($params{read_back}) && $returning) {
+        my $first = ($t->{read_back} // $self->{+READ_BACK})->[0];
+        $entry = $first if $first eq 'returning' || $first eq 'as_given';
+    }
     unless (defined $entry) {
         ($entry, my $refused) = $self->_read_back(insert => $t, \%params, $values);
         croak $refused if $refused;
     }
     $entry = 'void' if $void;
     my $how = $KEY_READ{$entry};
-
-    # A field the database fills after the insert (SQLite's trigger numbering) never takes the value given for it.
-    my @given = $entry eq 'as_given' ? grep { !is_sql($values->{$_}) && !$t->{fields}->{$_}->{db_fills_after_insert} } @names : ();
 
     my ($stmt, $binds, $cached) = $self->_insert_statement($t, $table, $values, \@names, $entry, $given_pk, $returning);
     my ($sql, $back) = @$stmt;
@@ -715,7 +718,14 @@ sub insert {
         return $self->_insert_lost_key($table, $values, \@names) if !$id || (is_sql($values->{$pk->[0]}) && !$t->{fields}->{$pk->[0]}->{auto_increment});
         $data = {$pk->[0] => $id};
     }
-    $data = {%{$self->_plain({map { $_ => $values->{$_} } @given})}, %{$data // {}}} if @given;    # the key wins
+    if ($entry eq 'as_given' && @{$stmt->[2]}) {
+        # The statement record lists the fields given that go into the row data. Without a marker among the values the
+        # statement is cached and the values are plain already.
+        my %row = map { $_ => $values->{$_} } @{$stmt->[2]};
+        %row              = %{$self->_plain(\%row)} unless $cached;
+        @row{keys %$data} = values %$data if $data;                   # a returned key replaces the given value
+        $data             = \%row;
+    }
 
     my $out = $pk ? $self->lookup->store($table, $data) : $data;
     $self->row_states->mark_inserted($out);
@@ -763,6 +773,7 @@ sub _insert_lost_key {
 # With a marker among the values there is no shape, so the statement is built on every call. Returns the statement
 # record, the binds, and whether the statement is cached. The record is [$sql, \@back]. For an entry read in a second
 # statement it is [$write, \@back, $read, \@returned], which adds the read and the key fields returned by the write.
+# For 'as_given' it is [$sql, \@back, \@given], which adds the given fields that the row data keeps.
 sub _insert_statement {
     my $self = shift;
     my ($t, $table, $values, $names, $entry, $given_pk, $returning) = @_;
@@ -799,8 +810,10 @@ sub _insert_statement {
                   $entry eq 'returning'                               ? $self->_insert_read_back_fields($table, @$names)
                 : $entry ne 'void' && $pk && !$given_pk && $returning ? $pk
                 :                                                       [];
-            return [$sql, $back] unless @$back;
-            return [$sql . $self->_returning_sql($back), $back];
+            # Values set with sql() stay out, and so does a field that a SQLite trigger numbers after the insert.
+            my $fields = $t->{fields};
+            my @given  = $entry eq 'as_given' ? ([grep { !is_sql($values->{$_}) && !$fields->{$_}->{db_fills_after_insert} } @$names]) : ();
+            return [(@$back ? $sql . $self->_returning_sql($back) : $sql), $back, @given];
         }
     );
 
@@ -1229,8 +1242,10 @@ sub update_row {
     my $dialect = $self->{+DIALECT};
     my @sql_pk  = grep { is_sql($changes->{$_}) } keys %$pk;
 
-    # When the call gives no list, and the table's or the connection's list starts with 'returning', the entry is
-    # 'returning' if the database has UPDATE RETURNING. This skips the call to _read_back().
+    # Use 'returning' directly, without calling _read_back(), when all of these hold:
+    #   - the call gave no read_back list
+    #   - the table's list, or else the connection's, starts with 'returning'
+    #   - the database has UPDATE RETURNING
     $entry //= 'returning' if !defined($params{read_back}) && ($t->{read_back} // $self->{+READ_BACK})->[0] eq 'returning' && $dialect->supports_returning_update;
     unless (defined $entry) {
         ($entry, my $refused) = $self->_read_back(update_row => $t, \%params, $changes);
@@ -2963,7 +2978,9 @@ sub _read_back {
     # key set with sql() either: LAST_INSERT_ID() ignores it on an insert, and an update's new key is not known.
     my $dialect   = $self->{+DIALECT};
     my $returning = $method eq 'insert' ? $dialect->supports_returning_insert : $dialect->supports_returning_update;
-    return 'returning' if $returning && $list->[0] eq 'returning';    # the default list, on most databases
+    # Return 'returning' (the default on most databases) or 'as_given' at once, since no check below rejects either entry
+    # when the database has RETURNING.
+    return $list->[0] if $returning && ($list->[0] eq 'returning' || $list->[0] eq 'as_given');
     $t = $self->_table($t) unless ref $t;
     my $pk     = $t->{pk} && @{$t->{pk}} ? $t->{pk} : undef;
     my $sql_pk = $pk      && grep { is_sql($values->{$_}) } @$pk;
