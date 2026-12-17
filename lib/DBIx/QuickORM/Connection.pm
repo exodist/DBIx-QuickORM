@@ -1249,9 +1249,9 @@ sub _upsert_native {
 
 # Reads the row by its 'by' values under FOR UPDATE, then updates it, or inserts the row when it is not there. If the
 # insert fails, the row is read again, since another session may have inserted it first. The work runs in a
-# transaction, or in a savepoint when one is open. The insert gets a savepoint of its own. DuckDB has no savepoints,
-# so there the work runs directly in an open transaction. Returns the row, and true when it is stored. When the
-# update sets the primary key with sql(), nothing is read back after the write.
+# transaction, or in a savepoint when one is open. The insert gets a savepoint of its own. DuckDB and Exasol have no
+# savepoints, so there the work runs directly in an open transaction. Returns the row, and true when it is stored.
+# When the update sets the primary key with sql(), nothing is read back after the write.
 sub _upsert_composed {
     my $self = shift;
     my ($u) = @_;
@@ -2676,7 +2676,7 @@ B<NOTES:>
 
 =item 1.
 
-Croaks if nested on a dialect without savepoints (DuckDB).
+Croaks if nested on a dialect without savepoints (DuckDB, Exasol).
 
 =item 2.
 
@@ -2688,7 +2688,7 @@ If the block commits or rolls back the transaction itself, C<txn()> leaves it al
 
 =item 4.
 
-Croaks if given an isolation level on a database without settable levels (SQLite, DuckDB).
+Croaks if given an isolation level on a database without settable levels (SQLite, DuckDB, Exasol).
 
 =back
 

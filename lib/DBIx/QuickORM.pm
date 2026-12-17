@@ -882,9 +882,8 @@ Optional. Record which call made a row stop being canonical.
 
 Optional. The isolation level of outermost transactions, and of the session
 for statements outside them. The default is C<'read committed'>, or
-C<'server'> on SQLite and DuckDB.
-C<'server'> leaves the session's level alone. See
-L<DBIx::QuickORM::Manual::Transactions/ISOLATION>.
+C<'server'> on SQLite, DuckDB, and Exasol. C<'server'> leaves the
+session's level alone. See L<DBIx::QuickORM::Manual::Transactions/ISOLATION>.
 
 =head2 multi_statements => 1 | 0 | 'auto'
 
@@ -1641,7 +1640,7 @@ When the insert takes more than one statement, either every row goes in or none 
 
 =item 2.
 
-Without C<RETURNING> (the MySQL family and Oracle), every row needs its whole primary key, unless you pass C<count> or call it in void context.
+Without C<RETURNING> (the MySQL family, Oracle, and Exasol), every row needs its whole primary key, unless you pass C<count> or call it in void context.
 
 =item 3.
 
@@ -2638,7 +2637,7 @@ sub { ... } - Optional: The block. The transaction commits when it returns and r
 
 =item * retry => $n - Optional: Run the block up to C<$n> more times after a retriable error.
 
-=item * isolation => $level - Optional: C<'read committed'>, C<'repeatable read'>, C<'serializable'>, C<'read uncommitted'>, or C<'server'>. The default is the C<isolation> given to C<new()>. If that was not given, the default is C<'read committed'>, or C<'server'> on SQLite and DuckDB.
+=item * isolation => $level - Optional: C<'read committed'>, C<'repeatable read'>, C<'serializable'>, C<'read uncommitted'>, or C<'server'>. The default is the C<isolation> given to C<new()>. If that was not given, the default is C<'read committed'>, or C<'server'> on SQLite, DuckDB, and Exasol.
 
 =back
 
@@ -2661,7 +2660,7 @@ Croaks if given C<retry> or C<isolation> for a nested transaction.
 
 =item 2.
 
-SQLite and DuckDB cannot set an isolation level. DuckDB has no savepoints.
+SQLite, DuckDB, and Exasol cannot set an isolation level. DuckDB and Exasol have no savepoints.
 
 =back
 

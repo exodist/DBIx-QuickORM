@@ -18,8 +18,19 @@ subtest for_dbh => sub {
     is($D->for_dbh($dbh)->quote_char, '"',                                          "Each call gives a new object, which answers like the class");
     like(
         dies { $D->for_dbh(DBI->connect('dbi:NullP:', '', '', {RaiseError => 1})) },
-        qr/^Unsupported database driver 'DBD::NullP'\. Supported drivers are: DBD::DuckDB, DBD::Firebird, DBD::MariaDB, DBD::Oracle, DBD::Pg, DBD::SQLite at /,
+        qr/^Unsupported database driver 'DBD::NullP'\. Supported drivers are: DBD::DuckDB, DBD::Exasol, DBD::Firebird, DBD::MariaDB, DBD::ODBC, DBD::Oracle, DBD::Pg, DBD::SQLite at /,
         "An unsupported driver croaks, naming the supported ones",
+    );
+
+    my $odbc = sub {
+        my ($dbms) = @_;
+        mock {} => (add => [get_info => sub { $_[1] == 17 ? $dbms : undef }]);
+    };
+    is($D->_odbc_dialect($odbc->('EXASolution')),          'Exasol',    "A DBD::ODBC handle takes its dialect from the database's name");
+    like(
+        dies { $D->_odbc_dialect($odbc->('DB2/LINUXX8664')) },
+        qr/^DBD::ODBC reaches 'DB2\/LINUXX8664', which QuickORM does not support\. Through DBD::ODBC it supports: EXASolution at /,
+        "Any other database croaks, naming the supported ones",
     );
 };
 

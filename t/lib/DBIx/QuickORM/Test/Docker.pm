@@ -21,7 +21,7 @@ DBIx::QuickORM::Test::Docker - Start one database server in docker for a dialect
 
 =head1 DESCRIPTION
 
-The Oracle and Firebird dialects are tested against a
+The Oracle, Firebird, and Exasol dialects are tested against a
 server in a docker container, one container per test file. C<docker_db()>
 starts it on a free port of 127.0.0.1, waits until it answers a query, and
 removes it when the test ends.
@@ -46,7 +46,7 @@ client library it needs is missing, or the server does not come up.
 
 =item $db = docker_db($name)
 
-Starts the server for C<$name>: C<oracle> or C<firebird>. Returns an object with two methods. C<connect()> returns a new
+Starts the server for C<$name>: C<oracle>, C<firebird>, or C<exasol>. Returns an object with two methods. C<connect()> returns a new
 handle with C<RaiseError> and C<AutoCommit> on. C<name()> returns C<$name>.
 Calls C<skip_all()> when the test cannot run. Each server starts with an empty schema of its
 own.
@@ -59,11 +59,17 @@ own.
 
 =item 1.
 
+Set C<QORM_TEST_EXAODBC> to the path of Exasol's ODBC driver library. When it
+is not set, the library is looked for under F<~/dbs> (see that directory's
+README on the development machines).
+
+=item 2.
+
 Unless C<NLS_LANG> is already set, C<docker_db()> sets it to
 C<AMERICAN_AMERICA.AL32UTF8>. Without it, DBD::Oracle mangles text that is
 not ASCII. DBD::Oracle reads C<NLS_LANG> only on its first connect.
 
-=item 2.
+=item 3.
 
 If an image is not present, docker pulls it first, which can take minutes.
 
@@ -72,6 +78,13 @@ If an image is not present, docker pulls it first, which can take minutes.
 =cut
 
 my $PASS = 'Qorm_Test_Pw1';
+
+sub _odbc_lib {
+    my ($var, @globs) = @_;
+    return $ENV{$var} if $ENV{$var};
+    my ($lib) = grep { -f } map { glob } @globs;
+    return $lib;
+}
 
 my %SPEC = (
     oracle => {
@@ -90,6 +103,17 @@ my %SPEC = (
         args  => ['-e', "FIREBIRD_ROOT_PASSWORD=$PASS", '-e', 'FIREBIRD_DATABASE=qorm.fdb', '-e', 'FIREBIRD_DATABASE_DEFAULT_CHARSET=UTF8'],
         dsn   => sub { ("dbi:Firebird:db=/var/lib/firebird/data/qorm.fdb;host=127.0.0.1;port=$_[0];ib_charset=UTF8", 'SYSDBA', $PASS, {ib_enable_utf8 => 1}) },
         probe => 'SELECT 1 FROM rdb$database',
+    },
+    exasol => {
+        dbd   => 'DBD::ODBC',
+        lib   => sub { _odbc_lib('QORM_TEST_EXAODBC', "$ENV{HOME}/dbs/exasol-odbc-*/lib/libexaodbc.so") },
+        image => 'exasol/nano:2026.2.0-nano.9',
+        port  => 8563,
+        # Nano sizes its memory from the container's limit, and refuses to start without one.
+        args  => ['--shm-size=512mb', '--pids-limit=-1', '--memory=4g'],
+        dsn   => sub { ("dbi:ODBC:DRIVER={$_[1]};EXAHOST=127.0.0.1/nocertcheck:$_[0];CHARACTERDISPLAYSIZE=2" . ($_[2] ? ';EXASCHEMA=qorm' : ''), 'sys', 'exasol', {}) },
+        probe => 'SELECT 1',
+        init  => ['CREATE SCHEMA qorm'],
     },
 );
 

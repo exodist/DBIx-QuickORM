@@ -34,7 +34,7 @@ do_for_pg {
     # ASKING THE DIALECT
     my $dialect = $orm->connection->dialect;
     # 'PostgreSQL', 'MySQL', 'MariaDB', 'SQLite', 'DuckDB',
-    # 'Oracle', or 'Firebird'
+    # 'Oracle', 'Firebird', or 'Exasol'
     my $name = $dialect->name;
     # 170004 for PostgreSQL 17.4 (its own number), and elsewhere
     # major * 1_000_000 + minor * 1_000 + patch: 8000036 for MySQL 8.0.36
@@ -154,7 +154,7 @@ do_for_all_dbs {
     # SAVEPOINTS
     my $nested = eval {
         $orm->txn(sub {
-            # a savepoint. DuckDB has none, so this croaks
+            # a savepoint. DuckDB and Exasol have none, so this croaks
             $orm->txn(sub { $orm->insert(users => {name => 'Bob'}) });
         });
         1;
@@ -236,7 +236,7 @@ do_for_all_dbs {
         1;
     };
     my $err  = $@;
-    my $kind = $err->kind;    # 'unique_violation' on every database
+    my $kind = $err->kind;    # 'unique_violation' on every database but Exasol, which has no unique keys
 
     # '23505' on PostgreSQL, '23000' on MySQL and MariaDB, 'S1000' on SQLite and DuckDB
     my $state = $err->state;

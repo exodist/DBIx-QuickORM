@@ -177,7 +177,7 @@ The SQL is everything that follows the column's name in C<CREATE TABLE>. When th
 
 =item 3.
 
-A C<\%by_dialect> is keyed C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<oracle>, C<firebird>, C<any_mysql>, or C<any>. The entry for the exact dialect is used first, then C<any_mysql>, then C<any>.
+A C<\%by_dialect> is keyed C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<oracle>, C<firebird>, C<exasol>, C<any_mysql>, or C<any>. The entry for the exact dialect is used first, then C<any_mysql>, then C<any>.
 
 =item 4.
 
@@ -527,7 +527,7 @@ B<Arguments:>
 
 =over 4
 
-=item * dialect => $sql - Required: The SQL for a dialect, keyed C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<oracle>, C<firebird>, C<any_mysql> (MySQL and MariaDB), or C<any>.
+=item * dialect => $sql - Required: The SQL for a dialect, keyed C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<oracle>, C<firebird>, C<exasol>, C<any_mysql> (MySQL and MariaDB), or C<any>.
 
 =back
 

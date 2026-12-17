@@ -184,6 +184,8 @@ the session's level.
 
 =item * Firebird - The driver opens the transaction. Firebird has no statement that sets the level, so the ORM sets it through the driver. A new session starts at C<snapshot>, so the ORM sets C<read committed> when it connects. It changes the level only before a transaction at another level, and returns the session to the baseline when the transaction ends. Firebird calls C<repeatable read> C<snapshot>, and C<serializable> C<snapshot table stability>. At C<serializable>, other transactions cannot write the tables that this transaction reads. Firebird has no C<read uncommitted>. Setting the level discards the handle's other transaction parameters, such as a lock timeout. To manage them yourself, use C<'server'> and give no level to C<txn()> (L<DBIx::QuickORM::Dialect::Firebird>).
 
+=item * Exasol - The driver opens the transaction and the ORM sends nothing. Exasol has no levels, and every transaction is serializable.
+
 =back
 
 B<NOTES:>
@@ -192,7 +194,7 @@ B<NOTES:>
 
 =item 1.
 
-The C<isolation> argument to C<txn()> sets the level. If it is not given, the ORM's C<isolation> option is used (given to C<new()>, or set with C<override> in the DSL). The default is C<read committed>, or C<server> on SQLite and DuckDB, where the ORM cannot set a level.
+The C<isolation> argument to C<txn()> sets the level. If it is not given, the ORM's C<isolation> option is used (given to C<new()>, or set with C<override> in the DSL). The default is C<read committed>, or C<server> on SQLite, DuckDB, and Exasol, where the ORM cannot set a level.
 
 =item 2.
 
@@ -212,7 +214,7 @@ Each dialect knows its own levels (C<isolation_levels()> in L<DBIx::QuickORM::Di
 
 =item 6.
 
-On SQLite and DuckDB, the ORM croaks if given any named level, C<read committed> included. Leave it out, or give C<server>.
+On SQLite, DuckDB, and Exasol, the ORM croaks if given any named level, C<read committed> included. Leave it out, or give C<server>.
 
 =item 7.
 

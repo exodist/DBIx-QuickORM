@@ -160,9 +160,17 @@ B<NOTES:>
 
 =item 1.
 
-The supported drivers are L<DBD::Pg>, L<DBD::MariaDB>, L<DBD::SQLite>, L<DBD::DuckDB>, L<DBD::Oracle>, and L<DBD::Firebird>. Croaks for any other driver.
+The supported drivers are L<DBD::Pg>, L<DBD::MariaDB>, L<DBD::SQLite>, L<DBD::DuckDB>, L<DBD::Oracle>, L<DBD::Firebird>, L<DBD::ODBC>, and C<DBD::Exasol>. Croaks for any other driver.
 
 =item 2.
+
+L<DBD::ODBC> reaches several databases, so the dialect comes from the database's name as the driver reports it: Exasol. Croaks for any other database.
+
+=item 3.
+
+C<DBD::Exasol> is not on CPAN. A private driver of that name gets the Exasol dialect. A driver of another name can be given the dialect by name (see C<for_name()>).
+
+=item 4.
 
 The driver's dialect may pick another dialect after checking the server (see C<dialect_for_dbh()>).
 
@@ -179,6 +187,12 @@ my %DRIVERS = (
     DuckDB   => 'DuckDB',
     Oracle   => 'Oracle',
     Firebird => 'Firebird',
+    Exasol   => 'Exasol',
+);
+
+# DBD::ODBC reaches several databases. The dialect comes from the name the database reports (SQL_DBMS_NAME).
+my %ODBC = (
+    'EXASolution'          => 'Exasol',
 );
 
 sub for_dbh {
@@ -187,13 +201,22 @@ sub for_dbh {
     return $class->_given_dialect($dbh, $given) if defined $given;
 
     my $driver = $dbh->{Driver}->{Name};
-    my $name   = $DRIVERS{$driver} or croak "Unsupported database driver 'DBD::$driver'. Supported drivers are: " . join(', ' => map { "DBD::$_" } sort keys %DRIVERS);
+    my $name   = $driver eq 'ODBC' ? $class->_odbc_dialect($dbh) : $DRIVERS{$driver};
+    croak "Unsupported database driver 'DBD::$driver'. Supported drivers are: " . join(', ' => map { "DBD::$_" } sort keys(%DRIVERS), 'ODBC') unless $name;
 
     require "DBIx/QuickORM/Dialect/$name.pm";
     my ($dialect, %facts) = "DBIx::QuickORM::Dialect::$name"->_dialect_and_facts($dbh);
     my $self = $dialect->new(%facts, dbh => $dbh);
     weaken($self->{+DBH});
     return $self;
+}
+
+# The dialect for a DBD::ODBC handle, from the name the database reports.
+sub _odbc_dialect {
+    my $class = shift;
+    my ($dbh) = @_;
+    my $dbms  = $dbh->get_info(17) // 'an unnamed database';    # SQL_DBMS_NAME
+    return $ODBC{$dbms} // croak "DBD::ODBC reaches '$dbms', which QuickORM does not support. Through DBD::ODBC it supports: " . join(', ' => sort keys %ODBC);
 }
 
 =pod
@@ -212,7 +235,7 @@ B<Arguments:>
 
 =item 1.
 
-$name - Required: C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<oracle>, or C<firebird>, in any case. It may instead be a dialect class (loaded when missing) or object of your own.
+$name - Required: C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<oracle>, C<firebird>, or C<exasol>, in any case. It may instead be a dialect class (loaded when missing) or object of your own.
 
 =item 2.
 
@@ -297,6 +320,7 @@ my %NAMES = (
     duckdb     => 'DuckDB',
     oracle     => 'Oracle',
     firebird   => 'Firebird',
+    exasol     => 'Exasol',
 );
 
 use constant NEWEST_VERSION => 999_999_999;
@@ -691,6 +715,9 @@ failed. The default is true. When false, the ORM drops a statement from its
 cache when it fails, and prepares it again the next time.
 
     my $reruns = $dialect->reruns_failed_statements;    # 1 on PostgreSQL
+
+The Exasol dialect returns false, because Exasol's ODBC driver refuses to run
+a statement again after it failed.
 
 =item ($parser, $formatter) = $dialect->datetime_format
 
@@ -2407,7 +2434,7 @@ B<Arguments:>
 Returns the keys a per-database value may use.
 
     my @keys = DBIx::QuickORM::Dialect->dialect_keys;
-    # ('postgresql', 'mysql', 'mariadb', 'sqlite', 'duckdb', 'oracle', 'firebird',
+    # ('postgresql', 'mysql', 'mariadb', 'sqlite', 'duckdb', 'oracle', 'firebird', 'exasol',
     #  'any_mysql', 'any')
 
 B<NOTES:>
@@ -2748,7 +2775,7 @@ sub pick_entry {
     return;
 }
 
-my @DIALECT_KEYS = qw/postgresql mysql mariadb sqlite duckdb oracle firebird any_mysql any/;
+my @DIALECT_KEYS = qw/postgresql mysql mariadb sqlite duckdb oracle firebird exasol any_mysql any/;
 my %DIALECT_KEY  = map { $_ => 1 } @DIALECT_KEYS;
 
 sub dialect_keys { @DIALECT_KEYS }

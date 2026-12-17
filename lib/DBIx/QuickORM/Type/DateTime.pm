@@ -79,7 +79,7 @@ On MySQL and MariaDB, C<TIMESTAMP> is the type with a time zone, and the type re
 
 =item 6.
 
-On Oracle, C<TIMESTAMP WITH LOCAL TIME ZONE> holds an instant but takes no offset. The type reads and writes it in the ORM's C<time_zone>.
+On Oracle and Exasol, C<TIMESTAMP WITH LOCAL TIME ZONE> holds an instant but takes no offset. The type reads and writes it in the ORM's C<time_zone>.
 
 =item 7.
 
@@ -181,7 +181,7 @@ B<NOTES:>
 
 =item 1.
 
-The column type is C<timestamptz> on PostgreSQL and DuckDB, C<datetime(6)> on MySQL and MariaDB, C<datetime> on SQLite, and C<timestamp with time zone> on Firebird and Oracle.
+The column type is C<timestamptz> on PostgreSQL and DuckDB, C<datetime(6)> on MySQL and MariaDB, C<datetime> on SQLite, C<timestamp with time zone> on Firebird and Oracle, and C<TIMESTAMP(6) WITH LOCAL TIME ZONE> on Exasol.
 
 =back
 
@@ -189,7 +189,7 @@ The column type is C<timestamptz> on PostgreSQL and DuckDB, C<datetime(6)> on My
 
 =cut
 
-my %DB_TYPE = (PostgreSQL => 'timestamptz', DuckDB => 'timestamptz', MySQL => 'datetime(6)', MariaDB => 'datetime(6)', SQLite => 'datetime', Firebird => 'timestamp with time zone', Oracle => 'timestamp with time zone');
+my %DB_TYPE = (PostgreSQL => 'timestamptz', DuckDB => 'timestamptz', MySQL => 'datetime(6)', MariaDB => 'datetime(6)', SQLite => 'datetime', Firebird => 'timestamp with time zone', Oracle => 'timestamp with time zone', Exasol => 'TIMESTAMP(6) WITH LOCAL TIME ZONE');
 
 sub base_types                      { ('date', 'datetime', 'timestamp', 'timestamptz', 'timestamp without time zone', 'timestamp with time zone', 'timestamp with local time zone') }
 sub is_inflated                     { blessed($_[1]) && ($_[1]->isa('DateTime') || $_[1]->isa('DBIx::QuickORM::Type::DateTime::Lazy')) ? 1 : 0 }

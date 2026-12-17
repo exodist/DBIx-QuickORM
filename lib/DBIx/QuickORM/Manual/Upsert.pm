@@ -156,8 +156,8 @@ On PostgreSQL 9.5 and later, SQLite 3.24 and later, and DuckDB, C<upsert()> send
 C<INSERT ... ON CONFLICT>. On MySQL and MariaDB it sends
 C<INSERT ... ON DUPLICATE KEY UPDATE>. Elsewhere it reads the row first, then
 updates or inserts it in a transaction. The read locks the row with
-C<SELECT ... FOR UPDATE>. On DuckDB, SQLite, and Firebird the read takes no
-lock. If another session
+C<SELECT ... FOR UPDATE>. On DuckDB, SQLite, Firebird, and Exasol the read takes
+no lock. If another session
 inserts the row first, the insert fails, and the row is read again, then
 updated or returned as it is. The result is the same either way.
 
@@ -196,6 +196,10 @@ On MySQL and Percona, C<upsert()> and C<upsert_many()> find the row and update i
 On Oracle at C<SERIALIZABLE>, if another session changed the row after the transaction began, the read cannot lock it. The call dies with a serialization failure, ORA-08177.
 
 C<< txn(retry => $n) >> runs the block again after a serialization failure or error 1020. It does not retry the unique key error. If other sessions may insert the same rows at the same time, run the upserts at C<READ COMMITTED>, the ORM's default isolation level on every database that has levels.
+
+=item 5.
+
+On Exasol, if two sessions upsert the same row at once, one of them can die with a transaction collision. That is a serialization failure, so C<< txn(retry => $n) >> runs the block again.
 
 =back
 

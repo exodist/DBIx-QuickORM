@@ -18,6 +18,17 @@ See `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-12-17 — Callers retry colliding Exasol upserts
+
+**Ruling: users wrap concurrent upserts on Exasol in `txn(retry => $n)`
+themselves. The ORM does not wrap them.** The owner chose "c".
+
+Evidence: two processes upserted the same 20 new keys. Without a retry, they
+got 4 transaction collisions (SQLSTATE 40001, `serialization_failure`). Inside
+`txn(retry => 10)`, every upsert succeeded.
+
+---
+
 ## 2026-12-17 — A txn() level under 'server' on Firebird sets it, then resets to snapshot
 
 **Ruling: keep the current behavior. Under `isolation => 'server'`, a `txn()`

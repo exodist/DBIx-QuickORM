@@ -1667,7 +1667,7 @@ before sending anything, and both give the same result.
   counts as able to collide.
 - **Composed path**, used everywhere else and wherever the native path is
   not safe. It runs inside `txn()`, which takes a savepoint when a
-  transaction is already open. On a dialect without savepoints (DuckDB),
+  transaction is already open. On a dialect without savepoints (DuckDB, Exasol),
   inside an open transaction, it runs in that transaction without a savepoint.
   1. Read the row by the `by` fields through `_key_read_sql()` with
      `lock => 1`, so it adds `FOR UPDATE` where
@@ -1700,6 +1700,7 @@ before sending anything, and both give the same result.
   | MariaDB with `innodb_snapshot_isolation` (default from 11.6.2) | error 1020 (retriable) |
   | MySQL and Percona | the upsert finds the row and updates it, since the read-back locks |
   | every database, `find_or_insert()` | the unique key error |
+  | Exasol, two sessions at once | a transaction collision, which is a serialization failure (retriable) |
   | Oracle at SERIALIZABLE | the unique key error. A row another session changed after the transaction began cannot be locked: ORA-08177, a serialization failure (retriable) |
   | Firebird at REPEATABLE READ (snapshot) | the unique key error |
   | Firebird at SERIALIZABLE (snapshot table stability) | after the transaction's first read of the table, the other session's insert waits, since the transaction reserves the tables it reads. A row committed after the transaction began but before that read: the unique key error |
@@ -1889,11 +1890,11 @@ $orm->txn(isolation => 'serializable', sub { ... }); # root only
   cases"). PostgreSQL and the MySQL family take the four standard levels
   (`read uncommitted`, `read committed`, `repeatable read`, `serializable`),
   Oracle only `read committed` and `serializable`, Firebird all but `read
-  uncommitted`, and SQLite and DuckDB none. `'server'` states no level, so the
-  transaction runs at the session's level. A level the dialect refuses croaks
-  at the `txn()` call, and an ORM-wide one at connect. `isolation` on a nested
-  transaction croaks. Savepoints inherit, and each retry begins at the same
-  level.
+  uncommitted`, and Exasol, SQLite, and DuckDB none. `'server'` states no
+  level, so the transaction runs at the session's level. A level the dialect
+  refuses croaks at the `txn()` call, and an ORM-wide one at connect.
+  `isolation` on a nested transaction croaks. Savepoints inherit, and each
+  retry begins at the same level.
 - The dialect's `begin_sql($level)` gives the root's opening statements:
   PostgreSQL `BEGIN ISOLATION LEVEL ...`, the MySQL family `SET TRANSACTION
   ISOLATION LEVEL ...` (next transaction only) then `BEGIN`, and Oracle `SET
@@ -1904,11 +1905,12 @@ $orm->txn(isolation => 'serializable', sub { ... }); # root only
   one call"). On these three, every root transaction not at `'server'` states
   its level, so a changed or injected server or session setting cannot alter
   it. Firebird has no statement for the level, so its `begin_sql()` returns
-  nothing. The Connection calls the dialect's `set_driver_isolation()`
-  before the driver transaction (`begin_sql_before_driver()`), only when the
-  wanted level differs from the tracked session level. It sets the level with
+  nothing. The Connection calls the dialect's `set_driver_isolation()` before
+  the driver transaction (`begin_sql_before_driver()`), only when the wanted
+  level differs from the tracked session level. It sets the level with
   DBD::Firebird's `fb_set_tx_param()`, which replaces the handle's whole
-  transaction parameter block. SQLite and DuckDB send `BEGIN` alone.
+  transaction parameter block. SQLite and DuckDB send `BEGIN` alone. Exasol
+  uses driver transactions and states no level.
 - The session has a baseline level too, for statements outside transactions
   (`RULINGS.md`, "2026-12-16 — The ORM manages the session's isolation
   baseline"): the ORM's `isolation` argument, else `read committed` where the
