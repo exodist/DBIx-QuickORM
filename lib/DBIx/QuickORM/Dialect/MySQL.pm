@@ -124,6 +124,15 @@ older MySQL it returns C<VALUES(`field`)>.
 
     my $none = $mysql->upsert_sql($users, ['email'], []);    # AS _qorm_new ON DUPLICATE KEY UPDATE `id` = `users`.`id`
 
+=item $bool = $dialect->upsert_read_locks
+
+Returns true, so C<upsert()> and C<upsert_many()> always read the row back
+with C<SELECT ... FOR UPDATE>. At C<REPEATABLE READ>, a plain C<SELECT> reads
+the transaction's snapshot, which can lack a row that another session inserted
+and the upsert left unchanged.
+
+    my $locks = $mysql->upsert_read_locks;    # 1
+
 =item $dialect->enable_multi_statements($dbh)
 
 Sets C<mariadb_multi_statements> on the handle, then runs C<SELECT 1; SELECT 2>
@@ -410,6 +419,7 @@ sub supports_write_read_batch  { 1 }
 sub supports_select_for_update { 1 }
 sub supports_upsert            { $_[1]->{view} ? 0 : 1 }
 sub _upsert_any_key            { 1 }
+sub upsert_read_locks          { 1 }
 sub batch_prepare_attrs        { {mariadb_server_prepare => 0} }
 sub supports_isolation         { 1 }
 sub begin_sql                  { $_[1] ? ("SET TRANSACTION ISOLATION LEVEL $_[1]", 'BEGIN') : ('BEGIN') }

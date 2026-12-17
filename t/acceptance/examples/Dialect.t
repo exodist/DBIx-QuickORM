@@ -330,6 +330,13 @@ subtest postgresql => sub {
             is($name, 'excluded."name"', "the proposed value");
         }
 
+        # upsert_read_locks
+        {
+            my $locks = $dialect->upsert_read_locks;                                                                  # 0
+
+            is($locks, 0, "the read-back does not lock");
+        }
+
         # datetime_format
         {
             my ($parser, $formatter) = $dialect->datetime_format;                                                     # DateTime::Format::Pg twice

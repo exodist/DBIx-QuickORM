@@ -785,12 +785,35 @@ MySQL 8.0.19 and later use a row alias, C<_qorm_new.`name`>. Older MySQL and eve
 
 =back
 
+=item $bool = $dialect->upsert_read_locks
+
+Returns true if C<upsert()> and C<upsert_many()> read the row back with
+C<SELECT ... FOR UPDATE> even under the C<read_back> entry C<'load'>. The
+default is false.
+
+    my $locks = $dialect->upsert_read_locks;    # 0
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+C<upsert_read_locks()> returns true on the MySQL family. There, at C<REPEATABLE READ>, a plain C<SELECT> reads the transaction's snapshot, which can lack a row that another session inserted and the upsert left unchanged. A locking read sees the latest committed row.
+
+=item 2.
+
+The read gets C<FOR UPDATE> only if C<supports_select_for_update()> also returns true.
+
+=back
+
 =back
 
 =cut
 
-sub supports_upsert  { 0 }
-sub upsert_value_sql { 'excluded.' . $_[0]->quote_identifier($_[1]) }
+sub supports_upsert   { 0 }
+sub upsert_value_sql  { 'excluded.' . $_[0]->quote_identifier($_[1]) }
+sub upsert_read_locks { 0 }
 
 # True when the conflict clause fires on a conflict with any unique key, not only the @by key.
 sub _upsert_any_key { 0 }

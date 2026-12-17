@@ -1157,7 +1157,8 @@ sub _upsert_read {
 # Sends one INSERT with the dialect's conflict clause, then reads the row back by its 'by' values. Under 'returning'
 # the row comes back with the write, or from a SELECT when the statement skipped the row. Under 'batch', 'load_txn'
 # and 'load' the row is read after the write, even when the write reports no row, as MySQL does for an unchanged row.
-# When the update sets the primary key with sql(), the INSERT is sent alone and nothing is read back.
+# Under 'load' too, the read-back uses FOR UPDATE when upsert_read_locks() returns true. When the update sets the
+# primary key with sql(), the INSERT is sent alone and nothing is read back.
 sub _upsert_native {
     my $self = shift;
     my ($u) = @_;
@@ -1179,7 +1180,7 @@ sub _upsert_native {
         $shape,
         sub {
             my $sql  = $insert;
-            my $read = $self->_upsert_read_sql($u, !$how || $how->{lock});
+            my $read = $self->_upsert_read_sql($u, !$how || $how->{lock} || $dialect->upsert_read_locks);
             return [$sql . $self->_returning_sql($u->{back}), $read] if $entry eq 'returning';
             return [$self->_batch_sql($sql, $read, $open), $read] if $how->{multi};
             return [$sql, $read];
@@ -1489,8 +1490,9 @@ sub _upsert_many_native {
     return ($send, @batches + $reads);
 }
 
-# Matches the rows read back to the input by their 'by' values, reads the rows missing from the RETURNING result with IN queries,
-# reads each row still unmatched by its own 'by' values, and stores the rows. Returns them in input order.
+# Matches the rows read back to the input by their 'by' values, reads the rows missing from the RETURNING result with IN queries
+# (with FOR UPDATE when upsert_read_locks() returns true), reads each row still unmatched by its own 'by' values, and
+# stores the rows. Returns them in input order.
 sub _upsert_many_read {
     my $self = shift;
     my ($t, $plans, $got) = @_;
@@ -1510,13 +1512,14 @@ sub _upsert_many_read {
             my $v = $_->{values};
             map { [$_ => $v->{$_}] } @$by
         } @chunk;
-        my $sth = $self->_run($fields, $self->_key_read_sql($table, $back, {}, $where), \@binds);
+        my $sth = $self->_run($fields, $self->_key_read_sql($table, $back, {lock => $dialect->upsert_read_locks}, $where), \@binds);
         $found{$self->_upsert_key($t, $by, $_)} = $_ for @{$self->_fetch($fields, $sth)};
     }
 
     # If the database matched a row under another form of its 'by' values, such as through a case-blind collation, the
     # Perl match misses it. The row is then read by its own 'by' values, so the database's comparison decides.
-    my @rows = map { $found{$_->{key_string}} // $self->_upsert_read($_, $self->_upsert_read_sql($_)) // confess "upsert_many() into '$table' wrote a row, but found no row by (" . join(', ' => @$by) . ") when it read the rows back" } @$plans;
+    my $lock = $dialect->upsert_read_locks;
+    my @rows = map { $found{$_->{key_string}} // $self->_upsert_read($_, $self->_upsert_read_sql($_, $lock)) // confess "upsert_many() into '$table' wrote a row, but found no row by (" . join(', ' => @$by) . ") when it read the rows back" } @$plans;
     return \@rows unless $t->{pk} && @{$t->{pk}};
 
     my $lookup = $self->lookup;

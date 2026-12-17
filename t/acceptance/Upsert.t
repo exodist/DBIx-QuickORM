@@ -362,6 +362,49 @@ do_for_all_dbs {
         is($dbh->selectrow_array("SELECT COUNT(*) FROM users WHERE email = 'cr\@x'"), 1,      "one row");
     };
 
+    subtest snapshot_read_back => sub {
+        my $sql   = sql_of(sub { $orm->upsert(users => {email => 'snap@x', name => 'S'}, by => ['email'], update => [], read_back => ['load']) });
+        my $locks = $dialect->upsert_read_locks && $dialect->supports_select_for_update ? 1 : 0;
+        is((grep { m/^SELECT .* FOR UPDATE$/ } @$sql) ? 1 : 0, $locks, "under 'load', the read-back locks only where the dialect says so") if $native;
+        my $many = sql_of(sub { my $rows = $orm->upsert_many(users => [{email => 'snap@x', name => 'S'}], by => ['email'], update => []) });
+        is((grep { m/^SELECT .* FOR UPDATE$/ } @$many) ? 1 : 0, $locks, "so does the read-back of upsert_many()") if $native;
+
+        skip_all "the snapshot race applies to the MySQL family" unless $family eq 'MySQL' || $family eq 'MariaDB';
+        my $snapshot = 0;
+        if ($family eq 'MariaDB') {
+            local $dbh->{PrintError} = 0;
+            ($snapshot) = eval { $dbh->selectrow_array('SELECT @@innodb_snapshot_isolation') };
+        }
+
+        my $other = $db->connect;
+        my %calls = (
+            upsert      => sub { $orm->upsert(users => {email => $_[0], name => 'mine'}, by => ['email'], update => [], read_back => ['load'], data => 1) },
+            upsert_many => sub { $orm->upsert_many(users => [{email => $_[0], name => 'mine'}], by => ['email'], update => [], savepoint => 0, data => 1)->[0] },
+        );
+        for my $call (sort keys %calls) {
+            my $email = "snap_$call\@x";
+            my ($row, $err);
+            eval {
+                $orm->txn(
+                    isolation => 'repeatable read',
+                    sub {
+                        $dbh->selectall_arrayref("SELECT * FROM users");    # the snapshot
+                        $other->do("INSERT INTO users (email, name) VALUES (?, 'other')", undef, $email);
+                        $row = $calls{$call}->($email);
+                    },
+                );
+                1;
+            } or $err = $@;
+
+            if ($snapshot) {
+                ok(blessed($err) && $err->retriable, "$call: MariaDB with innodb_snapshot_isolation raises a retriable error") or diag($err // 'no error');
+                next;
+            }
+            ok(!$err, "$call: a row another session inserted after the snapshot is read back") or diag($err);
+            is($row->{name}, 'other', "$call: and it is the stored row");
+        }
+    };
+
     subtest read_back => sub {
         my $returning = $dialect->supports_returning_insert && $dialect->supports_returning_update;
         # The batch is opt-in, so it gets an ORM that turns multi-statements on where the server allows it.

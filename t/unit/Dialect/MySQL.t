@@ -181,6 +181,7 @@ subtest upsert => sub {
     my $old = DBIx::QuickORM::Dialect->for_name('mysql', '8.0.18');
     is($new->supports_upsert($t, undef, []),               1,                                                 "Every MySQL has ON DUPLICATE KEY UPDATE");
     is($new->supports_upsert({%$t, view => 1}, undef, []), 0,                                                 "except for a view");
+    is($new->upsert_read_locks,                            1,                                                 "The read-back locks");
     is($new->_upsert_any_key,                              1,                                                 "It fires on any unique key");
     is($new->upsert_value_sql('name'),                     '_qorm_new.`name`',                                "8.0.19 reads the proposed value through the row alias");
     is($old->upsert_value_sql('name'),                     'VALUES(`name`)',                                  "older MySQL through VALUES()");

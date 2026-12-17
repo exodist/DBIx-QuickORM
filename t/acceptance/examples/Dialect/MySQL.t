@@ -262,6 +262,13 @@ local $ENV{QORM_TEST_SETS} = join ',' => sort keys %family;
         $dbh->do("DROP TABLE $_") for qw/posts users/;                               # later examples scan the database
     }
 
+    # upsert_read_locks
+    {
+        my $locks = $mysql->upsert_read_locks;                                       # 1
+
+        is($locks, 1, "the read-back locks");
+    }
+
     # namespace
     {
         my $ns = $dialect->namespace($dbh);                                          # the database the DSN selects
