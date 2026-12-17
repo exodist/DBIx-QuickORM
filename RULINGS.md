@@ -18,6 +18,34 @@ See `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-12-17 — multi-statements and the batch are opt-in
+
+**Ruling: the default for `multi_statements` is 0. MySQL, Percona and MariaDB
+connections do not turn multi-statements on, and writes skip the `'batch'`
+read-back entry, unless the caller passes 1 or `'auto'`. The one-time warning
+for a setting that was not given is removed. The docs say why batching is off
+by default.** The owner: "I think QuickORM needs to be changed to opt-in for
+batch, multi-statement is too flaky to have on by default", and "I am not sure
+we will find an answer to why this is happening and we probably need docs on
+batching to explain that it can be flaky on some setups with connections
+apparently loosing the setting."
+
+Evidence: two production deployments of a web app on Percona 8.0 (Starman,
+Kubernetes, direct connections with no proxy) ran for about four hours, then
+workers failed on every batch with a syntax error at its second statement
+("near 'BEGIN'") until restarted. Their sessions had lost multi-statements
+while the ORM still believed them on. No proxy, pooler, cluster, server
+restart or driver auto-reconnect was found, and the cause is unknown. With
+batching off, the ORM reads each written row back with `'load_txn'`, at the
+cost of more round trips per write.
+
+Rules out, for now: batching by default, re-enabling multi-statements before
+each batch (one more round trip per batch, which cancels its gain), and
+detecting a session that lost them.
+
+Revisit if: the cause is found and fixed or can be detected cheaply, at which
+point the owner may want batching back on by default.
+
 ## 2026-12-17 — MySQL-family handles always have driver auto-reconnect off
 
 **Ruling: `init_session()` in the MySQL dialect sets `mariadb_auto_reconnect`
@@ -647,7 +675,9 @@ This is the "best path" for those writes, ahead of `read_back_fallback`.**
    for that statement only. Every other statement keeps the handle's
    setting.
 3. `multi_statements => 1 | 0 | 'auto'` in `new()`, and a DSL keyword in the
-   `orm` block only. Not given means `'auto'` with a warning.
+   `orm` block only. Not given means `'auto'` with a warning. *Amended
+   2026-12-17: the default is now 0, with no warning ("2026-12-17 —
+   multi-statements and the batch are opt-in").*
    - Multi-statements are turned on only where the dialect will send a
      batch, never elsewhere.
    - Each new connection sets the attribute and runs a probe batch

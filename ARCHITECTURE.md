@@ -1232,12 +1232,12 @@ runs a Handle's bulk `UPDATE` or `DELETE`. `mark_deleted => 1` (and, without
   - The row read is stored as a `RETURNING` row is, after `_run_batch()`
     returns, so after the batch's `COMMIT`. A read that finds no row croaks.
   - `multi_statements` (1, 0, or `'auto'`) decides whether a connection can
-    send the batch. Not giving it works as `'auto'`, plus a warning.
+    send the batch. The default is 0 (`RULINGS.md`, "2026-12-17 —
+    multi-statements and the batch are opt-in").
     `Connection::init` runs `_init_batch()` on every new handle where the
     dialect has the batch: the dialect's `enable_multi_statements()` sets
     the driver attribute and runs `SELECT 1; SELECT 2`. With 1 a failure
-    croaks. Under `'auto'` it is quiet and the connection has no batch. The
-    ORM warns once when the setting was not given.
+    croaks. Under `'auto'` it is quiet and the connection has no batch.
 - How a write reads its row back is decided in one place, `_read_back()` on
   the Connection (`RULINGS.md`, "2026-12-11 — read_back is an ordered list
   of entries"). `read_back` is an ordered list, by default
