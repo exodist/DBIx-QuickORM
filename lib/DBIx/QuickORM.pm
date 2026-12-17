@@ -2084,6 +2084,10 @@ If another process inserts the row first, C<find_or_insert()> finds that row. Fo
 
 Croaks if more than one row matches, or if a C<by> value is undef.
 
+=item 3.
+
+Inside a transaction at C<repeatable read>, C<find_or_insert()> does not see a row that another session inserted after the transaction's snapshot was taken. The insert then fails on the unique key, and C<find_or_insert()> dies with that error (L<DBIx::QuickORM::Manual::Dialects/TRANSACTIONS>).
+
 =back
 
 =back

@@ -248,7 +248,7 @@ MySQL and MariaDB with C<binlog_format=STATEMENT> refuse writes at C<read commit
 
 =item 4.
 
-MySQL and MariaDB under C<< isolation => 'server' >> run at the server's default, usually C<repeatable read>. At that level, C<find_or_insert()> may miss a row another session committed after its transaction began.
+MySQL and MariaDB under C<< isolation => 'server' >> run at the server's default, usually C<repeatable read>. At that level, C<find_or_insert()> does not see a row that another session inserted after the transaction's snapshot was taken, and dies with the unique key error.
 
 =item 5.
 
