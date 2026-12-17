@@ -47,10 +47,10 @@ declarations and explicit shared-rule overrides when present.
 
 ## What this project is
 
-`DBIx::QuickORM` is a ground-up ORM rewrite, currently building its MVP.
-`ARCHITECTURE.md` holds the design. `PLAN.md` holds the build order, open
-decisions, and the possible post-MVP list. Do not implement an open decision
-or a post-MVP item without the owner's ruling.
+`DBIx::QuickORM` is a ground-up ORM rewrite.
+`ARCHITECTURE.md` holds the design. `PLAN.md` holds open decisions and the
+TODO list. Do not implement a TODO item or an open decision without the
+owner's ruling.
 
 CPAN distribution name: `DBIx-QuickORM`
 

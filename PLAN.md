@@ -1,19 +1,19 @@
 # PLAN.md
 
-Working plan for the MVP described in `ARCHITECTURE.md`. Agent-facing. Update
-it as milestones land and decisions are made. Move a decided item into
+Working plan for `DBIx::QuickORM`. The design is in `ARCHITECTURE.md`.
+Agent-facing. Update it as decisions are made. Move a decided item into
 `ARCHITECTURE.md` (and `RULINGS.md` when it meets that file's bar) and delete
 it here.
 
 ---
 
-## Build order
+## Build history
 
-Done on `mvp2`: milestones 1-12.
+Milestones 1-12 were built in this order on `mvp2`, which merged to master.
 
-Each milestone runs on every backend before the next starts (`RULINGS.md`,
-"Every backend from the first cut"). The complexity auditor runs throughout
-(`AGENTS.md`). Code ported from the first MVP or old3 (both in the archive, `AGENTS.md`) is
+Each milestone ran on every backend before the next started (`RULINGS.md`,
+"Every backend from the first cut"). The complexity auditor ran throughout
+(`AGENTS.md`). Code ported from the first MVP or old3 (both in the archive, `AGENTS.md`) was
 adapted to this design, not copied wholesale.
 
 1. **Scaffold.** `lib/DBIx/QuickORM.pm` with POD, `dist.ini` prerequisites,
@@ -100,9 +100,9 @@ Walk new ones one at a time with
 
 ---
 
-## Possible post-MVP
+## TODO
 
-Not scheduled. Each needs its own decision before work starts.
+Not scheduled. Each needs the owner's ruling before work starts.
 
 - Third-party dialects (wanted: the owner needs an Exasol dialect on a
   proprietary driver that cannot ship on CPAN). A way to name a dialect class
@@ -137,9 +137,6 @@ Not scheduled. Each needs its own decision before work starts.
   out and reattached from the ORM's arguments at load.
 - Lookup by unique key, upsert.
 - Several schemas or attached databases in one map.
-- Schema building: create ordinary tables from code, through the
-  `SchemaBuilder::` builders and a DSL `:schema` block. The next branch
-  after temporary tables merge.
 - Temporary views on MySQL and MariaDB, for example an ORM-side named view
   used as `FROM (<sql>) AS name`.
 - `ON COMMIT DROP` / `DELETE ROWS` style options for temporary tables, if
@@ -152,7 +149,6 @@ Not scheduled. Each needs its own decision before work starts.
 - A refresh helper for PostgreSQL materialized views.
 - Declared base tables for views, so writes to a base table clear the
   views' cached rows.
-- Index type and other `add_index` options beyond `name` and `unique`.
 - Hooks: on connect, on query, transaction callbacks.
 - Field and table name aliases, and row identity.
 - Migrations as a separate module.
