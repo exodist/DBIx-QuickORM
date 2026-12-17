@@ -1465,7 +1465,7 @@ B<NOTES:>
 
 =item 1.
 
-These rules hold for C<insert()>, C<insert_many()>, C<upsert()>, C<update_row()>, C<refresh_row()>, C<find()>, C<find_or_insert()>, C<insert_fk()>, and C<insert_many_fk()>.
+These rules hold for C<insert()>, C<insert_many()>, C<upsert()>, C<upsert_many()>, C<update_row()>, C<refresh_row()>, C<find()>, C<find_or_insert()>, C<insert_fk()>, and C<insert_many_fk()>.
 
 =item 2.
 
@@ -1819,6 +1819,119 @@ sub upsert {
     my $debug = $self->{+DEBUG};
     local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};
     $self->_primitive(upsert => @_);
+}
+
+=pod
+
+=over 4
+
+=item $rows = $orm->upsert_many($table => \@rows)
+
+=item $rows = $orm->upsert_many($table => \@rows, %OPTS)
+
+=item $count = $orm->upsert_many($table => \@rows, count => 1)
+
+Writes many rows by a unique key. For each row, it inserts the row if no
+stored row has the same C<by> values. Otherwise it updates the stored row.
+Returns an arrayref of the stored rows, in input order.
+
+B<Arguments:>
+
+=over 4
+
+=item 1.
+
+$table - Required: Table name.
+
+=item 2.
+
+\@rows - Required: The rows to write. Every row gives the same fields, including every C<by> field.
+
+=back
+
+=over 4
+
+=item * by => \@fields - Optional: The fields of the primary key or of one unique key, in any order. The default is the primary key.
+
+=item * update => \@fields | \%values | [] - Optional: The fields to change when a row with the C<by> values already exists. An arrayref names fields to set to each row's own values. A hashref sets fields to its values, the same for every row. C<[]> leaves stored rows unchanged. The default is every given field except the C<by> fields and the primary key.
+
+=item * raw => $bool - Optional: The values in C<\@rows>, and in a hashref C<update>, are in database form already. Nothing is deflated.
+
+=item * count => $bool - Optional: Return the number of rows given instead of the rows.
+
+=item * void => $bool - Optional: Return nothing. Void context does the same.
+
+=item * savepoint => $bool - Optional: Inside an open transaction, write the rows in a savepoint. The default is 1.
+
+=item * data => $bool - Optional: Return copies of the row data, not rows.
+
+=item * canonical => $bool - Optional: With row data, return the row cache's own hashes instead of copies.
+
+=item * row_class => $class - Optional: Build the rows with this class. Pass undef for the row data.
+
+=back
+
+    my $rows = $orm->upsert_many(
+        users => [
+            {email => 'ann@example.com', name => 'Ann C'},
+            {email => 'cy@example.com',  name => 'Cy'},
+        ],
+        by => ['email'],
+    );
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+Croaks before writing in these cases:
+
+=over 4
+
+=item * The rows give different fields.
+
+=item * Two rows have the same C<by> values.
+
+=item * The C<by> fields are not the primary key or a unique key.
+
+=item * A C<by> value is missing, undef, or C<sql()>.
+
+=item * The C<update> option includes a C<by> field, or is an empty hashref.
+
+=item * An arrayref C<update> names a field missing from the rows.
+
+=item * The C<update> option sets a primary key field with C<sql()>, without C<count> or C<< void => 1 >> and outside void context.
+
+=back
+
+=item 2.
+
+With C<count>, C<void>, or in void context, row objects you already fetched from the table are no longer canonical, since any of them may have been updated.
+
+=item 3.
+
+When the call returns rows, or sends more than one statement, it runs in one transaction.
+
+=item 4.
+
+When C<upsert()> would read the row first instead of sending one C<INSERT>, C<upsert_many()> writes the rows one at a time, which takes more queries.
+
+=item 5.
+
+C<< savepoint => 0 >> is safe only if you roll back the whole transaction when the write fails. Without the savepoint a failure can leave some rows written, and PostgreSQL aborts the transaction.
+
+=back
+
+=back
+
+=cut
+
+sub upsert_many {
+    my $self  = shift;
+    my $debug = $self->{+DEBUG};
+    local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};
+    $self->_primitive(upsert_many => @_);
 }
 
 =pod
@@ -2918,8 +3031,8 @@ Returns the C<like_aggregates> arrayref of function names given to C<new()>, or 
 =cut
 
 my %TAKES_ROW  = (update_row => 1, refresh_row => 1);
-my %READS_BACK = (insert     => 1, update_row  => 1);    # the methods that take read_back
-my %VOID       = (insert     => 1, insert_many => 1);    # the methods that read nothing back in void context
+my %READS_BACK = (insert     => 1, update_row  => 1);                      # the methods that take read_back
+my %VOID       = (insert     => 1, insert_many => 1, upsert_many => 1);    # the methods that read nothing back in void context
 
 # An optional first argument, [$frame, $name, $entry], comes from a caller that holds the user's frame and its own
 # method name (_insert_fk(), find_or_insert(), a row's writes). Errors then name that method and croak at that frame.
@@ -2961,7 +3074,7 @@ sub _primitive {
     }
 
     # Row data from a rolled-back transaction is not inserted, from the row or from its hash.
-    if ($method eq 'insert' || $method eq 'insert_many' || $method eq 'upsert') {
+    if ($method eq 'insert' || $method eq 'insert_many' || $method eq 'upsert' || $method eq 'upsert_many') {
         my $dead = DBIx::QuickORM::RowState->insert_refused(ref($arg) eq 'ARRAY' ? @$arg : $arg);
         $FAIL->($frame, "Cannot $name a row: " . $conn->_blocked_reason($dead)) if $dead;
     }

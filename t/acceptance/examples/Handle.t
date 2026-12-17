@@ -463,6 +463,21 @@ do_for_pg {
         $ann->delete;
     }
 
+    # upsert_many
+    {
+        my $users = $orm->handle('users')->upsert_many(
+            [
+                {email => 'ann@example.com', name => 'Ann D'},
+                {email => 'di@example.com',  name => 'Di'},
+            ],
+            by => ['email'],
+        );
+
+        is([map { $_->field('name') } @$users], ['Ann D', 'Di'], "the rows, in input order");
+
+        $_->delete for @$users;
+    }
+
     # find
     {
         my $users = $orm->handle('users');

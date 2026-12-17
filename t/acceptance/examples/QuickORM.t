@@ -651,6 +651,21 @@ do_for_pg {
         }
     }
 
+    # upsert_many
+    {
+        my $rows = $orm->upsert_many(
+            users => [
+                {email => 'ann@example.com', name => 'Ann C'},
+                {email => 'cy@example.com',  name => 'Cy'},
+            ],
+            by => ['email'],
+        );
+
+        is([map { $_->field('name') } @$rows], ['Ann C', 'Cy'], "the rows, in input order");
+
+        $orm->delete_row(users => $_) for @$rows;
+    }
+
     # update_row
     {
         $orm->update_row(users => $ann, {name => 'Anne'});

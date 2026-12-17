@@ -1574,6 +1574,53 @@ sub upsert {
 
 =over 4
 
+=item $rows = $h->upsert_many(\@rows)
+
+=item $rows = $h->upsert_many(\@rows, %opts)
+
+Writes many rows of the handle's table by a unique key. For each row, it
+inserts the row if no stored row has the same C<by> values. Otherwise it
+updates the stored row. Returns an arrayref of the stored rows, in input
+order, as objects of the handle's row class.
+Croaks on a handle with a condition or other query state.
+
+B<Arguments:>
+
+=over 4
+
+=item 1.
+
+\@rows - Required: The rows to write. Every row gives the same fields, including every C<by> field.
+
+=item 2.
+
+%opts - Optional: Any option of C<upsert_many()> on the ORM, such as C<by>, C<update> and C<count>.
+
+=back
+
+    my $users = $orm->handle('users')->upsert_many(
+        [
+            {email => 'ann@example.com', name => 'Ann D'},
+            {email => 'di@example.com',  name => 'Di'},
+        ],
+        by => ['email'],
+    );
+
+=back
+
+=cut
+
+sub upsert_many {
+    my $self  = shift;
+    my $debug = $self->{+ORM}->debug;
+    local $debug->{caller} = [(caller(0))[0 .. 3]] if $debug && !$debug->{caller};
+    $self->_primitive(upsert_many => @_);
+}
+
+=pod
+
+=over 4
+
 =item $row = $h->find($pk)
 
 =item $row = $h->find($pk, %opts)

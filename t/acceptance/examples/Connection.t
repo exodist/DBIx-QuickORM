@@ -124,6 +124,21 @@ do_for_pg {
         $conn->delete_row(users => $new);
     }
 
+    # upsert_many
+    {
+        my $users = $conn->upsert_many(
+            users => [
+                {email => 'ann@example.com', name => 'Ann'},
+                {email => 'bo@example.com',  name => 'Bo'},
+            ],
+            by => ['email'],
+        );
+
+        is([map { $_->{name} } @$users], ['Ann', 'Bo'], "the rows, in input order");
+
+        $conn->delete_row(users => $_) for @$users;
+    }
+
     # update_row
     {
         my $ann = $conn->insert(users => {name => 'Ann'});

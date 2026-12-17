@@ -6,7 +6,7 @@ use lib 't/lib';
 use POSIX();
 use Scalar::Util qw/blessed/;
 use DBIx::QuickORM;
-use DBIx::QuickORM::Test qw/do_for_all_dbs on_execute/;
+use DBIx::QuickORM::Test qw/do_for_all_dbs on_execute pg_extension_works/;
 use DBIx::QuickORM::Value qw/sql/;
 
 # upsert() on the ORM, Connection, and table handles: every update form, every by form, the refusals, the native
@@ -32,11 +32,37 @@ package Upsert::Type::Upper {
     sub inflated_is_immutable_for_cache { 1 }
 }
 
+# Keys an email without case, so two spellings of one address are the same key.
+package Upsert::Type::Email {
+    use Role::Tiny::With qw/with/;
+    with 'DBIx::QuickORM::Role::Type';
+
+    sub matches                         { 0 }
+    sub inflate                         { $_[1] }
+    sub deflate                         { $_[1] }
+    sub is_inflated                     { 1 }
+    sub inflated_is_immutable_for_cache { 1 }
+    sub canonical_key_value             { lc $_[1] }
+}
+
+# A table whose unique key compares text without case. PostgreSQL needs the citext extension.
+my %CI = (
+    PostgreSQL => 'id SERIAL PRIMARY KEY, email CITEXT UNIQUE, name VARCHAR(40)',
+    SQLite     => 'id INTEGER PRIMARY KEY, email TEXT UNIQUE COLLATE NOCASE, name TEXT',
+    MySQL      => 'id INTEGER AUTO_INCREMENT PRIMARY KEY, email VARCHAR(100) COLLATE utf8mb4_general_ci UNIQUE, name VARCHAR(40)',
+    MariaDB    => 'id INTEGER AUTO_INCREMENT PRIMARY KEY, email VARCHAR(100) COLLATE utf8mb4_general_ci UNIQUE, name VARCHAR(40)',
+);
+
 my $V7 = qr/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/;
 
+# Returns true if it created the case-blind table.
 sub build_schema {
     my ($dbh, $family) = @_;
     $dbh->do("CREATE SEQUENCE users_seq") if $family eq 'DuckDB';
+    my $ci = $CI{$family};
+    $ci = undef if $family eq 'PostgreSQL' && !pg_extension_works($dbh, 'citext');
+    $dbh->do('CREATE EXTENSION IF NOT EXISTS citext') if $ci && $family eq 'PostgreSQL';
+    $dbh->do("CREATE TABLE ci ($ci)") if $ci;
     $dbh->do($_)
         for (
         "CREATE TABLE users (id $AUTO_PK{$family}, email VARCHAR(100) UNIQUE, name VARCHAR(100), visits INTEGER DEFAULT 0 NOT NULL)",
@@ -55,6 +81,7 @@ sub build_schema {
         "CREATE TABLE side (email TEXT)",
         "CREATE TRIGGER divert BEFORE INSERT ON diverted BEGIN INSERT INTO side VALUES (NEW.email); SELECT RAISE(IGNORE); END",
         );
+    return $ci ? 1 : 0;
 }
 
 # The SQL of every statement sent while $code runs.
@@ -74,7 +101,7 @@ do_for_all_dbs {
     my ($db, $set) = @_;
     my $family = $set->{family};
     my $dbh    = $db->connect;
-    build_schema($dbh, $family);
+    my $has_ci = build_schema($dbh, $family);
 
     my $orm     = DBIx::QuickORM->new(dbh => $dbh, row_class => undef);
     my $dialect = $orm->connection->dialect;
@@ -165,9 +192,19 @@ do_for_all_dbs {
             is(scalar(grep { m/^SELECT/ } @$sql),          1,          "and reads only the row it finds first");
         }
 
+        is($orm->upsert_many(users => [{email => 'pks@x', name => 'P'}], by => ['email'], update => $bump, count => 1), 1,          "upsert_many() sets the key with count");
+        is($row_of->('users', email => 'pks@x')->{id},                                                                  $id + 4000, "and writes it");
+        like(dies { my $r = $orm->upsert_many(users => [{email => 'pks@x', name => 'P'}], by => ['email'], update => $bump) }, qr/only with count, with void => 1, or in void context/, "and croaks when it returns rows");
+
+        $orm->upsert_many(users => [{email => 'pks@x', name => 'P'}], by => ['email'], update => $bump);
+        is($row_of->('users', email => 'pks@x')->{id}, $id + 5000, "upsert_many() sets the key in void context");
+        my $none = $orm->upsert_many(users => [{email => 'pks@x', name => 'P'}], by => ['email'], update => $bump, void => 1);
+        is($none,                                      undef,      "and with void => 1, returning nothing");
+        is($row_of->('users', email => 'pks@x')->{id}, $id + 6000, "and writes it");
+
         my $orm_none = $orm->upsert(users => {email => 'pks@x', name => 'P'}, by => ['email'], update => $bump, void => 1);
         is($orm_none,                                  undef,      "the ORM's upsert() takes void => 1 and returns nothing");
-        is($row_of->('users', email => 'pks@x')->{id}, $id + 4000, "and sets the key");
+        is($row_of->('users', email => 'pks@x')->{id}, $id + 7000, "and sets the key");
 
         like(dies { $held->vivify(users => {email => 'pks@x', name => 'P'})->upsert(by => ['email'], update => $bump) }, qr/upsert\(\) on a row cannot set the primary key field 'id' with sql\(\)/, "a row's upsert() always croaks");
         like(
@@ -560,6 +597,88 @@ do_for_all_dbs {
         );
         like(dies { $lost->upsert(by => ['email']) },         qr/Cannot upsert the row: /,         "rolled-back row data croaks");
         like(dies { $lost->find_or_insert(by => ['email']) }, qr/Cannot find_or_insert the row: /, "for find_or_insert() too");
+    };
+
+    subtest upsert_many => sub {
+        $orm->insert(users => {email => 'm1@x', name => 'old'});
+
+        my $rows = $orm->upsert_many(users => [{email => 'm2@x', name => 'two'}, {email => 'm1@x', name => 'one'}, {email => 'm3@x', name => 'three'}], by => ['email'], data => 1);
+        is([map { [$_->{email}, $_->{name}] } @$rows], [['m2@x', 'two'], ['m1@x', 'one'], ['m3@x', 'three']], "the rows come back in input order, inserted or updated");
+        like($rows->[0]->{id}, qr/^\d+$/, "with their stored keys");
+
+        my $kept;
+        my $sql = sql_of(sub { $kept = $orm->upsert_many(users => [{email => 'm1@x', name => 'no'}, {email => 'm4@x', name => 'four'}], by => ['email'], update => [], data => 1) });
+        is([map { $_->{name} } @$kept], ['one', 'four'], "[] leaves stored rows as they are and reads them back");
+        ok((grep { m/ IN \(/ } @$sql), "rows the statement skipped are read with an IN query") if $native;
+
+        my $bumped = $orm->upsert_many(users => [{email => 'm1@x', name => 'x'}, {email => 'm2@x', name => 'x'}], by => ['email'], update => {visits => sql('users.visits + 1')}, data => 1);
+        is([map { $_->{visits} } @$bumped], [1, 1], "a hashref update applies to each row");
+
+        is($orm->upsert_many(users => [{email => 'm5@x', name => 'five'}, {email => 'm1@x', name => 'uno'}], by => ['email'], count => 1), 2,     "count returns the number of rows given");
+        is($row_of->('users', email => 'm1@x')->{name},                                                                                    'uno', "and the rows were written");
+
+        is($orm->upsert_many(users => [], by => ['email']), [], "an empty list returns []");
+        is($orm->upsert_many(users => [], by => ['email'], count => 1), 0, "or 0 with count");
+        like(dies { $orm->upsert_many(users => [], by => ['name']) }, qr/needs 'by' to be the primary key or a unique key/, "an empty list still checks the by option");
+
+        like(dies { $orm->upsert_many(users => [{email => 'dup1@x', name => 'a'}, {email => 'dup2@x'}],              by => ['email']) }, qr/needs the same fields in every row, but the row at index 1 differs from the row at index 0/, "rows with different fields croak");
+        like(dies { $orm->upsert_many(users => [{email => 'dup1@x', name => 'a'}, {email => 'dup1@x', name => 'b'}], by => ['email']) }, qr/has the rows at index 0 and 1 with the same 'by' values/,                                    "a repeated key croaks");
+        like(dies { $orm->upsert_many(users => [{email => 'dup1@x'}], by => ['email'], read_back => ['load']) }, qr/Unknown argument\(s\) to upsert_many\(\): read_back/, "read_back is not an option");
+        is($dbh->selectrow_array("SELECT COUNT(*) FROM users WHERE email LIKE 'dup%'"), 0, "nothing was written");
+
+        my $cased = DBIx::QuickORM->new(dbh => $dbh, row_class => undef, types => {users => {email => '+Upsert::Type::Email'}});
+        like(dies { $cased->upsert_many(users => [{email => 'Case@x', name => 'a'}, {email => 'case@x', name => 'b'}], by => ['email']) }, qr/with the same 'by' values/, "keys are compared with canonical_key_value()");
+
+        {
+            my $mock = mock ref($dialect) => (override => [bind_limit => sub { 4 }]);
+            my @five = map { {email => "b$_\@x", name => "b$_"} } 1 .. 5;
+            my $got;
+            my $sent = sql_of(sub { $got = $orm->upsert_many(users => \@five, by => ['email'], data => 1) });
+            is(scalar(grep { m/^INSERT/ } @$sent), $native ? 3 : 5,             "statements hold as many rows as the bind limit allows");
+            is([map { $_->{email} } @$got],        [map { $_->{email} } @five], "in input order");
+            ok((grep { m/\bBEGIN\b|^SAVEPOINT/ } @$sent), "in one transaction");
+        }
+
+        my $rows_orm = DBIx::QuickORM->new(dbh => $dbh);
+        my $held     = $rows_orm->find(users => $rows->[1]->{id});
+        $rows_orm->upsert_many(users => [{email => 'm1@x', name => 'void'}], by => ['email']);
+        ok(!$held->is_canon, "in void context the cached rows are forgotten");
+        is($rows_orm->find(users => $rows->[1]->{id})->field('name'), 'void', "so a find reads the stored row");
+
+        if ($dialect->supports_savepoints) {
+            my $none = sql_of(sub {
+                $orm->txn(sub { $orm->upsert_many(users => [{email => 'sp@x', name => 'sp'}], by => ['email'], savepoint => 0) });
+            });
+            ok(!(grep { m/^SAVEPOINT/ } @$none), "savepoint => 0 writes in the open transaction") if $native;
+            my $some = sql_of(sub {
+                $orm->txn(sub { $orm->upsert_many(users => [{email => 'sp@x', name => 'sp'}], by => ['email']) });
+            });
+            ok((grep { m/^SAVEPOINT/ } @$some), "by default it takes a savepoint");
+        }
+
+        {
+            my $mock = mock ref($dialect) => (override => [supports_upsert => sub { 0 }]);
+            my $got;
+            my $sent = sql_of(sub { $got = $orm->upsert_many(users => [{email => 'c1@x', name => 'c1'}, {email => 'm1@x', name => 'composed'}], by => ['email'], data => 1) });
+            is([map { $_->{name} } @$got], ['c1', 'composed'], "the composed path writes each row");
+            is(native_sent($sent),         0,                  "with no native statement");
+        }
+
+        my $users = $orm->handle('users')->upsert_many([{email => 'h1@x', name => 'h1'}], by => ['email']);
+        is($users->[0]->{name},                                                                                     'h1', "a table handle upserts many");
+        is($orm->connection->upsert_many(users => [{email => 'h1@x', name => 'h2'}], by => ['email'])->[0]->{name}, 'h2', "the Connection too");
+    };
+
+    subtest collation => sub {
+        skip_all "needs a case-blind unique key" unless $has_ci;
+        skip_all "needs the native path"         unless $native;
+        $orm->insert(ci => {email => 'ann@x', name => 'Ann'});
+
+        my $rows;
+        my $sql = sql_of(sub { $rows = $orm->upsert_many(ci => [{email => 'ANN@x', name => 'many'}, {email => 'bo@x', name => 'Bo'}], by => ['email'], data => 1) });
+        is([map { [$_->{email}, $_->{name}] } @$rows],      [['ann@x', 'many'], ['bo@x', 'Bo']], "a row the database matched under another spelling of its key is read back on its own");
+        is(scalar(grep { m/^SELECT/ && !m/ IN \(/ } @$sql), 1,                                   "with one extra read, for that row only");
+        ok((grep { m/\bBEGIN\b/ } @$sql), "in one transaction with the write, though the rows fit in one statement");
     };
 
     subtest handle => sub {
