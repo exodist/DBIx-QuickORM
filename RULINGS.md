@@ -18,6 +18,32 @@ See `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-12-17 — MySQL-family handles always have driver auto-reconnect off
+
+**Ruling: `init_session()` in the MySQL dialect sets `mariadb_auto_reconnect`
+to 0 on every handle the ORM prepares, the `connect` and `dbh` forms alike,
+even when the caller turned it on. No warning, and no error.** The owner chose
+option A: "a".
+
+Evidence: with auto-reconnect on, DBD::MariaDB replaced a lost session without
+telling the ORM. The new session had none of `init_session()`'s setup
+(`time_zone` was `SYSTEM`, not `+00:00`) and had multi-statements off, so
+every later batch failed with a syntax error "near 'BEGIN'" and the ORM never
+recovered (reproduced on Percona 8.0 by killing the session). With it off, the
+ping fails and the ORM opens a new Connection through its own path
+(section 4.5 of `ARCHITECTURE.md`). The DBD::MariaDB documentation says a
+framework that reconnects for you must set it to 0. A production deployment
+showed the same errors, though nothing in it was found to turn auto-reconnect
+on, so this is hardening rather than that deployment's confirmed cause.
+
+Rules out: honoring a caller's `mariadb_auto_reconnect`, croaking when it is
+on, or warning that it was turned off. The ORM does not touch the C client
+library's reconnect option (`MYSQL_OPT_RECONNECT`). Handling it is a separate
+decision, to make only if evidence shows it in use.
+
+Revisit if: a caller shows a real need for the driver's reconnect under the
+ORM, or DBD::MariaDB changes how it reconnects.
+
 ## 2026-12-14 — POD keeps the pointer to AI_AND_LLM_POLICY.md
 
 **Ruling: the AI/LLM section of the `DBIx::QuickORM` POD keeps its closing

@@ -309,6 +309,11 @@ transaction pings. The ORM never pings or reconnects on its own inside a
 transaction. A rollback that fails, as on a lost connection, still takes the
 transaction off the stack.
 
+Addendum (2026-12-17, `RULINGS.md`): `init_session()` in the MySQL dialect
+turns off DBD::MariaDB's `mariadb_auto_reconnect` on every handle. A session
+that the driver opens on its own lacks the ORM's session setup and
+multi-statements, so only the ORM may reconnect.
+
 ---
 
 ## 5. The map
