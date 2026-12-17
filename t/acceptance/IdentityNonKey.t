@@ -67,6 +67,11 @@ do_for_all_dbs {
     $orm->insert(runs => {id => 'e', ord => 100});
     is($ord->()->[-1], ['e', 100], "$family: a given number wins");
 
+    # A SQLite trigger numbers the row after the insert, so the as_given row data has no ord there, even when the insert
+    # gives a value for it.
+    my $given = $orm->insert(runs => {id => 'e2', ord => 101, name => 'x'}, read_back => ['as_given'], data => 1);
+    is([sort keys %$given], [$family eq 'SQLite' ? qw/id name/ : qw/id name ord/], "$family: as_given row data holds the given fields, except ord where a trigger numbers it after the insert");
+
     is($first->field('ord'), 1, "$family: the inserted row reads its number");
 
     # SELECTs sent by the reads below. SQLite's RETURNING runs before the trigger, so it leaves the number out and the
