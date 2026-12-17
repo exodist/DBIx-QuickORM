@@ -5,6 +5,7 @@
     - The find_or_insert() documentation in DBIx::QuickORM now says that find_or_insert() can die with a unique key error at repeatable read when another session inserts the row.
     - The Dialects manual now says that update() croaks on DuckDB for a row referenced by a foreign key in another table, unless read_back is ['load'].
     - Add the dialect method upsert_read_locks(), which says whether upsert() reads its row back with FOR UPDATE.
+    - Add the manual page DBIx::QuickORM::Manual::Upsert, on writing rows by a unique key.
     - Add upsert_many() on the ORM, Connection, and table handles, which writes many rows by a unique key in batched statements.
     - Add upsert() and find_or_insert() on rows that are not in the database yet, such as vivified rows.
     - Add upsert() on the ORM, Connection, and table handles: insert a row or update the stored row by a unique key.

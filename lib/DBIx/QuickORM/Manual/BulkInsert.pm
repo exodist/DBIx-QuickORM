@@ -17,6 +17,8 @@ DBIx::QuickORM::Manual::BulkInsert - Inserting many rows at once, by example.
 C<insert_many()> inserts many rows in as few statements as the database
 allows, all or nothing. C<insert_many_fk()> does the same for rows linked to
 one row (L<DBIx::QuickORM::Manual::ForeignKeys/"INSERTING LINKED ROWS">).
+C<upsert_many()> writes many rows by a unique key
+(L<DBIx::QuickORM::Manual::Upsert/"UPSERTING MANY ROWS">).
 
 See L<DBIx::QuickORM::Manual::DocSchema> for the schema this project's
 documentation uses.

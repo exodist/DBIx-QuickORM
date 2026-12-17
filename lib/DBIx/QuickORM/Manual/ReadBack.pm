@@ -216,6 +216,16 @@ already exists is returned as it was found. If the C<read_back> you pass
 cannot apply, the call croaks before it looks for the row. That way the same
 call always works or always fails, whatever is in the database.
 
+=head1 UPSERT()
+
+C<upsert()> reads the stored row back by its C<by> values, in void context
+too, so C<'as_given'> and C<'key_only'> are refused. The one exception is a call
+in void context whose C<update> option sets a primary key field with C<sql()>.
+Nothing is read back after that write. C<'returning'>
+applies only where the database has C<RETURNING> for both C<INSERT> and
+C<UPDATE>, so never on MariaDB. When a configured list has no entry that
+applies, C<upsert()> uses C<'load_txn'> (L<DBIx::QuickORM::Manual::Upsert>).
+
 =head1 STORED VALUES AND TRIGGERS
 
 Under C<'as_given'> the values given are trusted. If the database stores

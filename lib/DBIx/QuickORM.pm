@@ -1810,6 +1810,8 @@ When the C<update> option changes fields, C<upsert()> croaks if a trigger skips 
 
 =back
 
+For more details see L<DBIx::QuickORM::Manual::Upsert>.
+
 =back
 
 =cut
@@ -1922,6 +1924,8 @@ When C<upsert()> would read the row first instead of sending one C<INSERT>, C<up
 C<< savepoint => 0 >> is safe only if you roll back the whole transaction when the write fails. Without the savepoint a failure can leave some rows written, and PostgreSQL aborts the transaction.
 
 =back
+
+For more details see L<DBIx::QuickORM::Manual::Upsert>.
 
 =back
 
