@@ -137,6 +137,9 @@ Not scheduled. Each needs the owner's ruling before work starts.
   out and reattached from the ORM's arguments at load.
 - Lookup by unique key, upsert.
 - Several schemas or attached databases in one map.
+- A translator between DBIx::Class and QuickORM rows and simple queries, for
+  codebases that use both during a migration. See
+  `AI_DOCS/2026-12-17-dbic-translator.md`.
 - Temporary views on MySQL and MariaDB, for example an ORM-side named view
   used as `FROM (<sql>) AS name`.
 - `ON COMMIT DROP` / `DELETE ROWS` style options for temporary tables, if
