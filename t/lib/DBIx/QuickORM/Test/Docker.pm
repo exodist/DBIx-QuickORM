@@ -21,7 +21,7 @@ DBIx::QuickORM::Test::Docker - Start one database server in docker for a dialect
 
 =head1 DESCRIPTION
 
-The Oracle, Firebird, and Exasol dialects are tested against a
+The Oracle, SQL Server, Firebird, and Exasol dialects are tested against a
 server in a docker container, one container per test file. C<docker_db()>
 starts it on a free port of 127.0.0.1, waits until it answers a query, and
 removes it when the test ends.
@@ -46,7 +46,8 @@ client library it needs is missing, or the server does not come up.
 
 =item $db = docker_db($name)
 
-Starts the server for C<$name>: C<oracle>, C<firebird>, or C<exasol>. Returns an object with two methods. C<connect()> returns a new
+Starts the server for C<$name>: C<oracle>, C<sqlserver>, C<firebird>, or
+C<exasol>. Returns an object with two methods. C<connect()> returns a new
 handle with C<RaiseError> and C<AutoCommit> on. C<name()> returns C<$name>.
 Calls C<skip_all()> when the test cannot run. Each server starts with an empty schema of its
 own.
@@ -59,9 +60,10 @@ own.
 
 =item 1.
 
-Set C<QORM_TEST_EXAODBC> to the path of Exasol's ODBC driver library. When it
-is not set, the library is looked for under F<~/dbs> (see that directory's
-README on the development machines).
+Set C<QORM_TEST_MSODBC> to the path of SQL Server's ODBC driver library, and
+C<QORM_TEST_EXAODBC> to Exasol's. When a variable is not set, the library is
+looked for under F<~/dbs> (see that directory's README on the development
+machines). SQL Server's library is also looked for under F</opt/microsoft>.
 
 =item 2.
 
@@ -95,6 +97,16 @@ my %SPEC = (
         env   => {NLS_LANG => 'AMERICAN_AMERICA.AL32UTF8'},
         dsn   => sub { ("dbi:Oracle://127.0.0.1:$_[0]/FREEPDB1", 'qorm', $PASS, {}) },
         probe => 'SELECT 1 FROM dual',
+    },
+    sqlserver => {
+        dbd   => 'DBD::ODBC',
+        lib   => sub { _odbc_lib('QORM_TEST_MSODBC', "$ENV{HOME}/dbs/msodbcsql-*/lib64/libmsodbcsql-*.so*", '/opt/microsoft/msodbcsql*/lib64/libmsodbcsql-*.so*') },
+        image => 'mcr.microsoft.com/mssql/server:2025-latest',
+        port  => 1433,
+        args  => ['-e', 'ACCEPT_EULA=Y', '-e', 'MSSQL_PID=Developer', '-e', "MSSQL_SA_PASSWORD=$PASS"],
+        dsn   => sub { ("dbi:ODBC:DRIVER={$_[1]};Server=127.0.0.1,$_[0];TrustServerCertificate=yes" . ($_[2] ? ';Database=qorm' : ''), 'sa', $PASS, {}) },
+        probe => 'SELECT 1',
+        init  => ['CREATE DATABASE qorm'],
     },
     firebird => {
         dbd   => 'DBD::Firebird',

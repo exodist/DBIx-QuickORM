@@ -213,7 +213,7 @@ A type claims fields through C<base_types()> or C<matches()> (L<DBIx::QuickORM::
 
 =item 5.
 
-C<Boolean> also claims C<tinyint(1)> fields on MySQL and MariaDB. To keep those fields as numbers, list C<Boolean::Strict> in place of C<Boolean> (L<DBIx::QuickORM::Type::Boolean::Strict>).
+C<Boolean> also claims C<tinyint(1)> fields on MySQL and MariaDB, and C<bit> fields on SQL Server. To keep those fields as numbers, list C<Boolean::Strict> in place of C<Boolean> (L<DBIx::QuickORM::Type::Boolean::Strict>).
 
 =back
 

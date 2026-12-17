@@ -128,9 +128,9 @@ do_for_pg {
     my @types = DBIx::QuickORM::Type::DateTime->base_types;
     # ('date', 'datetime', 'timestamp', 'timestamptz',
     #  'timestamp without time zone', 'timestamp with time zone',
-    #  'timestamp with local time zone')
+    #  'timestamp with local time zone', 'datetime2', 'datetimeoffset')
 
-    is(\@types, ['date', 'datetime', 'timestamp', 'timestamptz', 'timestamp without time zone', 'timestamp with time zone', 'timestamp with local time zone'], "base_types");
+    is(\@types, ['date', 'datetime', 'timestamp', 'timestamptz', 'timestamp without time zone', 'timestamp with time zone', 'timestamp with local time zone', 'datetime2', 'datetimeoffset'], "base_types");
 }
 
 # is_inflated

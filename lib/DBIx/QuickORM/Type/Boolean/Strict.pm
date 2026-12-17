@@ -20,7 +20,7 @@ A Boolean type that C<autotype> applies only to fields declared C<boolean> or
 C<bool>. It reads a boolean as C<JSON::PP::true> or C<JSON::PP::false>, and
 writes 1 or 0. It is a subclass of L<DBIx::QuickORM::Type::Boolean>, which
 documents its other methods. MySQL and MariaDB
-C<tinyint(1)> fields are left as plain numbers.
+C<tinyint(1)> fields, and SQL Server C<bit> fields, are left as plain numbers.
 
 =head1 SYNOPSIS
 

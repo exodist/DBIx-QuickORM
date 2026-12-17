@@ -124,7 +124,7 @@ Returns the database types whose fields get this type through C<autotype>.
     my @types = DBIx::QuickORM::Type::DateTime->base_types;
     # ('date', 'datetime', 'timestamp', 'timestamptz',
     #  'timestamp without time zone', 'timestamp with time zone',
-    #  'timestamp with local time zone')
+    #  'timestamp with local time zone', 'datetime2', 'datetimeoffset')
 
 =item $bool = $type->is_inflated($value)
 
@@ -181,7 +181,7 @@ B<NOTES:>
 
 =item 1.
 
-The column type is C<timestamptz> on PostgreSQL and DuckDB, C<datetime(6)> on MySQL and MariaDB, C<datetime> on SQLite, C<timestamp with time zone> on Firebird and Oracle, and C<TIMESTAMP(6) WITH LOCAL TIME ZONE> on Exasol.
+The column type is C<timestamptz> on PostgreSQL and DuckDB, C<datetime(6)> on MySQL and MariaDB, C<datetime> on SQLite, C<timestamp with time zone> on Firebird and Oracle, C<TIMESTAMP(6) WITH LOCAL TIME ZONE> on Exasol, and C<datetimeoffset> on SQL Server.
 
 =back
 
@@ -189,9 +189,9 @@ The column type is C<timestamptz> on PostgreSQL and DuckDB, C<datetime(6)> on My
 
 =cut
 
-my %DB_TYPE = (PostgreSQL => 'timestamptz', DuckDB => 'timestamptz', MySQL => 'datetime(6)', MariaDB => 'datetime(6)', SQLite => 'datetime', Firebird => 'timestamp with time zone', Oracle => 'timestamp with time zone', Exasol => 'TIMESTAMP(6) WITH LOCAL TIME ZONE');
+my %DB_TYPE = (PostgreSQL => 'timestamptz', DuckDB => 'timestamptz', MySQL => 'datetime(6)', MariaDB => 'datetime(6)', SQLite => 'datetime', Firebird => 'timestamp with time zone', Oracle => 'timestamp with time zone', Exasol => 'TIMESTAMP(6) WITH LOCAL TIME ZONE', SQLServer => 'datetimeoffset');
 
-sub base_types                      { ('date', 'datetime', 'timestamp', 'timestamptz', 'timestamp without time zone', 'timestamp with time zone', 'timestamp with local time zone') }
+sub base_types                      { ('date', 'datetime', 'timestamp', 'timestamptz', 'timestamp without time zone', 'timestamp with time zone', 'timestamp with local time zone', 'datetime2', 'datetimeoffset') }
 sub is_inflated                     { blessed($_[1]) && ($_[1]->isa('DateTime') || $_[1]->isa('DBIx::QuickORM::Type::DateTime::Lazy')) ? 1 : 0 }
 sub deflate_in_queries              { 1 }
 sub inflated_is_immutable_for_cache { 1 }

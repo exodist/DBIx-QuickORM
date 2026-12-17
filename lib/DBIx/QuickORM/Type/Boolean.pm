@@ -23,7 +23,7 @@ DBIx::QuickORM::Type::Boolean - Booleans read as JSON::PP::true and JSON::PP::fa
 
 A field type that reads a boolean as C<JSON::PP::true> or C<JSON::PP::false>,
 and writes 1 or 0. Boolean fields get it by default, and so do C<tinyint(1)>
-fields on MySQL and MariaDB.
+fields on MySQL and MariaDB, and C<bit> fields on SQL Server.
 
 =head1 SYNOPSIS
 
@@ -61,7 +61,7 @@ Values given to C<where()> are converted too, so C<'true'>, C<\1>, and C<JSON::P
 
 =item 3.
 
-To keep MySQL and MariaDB C<tinyint(1)> fields as numbers, list C<Boolean::Strict> (L<DBIx::QuickORM::Type::Boolean::Strict>) in C<autotype> in place of C<Boolean>.
+To keep MySQL and MariaDB C<tinyint(1)> fields, and SQL Server C<bit> fields, as numbers, list C<Boolean::Strict> (L<DBIx::QuickORM::Type::Boolean::Strict>) in C<autotype> in place of C<Boolean>.
 
 =back
 
@@ -110,8 +110,9 @@ sub deflate_in_queries              { 1 }
 
 =item $bool = $type->matches($field_name, \%field, $dialect)
 
-Returns true for a C<tinyint(1)> field on MySQL or MariaDB. Those databases
-store a C<BOOLEAN> column as C<tinyint(1)>.
+Returns true for a C<tinyint(1)> field on MySQL or MariaDB, which store a
+C<BOOLEAN> column as C<tinyint(1)>. Also returns true for a C<bit> field on
+SQL Server, which has no C<boolean> type.
 
 B<Arguments:>
 
@@ -135,6 +136,9 @@ $dialect - Required: Instance of L<DBIx::QuickORM::Dialect>.
     my $flag  = DBIx::QuickORM::Type::Boolean->matches('active', {db_type => 'tinyint(1)'}, $mysql);    # 1
     my $small = DBIx::QuickORM::Type::Boolean->matches('rank',   {db_type => 'tinyint(4)'}, $mysql);    # 0
 
+    my $sqlserver = DBIx::QuickORM::Dialect->for_name('sqlserver');
+    my $bit       = DBIx::QuickORM::Type::Boolean->matches('active', {db_type => 'bit'}, $sqlserver);    # 1
+
 B<NOTES:>
 
 =over 4
@@ -152,8 +156,11 @@ To leave one field a number, give it no type with C<< types => {$table => {$fiel
 sub matches {
     my $class = shift;
     my ($name, $field, $dialect) = @_;
-    return 0 unless ($field->{db_type} // '') =~ m/^tinyint\(1\)(?:\s|\z)/i;
-    return $dialect && $dialect->name =~ m/^(?:MySQL|MariaDB)\z/ ? 1 : 0;
+    return 0 unless $dialect;
+    my $db_type = $field->{db_type} // '';
+    return 1 if $db_type =~ m/^tinyint\(1\)(?:\s|\z)/i && $dialect->name =~ m/^(?:MySQL|MariaDB)\z/;
+    return 1 if $db_type =~ m/^bit\z/i && $dialect->name eq 'SQLServer';
+    return 0;
 }
 
 =pod
@@ -182,7 +189,7 @@ B<NOTES:>
 
 =item 1.
 
-The column type is C<tinyint(1)> on MySQL and MariaDB, and C<boolean> elsewhere.
+The column type is C<tinyint(1)> on MySQL and MariaDB, C<bit> on SQL Server, and C<boolean> elsewhere.
 
 =back
 
@@ -190,7 +197,7 @@ The column type is C<tinyint(1)> on MySQL and MariaDB, and C<boolean> elsewhere.
 
 =cut
 
-sub db_type_for { $_[1]->name =~ m/^(?:MySQL|MariaDB)\z/ ? 'tinyint(1)' : 'boolean' }
+sub db_type_for { $_[1]->name =~ m/^(?:MySQL|MariaDB)\z/ ? 'tinyint(1)' : $_[1]->name eq 'SQLServer' ? 'bit' : 'boolean' }
 
 =pod
 

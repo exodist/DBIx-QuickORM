@@ -18,6 +18,51 @@ See `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-12-17 — Dialects reached through DBD::ODBC show a full connection
+
+**Ruling: every dialect reached through DBD::ODBC documents a full connection
+example with a realistic DSN.** The owner: "Exasol dialect also needs a more
+complete example of connecting to it with a proper looking dsn, because of its
+specific driver situation a full example is needed." Then: "All DBD::ODBC
+dialects need examples of how to use it."
+
+Evidence: SQL Server and Exasol are the only dialects reached through
+DBD::ODBC, on this branch and on master. Each needs a driver that is not on
+CPAN, and keywords of its own in the DSN. The keywords were checked against
+the installed drivers and the docker servers: Exasol's `EXAHOST` takes the
+SHA-256 fingerprint of the server's certificate in hex, and Microsoft's driver
+18 refuses a self-signed certificate under `Encrypt=yes` unless
+`TrustServerCertificate=yes` is given.
+
+---
+
+## 2026-12-17 — Upsert races measured on Oracle and SQL Server at their stricter levels
+
+**Ruling: measure the race at Oracle `SERIALIZABLE` and at SQL Server
+`SNAPSHOT` and `SERIALIZABLE`, document the results per database, and test the
+measured cases where practical.** The owner chose "a".
+
+Evidence, from docker, with another session inserting the row between the
+read and the insert, and with two processes upserting the same 20 keys:
+
+- Oracle `SERIALIZABLE`: the unique key error (ORA-00001). When the rows
+  already exist, without a retry, one of 20 upserts died with ORA-08177, a
+  `serialization_failure`. Inside `txn(retry => 10)`, every upsert
+  succeeded.
+- SQL Server `SNAPSHOT`: the unique key error.
+- SQL Server `SERIALIZABLE`: the locked read takes a key-range lock, so the
+  other session's insert waits for the transaction (it timed out after 3
+  seconds in the probe), and the upsert succeeds.
+- Two processes upserting new keys hit no error at any of these levels.
+
+Implementer choices, not owner rulings: the shared test helper's `race_at`
+option runs the staged race inside `txn()` at a level. Oracle tests
+`SERIALIZABLE`, and a staged ORA-08177 with its retry. SQL Server tests
+`SNAPSHOT`. SQL Server `SERIALIZABLE` is not tested, since the other session
+blocks, and a test would need a lock timeout set per database.
+
+---
+
 ## 2026-12-17 — Callers retry colliding Exasol upserts
 
 **Ruling: users wrap concurrent upserts on Exasol in `txn(retry => $n)`

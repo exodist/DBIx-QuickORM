@@ -138,13 +138,14 @@ differ in autocommit.
 
 =item * C<'load'> - The write commits on its own, then the C<SELECT> reads whatever the row holds by then.
 
-=item * C<'load_txn'> - The ORM sends C<BEGIN>, the write, the C<SELECT>, then C<COMMIT>. The C<SELECT> uses C<FOR UPDATE> where the database has it (PostgreSQL, the MySQL family, and Oracle).
+=item * C<'load_txn'> - The ORM sends C<BEGIN>, the write, the C<SELECT>, then C<COMMIT>. The C<SELECT> locks the row where the database can: with C<FOR UPDATE> on PostgreSQL, the MySQL family, and Oracle, and with C<WITH (UPDLOCK, ROWLOCK)> on SQL Server.
 
 =back
 
 Inside a transaction, neither entry opens its own transaction. Both send the
-write and the C<SELECT>, and C<'load_txn'> adds C<FOR UPDATE> where the database
-has it.
+write and the C<SELECT>, and the C<SELECT> of C<'load_txn'> locks the row
+where the database can, with C<FOR UPDATE> or, on SQL Server,
+C<WITH (UPDLOCK, ROWLOCK)>.
 
 The C<SELECT> finds the row by the key you gave, the new key of an update, or
 a generated key. A generated key is read with C<RETURNING> where the dialect

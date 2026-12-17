@@ -156,8 +156,8 @@ On PostgreSQL 9.5 and later, SQLite 3.24 and later, and DuckDB, C<upsert()> send
 C<INSERT ... ON CONFLICT>. On MySQL and MariaDB it sends
 C<INSERT ... ON DUPLICATE KEY UPDATE>. Elsewhere it reads the row first, then
 updates or inserts it in a transaction. The read locks the row with
-C<SELECT ... FOR UPDATE>. On DuckDB, SQLite, Firebird, and Exasol the read takes
-no lock. If another session
+C<SELECT ... FOR UPDATE>, or on SQL Server with a table hint. On DuckDB,
+SQLite, Firebird, and Exasol the read takes no lock. If another session
 inserts the row first, the insert fails, and the row is read again, then
 updated or returned as it is. The result is the same either way.
 
@@ -179,7 +179,7 @@ On MySQL and MariaDB, C<< update => [] >> behaves like a plain C<INSERT> on a da
 
 =item 4.
 
-In a C<REPEATABLE READ> transaction, or a C<SERIALIZABLE> one on PostgreSQL or Oracle, a row that another session inserted after the transaction began can be hidden from C<upsert()>, C<upsert_many()>, and C<find_or_insert()>. The call may then die with one of these errors:
+In a C<REPEATABLE READ> transaction, a C<SERIALIZABLE> one on PostgreSQL or Oracle, or a C<SNAPSHOT> one on SQL Server, a row that another session inserted after the transaction began can be hidden from C<upsert()>, C<upsert_many()>, and C<find_or_insert()>. The call may then die with one of these errors:
 
 =over 4
 
@@ -187,11 +187,11 @@ In a C<REPEATABLE READ> transaction, or a C<SERIALIZABLE> one on PostgreSQL or O
 
 =item * Error 1020 at C<REPEATABLE READ>, on MariaDB when the C<innodb_snapshot_isolation> setting is on, which it is by default from 11.6.2.
 
-=item * The unique key error from the insert. You get this error on Oracle at C<SERIALIZABLE> and Firebird at C<REPEATABLE READ>.
+=item * The unique key error from the insert. You get this error on Oracle at C<SERIALIZABLE>, SQL Server at C<SNAPSHOT>, and Firebird at C<REPEATABLE READ>.
 
 =back
 
-On MySQL and Percona, C<upsert()> and C<upsert_many()> find the row and update it, since they read it back with C<SELECT ... FOR UPDATE>.
+On MySQL and Percona, C<upsert()> and C<upsert_many()> find the row and update it, since they read it back with C<SELECT ... FOR UPDATE>. On SQL Server at C<SERIALIZABLE>, the locked read also locks the key's range. The other session's insert waits for the transaction, and the upsert writes the row as usual. Once the transaction has read the table, Firebird at C<SERIALIZABLE> behaves the same way, since C<snapshot_table_stability> reserves the tables the transaction reads. A row committed after the transaction began but before that first read stays hidden, and the insert dies with the unique key error.
 
 On Oracle at C<SERIALIZABLE>, if another session changed the row after the transaction began, the read cannot lock it. The call dies with a serialization failure, ORA-08177.
 

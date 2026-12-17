@@ -12,12 +12,15 @@ my %FIELD = (table => 'flags', name => 'on');
 subtest claims => sub {
     is([$T->base_types], ['boolean', 'bool'], "Base types");
 
-    my %dialect = map { $_ => DBIx::QuickORM::Dialect->for_name(lc $_) } qw/MySQL MariaDB PostgreSQL SQLite DuckDB/;
+    my %dialect = map { $_ => DBIx::QuickORM::Dialect->for_name(lc $_) } qw/MySQL MariaDB PostgreSQL SQLite DuckDB SQLServer/;
     ok($T->matches(on  => {db_type => 'tinyint(1)'},          $dialect{$_}),    "$_: tinyint(1) is a boolean") for qw/MySQL MariaDB/;
     ok($T->matches(on  => {db_type => 'TINYINT(1) unsigned'}, $dialect{MySQL}), "in any case, unsigned too");
     ok(!$T->matches(on => {db_type => $_},                    $dialect{MySQL}), "'$_' is not") for 'tinyint', 'tinyint(4)', 'tinyint(10)', 'smallint(1)';
     ok(!$T->matches(on => {db_type => 'tinyint(1)'},          $dialect{$_}),    "$_: tinyint(1) is not claimed") for qw/PostgreSQL SQLite DuckDB/;
     ok(!$T->matches(on => {db_type => 'tinyint(1)'}), "Nor without a dialect");
+    ok($T->matches(on  => {db_type => 'bit'},        $dialect{SQLServer}), "SQLServer: bit is a boolean");
+    ok(!$T->matches(on => {db_type => 'bit'},        $dialect{$_}),        "$_: bit is not claimed") for qw/PostgreSQL MySQL MariaDB/;
+    ok(!$T->matches(on => {db_type => 'tinyint(1)'}, $dialect{SQLServer}), "SQLServer: tinyint(1) is not claimed");
 
     is($T->db_type_for($dialect{$_}), 'tinyint(1)', "$_ declares tinyint(1)") for qw/MySQL MariaDB/;
     is($T->db_type_for($dialect{$_}), 'boolean',    "$_ declares boolean")    for qw/PostgreSQL SQLite DuckDB/;

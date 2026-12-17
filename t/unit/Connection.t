@@ -257,4 +257,48 @@ subtest insert_rows_limit => sub {
     is(scalar(@inserts),                                                                                          2, "in statements of at most two rows too");
 };
 
+subtest count_sql => sub {
+    my $D    = DBIx::QuickORM::Dialect->for_name('sqlserver');
+    my $conn = bless {dialect => $D}, 'DBIx::QuickORM::Connection';
+    my $sql  = 'UPDATE "t" SET "n" = 1 -- a note' . $conn->_count_sql({triggers => 1});
+    is($sql,                     qq{UPDATE "t" SET "n" = 1 -- a note\n; SELECT \@\@ROWCOUNT}, "The SELECT starts on its own line, after a trailing comment");
+    is($conn->_count_sql({}),    '',                                                          "A table without a trigger adds nothing");
+    is($conn->_count_sql({}, 1), "\n; SELECT 1",                                              "unless another expression is given");
+};
+
+subtest mark_deleted_lock => sub {
+    my $D    = DBIx::QuickORM::Dialect->for_name('sqlserver');
+    my $conn = bless {dialect => $D}, 'DBIx::QuickORM::Connection';
+    is(
+        $conn->_lock_keys_sql(posts => 'SELECT "id" FROM "posts" WHERE "views" > ?'),
+        'SELECT "id" FROM "posts" WITH (UPDLOCK, ROWLOCK) WHERE "views" > ?',
+        "The hint goes after the table name, and there is no FOR UPDATE",
+    );
+    is(
+        $conn->_lock_keys_sql(posts => 'SELECT "id" FROM "posts"'),
+        'SELECT "id" FROM "posts" WITH (UPDLOCK, ROWLOCK)',
+        "also with no WHERE",
+    );
+    is(
+        $conn->_lock_keys_sql(posts => 'SELECT "id" FROM "posts" WHERE "id" IN (SELECT "id" FROM "posts" WHERE "views" > ?)'),
+        'SELECT "id" FROM "posts" WITH (UPDLOCK, ROWLOCK) WHERE "id" IN (SELECT "id" FROM "posts" WHERE "views" > ?)',
+        "only on the outer FROM",
+    );
+};
+
+subtest key_read_lock => sub {
+    my $D    = DBIx::QuickORM::Dialect->for_name('sqlserver');
+    my $conn = bless {dialect => $D}, 'DBIx::QuickORM::Connection';
+    is(
+        $conn->_key_read_sql(posts => ['id', 'title'], {lock => 1}, '"id" = ?'),
+        'SELECT "id", "title" FROM "posts" WITH (UPDLOCK, ROWLOCK) WHERE "id" = ?',
+        "A locking read by key takes the hint after the table name",
+    );
+    is(
+        $conn->_key_read_sql(posts => ['id'], {lock => 0}, '"id" = ?'),
+        'SELECT "id" FROM "posts" WHERE "id" = ?',
+        "A read without the lock does not",
+    );
+};
+
 done_testing;

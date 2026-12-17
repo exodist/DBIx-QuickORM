@@ -56,11 +56,11 @@ The field's C<generate> hint changes that (see L<DBIx::QuickORM::Manual::Keys/"G
 
 =item 3.
 
-The UUIDs the type writes or makes are in the case of the dialect's C<uuid_case()> (L<DBIx::QuickORM::Dialect>), lower case by default.
+The UUIDs the type writes or makes are in the case of the dialect's C<uuid_case()> (L<DBIx::QuickORM::Dialect>): lower case, or upper case on SQL Server.
 
 =item 4.
 
-A field that is not binary, including a native C<uuid> field, reads as the database sends it.
+A field that is not binary, including a native C<uuid> or C<uniqueidentifier> field, reads as the database sends it.
 
 =back
 
@@ -76,9 +76,10 @@ my $UUID = qr/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\z/i;
 
 =item @types = $type->base_types
 
-Returns C<uuid>. Fields of this database type get this type through C<autotype>.
+Returns C<uuid> and C<uniqueidentifier>, SQL Server's UUID type. Fields of
+these database types get this type through C<autotype>.
 
-    my @types = DBIx::QuickORM::Type::UUID->base_types;    # ('uuid')
+    my @types = DBIx::QuickORM::Type::UUID->base_types;    # ('uuid', 'uniqueidentifier')
 
 =item $bool = $type->inflated_is_immutable_for_cache
 
@@ -107,7 +108,7 @@ If the value is not a UUID string, such as the 16 bytes themselves, it is sent a
 
 =cut
 
-sub base_types                      { 'uuid' }
+sub base_types                      { ('uuid', 'uniqueidentifier') }
 sub deflate_in_queries              { 1 }
 sub inflated_is_immutable_for_cache { 1 }
 
@@ -147,6 +148,10 @@ The column type is C<binary(16)> on MySQL, older MariaDB, and Firebird, and C<HA
 
 The column type is C<varchar2(36)> on Oracle.
 
+=item 4.
+
+The column type is C<uniqueidentifier> on SQL Server, which returns UUIDs in upper case.
+
 =back
 
 =back
@@ -161,6 +166,7 @@ sub db_type_for {
     return 'binary(16)'        if $name eq 'Firebird';
     return 'varchar2(36)'      if $name eq 'Oracle';
     return 'HASHTYPE(16 BYTE)' if $name eq 'Exasol';
+    return 'uniqueidentifier'  if $name eq 'SQLServer';
     return 'binary(16)'        if $name eq 'MariaDB' && ($dialect->server_version // 0) < 10_007_000;
     return 'uuid';
 }

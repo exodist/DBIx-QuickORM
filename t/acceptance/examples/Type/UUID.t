@@ -65,8 +65,8 @@ do_for_pg {
 
 # base_types
 {
-    my @types = DBIx::QuickORM::Type::UUID->base_types;    # ('uuid')
-    is(\@types, ['uuid'], "base_types");
+    my @types = DBIx::QuickORM::Type::UUID->base_types;    # ('uuid', 'uniqueidentifier')
+    is(\@types, ['uuid', 'uniqueidentifier'], "base_types");
 }
 
 # inflated_is_immutable_for_cache

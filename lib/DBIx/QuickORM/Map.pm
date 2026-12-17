@@ -59,7 +59,7 @@ A table record may also hold C<default_fields>, C<row_class> (undef when rows ar
 
 =item 5.
 
-A view's record has C<view> set to 1, and a PostgreSQL materialized view's record also has C<materialized>. A temporary table's or view's record has C<temp> set to 1, and lives only in the connection's own map.
+A view's record has C<view> set to 1, and a PostgreSQL materialized view's record also has C<materialized>. A temporary table's or view's record has C<temp> set to 1, and lives only in the connection's own map. On SQL Server, a scanned table's or view's record has C<triggers> set to 1 when it has an enabled trigger. A C<db_map> given in place of a scan must set it for such a table, and for an updatable view over one, which the scan does not flag.
 
 =item 6.
 

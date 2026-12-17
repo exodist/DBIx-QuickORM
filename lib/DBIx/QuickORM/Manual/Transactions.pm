@@ -167,8 +167,8 @@ On DuckDB (no savepoints) a failed transaction can only roll back.
     );
 
 The levels are C<read uncommitted>, C<read committed>, C<repeatable read>,
-and C<serializable>. Upper and lower case are both accepted. C<server> uses
-the session's level.
+C<serializable>, and C<snapshot>, which only SQL Server has. Upper and lower
+case are both accepted. C<server> uses the session's level.
 
 =over 4
 
@@ -179,6 +179,8 @@ the session's level.
 =item * SQLite - The ORM sends C<BEGIN>. SQLite has no levels and is always serializable.
 
 =item * DuckDB - The ORM sends C<BEGIN>. DuckDB has no levels and uses snapshot isolation.
+
+=item * SQL Server - The level lasts for the session, which starts at C<read committed>. Before the driver opens the transaction, the ORM sends C<SET TRANSACTION ISOLATION LEVEL> only when the level differs from the session's. After a transaction at another level, it returns the session to the baseline. C<snapshot> needs C<ALLOW_SNAPSHOT_ISOLATION ON> for the database.
 
 =item * Oracle - The driver opens the transaction, then the ORM sends C<SET TRANSACTION ISOLATION LEVEL READ COMMITTED>. Oracle has two levels, C<read committed> and C<serializable>. The server default is C<read committed>.
 
@@ -210,7 +212,7 @@ A retried block begins at the same level each time.
 
 =item 5.
 
-Each dialect knows its own levels (C<isolation_levels()> in L<DBIx::QuickORM::Dialect>). If you name a level the database does not have, the ORM croaks before anything is sent, and the message names the level and the database. The ORM's C<isolation> option is checked on connecting.
+Each dialect knows its own levels (C<isolation_levels()> in L<DBIx::QuickORM::Dialect>). If you name a level the database does not have, the ORM croaks before anything is sent, and the message names the level and the database. For example, C<snapshot> croaks on any database but SQL Server. The ORM's C<isolation> option is checked on connecting.
 
 =item 6.
 
@@ -219,6 +221,10 @@ On SQLite, DuckDB, and Exasol, the ORM croaks if given any named level, C<read c
 =item 7.
 
 If a MySQL or MariaDB server uses C<binlog_format=STATEMENT>, InnoDB refuses writes at C<read committed> or below, outside transactions too. Use C<ROW> or C<MIXED>, or C<< isolation => 'repeatable read' >>.
+
+=item 8.
+
+On SQL Server, if you set a level through the database handle, such as C<< $dbh->do('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE') >>, the ORM does not see it. A later transaction that asks for the level the ORM last set runs at your level instead, until a transaction at another level sets the level again. The likeliest case is a level set in the C<connect> callback, which transactions at the default level then inherit.
 
 =back
 

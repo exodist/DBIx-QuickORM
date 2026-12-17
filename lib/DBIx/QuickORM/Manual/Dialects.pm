@@ -20,8 +20,9 @@ DBIx::QuickORM::Manual::Dialects - What differs between the supported databases.
 
 This page covers what still differs between the supported databases, and what
 the ORM makes the same on all of them. The supported databases are PostgreSQL,
-MySQL, MariaDB, SQLite, DuckDB, Oracle, Firebird, and Exasol. PostgreSQL is the
-baseline: everything in the other pages works on it as shown.
+MySQL, MariaDB, SQLite, DuckDB, Oracle, Microsoft SQL Server, Firebird, and
+Exasol. PostgreSQL is the baseline: everything in the other pages works on it
+as shown.
 
 Each database's dialect module, such as L<DBIx::QuickORM::Dialect::Oracle>,
 has the details this page leaves out.
@@ -36,7 +37,7 @@ documentation uses.
     my $dialect = $orm->connection->dialect;
 
     # 'PostgreSQL', 'MySQL', 'MariaDB', 'SQLite', 'DuckDB',
-    # 'Oracle', 'Firebird', or 'Exasol'
+    # 'Oracle', 'SQLServer', 'Firebird', or 'Exasol'
     my $name = $dialect->name;
 
     # 170004 for PostgreSQL 17.4 (its own number), and elsewhere
@@ -96,7 +97,7 @@ The ORM tells MySQL and MariaDB apart by the server's version string, which name
 
 =item 2.
 
-Through L<DBD::ODBC>, the ORM picks the dialect from the name the database reports. Exasol is the only database it reaches that way.
+Through L<DBD::ODBC>, the ORM picks the dialect from the name the database reports, so one driver reaches both SQL Server and Exasol.
 
 =back
 
@@ -108,8 +109,8 @@ Through L<DBD::ODBC>, the ORM picks the dialect from the name the database repor
 
 L<DBD::Pg>, L<DBD::MariaDB> for both MySQL and MariaDB (L<DBD::mysql> is not
 supported), L<DBD::SQLite>, L<DBD::DuckDB>, L<DBD::Oracle>, L<DBD::Firebird>,
-and L<DBD::ODBC> for Exasol. Exasol also works through any other DBI driver
-that reaches it (L</EXASOL>).
+and L<DBD::ODBC> for SQL Server and Exasol. Exasol also works through any other
+DBI driver that reaches it (L</EXASOL>).
 
 =item * Minimum versions
 
@@ -118,8 +119,9 @@ and Firebird 5.0. With an older version, connecting croaks and names the
 version found. The ORM refuses a DBD::SQLite built against an older system
 library.
 
-Exasol and DBD::Firebird have no minimum that QuickORM checks. Exasol 2026.2
-was tested. The Firebird dialect needs DBD::Firebird 1.49 or
+SQL Server, Exasol, and DBD::Firebird have no minimum that QuickORM checks.
+Tested were SQL Server 2025 and Exasol 2026.2. SQL Server needs 2012 or later
+for C<OFFSET ... FETCH>. The Firebird dialect needs DBD::Firebird 1.49 or
 later, which has the C<fb_> attribute names it sets. The tested version is
 DBD::Firebird 1.68. A DBD::Firebird older than 1.49 ignores those attributes
 without an error, so text comes back as undecoded bytes.
@@ -127,28 +129,32 @@ without an error, so text comes back as undecoded bytes.
 =item * C<RETURNING>
 
 PostgreSQL, SQLite, DuckDB, and Firebird support it on every statement.
-MariaDB supports it on C<INSERT> and C<DELETE>. MySQL, Oracle, and Exasol do
-not support it. Where it is missing, MySQL and MariaDB read a written row back
-with the batch when C<multi_statements> is on (L</The batch>), and with
-C<'load_txn'> when it is off, which is the default. The others read it back
+MariaDB supports it on C<INSERT> and C<DELETE>. SQL Server's C<OUTPUT> clause
+does the same job, except on a table with an enabled trigger. MySQL, Oracle,
+and Exasol do not support it. Where it is missing, MySQL and MariaDB read a
+written row back with the batch when C<multi_statements> is on
+(L</The batch>), and with C<'load_txn'> when it is off, which is the default.
+The others read it back
 by its key (L</RETURNING>).
 
 =item * Transactions
 
-Oracle, Firebird, and Exasol open and end the root transaction through the
-driver, since none of them can run C<BEGIN> while the handle commits each
-statement (L</Failed statements in a transaction>).
+Oracle, SQL Server, Firebird, and Exasol open and end the root transaction
+through the driver, since none of them can run C<BEGIN> while the handle
+commits each statement (L</Failed statements in a transaction>).
 
 =item * Savepoints (nested transactions)
 
-Every database except DuckDB and Exasol (L</TRANSACTIONS>). Oracle has no
-statement to release a savepoint, so a savepoint ends with its transaction.
+Every database except DuckDB and Exasol (L</TRANSACTIONS>). Oracle and SQL
+Server have no statement to release a savepoint, so a savepoint ends with its
+transaction.
 
 =item * Isolation levels
 
-PostgreSQL, MySQL, MariaDB, Oracle, and Firebird. Oracle takes only
-C<read committed> and C<serializable>. Firebird has no C<read uncommitted>.
-SQLite, DuckDB, and Exasol croak if you name a level.
+PostgreSQL, MySQL, MariaDB, Oracle, SQL Server, and Firebird. Oracle takes
+only C<read committed> and C<serializable>. Firebird has no
+C<read uncommitted>. Only SQL Server takes C<snapshot>. SQLite, DuckDB, and
+Exasol croak if you name a level.
 
 =item * C<async()> and C<aside()>
 
@@ -161,8 +167,8 @@ an ORM given a C<dbh>.
 
 =item * Temporary tables
 
-Every database except Oracle, Firebird, and Exasol, where C<temp_table()>
-croaks (L</TEMPORARY TABLES AND VIEWS>).
+Every database except Oracle, SQL Server, Firebird, and Exasol, where
+C<temp_table()> croaks (L</TEMPORARY TABLES AND VIEWS>).
 
 =item * Temporary views
 
@@ -170,8 +176,8 @@ PostgreSQL, SQLite, and DuckDB.
 
 =item * Session time zone
 
-Every database except SQLite. MySQL and MariaDB need time zone tables for
-zone names. DuckDB takes zone names only (L</TIME ZONES>).
+Every database except SQLite and SQL Server. MySQL and MariaDB need time zone
+tables for zone names. DuckDB takes zone names only (L</TIME ZONES>).
 
 =item * Foreign key actions
 
@@ -186,12 +192,12 @@ Croaks on SQLite and DuckDB.
 =item * Errors
 
 PostgreSQL gives a SQLSTATE. MySQL, MariaDB, SQLite, Oracle, and Firebird give
-a native code. Exasol gives a SQLSTATE for the common errors, and DuckDB gives
-only a message that QuickORM can use (L</ERRORS>).
+a native code. Exasol gives a SQLSTATE for the common errors, and DuckDB and
+SQL Server give only a message that QuickORM can use (L</ERRORS>).
 
 =item * SQL with several statements
 
-MySQL, Percona and MariaDB run them all when multi-statements are on. So does PostgreSQL when the SQL has no binds. SQLite runs the first statement, and DuckDB croaks. QuickORM promises nothing for Oracle, Firebird, and Exasol (L</SQL WITH SEVERAL STATEMENTS>).
+MySQL, Percona and MariaDB run them all when multi-statements are on. So does PostgreSQL when the SQL has no binds. SQLite runs the first statement, and DuckDB croaks. QuickORM promises nothing for Oracle, SQL Server, Firebird, and Exasol (L</SQL WITH SEVERAL STATEMENTS>).
 
 =item * Values bound as text
 
@@ -218,7 +224,8 @@ fields and the fields that were written. After an update, the ORM also reads
 back the fields already in the row. Where C<RETURNING> is not supported, the row is read back
 with the batch on MySQL and MariaDB when C<multi_statements> is on
 (L</The batch>), and with C<'load_txn'> when it is off, which is the default.
-Oracle and Exasol read it back by its key (L</Rows written without RETURNING>).
+Oracle, Exasol, and SQL Server tables with triggers read it back by its key
+(L</Rows written without RETURNING>).
 
 B<NOTES:>
 
@@ -246,7 +253,7 @@ On MySQL, C<insert()> can only read back a key generated by the database when th
 
 =item 6.
 
-On MySQL, Oracle, and Exasol, C<insert_many()> croaks if the table has no primary key, or if a row lacks part of its key or gives it with C<sql()>, unless you call it with C<< count => 1 >> or in void context, which return no rows (L<DBIx::QuickORM::Manual::BulkInsert>).
+On MySQL, Oracle, and Exasol, and on SQL Server tables with triggers, C<insert_many()> croaks if the table has no primary key, or if a row lacks part of its key or gives it with C<sql()>, unless you call it with C<< count => 1 >> or in void context, which return no rows (L<DBIx::QuickORM::Manual::BulkInsert>).
 
 =item 7.
 
@@ -254,7 +261,7 @@ On MySQL and MariaDB, if C<update()> on a row sets a primary key field to C<sql(
 
 =item 8.
 
-On MySQL, Percona, Oracle, and Exasol, C<< $h->delete(mark_deleted => 1) >> first selects the keys, then deletes the rows with those keys. The C<SELECT> locks the rows with C<FOR UPDATE> on MySQL, Percona, and Oracle. Both run in one transaction, which the ORM opens unless one is already open. Every row it deletes is reported to row objects you already fetched, at any isolation level (L<DBIx::QuickORM::Handle>).
+On MySQL, Percona, Oracle, and Exasol, and on SQL Server tables with triggers, C<< $h->delete(mark_deleted => 1) >> first selects the keys, then deletes the rows with those keys. The C<SELECT> locks the rows with C<FOR UPDATE> on MySQL, Percona, and Oracle, and with C<WITH (UPDLOCK, ROWLOCK)> on SQL Server. Both run in one transaction, which the ORM opens unless one is already open. Every row it deletes is reported to row objects you already fetched, at any isolation level (L<DBIx::QuickORM::Handle>).
 
 =item 9.
 
@@ -274,9 +281,13 @@ DuckDB refuses C<UPDATE ... RETURNING> on a row referenced by a foreign key in a
 
 =item 13.
 
-On Oracle and Exasol, a key the database generates is read from the identity column after the insert. If a trigger fills the key, the ORM does not find it, and the row comes back without its key.
+On Oracle, Exasol, and SQL Server tables with triggers, a key the database generates is read from the identity column after the insert. If a trigger fills the key, the ORM does not find it, and the row comes back without its key.
 
 =item 14.
+
+On a SQL Server table with an enabled trigger, the key comes from C<SCOPE_IDENTITY()>, sent in the same statement as the insert. The scan finds the triggers, so scan again after adding or removing one (C<< rescan => 1 >>).
+
+=item 15.
 
 On Exasol, the generated key can be read only inside a transaction. With the default C<read_back> list, the ORM opens a transaction around the insert. If you choose C<'load'>, C<'as_given'>, or C<'key_only'> and no transaction is open, the row comes back without its key.
 
@@ -302,7 +313,7 @@ On DuckDB and Exasol, C<insert_many()> and C<find_or_insert()> inside a transact
 
 =item 2.
 
-On PostgreSQL, MySQL, MariaDB, and Oracle, QuickORM sets the isolation level of every root transaction, and the session's level for statements outside transactions, unless the isolation is C<server>. The default level is C<read committed>. You can set a different level on the ORM, or for one transaction in the C<txn()> call (L</Isolation level>, L<DBIx::QuickORM::Manual::Transactions>).
+On PostgreSQL, MySQL, MariaDB, Oracle, and SQL Server, QuickORM sets the isolation level of every root transaction, and the session's level for statements outside transactions, unless the isolation is C<server>. The default level is C<read committed>. You can set a different level on the ORM, or for one transaction in the C<txn()> call (L</Isolation level>, L<DBIx::QuickORM::Manual::Transactions>).
 
 =item 3.
 
@@ -322,7 +333,7 @@ Oracle commits before and after each statement that creates, changes, or drops a
 
 =item 7.
 
-Exasol rolls the whole transaction back after a transaction collision.
+SQL Server ends the whole transaction when it picks the transaction as a deadlock victim, even inside a nested one. Exasol rolls the whole transaction back after a transaction collision.
 
 =back
 
@@ -371,7 +382,7 @@ databases:
 
 =over 4
 
-=item * On Oracle, Firebird, and Exasol, C<temp_table()> and C<temp_view()> croak. Exasol has no temporary tables, and the ORM cannot use those of the other two (each dialect's documentation says why).
+=item * On Oracle, SQL Server, Firebird, and Exasol, C<temp_table()> and C<temp_view()> croak. Exasol has no temporary tables, and the ORM cannot use those of the other three (each dialect's documentation says why). On SQL Server this is a known limitation. Lifting it needs the ORM to run those statements through ODBC's direct execution.
 
 =item * MySQL and MariaDB have no temporary views, so C<temp_view()> croaks there.
 
@@ -405,6 +416,8 @@ What the scan (C<new()> in L<DBIx::QuickORM>) reads:
 
 =item * Oracle: the session's current schema, with views and materialized views.
 
+=item * SQL Server: the session's default schema in the current database, with views.
+
 =item * Firebird: the whole database, with views, since Firebird 5 has no schemas.
 
 =item * Exasol: C<CURRENT_SCHEMA>, with views.
@@ -417,7 +430,7 @@ B<NOTES:>
 
 =item 1.
 
-The scan leaves out unique keys it cannot use: partial and expression indexes, MySQL prefix indexes, and DuckDB indexes over expressions. Exasol has no unique keys.
+The scan leaves out unique keys it cannot use: partial and expression indexes, MySQL prefix indexes, DuckDB indexes over expressions, and SQL Server filtered indexes. Exasol has no unique keys.
 
 =item 2.
 
@@ -460,11 +473,11 @@ databases:
 
 =item * Tables that reference each other get their foreign keys afterward, through C<ALTER TABLE>. SQLite and DuckDB cannot add a key to a table, so they croak.
 
-=item * On DuckDB, schema building croaks if a foreign key declares an action. Exasol takes only C<restrict> and C<no action>, and writes no clause for them, since it always refuses the change. Oracle takes C<on_delete> of C<cascade>, C<set null>, C<restrict>, or C<no action>, and C<on_update> of C<restrict> or C<no action>. Firebird writes C<restrict> as C<NO ACTION>, which refuses the same changes.
+=item * On DuckDB, schema building croaks if a foreign key declares an action. Exasol takes only C<restrict> and C<no action>, and writes no clause for them, since it always refuses the change. Oracle takes C<on_delete> of C<cascade>, C<set null>, C<restrict>, or C<no action>, and C<on_update> of C<restrict> or C<no action>. SQL Server and Firebird write C<restrict> as C<NO ACTION>, which refuses the same changes.
 
 =item * C<identity> needs PostgreSQL 10 or later. On MySQL and MariaDB the column must be a key. On SQLite, an identity column in the primary key must be the only primary key column and must be declared C<integer>. An identity column outside the primary key is numbered by a trigger and cannot be C<NOT NULL> (L</Identity columns>).
 
-=item * A C<generated> column is stored on PostgreSQL, MySQL, MariaDB, and SQLite. DuckDB, Oracle, and Firebird compute it on read, and Exasol croaks. It needs PostgreSQL 12 or later.
+=item * A C<generated> column is stored on PostgreSQL, MySQL, MariaDB, SQLite, and SQL Server. DuckDB, Oracle, and Firebird compute it on read, and Exasol croaks. It needs PostgreSQL 12 or later.
 
 =item * C<using> (the index type) works on PostgreSQL, MySQL, and MariaDB, and croaks on the other databases.
 
@@ -497,32 +510,34 @@ C<My::Feelings> is defined in L</Enums in schema building>.
 
 C<uuid> on PostgreSQL, SQLite, DuckDB, and MariaDB 10.7 and later.
 C<binary(16)> on MySQL, older MariaDB, and Firebird. C<varchar2(36)> on
-Oracle, and C<HASHTYPE(16 BYTE)> on Exasol (L</UUIDs>).
+Oracle, C<uniqueidentifier> on SQL Server, and C<HASHTYPE(16 BYTE)> on Exasol
+(L</UUIDs>).
 
 =item * JSON
 
 C<jsonb> on PostgreSQL 9.4 and later. C<clob> on Oracle, C<blob sub_type text>
-on Firebird, and C<VARCHAR(2000000) UTF8> on Exasol. C<json> elsewhere
-(L</JSON>).
+on Firebird, and C<VARCHAR(2000000) UTF8> on Exasol. C<nvarchar(max)> on SQL
+Server before 2025. C<json> elsewhere (L</JSON>).
 
 =item * DateTime
 
 Instants: C<timestamptz> on PostgreSQL and DuckDB, C<timestamp with time zone>
-on Oracle and Firebird, and C<TIMESTAMP(6) WITH LOCAL TIME ZONE> on Exasol.
-Wall clocks with no zone:
+on Oracle and Firebird, C<datetimeoffset> on SQL Server, and
+C<TIMESTAMP(6) WITH LOCAL TIME ZONE> on Exasol. Wall clocks with no zone:
 C<datetime(6)> on MySQL and MariaDB, and C<datetime> on SQLite. For an instant
 on those three, give C<db_type> (C<timestamp> on MySQL and MariaDB).
 
 =item * Boolean
 
-C<boolean>, or C<tinyint(1)> on MySQL and MariaDB, which store a C<BOOLEAN>
-that way. The databases return true and false in different forms. DuckDB
-returns an empty string for false, and Oracle returns C<TRUE> for true. The
-Boolean type reads each as C<JSON::PP::true> or C<JSON::PP::false>, and writes
-1 or 0.
+C<boolean>, C<tinyint(1)> on MySQL and MariaDB, which store a C<BOOLEAN> that
+way, or C<bit> on SQL Server. The databases return true and false in
+different forms. DuckDB returns an empty string for false, and Oracle returns
+C<TRUE> for true. The Boolean type reads each as C<JSON::PP::true> or
+C<JSON::PP::false>, and writes 1 or 0.
 
-On MySQL and MariaDB the type is also applied to C<tinyint(1)> fields. To keep
-those fields as plain numbers, use L<DBIx::QuickORM::Type::Boolean::Strict>.
+On MySQL and MariaDB the type is also applied to C<tinyint(1)> fields, and on
+SQL Server to C<bit> fields. To keep those fields as plain numbers, use
+L<DBIx::QuickORM::Type::Boolean::Strict>.
 
 =back
 
@@ -559,7 +574,7 @@ B<NOTES:>
 
 =item 1.
 
-SQLite has no session time zone.
+SQLite and SQL Server have no session time zone. On SQL Server, a C<datetimeoffset> value keeps its own offset.
 
 =item 2.
 
@@ -597,7 +612,7 @@ MariaDB stores C<JSON> as C<longtext> with a validity check. Autotype claims it 
 
 =item 2.
 
-On Oracle, Firebird, and Exasol, the JSON type stores text (L</COLUMN TYPES>), so autotype claims those fields by name only too. QuickORM does not use Oracle's C<JSON> type, since L<DBD::Oracle> 1.95 cannot read it.
+On Oracle, Firebird, and Exasol, and on SQL Server before 2025, the JSON type stores text (L</COLUMN TYPES>), so autotype claims those fields by name only too. QuickORM does not use Oracle's C<JSON> type, since L<DBD::Oracle> 1.95 cannot read it.
 
 =item 3.
 
@@ -640,6 +655,10 @@ Oracle and Firebird report C<S1000> as the SQLSTATE of every error. The native c
 
 =item 2.
 
+Through L<DBD::ODBC>, SQL Server reports the same native code for every error, and a SQLSTATE that often belongs to a later message.
+
+=item 3.
+
 Exasol reports SQLSTATE C<27002> for a duplicate primary key.
 
 =back
@@ -664,7 +683,7 @@ Oracle, Firebird, and Exasol store a name written without quotes in upper case. 
 
 =item 3.
 
-DuckDB matches names without regard to case, quoted or not.
+DuckDB matches names without regard to case, quoted or not. On SQL Server the database's collation decides, and the default collation ignores case.
 
 =item 4.
 
@@ -684,7 +703,7 @@ SQL built with no connection (C<build_sql()>) escapes with backslashes, which My
 
 =item 8.
 
-On MySQL, Percona, MariaDB and PostgreSQL, text interpolated into the SQL can add statements of its own (L</SQL WITH SEVERAL STATEMENTS>). Bound values cannot. This covers C<sql()>, C<where()> text, and SQL given to C<select()> or C<bulk_write()> on the connection.
+On MySQL, Percona, MariaDB, PostgreSQL and SQL Server, text interpolated into the SQL can add statements of its own (L</SQL WITH SEVERAL STATEMENTS>). Bound values cannot. This covers C<sql()>, C<where()> text, and SQL given to C<select()> or C<bulk_write()> on the connection.
 
 =back
 
@@ -731,7 +750,7 @@ Only the first statement runs. The rest are ignored without an error.
 
 The query croaks.
 
-=item * Oracle, Firebird, and Exasol
+=item * Oracle, SQL Server, Firebird, and Exasol
 
 The result is not tested, and QuickORM promises nothing. Send one statement at a time.
 
@@ -788,7 +807,7 @@ of more round trips.
 C<insert_many()> puts as many rows in one statement as C<bind_limit()> and
 C<insert_rows_limit()> on the dialect allow (L</Bind limits>,
 L<DBIx::QuickORM::Manual::BulkInsert>). On Oracle and Firebird each
-C<INSERT> writes one row.
+C<INSERT> writes one row, and on SQL Server at most 1000.
 
 =head1 UPSERT
 
@@ -814,6 +833,22 @@ See L<DBIx::QuickORM::Dialect::Oracle>.
 =item * Oracle stores an empty string as NULL. A row written with C<''> in a field reads back with undef there, and a C<NOT NULL> column refuses C<''>.
 
 =item * An Oracle C<DATE> holds a time of day, to the second, and refuses fractional seconds.
+
+=back
+
+=head1 SQL SERVER
+
+See L<DBIx::QuickORM::Dialect::SQLServer>.
+
+=over 4
+
+=item * QuickORM reaches SQL Server through L<DBD::ODBC> and Microsoft's ODBC driver. L<DBIx::QuickORM::Dialect::SQLServer/CONNECTING> shows a full DSN. Use a L<DBD::ODBC> built with Unicode support, which is the default on Linux, and store text in C<nvarchar>.
+
+=item * The error kinds come from SQL Server's English messages. For a login whose language is not English, C<kind()> is undef.
+
+=item * A C<UNIQUE> constraint allows only one row with a NULL.
+
+=item * L<DBD::ODBC> cannot fetch C<geography> or C<geometry> values. The scan finds those fields, and they take WKT text, but reads must leave them out (L<DBIx::QuickORM::Dialect::SQLServer>, note 9).
 
 =back
 
@@ -925,16 +960,16 @@ or view until that transaction ends.
 
 PostgreSQL enums are named types (C<CREATE TYPE ... AS ENUM>). DuckDB has
 named types and inline C<ENUM(...)>. MySQL and MariaDB have only inline
-C<ENUM(...)>, so an enum cannot be shared. SQLite, Oracle, Firebird, and
-Exasol have no enums.
+C<ENUM(...)>, so an enum cannot be shared. SQLite, Oracle, SQL Server,
+Firebird, and Exasol have no enums.
 
 =item * QuickORM
 
 Both a named enum and a column's own list of values work on PostgreSQL, MySQL,
-MariaDB, SQLite, DuckDB, Oracle, and Firebird. A type made for a column's
+MariaDB, SQLite, DuckDB, Oracle, SQL Server, and Firebird. A type made for a column's
 own values is named after its table and numbered in column order. QuickORM
-uses the same named types on DuckDB as on PostgreSQL. On SQLite, Oracle,
-and Firebird, the column holds text with a C<CHECK>. Oracle and
+uses the same named types on DuckDB as on PostgreSQL. On SQLite, Oracle, SQL Server,
+and Firebird, the column holds text with a C<CHECK>. Oracle, SQL Server, and
 Firebird size the text for the longest value. Exasol has no checks, so an enum croaks.
 
 =item * Still different
@@ -1020,7 +1055,8 @@ so its fields, types, and keys are in the map.
 MySQL has no C<RETURNING>. MariaDB has it, but its C<UPDATE ... RETURNING>
 leaves out rows that matched without changing (MDEV-41113), so QuickORM does
 not use it. Oracle returns values only into output binds, which QuickORM does
-not use. Exasol has nothing like it.
+not use. SQL Server's C<OUTPUT> clause returns rows, but a table with an
+enabled trigger refuses it. Exasol has nothing like it.
 
 =item * QuickORM
 
@@ -1028,13 +1064,15 @@ On MySQL and MariaDB, QuickORM sends the write and a C<SELECT ... FOR UPDATE>
 of the row. When C<multi_statements> is on, the two go to the server as one
 multi-statement batch (L</The batch>). When it is off, which is the default,
 C<'load_txn'> sends them as separate statements. QuickORM reads the row back
-by the given key or by C<LAST_INSERT_ID()>. On Oracle and Exasol, with the
-default C<read_back> list, it sends the write, then reads the row back in the
-same transaction by the given key or by the key generated by the identity
-column. QuickORM
+by the given key or by C<LAST_INSERT_ID()>. On Oracle and Exasol, and on SQL
+Server tables with triggers, with the default C<read_back> list, it sends the
+write, then reads the row back in the same transaction by the given key or by
+the key generated by the identity column. On SQL Server, the generated key
+comes from C<SCOPE_IDENTITY()> in the insert's own statement. QuickORM
 generates a UUID key that the database would otherwise fill
-(L<DBIx::QuickORM::Manual::Keys>). On MySQL, Percona, Oracle, and Exasol,
-deleting with C<mark_deleted> adds a query. L</RETURNING> lists what
+(L<DBIx::QuickORM::Manual::Keys>). On MySQL, Percona, Oracle, and Exasol, and
+on SQL Server tables with triggers, deleting with C<mark_deleted> adds a
+query. On SQL Server, the ORM writes C<OUTPUT> in place of C<RETURNING>. L</RETURNING> lists what
 still differs.
 
 =back
@@ -1046,9 +1084,10 @@ still differs.
 =item * Natively
 
 PostgreSQL and DuckDB refuse every statement after one fails, until rollback.
-MySQL, MariaDB, SQLite, Oracle, Firebird, and Exasol undo only the failed
-statement and go on, except after a few errors that end the whole
-transaction, such as a transaction collision on Exasol.
+MySQL, MariaDB, SQLite, Oracle, SQL Server, Firebird, and Exasol undo only the
+failed statement and go on, except after a few errors that end the whole
+transaction, such as a deadlock on SQL Server or a transaction collision on
+Exasol.
 
 =item * QuickORM
 
@@ -1060,7 +1099,7 @@ work that may fail, run that work in a nested transaction.
 
 On PostgreSQL, MySQL, MariaDB, SQLite, and DuckDB, C<BEGIN>, C<COMMIT>, and
 C<ROLLBACK> are sent as SQL, not through C<begin_work()> in DBI, which behaves
-differently on each driver. Oracle, Firebird, and Exasol cannot run
+differently on each driver. Oracle, SQL Server, Firebird, and Exasol cannot run
 C<BEGIN> while the handle commits each statement, so there the root
 transaction opens by turning C<AutoCommit> off and ends through C<commit()> or
 C<rollback()> on the handle. Savepoints are SQL everywhere.
@@ -1073,11 +1112,14 @@ C<rollback()> on the handle. Savepoints are SQL everywhere.
 
 =item * Natively
 
-The default is C<read committed> on PostgreSQL and Oracle, and
+The default is C<read committed> on PostgreSQL, Oracle, and SQL Server, and
 C<repeatable read> on MySQL and MariaDB. PostgreSQL runs C<read uncommitted> as
 C<read committed>. Oracle has only C<read committed> and C<serializable>.
 SQLite is serializable (unless a shared cache turns on C<read_uncommitted>).
-DuckDB uses snapshot isolation. Every Exasol transaction is serializable.
+DuckDB uses snapshot isolation. Every Exasol transaction is serializable. On
+SQL Server, a level set by a prepared statement ends with that statement, and
+a level set for the session outlives the transaction. SQL Server also has
+C<snapshot>, when the database allows it.
 
 =item * QuickORM
 
@@ -1086,19 +1128,20 @@ for every root transaction, unless the isolation is C<server>. The default
 level is C<read committed>. You can set a different level on the ORM or in the
 C<txn()> call. Unless the ORM's isolation is C<server>, QuickORM also sets the
 session's level, the baseline, to the ORM's level when it connects, so
-statements outside transactions run at it too. On Firebird, QuickORM sets
-the session's level only before a transaction at another level than the one it
-tracks, and returns the session to the baseline when the transaction ends. It
-sets the level through the driver, since Firebird has no statement for it. A
-level set through the raw handle is not seen there. On SQLite and DuckDB it
-sends a plain C<BEGIN>. On Exasol the transaction takes the level the session
-already has, and naming a level croaks.
+statements outside transactions run at it too. On SQL Server and Firebird,
+QuickORM sets the session's level only before a transaction at another level
+than the one it tracks, and returns the session to the baseline when the
+transaction ends. On Firebird it sets the level through the driver, since
+Firebird has no statement for it. A level set through the raw handle is not
+seen on either. On SQLite and DuckDB it sends a plain C<BEGIN>. On Exasol the
+transaction takes the level the session already has, and naming a level
+croaks.
 
 =back
 
 =head2 OFFSET without LIMIT
 
-    # ... LIMIT 9223372036854775807 OFFSET 1, or OFFSET 1 ROWS on Oracle and Firebird
+    # ... LIMIT 9223372036854775807 OFFSET 1, or OFFSET 1 ROWS on Oracle, SQL Server, and Firebird
     my @rest = $orm->handle('users')->order_by('id')->offset(1)->all;
 
 =over 4
@@ -1106,15 +1149,16 @@ already has, and naming a level croaks.
 =item * Natively
 
 MySQL, MariaDB, SQLite, and Exasol reject C<OFFSET> without C<LIMIT>.
-PostgreSQL and DuckDB take it. Oracle and Firebird page with
-C<OFFSET ... ROWS FETCH NEXT ... ROWS ONLY>, which needs no limit. Exasol
-refuses an offset in a query without C<ORDER BY>.
+PostgreSQL and DuckDB take it. Oracle, SQL Server, and Firebird page with
+C<OFFSET ... ROWS FETCH NEXT ... ROWS ONLY>, which needs no limit. SQL Server
+and Exasol refuse an offset in a query without C<ORDER BY>.
 
 =item * QuickORM
 
 Where C<LIMIT> is needed, QuickORM adds the largest signed 64-bit integer as
-the C<LIMIT>. On Exasol, a query with an offset and no order gets an order
-that keeps the database's row order (C<ORDER BY FALSE>).
+the C<LIMIT>. On SQL Server and Exasol, a query with an offset and no order
+gets an order that keeps the database's row order (C<ORDER BY (SELECT NULL)>
+and C<ORDER BY FALSE>).
 
 =back
 
@@ -1143,9 +1187,10 @@ the computed field's SQL in its place
 
 PostgreSQL, MySQL, and MariaDB allow 65535 binds per statement (their
 protocols' limit). SQLite allows 32766 since 3.32.0, and 999 before that.
-DuckDB has no fixed limit. Firebird allows 32767. Oracle takes at most 1000
-values in one C<IN> list. Exasol's ODBC driver crashes on a statement with
-more than 32767 binds. L<DBD::MariaDB> also writes the binds into the statement, which must fit
+DuckDB has no fixed limit. Firebird allows 32767, and SQL Server 2100 per
+request, some of which the driver uses. Oracle takes at most 1000 values in one
+C<IN> list. Exasol's ODBC driver crashes on a statement with more than 32767
+binds. L<DBD::MariaDB> also writes the binds into the statement, which must fit
 in the server's C<max_allowed_packet>.
 
 =item * QuickORM
@@ -1153,9 +1198,9 @@ in the server's C<max_allowed_packet>.
 C<insert_many()> splits the rows into statements that each stay under
 C<bind_limit()>. The statements run in one transaction, so either every row is
 inserted or no row is. C<bind_limit()> returns 65535 on PostgreSQL, MySQL, and
-MariaDB, 32766 on SQLite, 7000 on DuckDB, 1000 on Oracle, 32767 on Firebird,
-and 10000 on Exasol. On DuckDB, bulk inserts ran about 30% slower at 65535,
-and on Exasol they were no faster above 10000. On MySQL and MariaDB a statement also ends before
+MariaDB, 32766 on SQLite, 7000 on DuckDB, 1000 on Oracle, 2000 on SQL Server,
+32767 on Firebird, and 10000 on Exasol. On DuckDB, bulk inserts ran about 30%
+slower at 65535, and on Exasol they were no faster above 10000. On MySQL and MariaDB a statement also ends before
 its values pass C<byte_limit()>, half of C<max_allowed_packet>, which the ORM
 reads when it connects. If a row is too big to share a statement, it goes alone.
 
@@ -1169,7 +1214,8 @@ reads when it connects. If a row is too big to share a statement, it goes alone.
 
 PostgreSQL reports a useful SQLSTATE. MySQL, MariaDB, SQLite, Oracle, and
 Firebird report a native code. Exasol reports a SQLSTATE for the common
-errors. DuckDB reports only a message. A failed C<CHECK> is 3819 on
+errors. DuckDB, and SQL Server through L<DBD::ODBC>, report only a message
+that tells errors apart. A failed C<CHECK> is 3819 on
 MySQL but 4025 on MariaDB. MariaDB 11.6.2 and later report 1020 ("Record has
 changed since last read") at C<repeatable read> when a write finds the row
 changed since the transaction's snapshot.
@@ -1178,10 +1224,11 @@ changed since the transaction's snapshot.
 
 QuickORM maps each error to the same C<kind()> and C<retriable()>. MariaDB's
 1020 is a C<serialization_failure>, so C<< txn(retry => $n) >> runs the block
-again for it. QuickORM classifies DuckDB errors from their message, and
-Exasol errors from their SQLSTATE or message. It turns on SQLite's extended
-result codes, which tell a unique violation from other constraint failures. A
-transaction collision on Exasol is a C<serialization_failure>.
+again for it. QuickORM classifies DuckDB and SQL Server errors from their
+message, and Exasol errors from their SQLSTATE or message. It turns on
+SQLite's extended result codes, which tell a unique violation from other
+constraint failures. A transaction collision on Exasol, and a snapshot update
+conflict on SQL Server, are each a C<serialization_failure>.
 
 =back
 
@@ -1202,13 +1249,16 @@ the strict Unicode string mode on SQLite, and C<fb_enable_utf8> on Firebird.
 On DuckDB, QuickORM encodes and decodes each value itself. MySQL still sends
 C<JSON> values as bytes, and QuickORM decodes them too. On Oracle and
 Firebird, QuickORM upgrades a Latin-1 string before binding it, since those
-drivers send a string's internal bytes as they are.
+drivers send a string's internal bytes as they are. On SQL Server, QuickORM
+writes a string literal that holds characters outside ASCII with the C<N>
+prefix.
 
 =item * Still different
 
 SQLite's strict mode croaks on reading text that is not valid UTF-8. Oracle
-needs C<NLS_LANG> or C<ora_charset> (L</ORACLE>), and Firebird needs
-C<ib_charset=UTF8> in the DSN (L</FIREBIRD>).
+needs C<NLS_LANG> or C<ora_charset> (L</ORACLE>), Firebird needs
+C<ib_charset=UTF8> in the DSN (L</FIREBIRD>), and SQL Server needs a Unicode
+build of L<DBD::ODBC> (L</SQL SERVER>).
 
 =back
 
@@ -1219,15 +1269,18 @@ C<ib_charset=UTF8> in the DSN (L</FIREBIRD>).
 =item * Natively
 
 Each server starts a session in its configured zone. MySQL and MariaDB know a
-named zone only with the time zone tables loaded.
+named zone only with the time zone tables loaded. SQL Server has no session
+zone.
 
 =item * QuickORM
 
-QuickORM sets the session zone to C<time_zone>, which defaults to C<UTC>. It
+QuickORM sets the session zone to C<time_zone>, which defaults to C<UTC>, on
+every database that has one. It
 sends C<UTC> to
 MySQL and MariaDB as C<+00:00>, which needs no time zone tables. On PostgreSQL
 it also sets C<DateStyle> to C<ISO, YMD>, the form it parses. On Oracle and
-Exasol it sets the session's date and timestamp formats.
+Exasol it sets the session's date and timestamp formats, and on SQL Server it
+runs C<SET DATEFORMAT ymd>, so dates are read the same way in every language.
 
 =back
 
@@ -1237,19 +1290,20 @@ Exasol it sets the session's date and timestamp formats.
 
 =item * Natively
 
-PostgreSQL, DuckDB, Oracle, and Firebird have C<TIMESTAMP WITH TIME ZONE>. On
-MySQL and MariaDB C<TIMESTAMP> holds an instant, read and written in the
-session zone, and so does C<TIMESTAMP WITH LOCAL TIME ZONE> on Oracle and
-Exasol. SQLite stores text.
+PostgreSQL, DuckDB, Oracle, and Firebird have C<TIMESTAMP WITH TIME ZONE>, and
+SQL Server has C<datetimeoffset>. On MySQL and MariaDB C<TIMESTAMP> holds an
+instant, read and written in the session zone, and so does
+C<TIMESTAMP WITH LOCAL TIME ZONE> on Oracle and Exasol. SQLite stores text.
 
 =item * QuickORM
 
 QuickORM treats C<timestamptz> and C<timestamp with time zone> fields as
 instants on every database, C<TIMESTAMP> fields too on MySQL and MariaDB,
-and C<TIMESTAMP WITH LOCAL TIME ZONE> on Oracle and Exasol. Other date fields
-hold wall clocks. QuickORM converts a DateTime to the session zone, and
-writes it with no offset, for a C<TIMESTAMP> field on MySQL and MariaDB and a
-C<TIMESTAMP WITH LOCAL TIME ZONE> field on Oracle and Exasol. On SQLite the offset is written after the time, with a colon, as
+C<datetimeoffset> on SQL Server, and C<TIMESTAMP WITH LOCAL TIME ZONE> on
+Oracle and Exasol. Other date fields hold wall clocks. QuickORM converts a
+DateTime to the session zone, and writes it with no offset, for a C<TIMESTAMP>
+field on MySQL and MariaDB and a C<TIMESTAMP WITH LOCAL TIME ZONE> field on
+Oracle and Exasol. On SQLite the offset is written after the time, with a colon, as
 SQLite's date functions need.
 
 =item * Still different
@@ -1272,7 +1326,8 @@ hour of a daylight saving C<time_zone> reads back as standard time. Keep
 C<time_zone> at C<UTC> there too.
 
 Firebird keeps time to a ten-thousandth of a second, so QuickORM cuts a finer
-fraction to four digits. A Firebird value stored with a zone name, rather than an
+fraction to four digits. SQL Server rounds a fraction to the column's scale,
+at most 7 digits. A Firebird value stored with a zone name, rather than an
 offset, comes back in UTC at the same instant.
 
 =back
@@ -1284,7 +1339,7 @@ offset, comes back in UTC at the same instant.
 =item * Natively
 
 MySQL, MariaDB before 10.7, Oracle, Firebird, and Exasol have no C<uuid>
-type.
+type. SQL Server's C<uniqueidentifier> returns UUIDs in upper case.
 
 =item * QuickORM
 
@@ -1293,16 +1348,18 @@ and Firebird) and returns the lower-case 36-character string. A UUID string
 given to C<where()> is sent as the 16 bytes too. On Exasol it uses a 16-byte
 C<HASHTYPE>, which the session reads as the lower-case string. On other
 columns, the type writes the string in lower case, and returns the text as
-stored.
+stored. On SQL Server it writes and generates UUIDs in upper case, and
+C<autotype> gives C<uniqueidentifier> fields the UUID type. The case comes
+from the dialect's C<uuid_case()> (L<DBIx::QuickORM::Dialect>).
 
 =item * Still different
 
-The ORM sends a UUID in lower case, both when it writes a UUID field and when
-it queries one. A native C<uuid> column matches it in any case. On PostgreSQL,
-SQLite, DuckDB, Oracle, Firebird, and Exasol, a text column matches only rows
-stored in lower case, so upper-case text written by other code is not found.
-On MySQL, Percona and MariaDB, a text column with the default collation
-matches any case. For a text UUID key, a C<format> hint can fix the case in writes and queries
+The ORM sends a UUID in its dialect's case, both when it writes a UUID field
+and when it queries one. A native C<uuid> or C<uniqueidentifier> column
+matches it in any case. On PostgreSQL, SQLite, DuckDB, Oracle, Firebird, and Exasol, a text
+column matches only rows stored in lower case, so upper-case text written by
+other code is not found. On MySQL, Percona, MariaDB, and SQL Server, a text
+column with the default collation matches any case. For a text UUID key, a C<format> hint can fix the case in writes and queries
 alike (L<DBIx::QuickORM::Role::Type>).
 
 =back
@@ -1335,9 +1392,10 @@ literal.
 
 QuickORM binds a field of C<binary> affinity, or a C<binary()> marker, with the
 driver's type: C<bytea> on PostgreSQL, C<ORA_RAW> on Oracle, and C<SQL_BLOB>
-elsewhere. A view writes bytes as C<'\x...'::bytea> on PostgreSQL, C<X'...'>
-on SQLite, MySQL, MariaDB, and Firebird, C<'\xAB\xCD'::BLOB> on DuckDB, and
-C<HEXTORAW('...')> on Oracle. Exasol has no binary type.
+elsewhere, except SQL Server, where L<DBD::ODBC> asks the server for the type.
+A view writes bytes as C<'\x...'::bytea> on PostgreSQL, C<X'...'> on SQLite,
+MySQL, MariaDB, and Firebird, C<'\xAB\xCD'::BLOB> on DuckDB, C<HEXTORAW('...')>
+on Oracle, and C<0x...> on SQL Server. Exasol has no binary type.
 
 =back
 
@@ -1347,9 +1405,9 @@ C<HEXTORAW('...')> on Oracle. Exasol has no binary type.
 
 =item * Natively
 
-PostgreSQL, Oracle, Firebird, and Exasol use an identity column, MySQL and
-MariaDB use C<AUTO_INCREMENT>, SQLite uses its rowid, and DuckDB uses a
-sequence. MySQL and MariaDB generate
+PostgreSQL, Oracle, Firebird, SQL Server, and Exasol use an identity column,
+MySQL and MariaDB use C<AUTO_INCREMENT>, SQLite uses its rowid, and DuckDB
+uses a sequence. MySQL and MariaDB generate
 a new value when 0 is written to an C<AUTO_INCREMENT> column, unless
 C<NO_AUTO_VALUE_ON_ZERO> is in the session's C<sql_mode>.
 
@@ -1372,6 +1430,8 @@ C<< identity => 1 >> declares the column this way on each database:
 =item * DuckDB: C<CREATE SEQUENCE> with C<DEFAULT nextval(...)>.
 
 =item * Oracle and Firebird: C<GENERATED BY DEFAULT AS IDENTITY>.
+
+=item * SQL Server: C<IDENTITY(1,1)>. The column refuses a value you give it, unless C<IDENTITY_INSERT> is on.
 
 =item * Exasol: C<IDENTITY>. A key you give does not move the counter.
 
@@ -1411,11 +1471,11 @@ Each database describes its tables in its own catalog, in its own terms.
 
 =item * A SQLite foreign key that names no column on the other table points at its primary key.
 
-=item * On DuckDB, Oracle, and Firebird, unique indexes are reported as unique keys along with unique constraints.
+=item * On DuckDB, Oracle, SQL Server, and Firebird, unique indexes are reported as unique keys along with unique constraints.
 
-=item * A Firebird domain keeps its name as the field's type and takes its base type's affinity.
+=item * A SQL Server alias type, or a Firebird domain, keeps its name as the field's type and takes its base type's affinity. SQL Server's catalog names the C<rowversion> type C<timestamp>, and the scan calls it C<rowversion>, so it is not taken for a date and time.
 
-=item * On Oracle and Firebird, identity and computed fields are marked as filled by the database, and as refusing a value when the database refuses one.
+=item * On Oracle, SQL Server, and Firebird, identity and computed fields are marked as filled by the database, and as refusing a value when the database refuses one.
 
 =item * The scan cache key is per database (the server and session, or the file's path). An in-memory SQLite or DuckDB database is never cached.
 
@@ -1438,6 +1498,8 @@ backslash is an ordinary character.
 
 QuickORM quotes names and escapes strings for the dialect. On a MySQL or
 MariaDB connection it quotes through the handle, following the session's SQL mode (L</SQL YOU WRITE>).
+On SQL Server it gives a string literal that holds characters outside ASCII
+the C<N> prefix, so SQL Server keeps them.
 
 =back
 
@@ -1448,7 +1510,8 @@ MariaDB connection it quotes through the handle, following the session's SQL mod
 =item * Natively
 
 A session setting is C<SET>, C<PRAGMA> on SQLite, C<ALTER SESSION SET> on
-Oracle and Exasol, and C<SET name value> with no C<=> on Firebird. An extension is
+Oracle and Exasol, and C<SET name value> with no C<=> on SQL Server and
+Firebird. An extension is
 C<CREATE EXTENSION> on PostgreSQL, C<INSTALL> then C<LOAD> on DuckDB, and a
 loadable library on SQLite.
 

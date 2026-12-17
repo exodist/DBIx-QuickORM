@@ -209,7 +209,7 @@ B<Arguments:>
 
 =over 4
 
-=item * dialect => $name - Required: C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<oracle>, C<firebird>, C<exasol>, or your own dialect as a class name or object.
+=item * dialect => $name - Required: C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<oracle>, C<sqlserver>, C<firebird>, C<exasol>, or your own dialect as a class name or object.
 
 =item * version => $version - Optional: The server version to write for. Defaults to the newest.
 
@@ -302,7 +302,7 @@ B<Arguments:>
 
 =over 4
 
-=item * dialect => $name - Required: C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<oracle>, C<firebird>, C<exasol>, or your own dialect as a class name or object.
+=item * dialect => $name - Required: C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<oracle>, C<sqlserver>, C<firebird>, C<exasol>, or your own dialect as a class name or object.
 
 =item * version => $version - Optional: The server version to write for. Defaults to the newest.
 
@@ -376,7 +376,7 @@ B<Arguments:>
 
 =over 4
 
-=item * dialect => $name - Required: C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<oracle>, C<firebird>, C<exasol>, or your own dialect as a class name or object.
+=item * dialect => $name - Required: C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<oracle>, C<sqlserver>, C<firebird>, C<exasol>, or your own dialect as a class name or object.
 
 =item * version => $version - Optional: The server version to write for. Defaults to the newest.
 

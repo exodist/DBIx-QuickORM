@@ -154,7 +154,7 @@ is([My::Dialect->datetime_format], ['DateTime::Format::MySQL', 'DateTime::Format
 {
     my $dialect = DBIx::QuickORM::Dialect->for_name('sqlite');
 
-    my $own = $dialect->insert_selects_key;                   # 0
+    my $own = $dialect->insert_selects_key;                   # 1 on SQL Server
 
     is($own, 0, "the insert does not select its key by default");
 }
@@ -165,14 +165,18 @@ is([My::Dialect->datetime_format], ['DateTime::Format::MySQL', 'DateTime::Format
 
     my $sql = $dialect->write_count_sql({triggers => 1});     # undef
 
-    is($sql, undef, "no count query by default");
+    my $sqlserver = DBIx::QuickORM::Dialect->for_name('sqlserver');
+    my $count     = $sqlserver->write_count_sql({triggers => 1});     # '@@ROWCOUNT'
+
+    is($sql,   undef,        "no count query by default");
+    is($count, '@@ROWCOUNT', "SQL Server's for a table with a trigger");
 }
 
 # multi_statements_hint
 {
     my $dialect = DBIx::QuickORM::Dialect->for_name('sqlite');
 
-    my $hint = $dialect->multi_statements_hint;               # undef
+    my $hint = $dialect->multi_statements_hint;                       # undef
 
     is($hint, undef, "no hint by default");
 }
@@ -203,10 +207,10 @@ is([My::Dialect->datetime_format], ['DateTime::Format::MySQL', 'DateTime::Format
 # dialect_keys
 {
     my @keys = DBIx::QuickORM::Dialect->dialect_keys;
-    # ('postgresql', 'mysql', 'mariadb', 'sqlite', 'duckdb', 'oracle', 'firebird', 'exasol',
+    # ('postgresql', 'mysql', 'mariadb', 'sqlite', 'duckdb', 'oracle', 'sqlserver', 'firebird', 'exasol',
     #  'any_mysql', 'any')
 
-    is(\@keys, ['postgresql', 'mysql', 'mariadb', 'sqlite', 'duckdb', 'oracle', 'firebird', 'exasol', 'any_mysql', 'any'], "the dialect keys");
+    is(\@keys, ['postgresql', 'mysql', 'mariadb', 'sqlite', 'duckdb', 'oracle', 'sqlserver', 'firebird', 'exasol', 'any_mysql', 'any'], "the dialect keys");
 }
 
 # dialect_pairs
@@ -443,7 +447,7 @@ subtest postgresql => sub {
 
         # lock_hint_sql
         {
-            my $hint = $dialect->lock_hint_sql;                                                                       # undef
+            my $hint = $dialect->lock_hint_sql;                                                                       # 'WITH (UPDLOCK, ROWLOCK)' on SQL Server
 
             is($hint, undef, "no lock hint on PostgreSQL");
         }
@@ -510,7 +514,7 @@ subtest postgresql => sub {
 
         # begin_sql_before_driver
         {
-            my $first = $dialect->begin_sql_before_driver;                            # 0
+            my $first = $dialect->begin_sql_before_driver;                            # 1 on SQL Server
 
             is($first, 0, "begin_sql() runs in the transaction");
         }

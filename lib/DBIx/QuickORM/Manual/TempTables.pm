@@ -287,7 +287,7 @@ B<NOTES:>
 
 =item 1.
 
-MySQL and MariaDB have no temporary views, so C<temp_view()> croaks there. On Oracle, Firebird, and Exasol, both C<temp_table()> and C<temp_view()> croak (L<DBIx::QuickORM::Manual::Dialects/TEMPORARY TABLES AND VIEWS>).
+MySQL and MariaDB have no temporary views, so C<temp_view()> croaks there. On Oracle, SQL Server, Firebird, and Exasol, both C<temp_table()> and C<temp_view()> croak (L<DBIx::QuickORM::Manual::Dialects/TEMPORARY TABLES AND VIEWS>).
 
 =item 2.
 

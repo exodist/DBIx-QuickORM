@@ -1418,7 +1418,7 @@ C<mark_deleted> needs a primary key. The database returns every deleted key, so 
 
 =item 5.
 
-Where C<DELETE> has no C<RETURNING> (the MySQL family, Oracle, and Exasol), C<mark_deleted> first selects the keys, with C<FOR UPDATE> where the database has it, then deletes the rows with those keys. Both run in one transaction, which the ORM opens unless one is already open. Every row it deletes is reported to row objects you already fetched, at any isolation level.
+Where C<DELETE> has no C<RETURNING> (the MySQL family, Oracle, Exasol, and SQL Server tables with triggers), C<mark_deleted> first selects the keys, with C<FOR UPDATE> where the database has it (C<WITH (UPDLOCK, ROWLOCK)> on SQL Server), then deletes the rows with those keys. Both run in one transaction, which the ORM opens unless one is already open. Every row it deletes is reported to row objects you already fetched, at any isolation level.
 
 =back
 

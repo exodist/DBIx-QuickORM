@@ -1640,7 +1640,7 @@ When the insert takes more than one statement, either every row goes in or none 
 
 =item 2.
 
-Without C<RETURNING> (the MySQL family, Oracle, and Exasol), every row needs its whole primary key, unless you pass C<count> or call it in void context.
+Without C<RETURNING> (the MySQL family, Oracle, Exasol, and SQL Server tables with triggers), every row needs its whole primary key, unless you pass C<count> or call it in void context.
 
 =item 3.
 
@@ -1761,7 +1761,7 @@ Nothing reports whether the row was inserted or updated.
 
 =item 3.
 
-On PostgreSQL 9.5 and later, SQLite 3.24 and later, DuckDB, and the MySQL family, C<upsert()> usually writes the row with one C<INSERT> statement. Otherwise it reads the row first, with C<SELECT ... FOR UPDATE> where the database supports it, then updates or inserts it in a transaction, which takes extra queries. The result is the same either way.
+On PostgreSQL 9.5 and later, SQLite 3.24 and later, DuckDB, and the MySQL family, C<upsert()> usually writes the row with one C<INSERT> statement. Otherwise it reads the row first, then updates or inserts it in a transaction, which takes extra queries. The read locks the row, except on SQLite, DuckDB, Firebird, and Exasol. The result is the same either way.
 
 =item 4.
 
@@ -2637,7 +2637,7 @@ sub { ... } - Optional: The block. The transaction commits when it returns and r
 
 =item * retry => $n - Optional: Run the block up to C<$n> more times after a retriable error.
 
-=item * isolation => $level - Optional: C<'read committed'>, C<'repeatable read'>, C<'serializable'>, C<'read uncommitted'>, or C<'server'>. The default is the C<isolation> given to C<new()>. If that was not given, the default is C<'read committed'>, or C<'server'> on SQLite, DuckDB, and Exasol.
+=item * isolation => $level - Optional: C<'read committed'>, C<'repeatable read'>, C<'serializable'>, C<'read uncommitted'>, C<'snapshot'> (SQL Server only), or C<'server'>. The default is the C<isolation> given to C<new()>. If that was not given, the default is C<'read committed'>, or C<'server'> on SQLite, DuckDB, and Exasol.
 
 =back
 

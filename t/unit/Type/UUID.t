@@ -17,7 +17,7 @@ my %TEXT   = (affinity => 'string');
 my %BINARY = (affinity => 'binary', size => 16);
 
 subtest claims => sub {
-    is([$T->base_types], ['uuid'], "Base type");
+    is([$T->base_types], ['uuid', 'uniqueidentifier'], "Base types, SQL Server's included");
     ok($T->matches($_,  \%TEXT), "'$_' matches by name") for qw/uuid owner_uuid uuid_owner a_uuid_b USER_UUID/;
     ok(!$T->matches($_, \%TEXT), "'$_' does not")        for qw/uuids xuuid myuuid id/;
 
@@ -41,6 +41,10 @@ subtest convert => sub {
     is($T->inflate($UUID, \%TEXT),    $UUID, "and reads it as stored");
     ok($T->inflate_is_identity(\%TEXT),    "so inflate is the identity for a text field");
     ok(!$T->inflate_is_identity(\%BINARY), "but not for a binary one");
+
+    my %UNIQUE = (type => 'uniqueidentifier', affinity => 'string');
+    is($T->inflate(uc $UUID, \%UNIQUE), uc $UUID, "A uniqueidentifier, which SQL Server returns in upper case, reads as sent");
+    ok($T->inflate_is_identity(\%UNIQUE), "so inflate is the identity for one");
 
     ok($T->is_inflated($UUID),              "The string is inflated");
     ok(!$T->is_inflated($BIN),              "16 bytes are not");

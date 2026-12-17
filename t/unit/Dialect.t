@@ -26,10 +26,11 @@ subtest for_dbh => sub {
         my ($dbms) = @_;
         mock {} => (add => [get_info => sub { $_[1] == 17 ? $dbms : undef }]);
     };
-    is($D->_odbc_dialect($odbc->('EXASolution')),          'Exasol',    "A DBD::ODBC handle takes its dialect from the database's name");
+    is($D->_odbc_dialect($odbc->('Microsoft SQL Server')), 'SQLServer', "A DBD::ODBC handle takes its dialect from the database's name");
+    is($D->_odbc_dialect($odbc->('EXASolution')),          'Exasol',    "for Exasol too");
     like(
         dies { $D->_odbc_dialect($odbc->('DB2/LINUXX8664')) },
-        qr/^DBD::ODBC reaches 'DB2\/LINUXX8664', which QuickORM does not support\. Through DBD::ODBC it supports: EXASolution at /,
+        qr/^DBD::ODBC reaches 'DB2\/LINUXX8664', which QuickORM does not support\. Through DBD::ODBC it supports: EXASolution, Microsoft SQL Server at /,
         "Any other database croaks, naming the supported ones",
     );
 };

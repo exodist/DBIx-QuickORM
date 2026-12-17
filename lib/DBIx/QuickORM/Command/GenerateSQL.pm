@@ -113,7 +113,7 @@ option_group {category => 'Options', group => 'generate'} => sub {
 
 =item * --dialect NAME, -d NAME
 
-Required. The dialect to write SQL for: C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<oracle>, C<firebird>, C<exasol>, or a dialect class. If the name contains C<::>, it is used as a class name, and the class is loaded if needed.
+Required. The dialect to write SQL for: C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<oracle>, C<sqlserver>, C<firebird>, C<exasol>, or a dialect class. If the name contains C<::>, it is used as a class name, and the class is loaded if needed.
 
 =item * --version VERSION, -V VERSION
 

@@ -164,7 +164,7 @@ The supported drivers are L<DBD::Pg>, L<DBD::MariaDB>, L<DBD::SQLite>, L<DBD::Du
 
 =item 2.
 
-L<DBD::ODBC> reaches several databases, so the dialect comes from the database's name as the driver reports it: Exasol. Croaks for any other database.
+L<DBD::ODBC> reaches several databases, so the dialect comes from the database's name as the driver reports it: Microsoft SQL Server or Exasol. Croaks for any other database.
 
 =item 3.
 
@@ -192,6 +192,7 @@ my %DRIVERS = (
 
 # DBD::ODBC reaches several databases. The dialect comes from the name the database reports (SQL_DBMS_NAME).
 my %ODBC = (
+    'Microsoft SQL Server' => 'SQLServer',
     'EXASolution'          => 'Exasol',
 );
 
@@ -235,7 +236,7 @@ B<Arguments:>
 
 =item 1.
 
-$name - Required: C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<oracle>, C<firebird>, or C<exasol>, in any case. It may instead be a dialect class (loaded when missing) or object of your own.
+$name - Required: C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<oracle>, C<sqlserver>, C<firebird>, or C<exasol>, in any case. It may instead be a dialect class (loaded when missing) or object of your own.
 
 =item 2.
 
@@ -319,6 +320,7 @@ my %NAMES = (
     sqlite     => 'SQLite',
     duckdb     => 'DuckDB',
     oracle     => 'Oracle',
+    sqlserver  => 'SQLServer',
     firebird   => 'Firebird',
     exasol     => 'Exasol',
 );
@@ -470,7 +472,7 @@ B<NOTES:>
 
 =item 1.
 
-A dialect overrides it to add levels or to drop some (Oracle has only C<READ COMMITTED> and C<SERIALIZABLE>).
+A dialect overrides it to add levels (SQL Server's C<SNAPSHOT>) or to drop some (Oracle has only C<READ COMMITTED> and C<SERIALIZABLE>).
 
 =back
 
@@ -500,6 +502,16 @@ B<Arguments:>
 =back
 
     my $returning = $dialect->supports_returning_insert;    # 1
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+On SQL Server, each returns false for a table with an enabled trigger.
+
+=back
 
 =item ($before, $after) = $dialect->returning_sql($kind, \@fields)
 
@@ -564,7 +576,7 @@ read-back query under the C<'batch'> and C<'load_txn'> entries of
 C<read_back>, in the reads of C<upsert()> that lock the row, and in the query
 that selects the keys for C<mark_deleted>. The default is undef.
 
-    my $hint = $dialect->lock_hint_sql;    # undef
+    my $hint = $dialect->lock_hint_sql;    # 'WITH (UPDLOCK, ROWLOCK)' on SQL Server
 
 =item ($sql, @binds) = $dialect->insert_id_after_no_row_sql($table, $field)
 
@@ -615,7 +627,7 @@ When C<insert_selects_key()> is true, the ORM sends C<SELECT $sql> in the insert
 Returns true if the database reports a generated key only to the statement
 that ran the insert. The default is false.
 
-    my $own = $dialect->insert_selects_key;    # 0
+    my $own = $dialect->insert_selects_key;    # 1 on SQL Server
 
 B<NOTES:>
 
@@ -635,6 +647,9 @@ table whose count or key the ORM reads, the ORM sends C<SELECT $sql> in the
 write's own statement when the write returns no rows.
 
     my $sql = $dialect->write_count_sql({triggers => 1});    # undef
+
+    my $sqlserver = DBIx::QuickORM::Dialect->for_name('sqlserver');
+    my $count     = $sqlserver->write_count_sql({triggers => 1});    # '@@ROWCOUNT'
 
 B<NOTES:>
 
@@ -793,6 +808,8 @@ default is C<lower>. L<DBIx::QuickORM::Type::UUID> writes the UUIDs it makes
 in this case: generated keys, text from 16 bytes, and text it writes.
 
     my $case = $dialect->uuid_case;    # 'lower'
+
+The SQL Server dialect returns C<upper>.
 
 =back
 
@@ -977,6 +994,10 @@ B<NOTES:>
 
 =item 1.
 
+SQL Server uses it to return the session to C<$baseline>, since a level set there lasts for the whole session.
+
+=item 2.
+
 If a statement fails, the ORM warns, since the transaction has already ended.
 
 =back
@@ -1030,7 +1051,7 @@ Returns true if the statements from C<begin_sql()> must run before the driver
 opens the transaction, while the handle still commits each statement. It
 applies only when C<driver_transactions()> is true. The default is false.
 
-    my $first = $dialect->begin_sql_before_driver;    # 0
+    my $first = $dialect->begin_sql_before_driver;    # 1 on SQL Server
 
 B<NOTES:>
 
@@ -1188,7 +1209,7 @@ When C<$offset> is given without C<$limit>, the default clause uses the largest 
 
 =item 2.
 
-C<$ordered> is for databases that refuse an offset in a query without C<ORDER BY>.
+C<$ordered> is for databases that refuse an offset in a query without C<ORDER BY>, such as SQL Server.
 
 =back
 
@@ -2434,7 +2455,7 @@ B<Arguments:>
 Returns the keys a per-database value may use.
 
     my @keys = DBIx::QuickORM::Dialect->dialect_keys;
-    # ('postgresql', 'mysql', 'mariadb', 'sqlite', 'duckdb', 'oracle', 'firebird', 'exasol',
+    # ('postgresql', 'mysql', 'mariadb', 'sqlite', 'duckdb', 'oracle', 'sqlserver', 'firebird', 'exasol',
     #  'any_mysql', 'any')
 
 B<NOTES:>
@@ -2775,7 +2796,7 @@ sub pick_entry {
     return;
 }
 
-my @DIALECT_KEYS = qw/postgresql mysql mariadb sqlite duckdb oracle firebird exasol any_mysql any/;
+my @DIALECT_KEYS = qw/postgresql mysql mariadb sqlite duckdb oracle sqlserver firebird exasol any_mysql any/;
 my %DIALECT_KEY  = map { $_ => 1 } @DIALECT_KEYS;
 
 sub dialect_keys { @DIALECT_KEYS }
@@ -3180,7 +3201,7 @@ B<NOTES:>
 
 =item 1.
 
-The record of a view also has C<view> set to 1. The record of a materialized view has C<materialized> set to 1 as well. The fields of a view never have C<db_fills>, C<db_refuses_value>, C<db_fills_after_insert>, or C<auto_increment>.
+The record of a view also has C<view> set to 1. The record of a materialized view has C<materialized> set to 1 as well. On SQL Server, the record of a table or view with an enabled trigger has C<triggers> set to 1. The fields of a view never have C<db_fills>, C<db_refuses_value>, C<db_fills_after_insert>, or C<auto_increment>.
 
 =item 2.
 
