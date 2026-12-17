@@ -48,15 +48,12 @@ use Object::HashBase qw{
     +root_level
     +uuid_upper
     +session_level
+    +session_baseline
 };
 
 # Holds each scan as a map, keyed by scan_cache_key() on the dialect. A cached map is only ever cloned (see
 # "The scan cache").
 my %SCAN_CACHE;
-
-# The isolation level a new session starts at, and the level after_txn_sql() on the dialect sets it back to. It
-# matters only where begin_sql() sets the level for the session (begin_sql_before_driver() on the dialect, SQL Server).
-my $SESSION_START_LEVEL = 'READ COMMITTED';
 
 # Connections with an async query pending, so a forked child can release them at exit (see END).
 my %PENDING;
@@ -232,11 +229,12 @@ row data stop being canonical, marked it deleted, or cleared a table.
 
 =head2 isolation => $level
 
-Optional. The isolation level used to open a root transaction: one of the
-dialect's C<isolation_levels()> in any case, such as C<read committed>, or
-C<server>. The default is C<read committed> when the dialect supports
-isolation levels, and the server's own default otherwise. Croaks on
-connecting for a level the dialect does not have.
+Optional. The isolation level used to open a root transaction, and the
+session's level for statements outside one: one of the dialect's
+C<isolation_levels()> in any case, such as C<read committed>, or C<server>.
+The default is C<read committed> when the dialect supports isolation levels,
+and the server's own default otherwise. C<server> leaves the session's level
+alone. Croaks on connecting for a level the dialect does not have.
 
 =head2 multi_statements => 1 | 0 | 'auto'
 
@@ -333,7 +331,7 @@ Returns the C<read_back> list used for tables that do not set it. The default is
 
 =item $level = $conn->isolation
 
-Returns the isolation level used to open a root transaction, as a lowercase string, or undef if it was not set.
+Returns the isolation level used to open a root transaction and set for the session, as a lowercase string, or undef if it was not set.
 
 B<NOTES:>
 
@@ -385,12 +383,9 @@ sub init {
 
     my $dialect = $self->{+DIALECT} = DBIx::QuickORM::Dialect->for_dbh($dbh, $self->{+DIALECT});
     if (my $why = $dialect->unsupported) { croak $why }
-    $self->{+UUID_UPPER}    = $dialect->uuid_case eq 'upper' ? 1 : 0;
-    $self->{+SESSION_LEVEL} = $SESSION_START_LEVEL;
-    my $level = $self->{+ISOLATION};
-    $dialect->check_isolation(uc $level) if defined($level) && $level ne 'server';
+    $self->{+UUID_UPPER} = $dialect->uuid_case eq 'upper' ? 1 : 0;
     $dbh->{HandleError} = $self->_error_handler($dialect, $self->{+TXNS} = []);
-    $dialect->init_session($dbh, $self->{+TIME_ZONE});
+    $self->_init_session($dialect, $dbh);
     $self->_init_batch($dialect, $dbh);
 
     my $map = $self->{+DB_MAP};
@@ -2651,7 +2646,7 @@ B<Arguments:>
 
 =item * retry => $n - Optional: Run the block up to C<$n> more times after a retriable L<DBIx::QuickORM::Exception::DB>. Only applies to a root transaction.
 
-=item * isolation => $level - Optional: one of the dialect's C<isolation_levels()> in any case, such as C<read committed>, or C<server>. C<server> leaves the level to the server. The default is the C<isolation> given to C<new()>. If that was not given, it is C<read committed>, or C<server> when the dialect does not support isolation levels. Only applies to a root transaction.
+=item * isolation => $level - Optional: one of the dialect's C<isolation_levels()> in any case, such as C<read committed>, or C<server>. C<server> leaves the level at the session's level. The default is the C<isolation> given to C<new()>. If that was not given, it is C<read committed>, or C<server> when the dialect does not support isolation levels. Only applies to a root transaction.
 
 =item * caller => \@frame - Optional: Where the transaction was opened, for warnings and errors. Default: the caller.
 
@@ -3232,6 +3227,23 @@ sub _init_settings {
     return;
 }
 
+# Sets up the session, and its isolation baseline: the level statements outside a transaction run at, and the level
+# the session returns to after a transaction at another level. The baseline is the ORM-wide isolation level, or READ
+# COMMITTED. init_session() on the dialect sets it only when a new session starts at another level, or at a level the
+# dialect does not know. Under 'server' the session keeps the level it starts at.
+sub _init_session {
+    my $self = shift;
+    my ($dialect, $dbh) = @_;
+
+    my $level = $self->{+ISOLATION} // ($dialect->supports_isolation ? 'read committed' : 'server');
+    my $base  = $level eq 'server' ? undef : uc $level;
+    $dialect->check_isolation($base);
+    my $start = $dialect->session_isolation_level;
+    $dialect->init_session($dbh, $self->{+TIME_ZONE}, defined($base) && $base ne ($start // '') ? $base : undef);
+    $self->{+SESSION_LEVEL} = $self->{+SESSION_BASELINE} = $base // $start;
+    return;
+}
+
 # Turns multi-statements on, for a dialect that reads written rows back with a batch, unless multi_statements is 0.
 # Under 'auto', if turning them on fails, the 'batch' entry of read_back does not apply.
 sub _init_batch {
@@ -3605,7 +3617,7 @@ sub _key_binds {
 }
 
 # The write and the read of its row as one multi-statement batch. In autocommit the batch opens and commits a
-# transaction of its own, so the read is locked to the write. It sends no SET TRANSACTION: the server's level is
+# transaction of its own, so the read is locked to the write. It sends no SET TRANSACTION: the session's level is
 # enough for a locking read by key of a row the write already locked.
 sub _batch_sql {
     my $self = shift;
@@ -4109,7 +4121,7 @@ sub _fetch {
     return $rows;
 }
 
-# The dialect checks the level itself, with check_isolation(). 'server' leaves the level to the server.
+# The dialect checks the level itself, with check_isolation(). 'server' leaves the level at the session's level.
 sub _isolation {
     my $self = shift;
     my ($level) = @_;
@@ -4161,9 +4173,10 @@ sub _root_begin {
         $self->_run_guard('BEGIN');
         my $dbh = $self->{+DBH};
         if ($dialect->begin_sql_before_driver) {
-            if (@sql && !(defined($level) && $level eq ($self->{+SESSION_LEVEL} // ''))) {
+            if ((@sql || defined $level) && !(defined($level) && $level eq ($self->{+SESSION_LEVEL} // ''))) {
                 delete $self->{+SESSION_LEVEL};    # unknown if a statement fails
                 $self->_do($_, $attrs) for @sql;
+                $dialect->set_driver_isolation($dbh, $level) if defined $level;
                 $self->{+SESSION_LEVEL} = $level;
             }
             $self->{+ROOT_LEVEL} = $level;
@@ -4231,14 +4244,17 @@ sub _root_rollback {
 }
 
 # Runs the statements from after_txn_sql() once the root transaction has ended, such as SQL Server's reset of the
-# session's isolation level, which leaves the session at the level it started at. They go straight to the handle,
-# since the ended transaction may still be on the stack. The transaction is over by then, so a failure only warns, and
-# only while the connection still works. After a failure, the session's level is unknown.
+# session's isolation level, which returns the session to its baseline (see _init_session()). They go straight to the
+# handle, since the ended transaction may still be on the stack. The transaction is over by then, so a failure only
+# warns, and only while the connection still works. After a failure, the session's level is unknown.
 sub _after_root {
-    my $self    = shift;
-    my $level   = delete $self->{+ROOT_LEVEL};
-    my $dialect = $self->{+DIALECT};
-    my @sql     = $dialect->after_txn_sql($level) or return;
+    my $self     = shift;
+    my $level    = delete $self->{+ROOT_LEVEL};
+    my $baseline = $self->{+SESSION_BASELINE};
+    my $dialect  = $self->{+DIALECT};
+    my @sql      = $dialect->after_txn_sql($level, $baseline);
+    my $driver   = $dialect->begin_sql_before_driver && defined($level) && defined($baseline) && $level ne $baseline;
+    return unless @sql || $driver;
 
     my $dbh = $self->{+DBH};
     for my $sql (@sql) {
@@ -4248,7 +4264,13 @@ sub _after_root {
         delete $self->{+SESSION_LEVEL};
         return;
     }
-    $self->{+SESSION_LEVEL} = $SESSION_START_LEVEL;
+    if ($driver && !eval { $dialect->set_driver_isolation($dbh, $baseline); 1 }) {
+        my $err = $@;
+        warn "Returning the session to its isolation level after the transaction ended failed: $err" if $dbh->ping;
+        delete $self->{+SESSION_LEVEL};
+        return;
+    }
+    $self->{+SESSION_LEVEL} = $baseline;
     return;
 }
 

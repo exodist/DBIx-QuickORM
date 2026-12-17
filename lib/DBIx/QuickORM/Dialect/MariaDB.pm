@@ -165,6 +165,8 @@ also holds the session's active roles.
 
 =cut
 
+sub _isolation_variable { $_[0]->server_version >= 11_001_001 ? 'transaction_isolation' : 'tx_isolation' }
+
 sub _scan_key_columns { $_[0]->server_version >= 10_000_005 ? ('CURRENT_ROLE()') : () }
 
 1;

@@ -880,8 +880,11 @@ Optional. Record which call made a row stop being canonical.
 
 =head2 isolation => $level
 
-Optional. The isolation level of outermost transactions. The default is
-C<'read committed'>, or C<'server'> on SQLite and DuckDB.
+Optional. The isolation level of outermost transactions, and of the session
+for statements outside them. The default is C<'read committed'>, or
+C<'server'> on SQLite and DuckDB.
+C<'server'> leaves the session's level alone. See
+L<DBIx::QuickORM::Manual::Transactions/ISOLATION>.
 
 =head2 multi_statements => 1 | 0 | 'auto'
 
@@ -1218,7 +1221,7 @@ Returns the L<DBIx::QuickORM::Debug> object if you passed C<< debug => 1 >> to C
 
 =item $level = $orm->isolation
 
-Returns the isolation level of outermost transactions as a lowercase string, or undef if it was not set.
+Returns the isolation level of outermost transactions and of the session, as a lowercase string, or undef if it was not set.
 
 =item $setting = $orm->multi_statements
 

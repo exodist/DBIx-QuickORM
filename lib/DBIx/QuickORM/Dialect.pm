@@ -853,13 +853,82 @@ $level - Required: The level in upper case, or undef.
 
     $dialect->check_isolation('SERIALIZABLE');    # croaks on SQLite
 
-=item @sql = $dialect->after_txn_sql($level)
+=item $level = $dialect->session_isolation_level
+
+Returns the isolation level a new session starts at, in upper case, or undef
+when it is not known. The default is C<READ COMMITTED> when
+C<supports_isolation()> is true, and undef otherwise.
+
+    my $start = $dialect->session_isolation_level;    # undef on PostgreSQL
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+The ORM sets the session's level when it connects only when its baseline differs from this level, or this level is undef.
+
+=item 2.
+
+The MySQL family and PostgreSQL return undef, since their servers may be configured to start sessions at any level.
+
+=back
+
+=item @sql = $dialect->session_isolation_sql($level)
+
+Returns the statement that sets the session's isolation level, so statements
+outside a transaction run at it too. The default is C<SET SESSION
+CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL $level>, or an empty list when
+C<supports_isolation()> is false.
+
+B<Arguments:>
+
+=over 4
+
+=item 1.
+
+$level - Required: An upper-case isolation level, such as C<SERIALIZABLE>.
+
+=back
+
+    my @set = $dialect->session_isolation_sql('SERIALIZABLE');
+    # ('SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL SERIALIZABLE')
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+C<session_isolation_sql()> croaks through C<check_isolation()> for a level the dialect does not have.
+
+=item 2.
+
+C<init_session()> runs it when given a level. The MySQL family sets the level in its session statement instead.
+
+=back
+
+=item @sql = $dialect->after_txn_sql($level, $baseline)
 
 Returns the statements to run after a root transaction ends, whether it
-committed or rolled back. C<$level> is the level that was passed to
-C<begin_sql()>, or undef. The default returns an empty list.
+committed or rolled back. The default returns an empty list.
 
-    my @after = $dialect->after_txn_sql('SERIALIZABLE');    # ()
+B<Arguments:>
+
+=over 4
+
+=item 1.
+
+$level - Required: The level that was passed to C<begin_sql()>, or undef.
+
+=item 2.
+
+$baseline - Required: The level the session returns to after the transaction, or undef when it is not known.
+
+=back
+
+    my @after = $dialect->after_txn_sql('SERIALIZABLE', 'READ COMMITTED');    # ()
 
 B<NOTES:>
 
@@ -868,6 +937,38 @@ B<NOTES:>
 =item 1.
 
 If a statement fails, the ORM warns, since the transaction has already ended.
+
+=back
+
+=item $dialect->set_driver_isolation($dbh, $level)
+
+Sets the isolation level of the session's later transactions through the
+driver, for a database that has no statement for it. The default does
+nothing.
+
+B<Arguments:>
+
+=over 4
+
+=item 1.
+
+$dbh - Required: The database handle.
+
+=item 2.
+
+$level - Required: An upper-case isolation level, such as C<SERIALIZABLE>.
+
+=back
+
+    $dialect->set_driver_isolation($dbh, 'READ COMMITTED');    # does nothing on PostgreSQL
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+The ORM calls it only when C<begin_sql_before_driver()> is true. It calls it when a root transaction opens at a level other than the session's, and again after that transaction ends, to return the session to its baseline.
 
 =back
 
@@ -892,7 +993,7 @@ B<NOTES:>
 
 =item 1.
 
-When it is true, the ORM takes it that these statements set the level for the session, which starts at C<READ COMMITTED>, and that C<after_txn_sql()> sets it back to C<READ COMMITTED>. It skips the statements when the session is already at the level.
+When it is true, the ORM takes it that these statements set the level for the session, and that C<after_txn_sql()> returns the session to its baseline. It skips the statements when the session is already at the level.
 
 =back
 
@@ -940,7 +1041,18 @@ sub _no_isolation_error {
     return "The " . $self->name . " dialect cannot set a transaction isolation level, and was given '" . lc($level) . "'. Use 'server'";
 }
 
+sub session_isolation_level { $_[0]->supports_isolation ? 'READ COMMITTED' : undef }
+
+sub session_isolation_sql {
+    my $self = shift;
+    my ($level) = @_;
+    return () unless $self->supports_isolation;
+    $self->check_isolation($level);
+    return ("SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL $level");
+}
+
 sub after_txn_sql           { () }
+sub set_driver_isolation    { return }
 sub txn_prepare_attrs       { undef }
 sub begin_sql_before_driver { 0 }
 sub lock_hint_sql           { undef }
@@ -1242,8 +1354,11 @@ sub upsert_sql {
 
 =item $dialect->init_session($dbh, $time_zone)
 
-Sets up a new session. It turns on UTF-8, and sets the time zone if the
-database has session time zones.
+=item $dialect->init_session($dbh, $time_zone, $level)
+
+Sets up a new session. It turns on UTF-8, sets the time zone if the
+database has session time zones, and sets the session's isolation level when
+given one.
 
 B<Arguments:>
 
@@ -1256,6 +1371,10 @@ $dbh - Required: The handle.
 =item 2.
 
 $time_zone - Required: A zone name such as C<UTC> or C<America/New_York>.
+
+=item 3.
+
+$level - Optional: An upper-case isolation level for the session, such as C<SERIALIZABLE>. Dialects without settable levels ignore it.
 
 =back
 
@@ -1274,6 +1393,10 @@ Each dialect provides C<init_session()>. The base does not.
 =item 2.
 
 The Connection calls it on every handle it opens or is given.
+
+=item 3.
+
+A dialect whose C<supports_isolation()> is true must set C<$level> when given one, since the Connection then records the session as at that level.
 
 =back
 

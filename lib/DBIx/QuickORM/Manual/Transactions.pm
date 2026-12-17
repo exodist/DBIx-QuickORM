@@ -168,13 +168,13 @@ On DuckDB (no savepoints) a failed transaction can only roll back.
 
 The levels are C<read uncommitted>, C<read committed>, C<repeatable read>,
 and C<serializable>. Upper and lower case are both accepted. C<server> uses
-the database's own default.
+the session's level.
 
 =over 4
 
-=item * PostgreSQL - The ORM sends C<BEGIN ISOLATION LEVEL READ COMMITTED>. The server default is C<read committed>. C<read uncommitted> runs as C<read committed>.
+=item * PostgreSQL - The ORM sends C<BEGIN ISOLATION LEVEL READ COMMITTED>. The server default is C<read committed>, unless C<default_transaction_isolation> changes it, so the ORM sets the session's level on connecting. C<read uncommitted> runs as C<read committed>.
 
-=item * MySQL, MariaDB - The ORM sends C<SET TRANSACTION ISOLATION LEVEL READ COMMITTED>, then C<BEGIN>, in one call when multi-statements are on. The server default is C<repeatable read>.
+=item * MySQL, MariaDB - The ORM sends C<SET TRANSACTION ISOLATION LEVEL READ COMMITTED>, then C<BEGIN>, in one call when multi-statements are on. The server default is C<repeatable read>, so the ORM sets the session's level on connecting.
 
 =item * SQLite - The ORM sends C<BEGIN>. SQLite has no levels and is always serializable.
 
@@ -212,9 +212,30 @@ On SQLite and DuckDB, the ORM croaks if given any named level, C<read committed>
 
 =item 7.
 
-If a MySQL or MariaDB server uses C<binlog_format=STATEMENT>, InnoDB refuses writes at C<read committed> or below. Use C<ROW> or C<MIXED>, or C<< isolation => 'repeatable read' >>.
+If a MySQL or MariaDB server uses C<binlog_format=STATEMENT>, InnoDB refuses writes at C<read committed> or below, outside transactions too. Use C<ROW> or C<MIXED>, or C<< isolation => 'repeatable read' >>.
 
 =back
+
+=head2 The session's level
+
+Statements outside a transaction run at the session's level, and the ORM sets
+that too. The baseline is the ORM's C<isolation> option, or C<read committed>
+when it is not given. On connecting, the ORM sets the session to the baseline
+when the session may start at another level, along with the session's other
+settings. By default only the MySQL family and PostgreSQL need this, because
+their servers choose the level a session starts at (C<transaction_isolation>
+and C<default_transaction_isolation>). InnoDB starts sessions at
+C<repeatable read>. At that level, a locking write outside a transaction also
+locks the ranges between index records (next-key locks). At C<read committed>
+it does not.
+
+    my $plain = DBIx::QuickORM->new(
+        connect   => sub { DBI->connect($dsn, $user, $pass, {RaiseError => 1}) },
+        isolation => 'server',    # the ORM leaves the session's level alone
+    );
+
+The ORM-wide C<< isolation => 'server' >> leaves the session at the level it
+starts at, and sets nothing on connecting.
 
 =head1 RETRY
 

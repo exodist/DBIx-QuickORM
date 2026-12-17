@@ -203,6 +203,29 @@ When multi-statements are on, the Connection sends both statements in one call.
 
 =back
 
+=item $level = $dialect->session_isolation_level
+
+Returns undef. InnoDB starts sessions at C<REPEATABLE READ>, but a server may
+be configured to start them at another level, so the ORM always sets the
+session's level.
+
+=item @sql = $dialect->session_isolation_sql($level)
+
+Returns C<SET SESSION TRANSACTION ISOLATION LEVEL $level>.
+
+    my @set = $mysql->session_isolation_sql('READ COMMITTED');
+    # ('SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED')
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+C<init_session()> does not run it. Instead, C<init_session()> sets the C<transaction_isolation> variable (C<tx_isolation> before MySQL 5.7.20 and MariaDB 11.1.1) in its own statement.
+
+=back
+
 =item $bool = $dialect->having_uses_alias
 
 Returns true, since the server resolves the alias in C<HAVING> and computes
@@ -508,6 +531,18 @@ sub begin_sql {
     return $level ? ("SET TRANSACTION ISOLATION LEVEL $level", 'BEGIN') : ('BEGIN');
 }
 
+sub session_isolation_level { undef }
+
+sub session_isolation_sql {
+    my $self = shift;
+    my ($level) = @_;
+    $self->check_isolation($level);
+    return ("SET SESSION TRANSACTION ISOLATION LEVEL $level");
+}
+
+# The session variable that holds the isolation level, for init_session().
+sub _isolation_variable { $_[0]->server_version >= 5_007_020 ? 'transaction_isolation' : 'tx_isolation' }
+
 sub multi_statements_hint {
     return "DBD::MariaDB 1.23 or later is needed, and some hosts and proxies (such as Vitess and PlanetScale) refuse them.";
 }
@@ -714,7 +749,9 @@ sub _scan_key_columns {
 
 =item $dialect->init_session($dbh, $time_zone)
 
-Runs C<SET NAMES utf8mb4>, and sets C<time_zone> and C<sql_mode> in the same statement, sending C<UTC> as C<+00:00>.
+=item $dialect->init_session($dbh, $time_zone, $level)
+
+Runs C<SET NAMES utf8mb4>, and sets C<time_zone> and C<sql_mode> in the same statement, sending C<UTC> as C<+00:00>. Given a level, the statement sets the session's isolation level too.
 
     $dialect->init_session($dbh, 'UTC');
 
@@ -749,7 +786,7 @@ C<init_session()> sets DBD::MariaDB's C<mariadb_auto_reconnect> to 0, even if yo
 
 sub init_session {
     my $self = shift;
-    my ($dbh, $time_zone) = @_;
+    my ($dbh, $time_zone, $level) = @_;
 
     $dbh->{private_DBIx_QuickORM_pid} = $$;
 
@@ -757,7 +794,12 @@ sub init_session {
     $dbh->{mariadb_auto_reconnect} = 0;
 
     $time_zone = '+00:00' if $time_zone eq 'UTC';
-    return $dbh->do('SET NAMES utf8mb4, time_zone = ' . $dbh->quote($time_zone) . ", sql_mode = CONCAT_WS(',', NULLIF(\@\@session.sql_mode, ''), 'NO_AUTO_VALUE_ON_ZERO')");
+    my $sql = 'SET NAMES utf8mb4, time_zone = ' . $dbh->quote($time_zone) . ", sql_mode = CONCAT_WS(',', NULLIF(\@\@session.sql_mode, ''), 'NO_AUTO_VALUE_ON_ZERO')";
+    if ($level) {
+        $self->check_isolation($level);
+        $sql .= ', ' . $self->_isolation_variable . " = '" . ($level =~ tr/ /-/r) . "'";
+    }
+    return $dbh->do($sql);
 }
 
 =pod

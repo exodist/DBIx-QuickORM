@@ -50,6 +50,13 @@ do_for_pg {
         is($async,  1, "async queries");
     }
 
+    # session_isolation_level
+    {
+        my $start = $dialect->session_isolation_level;                                 # undef
+
+        is($start, undef, "the ORM always sets the session's level");
+    }
+
     # async_prepare_attrs, async_result
     {
         my $sth = $dbh->prepare('SELECT count(*) FROM users', $dialect->async_prepare_attrs);

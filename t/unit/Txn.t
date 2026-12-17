@@ -313,12 +313,75 @@ subtest driver_transaction_statements => sub {
 };
 
 {
+    # A dialect whose driver opens the transaction and whose set_driver_isolation() sets its level. It records each level
+    # it is given, with the value of AutoCommit at that moment.
+    package TxnT::DriverLevelDialect;
+    use parent -norequire, 'TxnT::DriverDialect';
+    our (@LEVELS, $FAIL_LEVEL);
+    sub supports_isolation      { 1 }
+    sub begin_sql_before_driver { 1 }
+    sub session_isolation_level { 'REPEATABLE READ' }
+    sub session_isolation_sql   { () }
+
+    sub set_driver_isolation {
+        my ($self, $dbh, $level) = @_;
+        die "$level refused\n" if $FAIL_LEVEL && $level eq $FAIL_LEVEL;
+        push @LEVELS => [$level, $dbh->{AutoCommit}];
+        return;
+    }
+}
+
+subtest driver_isolation => sub {
+    my $dbh = DBI->connect('dbi:SQLite::memory:', '', '', {RaiseError => 1});
+    $dbh->do("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
+    my $orm = DBIx::QuickORM->new(dbh => $dbh, row_class => undef, dialect => 'TxnT::DriverLevelDialect');
+    local @TxnT::DriverLevelDialect::LEVELS;
+    $orm->connection;
+    is(\@TxnT::DriverLevelDialect::LEVELS, [], "init_session() sets the level on connecting, so the Connection does not call set_driver_isolation() then");
+
+    @TxnT::DriverLevelDialect::LEVELS = ();
+    $orm->txn(sub { 1 });
+    is(\@TxnT::DriverLevelDialect::LEVELS, [], "A transaction at the session's level sets none");
+
+    $orm->txn(isolation => 'serializable', sub { 1 });
+    is(\@TxnT::DriverLevelDialect::LEVELS, [['SERIALIZABLE', 1], ['READ COMMITTED', 1]], "Another level is set before the driver opens the transaction, and the baseline after it ends");
+
+    @TxnT::DriverLevelDialect::LEVELS = ();
+    $orm->txn(isolation => 'serializable', sub { $_[0]->rollback });
+    is(\@TxnT::DriverLevelDialect::LEVELS, [['SERIALIZABLE', 1], ['READ COMMITTED', 1]], "and after a rollback");
+
+    @TxnT::DriverLevelDialect::LEVELS = ();
+    my $warnings = warnings {
+        local $TxnT::DriverLevelDialect::FAIL_LEVEL = 'READ COMMITTED';
+        $orm->txn(isolation => 'serializable', sub { 1 });
+    };
+    is($warnings, [match qr/^Returning the session to its isolation level after the transaction ended failed: READ COMMITTED refused/], "If returning to the baseline fails, the ORM only warns");
+    @TxnT::DriverLevelDialect::LEVELS = ();
+    $orm->txn(sub { 1 });
+    is(\@TxnT::DriverLevelDialect::LEVELS, [['READ COMMITTED', 1]], "and the next transaction sets the level again, since the session's level is unknown");
+};
+
+{
     # Sets the level for the session before the driver opens the transaction, and sets it back after, as SQL Server.
     package TxnT::SessionLevelDialect;
     use parent -norequire, 'TxnT::BeforeDialect';
-    sub supports_isolation { 1 }
-    sub begin_sql          { $_[1]                              ? ("SELECT 'set $_[1]'") : () }
-    sub after_txn_sql      { $_[1] && $_[1] ne 'READ COMMITTED' ? ("SELECT 'reset'")     : () }
+    sub supports_isolation    { 1 }
+    sub begin_sql             { $_[1]                            ? ("SELECT 'set $_[1]'")   : () }
+    sub after_txn_sql         { $_[1] && $_[2] && $_[1] ne $_[2] ? ("SELECT 'reset $_[2]'") : () }
+    sub session_isolation_sql { ("SELECT 'session $_[1]'") }
+
+    sub init_session {
+        my $self = shift;
+        my ($dbh, $time_zone, $level) = @_;
+        $self->SUPER::init_session($dbh, $time_zone);
+        $dbh->prepare($_)->execute for $level ? $self->session_isolation_sql($level) : ();
+        return;
+    }
+
+    # A database whose sessions may start at any level, as the MySQL family.
+    package TxnT::UnknownLevelDialect;
+    use parent -norequire, 'TxnT::SessionLevelDialect';
+    sub session_isolation_level { undef }
 }
 
 subtest session_level => sub {
@@ -334,14 +397,14 @@ subtest session_level => sub {
         return [map { $_->[0] =~ m/^SELECT '(.*)'$/ ? $1 : () } @PREPARED];
     };
 
-    is($sent->(),                            [],                            "A new session is at read committed, so the default level sends no SET");
-    is($sent->(),                            [],                            "nor does a second transaction at it");
-    is($sent->(isolation => 'serializable'), ['set SERIALIZABLE', 'reset'], "Another level is set, and set back after");
-    is($sent->(),                            [],                            "so the default level after it sends no SET");
-    is($sent->(isolation => 'server'),       [],                            "'server' sends none either");
+    is($sent->(),                            [],                                           "A new session is at read committed, so the default level sends no SET");
+    is($sent->(),                            [],                                           "nor does a second transaction at it");
+    is($sent->(isolation => 'serializable'), ['set SERIALIZABLE', 'reset READ COMMITTED'], "Another level is set, and set back after");
+    is($sent->(),                            [],                                           "so the default level after it sends no SET");
+    is($sent->(isolation => 'server'),       [],                                           "'server' sends none either");
 
     {
-        local $FAIL{"SELECT 'reset'"} = 1;
+        local $FAIL{"SELECT 'reset READ COMMITTED'"} = 1;
         my $warnings = warnings { $sent->(isolation => 'serializable') };
         is(scalar(@$warnings), 1, "A failed reset warns");
     }
@@ -349,7 +412,7 @@ subtest session_level => sub {
     is($sent->(), [],                     "after which it is known again");
 
     {
-        local $FAIL{"SELECT 'reset'"} = 1;
+        local $FAIL{"SELECT 'reset READ COMMITTED'"} = 1;
         my $again = warnings { $sent->(isolation => 'serializable') };
         is(scalar(@$again), 1, "Another failed reset warns");
     }
@@ -367,6 +430,53 @@ subtest session_level => sub {
         );
     }
     is($sent->(), ['set READ COMMITTED'], "and leaves the level unknown");
+};
+
+subtest session_baseline => sub {
+    my $dir = tempdir(CLEANUP => 1);
+    my $n   = 0;
+    my $new = sub {
+        my $file = File::Spec->catfile($dir, ++$n . '.db');
+        @PREPARED = ();
+        my $orm = DBIx::QuickORM->new(
+            connect   => sub { DBI->connect("dbi:SQLite:dbname=$file", '', '', {RaiseError => 1, AutoCommit => 1}) },
+            row_class => undef,
+            @_,
+        );
+        $orm->connection;
+        return ($orm, [map { $_->[0] =~ m/^SELECT '(session .*)'$/ ? $1 : () } @PREPARED]);
+    };
+    my $sent = sub {
+        my $orm = shift;
+        @PREPARED = ();
+        $orm->txn(@_, sub { 1 });
+        return [map { $_->[0] =~ m/^SELECT '(.*)'$/ ? $1 : () } @PREPARED];
+    };
+
+    my ($orm, $connect) = $new->(dialect => 'TxnT::SessionLevelDialect');
+    is($connect, [], "A session that starts at read committed gets no SET by default");
+
+    ($orm, $connect) = $new->(dialect => 'TxnT::SessionLevelDialect', isolation => 'Serializable');
+    is($connect,                                     ['session SERIALIZABLE'],                     "An ORM-wide level sets the session once when connecting");
+    is($sent->($orm),                                [],                                           "A transaction at the baseline sends no SET");
+    is($sent->($orm, isolation => 'read committed'), ['set READ COMMITTED', 'reset SERIALIZABLE'], "Another level is set, and the session returns to the baseline after");
+    is($sent->($orm),                                [],                                           "so the next transaction at the baseline sends none");
+    @PREPARED = ();
+    $orm->reconnect;
+    $orm->connection;
+    is([map { $_->[0] =~ m/^SELECT '(session .*)'$/ ? $1 : () } @PREPARED], ['session SERIALIZABLE'], "A new connection sets it again");
+
+    ($orm, $connect) = $new->(dialect => 'TxnT::SessionLevelDialect', isolation => 'server');
+    is($connect,                                   [],                                           "'server' leaves the session alone");
+    is($sent->($orm),                              [],                                           "and its transactions send no level");
+    is($sent->($orm, isolation => 'serializable'), ['set SERIALIZABLE', 'reset READ COMMITTED'], "A level given to a transaction returns the session to the level it started at");
+
+    ($orm, $connect) = $new->(dialect => 'TxnT::UnknownLevelDialect');
+    is($connect,      ['session READ COMMITTED'], "A session whose starting level is not known is set to read committed");
+    is($sent->($orm), [],                         "and a transaction at it sends no SET");
+
+    ($orm, $connect) = $new->(dialect => 'TxnT::UnknownLevelDialect', isolation => 'server');
+    is($connect, [], "'server' leaves it alone too");
 };
 
 subtest driver_begin_fails => sub {

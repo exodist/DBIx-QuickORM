@@ -507,10 +507,39 @@ do_for_all_dbs {
                 @_,
             );
         };
-        is($second_read->(isolation => 'REPEATABLE READ'), 'before',                                     "Under repeatable read the second read sees the snapshot");
-        is($second_read->(isolation => 'read committed'),  'after',                                      "Under read committed it sees the other session's commit");
-        is($second_read->(),                               'after',                                      "The next transaction is back at the default, read committed");
-        is($second_read->(isolation => 'server'),          $family eq 'PostgreSQL' ? 'after' : 'before', "'server' runs at the database's default level");
+        is($second_read->(isolation => 'REPEATABLE READ'), 'before', "Under repeatable read the second read sees the snapshot");
+        is($second_read->(isolation => 'read committed'),  'after',  "Under read committed it sees the other session's commit");
+        is($second_read->(),                               'after',  "The next transaction is back at the default, read committed");
+        is($second_read->(isolation => 'server'),          'after',  "'server' runs at the session's level, which the ORM set to read committed");
+
+        # Outside a transaction a statement runs at the session's level, which the ORM sets.
+        my $session_sql = $family eq 'PostgreSQL' ? 'SHOW transaction_isolation' : 'SELECT @@session.transaction_isolation';
+        my $session     = sub { lc(scalar $_[0]->connection->dbh->selectrow_array($session_sql)) =~ tr/-/ /r };
+        is($session->($orm),    'read committed', "Outside a transaction the session is at read committed by default");
+        is($session->($strict), 'serializable',   "or at the ORM-wide level");
+        my $server = DBIx::QuickORM->new(dbh => $db->connect, isolation => 'server');
+        is($session->($server), $family eq 'PostgreSQL' ? 'read committed' : 'repeatable read', "'server' leaves the level the session started at");
+
+        if ($family eq 'PostgreSQL') {
+            # The database may start sessions at another level, so the ORM always sets it.
+            my ($dbname) = $dbh->selectrow_array('SELECT current_database()');
+            my $quoted = $dbh->quote_identifier($dbname);
+            $dbh->do("ALTER DATABASE $quoted SET default_transaction_isolation = 'serializable'");
+            my $default = DBIx::QuickORM->new(dbh => $db->connect);
+            my $kept    = DBIx::QuickORM->new(dbh => $db->connect, isolation => 'server');
+            is($session->($default), 'read committed', "A database that starts sessions at serializable still gets read committed");
+            is($session->($kept),    'serializable',   "and 'server' leaves the database's level");
+            $dbh->do("ALTER DATABASE $quoted RESET default_transaction_isolation");
+        }
+
+        # The ORM sets the level in the statement that sets up the session, so connecting sends no extra statement.
+        my @done;
+        my $watched = $db->connect;
+        $watched->{Callbacks} = {do => sub { push @done => $_[1]; return }};
+        DBIx::QuickORM->new(dbh => $watched, isolation => 'repeatable read')->connection;
+        delete $watched->{Callbacks};
+        my $setup = $family eq 'PostgreSQL' ? qr/^SELECT set_config.*; SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL REPEATABLE READ$/ : qr/^SET NAMES .*, (?:transaction|tx)_isolation = 'REPEATABLE-READ'$/;
+        is(\@done, [match $setup], "Connecting sets the level in the one request that sets up the session");
     };
 
     subtest retry => sub {

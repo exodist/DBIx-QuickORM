@@ -192,7 +192,7 @@ DBIx::QuickORM->new(
     lookup          => $name,          # lookup table class, default 'Identity' (section 6)
     retain_cache    => $bool,          # default 0, croaks with a lookup table that does not cache
     enforce_canon   => $bool,          # outside transactions, default 1
-    isolation       => $level,         # root transactions, default 'read committed' (section 10.1)
+    isolation       => $level,         # root transactions and the session, default 'read committed' (section 10.1)
     time_zone       => $tz,            # default 'UTC' (section 7.3), alias: tz
     datetime_parsers => [...],         # extra DateTime parsers (section 7.3)
     sql_builder     => $class_or_obj,  # default DBIx::QuickORM::SQLBuilder::SQLAbstract
@@ -246,8 +246,9 @@ Run once on every new handle, whatever form produced it:
   to the ORM's `time_zone` where the backend has one (section 7.3). PostgreSQL
   also sets `DateStyle` to `ISO, YMD`, the form its parser reads. SQLite also
   gets `PRAGMA foreign_keys = ON`, a connection setting SQLite needs before it
-  enforces foreign keys (`RULINGS.md`). Transaction isolation is still never
-  set at connect (section 10.1). DBD::DuckDB neither decodes fetched UTF-8 nor
+  enforces foreign keys (`RULINGS.md`). Where the dialect can set isolation
+  levels, the same setup sets the session's isolation baseline when needed,
+  unless the isolation is `'server'` (section 10.1). DBD::DuckDB neither decodes fetched UTF-8 nor
   accepts un-upgraded Latin-1 strings, so the DuckDB dialect decodes and
   upgrades in the fetch and bind paths.
 - A forked child on the MySQL family must also detach its copy of the socket:
@@ -1201,8 +1202,9 @@ runs a Handle's bulk `UPDATE` or `DELETE`. `mark_deleted => 1` (and, without
   batch"): `BEGIN; <write>; SELECT <fields> ... FOR UPDATE; COMMIT` in
   autocommit, `<write>; SELECT ... FOR UPDATE` in a transaction or
   savepoint. The Connection's transaction API is not used for it. The
-  batch's own `BEGIN` ... `COMMIT` runs at the server's isolation level, an
-  exception to section 10.1, where every root transaction states its level.
+  batch's own `BEGIN` ... `COMMIT` states no level, so it runs at the
+  session's level: the baseline set at connect (section 10.1), or the
+  server's under `'server'`.
   `_batch_sql()` builds it inside the per-shape statement cache, keyed on
   the form, and `_run_batch()` runs it with the dialect's
   `batch_prepare_attrs` (server-side prepare off) and walks the results by
@@ -1884,10 +1886,9 @@ $orm->txn(isolation => 'serializable', sub { ... }); # root only
   PostgreSQL and the MySQL family take the four standard levels (`read
   uncommitted`, `read committed`, `repeatable read`, `serializable`), and
   SQLite and DuckDB none. `'server'` states no level, so the transaction runs
-  at the database's default. A level the dialect refuses croaks at the
-  `txn()` call, and an ORM-wide one at connect. `isolation` on a nested
-  transaction croaks. Savepoints inherit, and each retry begins at the same
-  level.
+  at the session's level. A level the dialect refuses croaks at the `txn()`
+  call, and an ORM-wide one at connect. `isolation` on a nested transaction
+  croaks. Savepoints inherit, and each retry begins at the same level.
 - The dialect's `begin_sql($level)` gives the root's opening statements:
   PostgreSQL `BEGIN ISOLATION LEVEL ...` and the MySQL family `SET TRANSACTION
   ISOLATION LEVEL ...` (next transaction only) then `BEGIN`. With
@@ -1896,8 +1897,16 @@ $orm->txn(isolation => 'serializable', sub { ... }); # root only
   an error (`RULINGS.md`, "2026-12-12 — MySQL states the level and BEGIN in
   one call"). On these two, every root transaction not at `'server'` states
   its level, so a changed or injected server or session setting cannot alter
-  it. There is no session-level `SET` at connect (`RULINGS.md`). SQLite and
-  DuckDB send `BEGIN` alone.
+  it. SQLite and DuckDB send `BEGIN` alone.
+- The session has a baseline level too, for statements outside transactions
+  (`RULINGS.md`, "2026-12-16 — The ORM manages the session's isolation
+  baseline"): the ORM's `isolation` argument, else `read committed` where the
+  dialect's `supports_isolation` is true. `_init_session()` passes it to the
+  dialect's `init_session()`, which sets it in the session setup, when it
+  differs from the dialect's `session_isolation_level()` (the level a new
+  session starts at) or that is undef, as on the MySQL family and PostgreSQL,
+  whose servers choose it. Under an ORM-wide `'server'` nothing is set at
+  connect.
 - Commits and rollbacks also move or end the Connection's temporary tables
   and views (section 10.9). The owner accepted this one addition to
   transaction management beyond commit ordering and lookup levels

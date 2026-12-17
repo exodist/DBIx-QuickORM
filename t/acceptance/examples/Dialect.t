@@ -468,32 +468,56 @@ subtest postgresql => sub {
             );
         }
 
+        # session_isolation_level
+        {
+            my $start = $dialect->session_isolation_level;    # undef on PostgreSQL
+
+            is($start, undef, "PostgreSQL's start level is configurable");
+        }
+
+        # session_isolation_sql
+        {
+            my @set = $dialect->session_isolation_sql('SERIALIZABLE');
+            # ('SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL SERIALIZABLE')
+
+            is(\@set, ['SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL SERIALIZABLE'], "the session's level");
+        }
+
         # after_txn_sql
         {
-            my @after = $dialect->after_txn_sql('SERIALIZABLE');    # ()
+            my @after = $dialect->after_txn_sql('SERIALIZABLE', 'READ COMMITTED');    # ()
 
             is(\@after, [], "nothing after the transaction");
         }
 
+        # set_driver_isolation
+        {
+            my $dbh = DBI->connect('dbi:SQLite::memory:', '', '', {RaiseError => 1});
+
+            $dialect->set_driver_isolation($dbh, 'READ COMMITTED');                   # does nothing on PostgreSQL
+
+            ok(1, "nothing to set");
+        }
+
         # txn_prepare_attrs
         {
-            my $attrs = $dialect->txn_prepare_attrs;                # undef
+            my $attrs = $dialect->txn_prepare_attrs;                                  # undef
 
             is($attrs, undef, "no prepare attributes");
         }
 
         # begin_sql_before_driver
         {
-            my $first = $dialect->begin_sql_before_driver;          # 0
+            my $first = $dialect->begin_sql_before_driver;                            # 0
 
             is($first, 0, "begin_sql() runs in the transaction");
         }
 
         # savepoint_sql, release_savepoint_sql, rollback_to_savepoint_sql
         {
-            my $open = $dialect->savepoint_sql('qorm_txn_2');                # 'SAVEPOINT qorm_txn_2'
-            my @done = $dialect->release_savepoint_sql('qorm_txn_2');        # ('RELEASE SAVEPOINT qorm_txn_2')
-            my $undo = $dialect->rollback_to_savepoint_sql('qorm_txn_2');    # 'ROLLBACK TO SAVEPOINT qorm_txn_2'
+            my $open = $dialect->savepoint_sql('qorm_txn_2');                         # 'SAVEPOINT qorm_txn_2'
+            my @done = $dialect->release_savepoint_sql('qorm_txn_2');                 # ('RELEASE SAVEPOINT qorm_txn_2')
+            my $undo = $dialect->rollback_to_savepoint_sql('qorm_txn_2');             # 'ROLLBACK TO SAVEPOINT qorm_txn_2'
 
             is($open,  'SAVEPOINT qorm_txn_2',             "savepoint_sql");
             is(\@done, ['RELEASE SAVEPOINT qorm_txn_2'],   "release_savepoint_sql");
@@ -502,8 +526,8 @@ subtest postgresql => sub {
 
         # limit_sql
         {
-            my $page = $dialect->limit_sql(10,    20, 1);                    # 'LIMIT 10 OFFSET 20'
-            my $skip = $dialect->limit_sql(undef, 5,  0);                    # 'LIMIT 9223372036854775807 OFFSET 5'
+            my $page = $dialect->limit_sql(10,    20, 1);                             # 'LIMIT 10 OFFSET 20'
+            my $skip = $dialect->limit_sql(undef, 5,  0);                             # 'LIMIT 9223372036854775807 OFFSET 5'
 
             is($page, 'LIMIT 10 OFFSET 20',                 "a limit and an offset");
             is($skip, 'LIMIT 9223372036854775807 OFFSET 5', "an offset alone takes the largest limit");
@@ -511,8 +535,8 @@ subtest postgresql => sub {
 
         # quote_identifier
         {
-            my $users = $dialect->quote_identifier('users');                 # "users"
-            my $odd   = $dialect->quote_identifier('say "hi"');              # "say ""hi"""
+            my $users = $dialect->quote_identifier('users');                          # "users"
+            my $odd   = $dialect->quote_identifier('say "hi"');                       # "say ""hi"""
 
             is($users, '"users"',      "quoted");
             is($odd,   '"say ""hi"""', "a quote inside is doubled");
@@ -522,14 +546,14 @@ subtest postgresql => sub {
         {
             $dialect->init_session($dbh, 'UTC');
 
-            my ($zone) = $dbh->selectrow_array('SHOW TIME ZONE');            # 'UTC'
+            my ($zone) = $dbh->selectrow_array('SHOW TIME ZONE');                     # 'UTC'
 
             is($zone, 'UTC', "the session's time zone");
         }
 
         # namespace
         {
-            my $ns = $dialect->namespace($dbh);                              # 'public'
+            my $ns = $dialect->namespace($dbh);                                       # 'public'
 
             is($ns, 'public', "the namespace");
         }

@@ -22,14 +22,19 @@ is($D->bind_limit,                                                              
 is([map { $D->$_ } qw/supports_savepoints supports_returning_insert supports_returning_update supports_returning_delete/], [1, 1, 1, 1], "Savepoints and RETURNING everywhere");
 is($D->quote_identifier('a"b'),                                                                                            '"a""b"',     "Double-quoted identifiers");
 
-is([$D->begin_sql],                 ['BEGIN'],                              "BEGIN without a level");
-is([$D->begin_sql('SERIALIZABLE')], ['BEGIN ISOLATION LEVEL SERIALIZABLE'], "BEGIN at a level");
-is($D->supports_isolation,          1,                                      "Levels can be set");
+is([$D->begin_sql],                             ['BEGIN'],                                                                   "BEGIN without a level");
+is([$D->begin_sql('SERIALIZABLE')],             ['BEGIN ISOLATION LEVEL SERIALIZABLE'],                                      "BEGIN at a level");
+is($D->supports_isolation,                      1,                                                                           "Levels can be set");
+is($D->session_isolation_level,                 undef,                                                                       "A server, database, or role may start sessions at any level");
+is([$D->session_isolation_sql('SERIALIZABLE')], ['SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL SERIALIZABLE'], "The session's level");
 
 my ($dbh, $sql) = fake_dbh();
 $D->init_session($dbh, 'UTC');
-is($sql,                   ["SELECT set_config('client_encoding', 'UTF8', false), set_config('TimeZone', 'UTC', false), set_config('DateStyle', 'ISO, YMD', false)"], "UTF-8 client encoding, the time zone by name, and ISO dates, in one statement");
-is($dbh->{pg_enable_utf8}, 1,                                                                                                                                         "pg_enable_utf8 turned on");
+is($sql, ["SELECT set_config('client_encoding', 'UTF8', false), set_config('TimeZone', 'UTC', false), set_config('DateStyle', 'ISO, YMD', false)"], "UTF-8 client encoding, the time zone by name, and ISO dates, in one statement");
+($dbh, $sql) = fake_dbh();
+$D->init_session($dbh, 'UTC', 'SERIALIZABLE');
+like($sql, [qr/^SELECT set_config\(.*; SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL SERIALIZABLE\z/], "A level goes in the same request");
+is($dbh->{pg_enable_utf8}, 1, "pg_enable_utf8 turned on");
 
 subtest namespace_and_scan_key => sub {
     my $key_sql = q{SELECT pg_my_temp_schema(), inet_server_addr(), current_user, current_setting('search_path'), current_setting('quote_all_identifiers')};

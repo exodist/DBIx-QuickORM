@@ -224,7 +224,7 @@ Without C<RETURNING>, QuickORM generates a UUID key that the database would othe
 
 =item 10.
 
-Outside a transaction, the batch runs in a transaction of its own at the server's isolation level, not the ORM's.
+Outside a transaction, the batch runs in a transaction of its own at the session's isolation level. That is the ORM's baseline (L<DBIx::QuickORM::Manual::Transactions/The session's level>), unless the isolation is C<server>.
 
 =item 11.
 
@@ -256,15 +256,15 @@ On DuckDB, C<insert_many()> and C<find_or_insert()> inside a transaction run in 
 
 =item 2.
 
-On PostgreSQL, MySQL, and MariaDB, QuickORM sets the isolation level of every root transaction, unless the isolation is C<server>. The default level is C<read committed>. You can set a different level on the ORM or in the C<txn()> call (L</Isolation level>, L<DBIx::QuickORM::Manual::Transactions>).
+On PostgreSQL, MySQL, and MariaDB, QuickORM sets the isolation level of every root transaction, and the session's level for statements outside transactions, unless the isolation is C<server>. The default level is C<read committed>. You can set a different level on the ORM, or for one transaction in the C<txn()> call (L</Isolation level>, L<DBIx::QuickORM::Manual::Transactions>).
 
 =item 3.
 
-MySQL and MariaDB with C<binlog_format=STATEMENT> refuse writes at C<read committed>. Switch the server to C<ROW> or C<MIXED>, or give the ORM C<< isolation => 'repeatable read' >>.
+MySQL and MariaDB with C<binlog_format=STATEMENT> refuse writes at C<read committed>, outside transactions too. Switch the server to C<ROW> or C<MIXED>, or give the ORM C<< isolation => 'repeatable read' >>.
 
 =item 4.
 
-MySQL and MariaDB under C<< isolation => 'server' >> run at the server's default, usually C<repeatable read>. At that level, C<find_or_insert()> does not see a row that another session inserted after the transaction's snapshot was taken, and dies with the unique key error. C<upsert()> and C<upsert_many()> read the row back with C<SELECT ... FOR UPDATE>, which sees that row. On MariaDB with C<innodb_snapshot_isolation> on, the upsert raises error 1020 instead (L<DBIx::QuickORM::Manual::Upsert/"HOW EACH DATABASE RUNS AN UPSERT">).
+On MySQL and MariaDB, an ORM-wide C<< isolation => 'server' >> leaves the session at the server's default, usually C<repeatable read>. A C<< txn(isolation => 'server') >> runs at the session's level, which the ORM set. At C<repeatable read>, C<find_or_insert()> does not see a row that another session inserted after the transaction's snapshot was taken, and dies with the unique key error. C<upsert()> and C<upsert_many()> read the row back with C<SELECT ... FOR UPDATE>, which sees that row. On MariaDB with C<innodb_snapshot_isolation> on, the upsert raises error 1020 instead (L<DBIx::QuickORM::Manual::Upsert/"HOW EACH DATABASE RUNS AN UPSERT">).
 
 =item 5.
 
@@ -919,11 +919,13 @@ uses snapshot isolation.
 
 =item * QuickORM
 
-On PostgreSQL, MySQL, and MariaDB, QuickORM sets the isolation level for every
-root transaction, unless the isolation is C<server>. The default level is
-C<read committed>. You can set a different level on the ORM or in the
-C<txn()> call. On SQLite and DuckDB
-it sends a plain C<BEGIN>.
+On PostgreSQL, MySQL, and MariaDB, QuickORM states the isolation level for
+every root transaction, unless the isolation is C<server>. The default level is
+C<read committed>. You can set a different level on the ORM or in the C<txn()>
+call. Unless the ORM's isolation is C<server>, QuickORM also sets the
+session's level, the baseline, to the ORM's level when it connects, so
+statements outside transactions run at it too. On SQLite and DuckDB it sends a
+plain C<BEGIN>.
 
 =back
 

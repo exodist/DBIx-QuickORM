@@ -81,6 +81,14 @@ All three return true.
     my $levels = $dialect->supports_isolation;    # 1
     my $async  = $dialect->supports_async;        # 1
 
+=item $level = $dialect->session_isolation_level
+
+Returns undef. A new session starts at C<READ COMMITTED> unless the server,
+database, or role sets C<default_transaction_isolation>, so the ORM always
+sets the session's level.
+
+    my $start = $dialect->session_isolation_level;    # undef
+
 =item $attrs = $dialect->async_prepare_attrs
 
 Returns C<< {pg_async => PG_ASYNC} >>.
@@ -150,6 +158,7 @@ again, the query returns the value drawn by the trigger.
 
 sub supports_isolation         { 1 }
 sub supports_upsert            { !$_[1]->{view} && ($_[0]->server_version // 0) >= 90500 ? 1 : 0 }
+sub session_isolation_level    { undef }
 sub supports_select_for_update { 1 }
 sub bind_limit                 { 65535 }
 sub supports_async             { 1 }
@@ -387,9 +396,12 @@ sub release_inherited {
 
 =item $dialect->init_session($dbh, $time_zone)
 
+=item $dialect->init_session($dbh, $time_zone, $level)
+
 Turns on C<pg_enable_utf8>, then sets C<client_encoding> to C<UTF8>,
 C<TimeZone> to C<$time_zone>, and C<DateStyle> to C<ISO, YMD> in one
-statement.
+statement. Given a level, it sends C<session_isolation_sql($level)> in the
+same request.
 
     $dialect->init_session($dbh, 'America/New_York');
 
@@ -411,12 +423,14 @@ C<ISO, YMD> is the form read by L<DateTime::Format::Pg>.
 
 sub init_session {
     my $self = shift;
-    my ($dbh, $time_zone) = @_;
+    my ($dbh, $time_zone, $level) = @_;
 
     $dbh->{pg_enable_utf8} = 1;
 
-    # One statement for all three: SET takes one setting.
-    return $dbh->do("SELECT set_config('client_encoding', 'UTF8', false), set_config('TimeZone', " . $dbh->quote($time_zone) . ", false), set_config('DateStyle', 'ISO, YMD', false)");
+    # One statement for all three: SET takes one setting. do() sends a statement with no binds as one request, so the
+    # level's statement goes in the same request.
+    my $sql = "SELECT set_config('client_encoding', 'UTF8', false), set_config('TimeZone', " . $dbh->quote($time_zone) . ", false), set_config('DateStyle', 'ISO, YMD', false)";
+    return $dbh->do(join '; ' => $sql, ($level ? $self->session_isolation_sql($level) : ()));
 }
 
 =pod

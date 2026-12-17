@@ -33,6 +33,12 @@ subtest begin_sql => sub {
     is([$D->begin_sql('READ COMMITTED')], ['SET TRANSACTION ISOLATION LEVEL READ COMMITTED', 'BEGIN'], "The next transaction's level, then BEGIN");
     is($D->supports_isolation,            1,                                                           "Levels can be set");
     like(dies { $D->begin_sql('SNAPSHOT') }, qr/^The MySQL dialect has no 'snapshot' isolation level/, "Another level croaks");
+    is($D->session_isolation_level,                                                 undef,                                                      "A server may start sessions at any level");
+    is([$D->session_isolation_sql('READ COMMITTED')],                               ['SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED'], "The session's level");
+    is(DBIx::QuickORM::Dialect->for_name('mysql')->_isolation_variable,             'transaction_isolation',                                    "The newest version holds the level in transaction_isolation");
+    is(DBIx::QuickORM::Dialect->for_name('mysql', '5.7.19')->_isolation_variable,   'tx_isolation',                                             "and older ones in tx_isolation");
+    is(DBIx::QuickORM::Dialect->for_name('mariadb', '11.1.1')->_isolation_variable, 'transaction_isolation',                                    "MariaDB has transaction_isolation from 11.1.1");
+    is(DBIx::QuickORM::Dialect->for_name('mariadb', '11.0.6')->_isolation_variable, 'tx_isolation',                                             "and tx_isolation before");
 };
 
 subtest key_hooks => sub {
@@ -114,6 +120,11 @@ subtest init_session => sub {
     ($dbh, $sql) = fake_dbh();
     $D->init_session($dbh, 'Europe/Paris');
     is($sql->[-1], "SET NAMES utf8mb4, time_zone = 'Europe/Paris', sql_mode = CONCAT_WS(',', NULLIF(\@\@session.sql_mode, ''), 'NO_AUTO_VALUE_ON_ZERO')", "Other names are passed through");
+
+    ($dbh, $sql) = fake_dbh();
+    DBIx::QuickORM::Dialect->for_name('mysql')->init_session($dbh, 'UTC', 'READ COMMITTED');
+    is($sql, ["SET NAMES utf8mb4, time_zone = '+00:00', sql_mode = CONCAT_WS(',', NULLIF(\@\@session.sql_mode, ''), 'NO_AUTO_VALUE_ON_ZERO'), transaction_isolation = 'READ-COMMITTED'"], "A level goes in the same statement");
+    like(dies { $D->init_session((fake_dbh())[0], 'UTC', 'SNAPSHOT') }, qr/^The MySQL dialect has no 'snapshot' isolation level/, "A level the dialect lacks croaks");
 };
 
 subtest error_kind => sub {

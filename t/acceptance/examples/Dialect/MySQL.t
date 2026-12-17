@@ -78,16 +78,24 @@ use DBIx::QuickORM::Test qw/do_for_all_dbs db_sets/;
         is(\@sql, ['SET TRANSACTION ISOLATION LEVEL SERIALIZABLE', 'BEGIN'], "the level, then BEGIN");
     }
 
+    # session_isolation_sql
+    {
+        my @set = $mysql->session_isolation_sql('READ COMMITTED');
+        # ('SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED')
+
+        is(\@set, ['SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED'], "the session's level");
+    }
+
     # having_uses_alias
     {
-        my $alias = $mysql->having_uses_alias;                 # 1
+        my $alias = $mysql->having_uses_alias;    # 1
 
         is($alias, 1, "HAVING takes the alias");
     }
 
     # bind_limit
     {
-        my $max = $mysql->bind_limit;                          # 65535
+        my $max = $mysql->bind_limit;             # 65535
 
         is($max, 65535, "the bind limit");
     }
@@ -96,8 +104,8 @@ use DBIx::QuickORM::Test qw/do_for_all_dbs db_sets/;
     {
         my $dialect = DBIx::QuickORM::Dialect::MySQL->new(DBIx::QuickORM::Dialect::MySQL->_facts('8.4.0', 64 * 1024 * 1024));
 
-        my $bytes = $dialect->byte_limit;                      # 33554432 with a 64 MB packet
-        my $none  = $mysql->byte_limit;                        # undef
+        my $bytes = $dialect->byte_limit;         # 33554432 with a 64 MB packet
+        my $none  = $mysql->byte_limit;           # undef
 
         is($bytes, 33554432, "half the packet");
         is($none,  undef,    "none without a connection");

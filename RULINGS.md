@@ -236,6 +236,41 @@ items, four of them questions with public-API repros):
 
 ---
 
+## 2026-12-16 — The ORM manages the session's isolation baseline
+
+**Ruling: on every dialect with settable isolation levels, the ORM sets the
+session's level, for statements outside transactions too.** The baseline is
+the ORM-wide `isolation` level, or `read committed` when none is given, so
+behavior outside transactions matches across databases as it already does
+inside them. `isolation => 'server'` leaves the session alone, as before.
+
+1. The dialect says which level a new session starts at
+   (`session_isolation_level()`, a hook that only returns the level, which
+   is `read committed` in the base class). The ORM sends the dialect's
+   session-level SET at connect only when the baseline differs, so by
+   default only the MySQL family (InnoDB starts at REPEATABLE READ) gets
+   one, folded into its session setup. The MySQL family's
+   `session_isolation_level()` returns undef, since a server may be
+   configured to start elsewhere, so the baseline is always sent there.
+   PostgreSQL returns undef too, since its start level is configurable as
+   well (default_transaction_isolation), so the baseline is always sent there
+   as well, in the same request as its session setup. These were implementer
+   choices. The owner accepted them on 2026-12-17 ("a"), so the MySQL family
+   and PostgreSQL both get the SET by default, at no extra round trip.
+2. A transaction at the baseline sends no level on SQL Server. A transaction
+   at another level sets it, and the session returns to the baseline after.
+   `txn(isolation => ...)` still works per transaction.
+
+Why: on MySQL, `REPEATABLE READ` makes locking writes outside a transaction
+take gap locks that `READ COMMITTED` does not, a difference users moving
+from PostgreSQL would hit. SQLAlchemy sets the level per connection the same
+way.
+
+Revisit if: users need the server's configured level outside transactions
+while the ORM sets one inside them.
+
+---
+
 ## 2026-12-16 — Follow-up rulings on the new dialects
 
 **Ruling: seven follow-ups on the new dialects: when isolation levels are
@@ -260,7 +295,8 @@ path for SQL Server's merged key.**
    `SET TRANSACTION ISOLATION LEVEL` only when the wanted level differs, as
    SQLAlchemy sets the level per connection. The skipped SET cost about
    136 µs (10%) per transaction. A level changed through the raw handle is
-. The key from SQL Server's merged `SELECT @@ROWCOUNT, <key>` reaches
+   not seen.
+7. The key from SQL Server's merged `SELECT @@ROWCOUNT, <key>` reaches
    `last_insert_id()` on the statement handle, so `Connection.pm` keeps one
    key path.
 
@@ -2880,7 +2916,9 @@ handles need more of the ORM-only helpers.
   Savepoints inherit. This supersedes "without it the level is the
   database's" in the 2026-11-23 isolation ruling. `find_or_insert`'s
   snapshot limit (a concurrent insert's row stays invisible, so the error is
-  rethrown) now applies only to a stronger level someone opts into.
+  rethrown) now applies only to a stronger level someone opts into. (The
+  session-level part is superseded by the 2026-12-16 ruling on the session's
+  isolation baseline.)
 - **Bulk delete can mark what it deleted.** `$h->delete(mark_deleted => 1)`,
   off by default, learns the deleted rows' primary keys and marks held rows
   for them deleted through `gone`, recorded per level so a rollback undoes

@@ -59,6 +59,8 @@ subtest begin_sql => sub {
     is($D->supports_isolation, 0,  "and supports_isolation says so");
     is([$D->isolation_levels], [], "so it has no levels");
     ok(lives { $D->check_isolation(undef) }, "No level is always fine");
+    is($D->session_isolation_level,                 undef, "A session has no level to start at");
+    is([$D->session_isolation_sql('SERIALIZABLE')], [],    "and none to set");
 };
 
 subtest isolation_levels => sub {
