@@ -168,6 +168,13 @@ do_for_all_dbs {
         my $orm_none = $orm->upsert(users => {email => 'pks@x', name => 'P'}, by => ['email'], update => $bump, void => 1);
         is($orm_none,                                  undef,      "the ORM's upsert() takes void => 1 and returns nothing");
         is($row_of->('users', email => 'pks@x')->{id}, $id + 4000, "and sets the key");
+
+        like(dies { $held->vivify(users => {email => 'pks@x', name => 'P'})->upsert(by => ['email'], update => $bump) }, qr/upsert\(\) on a row cannot set the primary key field 'id' with sql\(\)/, "a row's upsert() always croaks");
+        like(
+            dies { $held->vivify(users => {id => sql('users.id + 1000'), email => 'pks@x', name => 'P'})->upsert(by => ['email'], update => ['id']) },
+            qr/upsert\(\) on a row cannot set the primary key field 'id' with sql\(\), since the row must be read back/,
+            "an arrayref update that names a primary key set with sql() croaks the same way",
+        );
     };
 
     subtest default_set_keeps_generated_keys => sub {
@@ -503,6 +510,56 @@ do_for_all_dbs {
         $rows->upsert(users => {email => 'ca@x', id => $old_id + 1000}, by => ['email'], update => ['id']);
         is($rows->connection->lookup->lookup(users => {id => $old_id}), undef, "an update of the primary key forgets the old cached entry");
         ok(!$moved->is_canon, "so a row fetched before is not canonical");
+    };
+
+    subtest row_methods => sub {
+        my $rows = DBIx::QuickORM->new(dbh => $dbh, types => {users => {name => '+Upsert::Type::Upper'}});
+
+        my $viv = $rows->vivify(users => {email => 'rm@x', name => 'rm'});
+        is($viv->upsert(by => ['email']), exact_ref($viv), "upsert() returns the row");
+        ok($viv->is_in_db, "the row is in the database");
+        like($viv->field('id'), qr/^\d+$/, "with the stored key");
+        is($viv->field('name'), 'RM', "and the stored values");
+
+        my $again = $rows->vivify(users => {email => 'rm@x', name => 'other'});
+        $again->upsert(by => ['email'], update => {visits => sql('users.visits + 5'), name => 'zed'});
+        is([$again->field('id'), $again->field('name'), $again->field('visits')], [$viv->field('id'), 'ZED', 5], "a hashref update is deflated, and the row holds the stored data");
+
+        my $void = $rows->vivify(users => {email => 'rv@x', name => 'rv'});
+        $void->upsert(by => ['email']);
+        ok($void->is_in_db, "in void context too");
+
+        like(dies { $viv->upsert(by => ['email']) },                                          qr/Cannot upsert a row that is already in the database \(table 'users'\)\. Use update\(\)/,         "a stored row croaks");
+        like(dies { $viv->find_or_insert(by => ['email']) },                                  qr/Cannot find_or_insert a row that is already in the database \(table 'users'\)\. Use update\(\)/, "for find_or_insert() too");
+        like(dies { $rows->vivify(users => {email => 'x@x'})->upsert(raw => 1) },             qr/upsert\(\) takes only the 'by', 'update', 'read_back' and 'retry' options/,                      "upsert() takes four options");
+        like(dies { $rows->vivify(users => {email => 'x@x'})->upsert(retry => -1) },          qr/'retry' must be a count of retries/,                                                             "retry is passed on");
+        like(dies { $rows->vivify(users => {email => 'x@x'})->find_or_insert(update => []) }, qr/find_or_insert\(\) takes only the 'by' and 'read_back' options/,                                 "find_or_insert() takes two");
+        like(dies { $rows->vivify(users => {email => 'x@x'})->upsert('by') },                 qr/Odd number of options to upsert\(\)/,                                                            "an odd list croaks");
+
+        my $found = $rows->vivify(users => {email => 'rm@x', name => 'mine'});
+        is($found->find_or_insert(by => ['email']),      exact_ref($found),          "find_or_insert() returns the row");
+        is([$found->field('id'), $found->field('name')], [$viv->field('id'), 'ZED'], "a found row's stored values replace the row's own");
+
+        my $made = $rows->vivify(users => {email => 'fi@x', name => 'fi'});
+        $made->find_or_insert(by => ['email']);
+        ok($made->is_in_db, "a row not found is inserted");
+        is($made->field('name'), 'FI', "with its values");
+
+        my $gone = $rows->insert(users => {email => 'dl@x', name => 'dl'});
+        $gone->delete;
+        $gone->upsert(by => ['email']);
+        ok($gone->is_in_db, "a deleted row is upserted back");
+        is($dbh->selectrow_array("SELECT COUNT(*) FROM users WHERE email = 'dl\@x'"), 1, "as one row");
+
+        my $lost;
+        ok(
+            !eval {
+                $rows->txn(sub { $lost = $rows->vivify(users => {email => 'rb@x', name => 'rb'}); $lost->upsert(by => ['email']); die "roll back\n" });
+            },
+            "the transaction rolled back"
+        );
+        like(dies { $lost->upsert(by => ['email']) },         qr/Cannot upsert the row: /,         "rolled-back row data croaks");
+        like(dies { $lost->find_or_insert(by => ['email']) }, qr/Cannot find_or_insert the row: /, "for find_or_insert() too");
     };
 
     subtest handle => sub {
