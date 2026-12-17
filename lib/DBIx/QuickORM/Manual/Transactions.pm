@@ -204,7 +204,7 @@ A retried block begins at the same level each time.
 
 =item 5.
 
-The ORM croaks if given a level that is not in the list above.
+Each dialect knows its own levels (C<isolation_levels()> in L<DBIx::QuickORM::Dialect>). If you name a level the database does not have, the ORM croaks before anything is sent, and the message names the level and the database. The ORM's C<isolation> option is checked on connecting.
 
 =item 6.
 

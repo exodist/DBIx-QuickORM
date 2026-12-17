@@ -346,17 +346,39 @@ do_for_all_dbs {
         my $family = $set->{family};
         my $levels = $family ne 'SQLite' && $family ne 'DuckDB';
 
+        # The dialect knows its levels. One it does not have croaks, naming the level and the database.
+        my $unknown = sub { $levels ? qr/^The $family dialect has no '$_[0]' isolation level\. Use 'read uncommitted', 'read committed', 'repeatable read', 'serializable', or 'server'/ : qr/^The $family dialect cannot set a transaction isolation level/ };
+        like(
+            dies {
+                $orm->txn(sub { 1 }, isolation => [])
+            },
+            qr/^'isolation' must be a level name, such as 'read committed', or 'server'/,
+            "A level that is not a name croaks"
+        );
+        my @sent;
+        {
+            local $dbh->{Callbacks} = {prepare => sub { push @sent => $_[1]; return }};
+            like(
+                dies {
+                    $orm->txn(sub { 1 }, isolation => 'chaos')
+                },
+                $unknown->('chaos'),
+                "An unknown level croaks"
+            );
+        }
+        is(\@sent,     [], "before anything is sent");
+        is($depth->(), 0,  "and opens no transaction");
+        like(
+            dies { DBIx::QuickORM->new(dbh => $db->connect, isolation => 'chaos') },
+            $unknown->('chaos'),
+            "So does an unknown ORM default, on connecting"
+        );
         like(
             dies {
                 $orm->txn(sub { 1 }, isolation => 'snapshot')
             },
-            qr/^'isolation' must be one of: 'read committed', 'read uncommitted', 'repeatable read', 'serializable', 'server'/,
-            "An unknown level croaks"
-        );
-        like(
-            dies { DBIx::QuickORM->new(dbh => $db->connect, isolation => 'snapshot') },
-            qr/^'isolation' must be one of: /,
-            "So does an unknown ORM default"
+            $unknown->('snapshot'),
+            "Only SQL Server has the snapshot level"
         );
 
         my $outer = $orm->txn;
@@ -393,16 +415,14 @@ do_for_all_dbs {
             );
             is($depth->(), 0, "and opens no transaction");
 
-            my $fixed = DBIx::QuickORM->new(dbh => $db->connect, isolation => 'Serializable');
-            is($fixed->isolation, 'serializable', "An ORM default is kept in lower case");
             like(
-                dies {
-                    $fixed->txn(sub { 1 })
-                },
+                dies { DBIx::QuickORM->new(dbh => $db->connect, isolation => 'Serializable') },
                 qr/^The $family dialect cannot set a transaction isolation level/,
-                "$family: an ORM default level croaks when a transaction opens"
+                "$family: an ORM default level croaks on connecting"
             );
-            is($begins->($fixed, isolation => 'server'), ['BEGIN'], "unless the call says 'server'");
+            my $fixed = DBIx::QuickORM->new(dbh => $db->connect, isolation => 'Server');
+            is($fixed->isolation, 'server',  "An ORM default is kept in lower case");
+            is($begins->($fixed), ['BEGIN'], "and 'server' sends a plain BEGIN");
             return;
         }
 

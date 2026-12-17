@@ -87,8 +87,15 @@ compatibility contract.
 ## Testing
 
 ```
-~/projects/Agents/bin/agent-test-lock --memory-max 32G -- prove --timer -Ilib -It/lib -j16 -r t/
+~/projects/Agents/bin/agent-test-lock --memory-max 32G -- env TEST_QORM_DOCKER_DIALECTS=1 prove --timer -Ilib -It/lib -j16 -r t/
 ```
+
+`TEST_QORM_DOCKER_DIALECTS=1` runs the docker tests of the Oracle, SQL Server,
+Firebird, and Exasol dialects (`RULINGS.md`, "The new backends are tested in
+docker"). Always set it during development. Each of those tests starts one
+container through `t/lib/DBIx/QuickORM/Test/Docker.pm`, which skips the test
+when docker, the DBI driver, or a client library is missing. The containers
+run under the docker daemon, outside the memory cap.
 
 This database project opts into `~/projects/Agents/DATABASES.md`. Database
 tests run through `t/lib/DBIx/QuickORM/Test.pm`, which starts every set

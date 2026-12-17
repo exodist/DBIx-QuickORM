@@ -1418,7 +1418,7 @@ C<mark_deleted> needs a primary key. The database returns every deleted key, so 
 
 =item 5.
 
-On MySQL and Percona, C<mark_deleted> first selects the keys with C<SELECT ... FOR UPDATE>, then deletes the rows with those keys. Both run in one transaction, which the ORM opens unless one is already open. Every row it deletes is reported to row objects you already fetched, at any isolation level.
+Where C<DELETE> has no C<RETURNING> (the MySQL family), C<mark_deleted> first selects the keys, with C<FOR UPDATE> where the database has it, then deletes the rows with those keys. Both run in one transaction, which the ORM opens unless one is already open. Every row it deletes is reported to row objects you already fetched, at any isolation level.
 
 =back
 
@@ -1442,9 +1442,10 @@ sub delete {
     my ($sql, $binds) = $builder->delete($source, $dialect, @where);
     return $conn->bulk_write($source, $sql, $binds) unless $params{mark_deleted};
 
-    my $pk = $conn->_table($table)->{pk};
+    my $t  = $conn->_table($table);
+    my $pk = $t->{pk};
     croak "delete(mark_deleted => 1) needs a primary key, and the table '$table' has none" unless $pk && @$pk;
-    my @keys = $dialect->supports_returning_delete ? () : (keys => [$builder->select($source, $dialect, fields => $pk, @where)]);
+    my @keys = $dialect->supports_returning_delete($t) ? () : (keys => [$builder->select($source, $dialect, fields => $pk, @where)]);
     return $conn->bulk_write($source, $sql, $binds, mark_deleted => 1, @keys);
 }
 

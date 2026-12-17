@@ -357,6 +357,10 @@ the ORM's arguments (`types`, `type_options`).
 - A view's record has `view => 1`, and a PostgreSQL materialized view's
   also `materialized => 1`. A temporary table's or view's has `temp => 1`
   and lives only in a Connection's copy (section 10.9).
+- `triggers => 1` marks a table with an enabled trigger. The key is absent on
+  other tables. Only the SQL Server scan sets it. That dialect's
+  `supports_returning_*()` read it, since `OUTPUT` without `INTO` fails on
+  such a table, and so do its `write_count_sql()` and `write_count()`.
 - The scan also puts the field's own `table` and `name` in each field
   record (left out above), so type croaks can name the field. A computed
   column's record (section 10.8) takes the column's name, and the source's
@@ -974,10 +978,12 @@ field a type.
   encoded.
 - **UUID:** chooses 16-byte storage for `binary` affinity, text otherwise. 36-character text
   going to a binary column is inflated, so `is_inflated` is true for it. Text
-  goes through `text_form()`, lower case (RFC 9562's canonical form), in
-  writes and query values. A subclass overrides it (an upper-case one is
-  `sub text_form { uc $_[1] }`), and a `format` hint applies after it
-  (`RULINGS.md`, 2026-12-03).
+  goes through `text_form()` in writes and query values, in the case the
+  dialect's `uuid_case()` names: lower (RFC 9562's canonical form) by
+  default, upper on SQL Server. Generated keys and text from 16 bytes use
+  that case too, and text columns read as the server sends them
+  (`RULINGS.md`, 2026-12-16). A subclass overrides `text_form()`, and a
+  `format` hint applies after it (`RULINGS.md`, 2026-12-03).
 - **DateTime:** auto-attaches to date, timestamp/datetime, and timestamp with
   time zone. `time` and `interval` stay raw (a MySQL `TIME` is a duration).
   Values inflate to `DBIx::QuickORM::Type::DateTime::Lazy` (`RULINGS.md`): a
@@ -1663,7 +1669,8 @@ before sending anything, and both give the same result.
   inside an open transaction, it runs in that transaction without a savepoint.
   1. Read the row by the `by` fields through `_key_read_sql()` with
      `lock => 1`, so it adds `FOR UPDATE` where
-     `supports_select_for_update()` returns true.
+     `supports_select_for_update()` returns true. If `lock_hint_sql()`
+     returns a hint, the read also gets that hint after the table name.
   2. If the row is found and the update set is empty, it is the result, and
      nothing is written. If the row is found and the update set is not
      empty:
@@ -1781,22 +1788,20 @@ work differently for upsert:
   handle go through the write chokepoints, so a replica handle croaks on
   them.
 
-#### Integration with the oracle-firebird branch
+#### Dialect hooks used by upsert
 
-The oracle-firebird branch (unmerged, owned by another agent) adds hooks
-that upsert must use once both branches are on master. Whichever merges
-second wires them in:
+- The native path places its returned columns with `returning_sql()`, and
+  checks `supports_returning_insert($t)` and `supports_returning_update($t)`
+  with the table record.
+- The composed path's read goes through `_key_read_sql()`, so if
+  `lock_hint_sql()` returns a hint, the read also gets it after the table
+  name.
+- Upsert code never reads a generated key itself. The composed path calls
+  `insert()`, which reads the key with `last_insert_id()` and
+  `generated_key_sql()`.
 
-- `returning_sql($kind, \@fields)`, which places the returned columns (SQL
-  Server's `OUTPUT` comes before `VALUES`).
-- `supports_returning_insert($table)`, which takes the table record.
-- The lock in `_key_read_sql()`, including `lock_hint_sql()`.
-- The generated-key rework: `last_insert_id()` given the statement handle,
-  and `generated_key_sql()`.
-
-Native `MERGE` for SQL Server, Oracle, Firebird, and Exasol is a follow-up
-after both merge. Until then those dialects take the composed path, which
-needs none of these hooks.
+Native `MERGE` for SQL Server, Oracle, Firebird, and Exasol is a follow-up.
+Until then those dialects take the composed path.
 
 ## 9. Errors
 
@@ -1844,10 +1849,13 @@ $orm->txn(isolation => 'serializable', sub { ... }); # root only
 - Coderef form: a normal return commits, and an exception rolls back and is
   rethrown. With `retry => N`, a root block is replayed while the error's
   `retriable` is true, up to N times. `retry` on a nested transaction croaks.
-- The ORM issues `BEGIN`, `COMMIT`, and `ROLLBACK` as SQL on every backend,
-  never `begin_work`: on SQLite `begin_work` defers `BEGIN` so a savepoint
-  becomes the outer transaction, and DBD::DuckDB breaks `begin_work` after a
-  rollback.
+- The ORM never calls `begin_work()`. On most backends it issues `BEGIN`,
+  `COMMIT`, and `ROLLBACK` as SQL. Where the dialect's
+  `driver_transactions()` is true (Oracle, SQL Server, Firebird, Exasol), it
+  turns `AutoCommit` off and calls `commit()` or `rollback()` on the handle.
+  It turns `AutoCommit` on again only after the transaction ends. On SQLite
+  `begin_work()` defers `BEGIN` so a savepoint becomes the outer
+  transaction, and DBD::DuckDB breaks `begin_work()` after a rollback.
 - A transaction is marked finished only after the database confirms it:
   - A refused commit attempts a rollback. When that succeeds, the original
     database error is rethrown unchanged, so its `kind` and `retriable`
@@ -1866,25 +1874,30 @@ $orm->txn(isolation => 'serializable', sub { ... }); # root only
     outside level is kept: the transaction's writes already removed their keys
     from it.
 - Each transaction boundary drives the lookup table (section 6.2).
-- Every root transaction states its isolation level when it opens, so a
-  changed or injected server or session setting cannot alter it. There is no
-  session-level `SET` at connect (`RULINGS.md`). The level is decided in one
-  place, the Connection's `_begin`: the `txn` call's `isolation`, else the
-  ORM's `isolation` argument, else `read committed` where the dialect's
-  `supports_isolation` is true (PostgreSQL, the MySQL family), else
-  `'server'`. Values are `read uncommitted`, `read committed`,
-  `repeatable read`, `serializable` (any case), or `'server'`, which sends a
-  plain `BEGIN` at the database's default. Anything else croaks, and so does
-  `isolation` on a nested transaction. Savepoints inherit. The dialect's
-  `begin_sql($level)` gives the root's opening statements: PostgreSQL `BEGIN
-  ISOLATION LEVEL ...`, the MySQL family `SET TRANSACTION ISOLATION LEVEL
-  ...` (next transaction only) then `BEGIN`. With multi-statements on,
-  `_begin()` joins the MySQL steps into one call through `_do_batch()`, which
-  reads every result and cleans up with `_end_batch()` on an error
-  (`RULINGS.md`, "2026-12-12 — MySQL states the level and BEGIN in one
-  call"). SQLite and DuckDB cannot set a level, so by default they send
-  `BEGIN` alone and an explicit level croaks when the transaction opens. Each
-  retry begins at the same level.
+- A transaction's level is decided in one place, the Connection's `_begin`:
+  the `txn` call's `isolation`, else the ORM's `isolation` argument, else
+  `read committed` where the dialect's `supports_isolation` is true
+  (PostgreSQL, the MySQL family), else `'server'`. A level is a name the
+  dialect accepts: the dialect validates it with `check_isolation()` against
+  its own `isolation_levels()`, and the ORM keeps no list of names
+  (`RULINGS.md`, "2026-12-16 — Dialects own their special cases").
+  PostgreSQL and the MySQL family take the four standard levels (`read
+  uncommitted`, `read committed`, `repeatable read`, `serializable`), and
+  SQLite and DuckDB none. `'server'` states no level, so the transaction runs
+  at the database's default. A level the dialect refuses croaks at the
+  `txn()` call, and an ORM-wide one at connect. `isolation` on a nested
+  transaction croaks. Savepoints inherit, and each retry begins at the same
+  level.
+- The dialect's `begin_sql($level)` gives the root's opening statements:
+  PostgreSQL `BEGIN ISOLATION LEVEL ...` and the MySQL family `SET TRANSACTION
+  ISOLATION LEVEL ...` (next transaction only) then `BEGIN`. With
+  multi-statements on, `_begin()` joins the MySQL steps into one call through
+  `_do_batch()`, which reads every result and cleans up with `_end_batch()` on
+  an error (`RULINGS.md`, "2026-12-12 — MySQL states the level and BEGIN in
+  one call"). On these two, every root transaction not at `'server'` states
+  its level, so a changed or injected server or session setting cannot alter
+  it. There is no session-level `SET` at connect (`RULINGS.md`). SQLite and
+  DuckDB send `BEGIN` alone.
 - Commits and rollbacks also move or end the Connection's temporary tables
   and views (section 10.9). The owner accepted this one addition to
   transaction management beyond commit ordering and lookup levels

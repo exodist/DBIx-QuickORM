@@ -220,7 +220,7 @@ do_for_pg {
             'DELETE FROM posts WHERE user_id = ?',
             [[user_id => $id]],
             mark_deleted => 1,
-            keys         => ['SELECT id FROM posts WHERE user_id = ?', [[user_id => $id]]],    # MySQL only
+            keys         => ['SELECT id FROM posts WHERE user_id = ?', [[user_id => $id]]],    # where DELETE has no RETURNING
         );
 
         is($bumped,  1, "the rows updated");
@@ -379,7 +379,7 @@ local $ENV{QORM_TEST_SETS} = join ',' => sort keys %family;
         'DELETE FROM posts WHERE user_id = ?',
         [[user_id => $id]],
         mark_deleted => 1,
-        keys         => ['SELECT id FROM posts WHERE user_id = ?', [[user_id => $id]]],    # MySQL only
+        keys         => ['SELECT id FROM posts WHERE user_id = ?', [[user_id => $id]]],    # where DELETE has no RETURNING
     );
 
     is($deleted,                            1,                    "$set->{name}: the rows deleted");

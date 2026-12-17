@@ -50,13 +50,6 @@ do_for_pg {
         is($async,  1, "async queries");
     }
 
-    # begin_sql
-    {
-        my @sql = $dialect->begin_sql('REPEATABLE READ');                              # ('BEGIN ISOLATION LEVEL REPEATABLE READ')
-
-        is(\@sql, ['BEGIN ISOLATION LEVEL REPEATABLE READ'], "one statement with the level");
-    }
-
     # async_prepare_attrs, async_result
     {
         my $sth = $dbh->prepare('SELECT count(*) FROM users', $dialect->async_prepare_attrs);

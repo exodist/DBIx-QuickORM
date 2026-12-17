@@ -3064,7 +3064,7 @@ sub _primitive {
     # at the caller's line if the list is refused. When the dialect has no INSERT RETURNING, the entry for a non-void
     # insert is resolved here even with no read_back list. The insert is refused if it sets a key with sql() and the
     # database cannot return that key.
-    if ($READS_BACK{$method} && (defined($opts{read_back}) || ($method eq 'insert' && !$void && !$conn->dialect->supports_returning_insert))) {
+    if ($READS_BACK{$method} && (defined($opts{read_back}) || ($method eq 'insert' && !$void && !$conn->dialect->supports_returning_insert($conn->db_map->table_ref($table))))) {
         unless (defined $entry) {
             ($entry, my $refused) = $conn->_read_back($method, $table, \%opts, @changes ? (ref($changes[0]) eq 'HASH' ? $changes[0] : {}) : $conn->_row_data($arg));
             $FAIL->($frame, $refused) if $refused;
@@ -3136,7 +3136,7 @@ sub _find_or_insert {
     # find returns a row. When the dialect has no INSERT RETURNING, the check also refuses a key set with sql() that the
     # database cannot return. It reads only the sql() markers, which deflating keeps, so the raw fields are enough.
     my $entry;
-    if (defined($opts{read_back}) || !$conn->dialect->supports_returning_insert) {
+    if (defined($opts{read_back}) || !$conn->dialect->supports_returning_insert($t)) {
         ($entry, my $refused) = $conn->_read_back(insert => $table, \%opts, $fields);
         croak_at($frame, $refused) if $refused;
     }

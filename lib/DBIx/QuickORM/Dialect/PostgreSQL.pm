@@ -81,12 +81,6 @@ All three return true.
     my $levels = $dialect->supports_isolation;    # 1
     my $async  = $dialect->supports_async;        # 1
 
-=item @sql = $dialect->begin_sql($level)
-
-Returns C<BEGIN ISOLATION LEVEL $level>, or C<BEGIN> without a level.
-
-    my @sql = $dialect->begin_sql('REPEATABLE READ');    # ('BEGIN ISOLATION LEVEL REPEATABLE READ')
-
 =item $attrs = $dialect->async_prepare_attrs
 
 Returns C<< {pg_async => PG_ASYNC} >>.
@@ -157,7 +151,6 @@ again, the query returns the value drawn by the trigger.
 sub supports_isolation         { 1 }
 sub supports_upsert            { !$_[1]->{view} && ($_[0]->server_version // 0) >= 90500 ? 1 : 0 }
 sub supports_select_for_update { 1 }
-sub begin_sql                  { $_[1] ? ("BEGIN ISOLATION LEVEL $_[1]") : ('BEGIN') }
 sub bind_limit                 { 65535 }
 sub supports_async             { 1 }
 sub async_prepare_attrs        { {pg_async => DBD::Pg::PG_ASYNC()} }

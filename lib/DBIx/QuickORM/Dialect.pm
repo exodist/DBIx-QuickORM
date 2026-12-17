@@ -6,7 +6,7 @@ our $VERSION = '0.000040';
 
 use Carp qw/croak/;
 use Scalar::Util qw/blessed weaken/;
-use DBIx::QuickORM::Util qw/is_sql load_class/;
+use DBIx::QuickORM::Util qw/croak_at is_sql load_class/;
 use DBI();
 use POSIX();
 use Digest::SHA qw/sha1_hex/;
@@ -390,6 +390,18 @@ default is true.
 
     my $nests = $dialect->supports_savepoints;    # 1
 
+=item $bool = $dialect->driver_transactions
+
+Returns true if the root transaction is opened and ended through the driver
+(C<AutoCommit> turned off, then C<commit()> or C<rollback()> on the handle)
+instead of with
+C<BEGIN>, C<COMMIT>, and C<ROLLBACK> statements. The default is false.
+
+    my $driver = $dialect->driver_transactions;    # 0 on PostgreSQL
+
+When this is true, C<begin_sql()> returns only the statements that set up an
+open transaction, such as setting an isolation level.
+
 =item $bool = $dialect->supports_isolation
 
 Returns true if C<begin_sql()> can set a transaction isolation level. The
@@ -407,16 +419,75 @@ When it is true, the ORM sets an isolation level on every root transaction, unle
 
 =back
 
+=item @levels = $dialect->isolation_levels
+
+Returns the upper-case isolation levels that C<begin_sql()> takes. When
+C<supports_isolation()> is true, the default returns the four standard
+levels: C<READ UNCOMMITTED>, C<READ COMMITTED>, C<REPEATABLE READ>, and
+C<SERIALIZABLE>. Otherwise it returns an empty list.
+
+    my @levels = $dialect->isolation_levels;    # the four standard levels on PostgreSQL
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+A dialect overrides it to add levels or to drop some.
+
+=back
+
 =item $bool = $dialect->supports_returning_insert
 
 =item $bool = $dialect->supports_returning_update
 
 =item $bool = $dialect->supports_returning_delete
 
+=item $bool = $dialect->supports_returning_insert(\%table)
+
+=item $bool = $dialect->supports_returning_update(\%table)
+
+=item $bool = $dialect->supports_returning_delete(\%table)
+
 Each returns true if its statement (C<INSERT>, C<UPDATE>, or C<DELETE>)
-takes a C<RETURNING> clause. The default is true.
+can return the rows it writes. The default is true.
+
+B<Arguments:>
+
+=over 4
+
+=item 1.
+
+\%table - Optional: The table's map record. Pass it to ask about writes to that table.
+
+=back
 
     my $returning = $dialect->supports_returning_insert;    # 1
+
+=item ($before, $after) = $dialect->returning_sql($kind, \@fields)
+
+Returns the clause that makes a write return C<\@fields>, in two parts. The
+first part goes right before C<VALUES> in an C<INSERT>, and before C<WHERE>
+in an C<UPDATE> or C<DELETE>. The second part goes at the end. By default the
+first part is empty and the second is C<RETURNING> with the fields.
+
+B<Arguments:>
+
+=over 4
+
+=item 1.
+
+$kind - Required: C<insert>, C<update>, or C<delete>.
+
+=item 2.
+
+\@fields - Required: The field names.
+
+=back
+
+    my ($before, $after) = $dialect->returning_sql(insert => ['id', 'name']);
+    # ('', ' RETURNING "id", "name"')
 
 =item $bool = $dialect->supports_write_read_batch
 
@@ -444,9 +515,20 @@ With the default C<read_back> list, the batch is used only for writes where the 
 
 Returns true if C<SELECT ... FOR UPDATE> locks the rows it reads. The default
 is false. When true, the ORM adds C<FOR UPDATE> to the read-back query under
-the C<'batch'> and C<'load_txn'> entries of C<read_back>.
+the C<'batch'> and C<'load_txn'> entries of C<read_back>, and to the query that
+selects the keys for C<mark_deleted>.
 
     my $lock = $dialect->supports_select_for_update;    # 1 on PostgreSQL and MySQL
+
+=item $sql = $dialect->lock_hint_sql
+
+Returns a table hint that locks the rows a C<SELECT> reads, or undef. The ORM
+writes it after the table name where it would add C<FOR UPDATE>: in the
+read-back query under the C<'batch'> and C<'load_txn'> entries of
+C<read_back>, in the reads of C<upsert()> that lock the row, and in the query
+that selects the keys for C<mark_deleted>. The default is undef.
+
+    my $hint = $dialect->lock_hint_sql;    # undef
 
 =item ($sql, @binds) = $dialect->insert_id_after_no_row_sql($table, $field)
 
@@ -465,6 +547,87 @@ B<NOTES:>
 =item 1.
 
 The PostgreSQL dialect returns a query here. See L<DBIx::QuickORM::Dialect::PostgreSQL>.
+
+=back
+
+=item $sql = $dialect->generated_key_sql($table, $field)
+
+Returns an SQL expression for the key that the session's last insert into
+C<$table> generated for C<$field>, or undef. The default is undef.
+
+    my $sql = $dialect->generated_key_sql('users', 'id');    # undef
+
+    my $mysql = DBIx::QuickORM::Dialect->for_name('mysql');
+    my $key   = $mysql->generated_key_sql('users', 'id');    # 'LAST_INSERT_ID()'
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+The C<'batch'> entry of C<read_back> reads the row back with C<WHERE $field = $sql>.
+
+=item 2.
+
+When C<insert_selects_key()> is true, the ORM sends C<SELECT $sql> in the insert's own statement.
+
+=back
+
+=item $bool = $dialect->insert_selects_key
+
+Returns true if the database reports a generated key only to the statement
+that ran the insert. The default is false.
+
+    my $own = $dialect->insert_selects_key;    # 0
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+When it is true, and the database cannot return the row from the insert, the ORM adds C<SELECT> of C<generated_key_sql()> to the insert's statement. C<last_insert_id()> then reads the key from that statement's handle.
+
+=back
+
+=item $sql = $dialect->write_count_sql(\%table)
+
+Returns an SQL expression for the row count of the statement just run, or
+undef. The default is undef. When it is defined, after each write to the
+table whose count or key the ORM reads, the ORM sends C<SELECT $sql> in the
+write's own statement when the write returns no rows.
+
+    my $sql = $dialect->write_count_sql({triggers => 1});    # undef
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+When C<insert_selects_key()> is true, the insert's statement selects the count and the key together: C<SELECT $sql, $key_sql>.
+
+=back
+
+=item $count = $dialect->write_count($sth, \%table)
+
+Returns the row count of a write that returns no rows. The default returns
+C<< $sth->rows >>. A dialect whose C<write_count_sql()> is defined reads the
+count it selected from C<$sth>.
+
+    my $users = $orm->db_map->table_ref('users');
+    my $sth   = $dbh->prepare(q{UPDATE users SET name = 'Ann' WHERE name = 'Alice'});
+    $sth->execute;
+    my $count = $dialect->write_count($sth, $users);    # 1
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+When the statement also selected a key, C<last_insert_id()> receives the same handle after C<write_count()>.
 
 =back
 
@@ -498,6 +661,22 @@ Returns how many bytes of values one statement should hold, or undef when the
 database has no such limit. The default is undef.
 
     my $bytes = $dialect->byte_limit;    # undef on PostgreSQL
+
+=item $rows = $dialect->insert_rows_limit
+
+Returns the most rows one C<INSERT> may write. Undef means there is no row
+cap, and only C<bind_limit()> and C<byte_limit()> limit the statement. The
+default is undef.
+
+    my $rows = $dialect->insert_rows_limit;    # undef on PostgreSQL
+
+=item $bool = $dialect->reruns_failed_statements
+
+Returns true if the driver can run a prepared statement again after it
+failed. The default is true. When false, the ORM drops a statement from its
+cache when it fails, and prepares it again the next time.
+
+    my $reruns = $dialect->reruns_failed_statements;    # 1 on PostgreSQL
 
 =item ($parser, $formatter) = $dialect->datetime_format
 
@@ -566,6 +745,14 @@ the lowercased C<name()>, then C<any>.
     my $mariadb = DBIx::QuickORM::Dialect->for_name('mariadb');
     my @mariadb = $mariadb->db_type_keys;    # ('mariadb', 'any_mysql', 'any')
 
+=item $case = $dialect->uuid_case
+
+Returns C<lower> or C<upper>, the case the database prefers for UUID text. The
+default is C<lower>. L<DBIx::QuickORM::Type::UUID> writes the UUIDs it makes
+in this case: generated keys, text from 16 bytes, and text it writes.
+
+    my $case = $dialect->uuid_case;    # 'lower'
+
 =back
 
 =cut
@@ -576,19 +763,27 @@ sub unsupported                { undef }
 sub quote_char                 { '"' }
 sub supports_savepoints        { 1 }
 sub supports_isolation         { 0 }
+sub driver_transactions        { 0 }
 sub supports_returning_insert  { 1 }
 sub supports_returning_update  { 1 }
 sub supports_returning_delete  { 1 }
 sub supports_write_read_batch  { 0 }
 sub supports_select_for_update { 0 }
 sub insert_id_after_no_row_sql { () }
+sub generated_key_sql          { undef }
+sub insert_selects_key         { 0 }
+sub write_count_sql            { undef }
+sub write_count                { $_[1]->rows }
 sub having_uses_alias          { 0 }
 sub bind_limit                 { 999 }
 sub byte_limit                 { undef }
+sub insert_rows_limit          { undef }
+sub reruns_failed_statements   { 1 }
 sub datetime_format            { ('DateTime::Format::Pg', 'DateTime::Format::Pg') }
 sub supports_temp_views        { 1 }
 sub temp_ddl_transactional     { 1 }
 sub db_type_keys               { (lc $_[0]->name, 'any') }
+sub uuid_case                  { 'lower' }
 
 =pod
 
@@ -600,7 +795,8 @@ sub db_type_keys               { (lc $_[0]->name, 'any') }
 
 =item @sql = $dialect->begin_sql($level)
 
-Returns the statements that open a root transaction, C<BEGIN> by default.
+Returns the statements that open a root transaction. The default is C<BEGIN>,
+or C<BEGIN ISOLATION LEVEL $level> with a level.
 
 B<Arguments:>
 
@@ -629,7 +825,74 @@ When C<supports_isolation()> is true, the Connection passes a level for every ro
 
 =item 2.
 
-The base croaks if given a level.
+It croaks through C<check_isolation()> for a level the dialect does not have, before the ORM sends anything.
+
+=back
+
+=item $dialect->check_isolation($level)
+
+=item $dialect->check_isolation($level, \@caller)
+
+Croaks unless C<$level> is one of C<isolation_levels()>. The message names the
+level and the dialect. It returns nothing when C<$level> is undef or one of
+those levels. Every C<begin_sql()> calls it.
+
+B<Arguments:>
+
+=over 4
+
+=item 1.
+
+$level - Required: The level in upper case, or undef.
+
+=item 2.
+
+\@caller - Optional: A frame from C<caller()>. When given, the error reports that file and line.
+
+=back
+
+    $dialect->check_isolation('SERIALIZABLE');    # croaks on SQLite
+
+=item @sql = $dialect->after_txn_sql($level)
+
+Returns the statements to run after a root transaction ends, whether it
+committed or rolled back. C<$level> is the level that was passed to
+C<begin_sql()>, or undef. The default returns an empty list.
+
+    my @after = $dialect->after_txn_sql('SERIALIZABLE');    # ()
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+If a statement fails, the ORM warns, since the transaction has already ended.
+
+=back
+
+=item $attrs = $dialect->txn_prepare_attrs
+
+Returns the attributes to pass to C<prepare()> for the statements from
+C<begin_sql()> and C<after_txn_sql()>. The default is undef.
+
+    my $attrs = $dialect->txn_prepare_attrs;    # undef
+
+=item $bool = $dialect->begin_sql_before_driver
+
+Returns true if the statements from C<begin_sql()> must run before the driver
+opens the transaction, while the handle still commits each statement. It
+applies only when C<driver_transactions()> is true. The default is false.
+
+    my $first = $dialect->begin_sql_before_driver;    # 0
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+When it is true, the ORM takes it that these statements set the level for the session, which starts at C<READ COMMITTED>, and that C<after_txn_sql()> sets it back to C<READ COMMITTED>. It skips the statements when the session is already at the level.
 
 =back
 
@@ -637,11 +900,152 @@ The base croaks if given a level.
 
 =cut
 
+sub returning_sql {
+    my $self = shift;
+    my (undef, $fields) = @_;
+    return ('', ' RETURNING ' . join(', ' => map { $self->quote_identifier($_) } @$fields));
+}
+
 sub begin_sql {
     my $self = shift;
     my ($level) = @_;
-    croak "The " . $self->name . " dialect cannot set a transaction isolation level" if $level;
-    return ('BEGIN');
+    $self->check_isolation($level);
+    return $level ? ("BEGIN ISOLATION LEVEL $level") : ('BEGIN');
+}
+
+# The standard levels. A dialect adds to them or narrows them in isolation_levels().
+my @STANDARD_LEVELS = ('READ UNCOMMITTED', 'READ COMMITTED', 'REPEATABLE READ', 'SERIALIZABLE');
+
+sub isolation_levels { $_[0]->supports_isolation ? @STANDARD_LEVELS : () }
+
+sub check_isolation {
+    my $self = shift;
+    my ($level, $caller) = @_;
+    return unless $level;
+    my @levels = $self->isolation_levels;
+    return if grep { $_ eq $level } @levels;
+
+    my $err =
+        @levels
+        ? "The " . $self->name . " dialect has no '" . lc($level) . "' isolation level. Use " . join(', ' => map { "'" . lc($_) . "'" } @levels) . ", or 'server'"
+        : $self->_no_isolation_error($level);
+    $caller ? croak_at($caller, $err) : croak($err);
+}
+
+# The error for naming a level on a dialect that has no levels. A dialect can append the reason, such as Exasol having
+# only one level.
+sub _no_isolation_error {
+    my $self = shift;
+    my ($level) = @_;
+    return "The " . $self->name . " dialect cannot set a transaction isolation level, and was given '" . lc($level) . "'. Use 'server'";
+}
+
+sub after_txn_sql           { () }
+sub txn_prepare_attrs       { undef }
+sub begin_sql_before_driver { 0 }
+sub lock_hint_sql           { undef }
+
+=pod
+
+=over 4
+
+=item $sql = $dialect->savepoint_sql($name)
+
+=item @sql = $dialect->release_savepoint_sql($name)
+
+=item $sql = $dialect->rollback_to_savepoint_sql($name)
+
+Return the statements for a nested transaction: C<SAVEPOINT $name>,
+C<RELEASE SAVEPOINT $name>, and C<ROLLBACK TO SAVEPOINT $name> by default.
+
+B<Arguments:>
+
+=over 4
+
+=item 1.
+
+$name - Required: The savepoint's name, a plain word.
+
+=back
+
+    my $open  = $dialect->savepoint_sql('qorm_txn_2');                # 'SAVEPOINT qorm_txn_2'
+    my @done  = $dialect->release_savepoint_sql('qorm_txn_2');        # ('RELEASE SAVEPOINT qorm_txn_2')
+    my $undo  = $dialect->rollback_to_savepoint_sql('qorm_txn_2');    # 'ROLLBACK TO SAVEPOINT qorm_txn_2'
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+C<release_savepoint_sql()> returns a list, which is empty for a database that has no statement to release a savepoint. A savepoint there ends with its transaction.
+
+=back
+
+=back
+
+=cut
+
+sub savepoint_sql             { "SAVEPOINT $_[1]" }
+sub release_savepoint_sql     { ("RELEASE SAVEPOINT $_[1]") }
+sub rollback_to_savepoint_sql { "ROLLBACK TO SAVEPOINT $_[1]" }
+
+=pod
+
+=over 4
+
+=item $sql = $dialect->limit_sql($limit, $offset, $ordered)
+
+Returns the clause that limits a query's rows, C<LIMIT $limit OFFSET $offset>
+by default. With both undef it returns an empty string. With only C<$limit>
+undef, the limit is still written (see NOTE 1).
+
+B<Arguments:>
+
+=over 4
+
+=item 1.
+
+$limit - Required: The most rows to return, or undef for no limit.
+
+=item 2.
+
+$offset - Required: The number of rows to skip, or undef.
+
+=item 3.
+
+$ordered - Required: True when the query has an C<ORDER BY>.
+
+=back
+
+    my $page = $dialect->limit_sql(10, 20, 1);       # 'LIMIT 10 OFFSET 20'
+    my $skip = $dialect->limit_sql(undef, 5, 0);     # 'LIMIT 9223372036854775807 OFFSET 5'
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+When C<$offset> is given without C<$limit>, the default clause uses the largest signed 64-bit integer as the limit. PostgreSQL, SQLite, DuckDB, and the MySQL family all accept it.
+
+=item 2.
+
+C<$ordered> is for databases that refuse an offset in a query without C<ORDER BY>.
+
+=back
+
+=back
+
+=cut
+
+my $NO_LIMIT = '9223372036854775807';
+
+sub limit_sql {
+    my $self = shift;
+    my ($limit, $offset) = @_;
+    $limit //= $NO_LIMIT if defined $offset;
+    return join ' ' => (defined($limit) ? "LIMIT $limit" : ()), (defined($offset) ? "OFFSET $offset" : ());
 }
 
 =pod
@@ -803,7 +1207,7 @@ C<upsert_read_locks()> returns true on the MySQL family. There, at C<REPEATABLE 
 
 =item 2.
 
-The read gets C<FOR UPDATE> only if C<supports_select_for_update()> also returns true.
+The read gets C<FOR UPDATE> only if C<supports_select_for_update()> also returns true. If C<lock_hint_sql()> returns a hint, the read also gets the hint after the table name.
 
 =back
 
@@ -1147,6 +1551,14 @@ If the check fails, multi-statements are turned off again before it croaks.
 
 =back
 
+=item $text = $dialect->multi_statements_hint
+
+Returns a sentence or two on why C<enable_multi_statements()> can fail, or
+undef. The ORM adds it to its error when C<< multi_statements => 1 >> was
+given and the call failed. The default is undef.
+
+    my $hint = $dialect->multi_statements_hint;    # undef
+
 =item $bool = $dialect->maybe_enable_multi_statements($dbh)
 
 Turns multi-statements on for the handle where the dialect and server allow
@@ -1171,6 +1583,8 @@ For a dialect that does not provide its own C<enable_multi_statements()>, this a
 =back
 
 =cut
+
+sub multi_statements_hint { undef }
 
 sub maybe_enable_multi_statements {
     my $self = shift;
@@ -1382,7 +1796,7 @@ sub bind_attrs {
 
 =over 4
 
-=item $id = $dialect->last_insert_id($dbh, $table, $field)
+=item $id = $dialect->last_insert_id($dbh, $table, $field, $sth)
 
 Returns the value generated by the database for the field in the last insert.
 
@@ -1401,6 +1815,10 @@ $table - Required: The table name.
 =item 3.
 
 $field - Required: The generated field's name.
+
+=item 4.
+
+$sth - Optional: The insert's statement handle. The default ignores it. A dialect whose C<insert_selects_key()> is true reads the key from it.
 
 =back
 
@@ -1739,7 +2157,7 @@ C<on_delete> and C<on_update> each take C<cascade>, C<set null>, C<set default>,
 
 =item $sql = $dialect->fk_action_sql($action)
 
-Returns a foreign key action as SQL. The actions are C<cascade>, C<set null>, C<set default>, C<restrict>, and C<no action>, in any case. Croaks for any other value.
+Returns a foreign key action as SQL. The actions are C<cascade>, C<set null>, C<set default>, C<restrict>, and C<no action>, in any case. Croaks for any other value. A subclass may return an empty string, and C<foreign_key_sql()> then leaves the clause out.
 
 B<Arguments:>
 
@@ -2105,8 +2523,11 @@ sub foreign_key_sql {
         join ', ' => map { $self->quote_identifier($_) } @_;
     };
     my $sql = "FOREIGN KEY (" . $q->(@{$fk->{columns}}) . ") REFERENCES " . $self->quote_identifier($fk->{table}) . " (" . $q->(@{$fk->{their_columns}}) . ")";
-    $sql .= " ON DELETE " . $self->fk_action_sql($fk->{on_delete}) if defined $fk->{on_delete};
-    $sql .= " ON UPDATE " . $self->fk_action_sql($fk->{on_update}) if defined $fk->{on_update};
+    # An empty action is the database's default, so the clause is left out.
+    for my $on (['DELETE', $fk->{on_delete}], ['UPDATE', $fk->{on_update}]) {
+        my $action = defined($on->[1]) ? $self->fk_action_sql($on->[1]) : '';
+        $sql .= " ON $on->[0] $action" if length $action;
+    }
     return $self->_constraint_sql($fk->{name}, $sql);
 }
 
@@ -2636,7 +3057,7 @@ The queries and the rows they return:
 
 =over 4
 
-=item * C<tables_sql()>: C<(table, kind)>. The kind is undef for a table, otherwise C<view> or C<materialized>.
+=item * C<tables_sql()>: C<(table, kind)>. The kind is undef for a table, otherwise C<view> or C<materialized>. A dialect may add a third column, true when the table has an enabled trigger.
 
 =item * C<fields_sql()>: C<(table, field, db_type, base_db_type, db_fills, db_refuses_value)>. The last four are the arguments of C<field_facts()>. A dialect may add a seventh column, C<db_fills_after_insert>.
 
@@ -2658,8 +3079,9 @@ sub scan {
 
     my %tables;
     for my $row (@{$self->_rows($dbh, $self->tables_sql($dbh, $temp))}) {
-        my ($name, $kind) = @$row;
+        my ($name, $kind, $triggers) = @$row;
         my $t = $tables{$name} = {fields => {}, pk => undef, unique => [], fk => {}};
+        $t->{triggers} = 1 if $triggers;
         next unless $kind;
         $t->{view}         = 1;
         $t->{materialized} = 1 if $kind eq 'materialized';

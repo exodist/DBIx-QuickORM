@@ -236,6 +236,161 @@ items, four of them questions with public-API repros):
 
 ---
 
+## 2026-12-16 — Follow-up rulings on the new dialects
+
+**Ruling: seven follow-ups on the new dialects: when isolation levels are
+checked, UUID case and its caching, no writes to SQL Server user CLR types,
+trigger-safe row counts, a tracked SQL Server isolation level, and one key
+path for SQL Server's merged key.**
+
+1. An explicit ORM-wide `isolation` default is checked against the dialect
+   when the connection opens. A level given to one `txn()` is checked then.
+2. UUIDs are written in the dialect's case, so on SQL Server a lower-case
+   UUID string is written upper case.
+3. The connection caches the dialect's `uuid_case()` when it opens, so a
+   UUID write does not look it up through two method calls.
+4. User CLR types on SQL Server stay unsupported for writes, as in
+   SQLAlchemy and DBIx::Class, which do not support them at all. Testing
+   them needs a .NET build in the docker test.
+5. On SQL Server tables with an enabled trigger, the ORM reads the write's
+   own row count with `@@ROWCOUNT` in the same statement, since a trigger
+   without `SET NOCOUNT ON` sends its own counts first and DBD::ODBC reports
+   those. Confirmed in docker. Only trigger tables pay for it.
+6. The connection tracks SQL Server's session isolation level and sends a
+   `SET TRANSACTION ISOLATION LEVEL` only when the wanted level differs, as
+   SQLAlchemy sets the level per connection. The skipped SET cost about
+   136 µs (10%) per transaction. A level changed through the raw handle is
+. The key from SQL Server's merged `SELECT @@ROWCOUNT, <key>` reaches
+   `last_insert_id()` on the statement handle, so `Connection.pm` keeps one
+   key path.
+
+Revisit if: users need user CLR types, or set the isolation level outside
+the ORM.
+
+---
+
+## 2026-12-16 — Dialects own their special cases
+
+**Ruling: behavior that only one dialect or family has lives in that dialect,
+behind a hook, not as dialect-specific code in the rest of the ORM.** The
+owner: "If possible I would like things that are truly only supported by one
+dialect to live in the dialect with hooks or similar that allow generic
+behaviors to be implemented in the dialect."
+
+1. UUID case comes from the dialect: `uuid_case()` returns `lower` (base) or
+   `upper` (SQL Server). The UUID type follows it for generated keys and
+   binary-to-text, and returns a column's text as the server sends it. The
+   `UUID::Upper` subclass is dropped. The owner proposed this.
+2. The batch key expression (`LAST_INSERT_ID()`) and the DBD::MariaDB
+   multi-statement error wording move out of `Connection.pm` into dialect
+   hooks. The owner asked that insert-heavy code stay fast: measure, and
+   cache the hook's result if it costs anything.
+3. A dialect validates its own isolation levels in `begin_sql($level)`. The
+   ORM keeps no list of level names. SQL Server accepts `snapshot`.
+4. `last_insert_id()` receives the insert's statement handle. SQL Server
+   reads its `SCOPE_IDENTITY()` key from it, so `Connection.pm` has one key
+   path.
+5. The read by key after a write also takes the dialect's lock hint (SQL
+   Server `UPDLOCK`), ready for upsert, which another agent is adding.
+6. A plug-in design that lets a dialect own a whole read-back strategy (the
+   MySQL batch is the case) is a follow-up, not part of this branch.
+
+Revisit if: the plug-in design lands, or a dialect needs a case the hooks do
+not cover.
+
+---
+
+## 2026-12-15 — Behavior of the four new dialects
+
+**Ruling: the owner settled these points after the review of the new
+dialects.**
+
+1. No minimum version checks for Exasol, SQL Server, or DBD::Firebird. The
+   docs name the versions tested. The owner: "C for now, we can add minimums
+   if people hit problems". Oracle keeps its 23ai floor and Firebird its 5.0
+   floor until users ask for older servers.
+2. `restrict` and `no action` foreign key actions are accepted on Oracle, SQL
+   Server, Firebird, and Exasol wherever they mean "refuse the change". An
+   action the database lacks still croaks.
+3. The SQL Server scan includes `geography`, `geometry`, `hierarchyid`, and
+   user CLR columns. The three built-in types are tested in docker. User CLR
+   types are scanned but not supported for writes (corrected 2026-12-16).
+4. Autotype maps a scanned SQL Server `bit` to Boolean.
+5. Superseded 2026-12-16 (dialect `uuid_case()`, above). Was: SQL Server
+   `uniqueidentifier` columns autotype to a `UUID::Upper` subclass.
+6. On SQL Server, the key query of `mark_deleted` locks its rows with an
+   `UPDLOCK` table hint, as `FOR UPDATE` does elsewhere.
+7. When a driver rollback fails, the connection is closed, so the next use
+   reconnects.
+8. SQL Server reads written rows back through `OUTPUT`, as SQLAlchemy does.
+   Tables with triggers fall back to `SCOPE_IDENTITY()` in the insert's own
+   batch, as DBIx::Class does, never `@@IDENTITY`.
+9. SQL Server supports transaction isolation levels.
+10. Oracle reads `TIMESTAMP WITH LOCAL TIME ZONE` as an instant, as Exasol
+    does.
+11. SQL Server `temp_table()` keeps croaking. Supporting it needs direct
+    execution through ODBC.
+
+The owner reviewed the other choices made while building the dialects
+against prior art and accepted them: the `LongReadLen` defaults, Firebird
+-913 as a retriable deadlock, global temporary tables in the Firebird scan,
+the Firebird 5.0 floor, Oracle UUIDs as `varchar2(36)`, Exasol's session-wide
+`HASHTYPE_FORMAT`, its croaks for unique, check, and index declarations,
+`ORDER BY FALSE` for an unordered Exasol offset, and SQL Server's
+`bind_limit` of 2000.
+
+Revisit if: users hit version problems, or need SQL Server temp tables or
+Oracle 19c.
+
+## 2026-12-15 — Oracle, SQL Server, Firebird, and Exasol join the backends
+
+**Ruling: QuickORM adds dialects for Oracle, SQL Server, Firebird, and Exasol.
+DB2, Sybase (SAP ASE), and Informix are skipped.** The owner: "yes, add SQL
+Server, skip DB2, Sybase, and Informix", and for Exasol, which the owner uses
+at work: "I would like to support it if possible".
+
+Evidence: Oracle and SQL Server are the two most used databases that QuickORM
+did not yet support, and both have free developer editions in docker. Firebird
+is open source and maintained. DB2, Sybase, and Informix are hard to obtain or
+run, their Perl drivers are weak, and they have few users. Exasol is mostly
+used as a fast reporting copy of another database. At the owner's workplace,
+Exasol is reached through a private `DBD::Exasol` built on Exasol's WebSocket
+API. That driver cannot ship or be tested here. So the Exasol dialect relies
+only on plain DBI behavior, and its tests use `DBD::ODBC` with Exasol's ODBC
+driver.
+
+Support for databases that speak the PostgreSQL or MySQL protocol
+(CockroachDB, YugabyteDB, TiDB) comes later, in its own commit, built on the
+existing PostgreSQL and MySQL dialects. The owner: "The ones that are
+basically free we can do as a followup commit after the main 3 we are adding."
+
+Revisit if: users ask for one of the skipped databases.
+
+## 2026-12-15 — The new backends are tested in docker, not through DBIx::QuickDB
+
+**Ruling: Oracle, SQL Server, Firebird, and Exasol get no `DBIx::QuickDB`
+driver. Each dialect has one test that starts one docker container and runs
+its subtests against it. If that test grows too big, its subtests move into
+`.tx` files that the test runs. The tests run only when `AUTHOR_TESTING` or
+`TEST_QORM_DOCKER_DIALECTS` is set, and skip when docker, the driver, or the
+client library is missing. During development, agents always set
+`TEST_QORM_DOCKER_DIALECTS`.** The owner, on Oracle: "it might make more sense
+to have a single oracle test file in QuickORM that skips if it cannot start
+the docker container or is missing DBD::Oracle or the oracle tools".
+
+Evidence: on the owner's Arch Linux machines, Oracle and SQL Server run only
+in docker (their native packages target RHEL, SLES, and Ubuntu), so a
+throwaway server per test set is impractical. A Firebird QuickDB driver was
+built and reviewed, then rejected: "I do not like the lack of unix socket
+support" (Firebird listens on TCP only on Linux). That driver is kept on the
+`oracle-firebird` branch of DBIx-QuickDB and is not merged. One container per
+test file costs little, because every container is ready within about 8
+seconds (measured 2026-12-15: Firebird 0.5s, SQL Server 3s, Exasol 5s, Oracle
+8s).
+
+Revisit if: one of these databases gains a practical non-docker install, or
+the owner wants them in the per-set test matrix.
+
 ## 2026-12-14 — POD keeps the pointer to AI_AND_LLM_POLICY.md
 
 **Ruling: the AI/LLM section of the `DBIx::QuickORM` POD keeps its closing

@@ -234,4 +234,27 @@ subtest txn_caller => sub {
     is($wrap->(sub { $_[0]->caller }),    ['Some::Pkg', 'Wrapper.pm', 42], "kept as the transaction's caller");
 };
 
+{
+    # Stands in for a database that caps the rows in one INSERT, such as Firebird, which allows one.
+    package ConnT::TwoRowDialect;
+    use parent -norequire, 'DBIx::QuickORM::Dialect::SQLite';
+    sub insert_rows_limit { 2 }
+}
+
+subtest insert_rows_limit => sub {
+    require DBIx::QuickORM::Dialect::SQLite;
+    my $dbh = dbh();
+    $dbh->do('CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)');
+    my $orm = DBIx::QuickORM->new(dbh => $dbh, row_class => undef, dialect => 'ConnT::TwoRowDialect');
+    my @inserts;
+    $dbh->{Callbacks} = {prepare => sub { push @inserts => $_[1] if $_[1] =~ m/^INSERT/; return }};
+
+    is($orm->insert_many(t => [map { {id => $_, v => "r$_"} } 1 .. 5], count => 1), 5, "Every row goes in");
+    is(scalar(@inserts),                                                            3, "in statements of at most two rows");
+
+    @inserts = ();
+    is($orm->insert_many(t => [map { {id => $_, v => DBIx::QuickORM::Value::sql("'s$_'")} } 6 .. 8], count => 1), 3, "Every row with an sql() value goes in");
+    is(scalar(@inserts),                                                                                          2, "in statements of at most two rows too");
+};
+
 done_testing;

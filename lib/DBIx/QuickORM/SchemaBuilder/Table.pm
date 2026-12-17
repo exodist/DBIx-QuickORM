@@ -7,6 +7,7 @@ our $VERSION = '0.000040';
 use Carp qw/croak/;
 use Scalar::Util qw/blessed/;
 use DBIx::QuickORM::Util qw/is_sql/;
+use DBIx::QuickORM::Dialect;
 
 use Object::HashBase qw{
     <orm
@@ -87,8 +88,7 @@ my %COLUMN_OPTS = map { $_ => 1 } qw/db_type type not_null primary_key identity 
 my %FK_OPTS     = map { $_ => 1 } qw/table columns name on_delete on_update/;
 my %INDEX_OPTS  = map { $_ => 1 } qw/name unique using dialect/;
 my %ENTRY_OPTS  = map { $_ => 1 } qw/name unique using/;
-# DBIx::QuickORM::Dialect's dialect_keys
-my %DB_TYPE = map { $_ => 1 } qw/postgresql mysql mariadb sqlite duckdb any_mysql any/;
+my %DB_TYPE     = map { $_ => 1 } DBIx::QuickORM::Dialect->dialect_keys;
 
 sub init {
     my $self = shift;

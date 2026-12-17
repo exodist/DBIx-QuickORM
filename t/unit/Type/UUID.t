@@ -136,6 +136,59 @@ subtest text_form => sub {
 };
 
 # Test origin: AI
+subtest dialect_case => sub {
+
+    package My::Test::CaseDialect {
+        sub new       { bless {case => $_[1]}, $_[0] }
+        sub uuid_case { $_[0]->{case} }
+    }
+
+    package My::Test::CaseConn {
+        sub new         { bless {dialect => My::Test::CaseDialect->new($_[1])}, $_[0] }
+        sub dialect     { $_[0]->{dialect} }
+        sub _uuid_upper { $_[0]->{dialect}->uuid_case eq 'upper' }
+    }
+
+    my $lower = My::Test::CaseConn->new('lower');
+    my $upper = My::Test::CaseConn->new('upper');
+    my $UPPER = uc $UUID;
+    my $V7    = qr/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/;
+
+    like($T->generate_key_value(\%TEXT, $lower), $V7,                            "A lower-case dialect generates lower-case keys");
+    like($T->generate_key_value(\%TEXT, $upper), qr/^[0-9A-F]{8}-[0-9A-F]{4}-7/, "an upper-case one upper-case keys");
+    like($T->generate_key_value(\%TEXT), $V7, "and no connection lower case");
+
+    is($T->inflate($BIN, \%BINARY, $lower), $UUID,  "16 bytes inflate in lower case for a lower-case dialect");
+    is($T->inflate($BIN, \%BINARY, $upper), $UPPER, "in upper case for an upper-case one");
+    is($T->inflate($BIN, \%BINARY), $UUID, "and in lower case with no connection");
+
+    is($T->TO_JSON(\%BINARY, $lower, $BIN), $UUID,  "TO_JSON() follows a lower-case dialect");
+    is($T->TO_JSON(\%BINARY, $upper, $BIN), $UPPER, "and an upper-case one");
+    is($T->TO_JSON(\%BINARY, undef, $BIN),  $UUID,  "lower case with no connection");
+    is($T->TO_JSON($BIN),                   $UUID,  "or with only the raw value");
+    is($T->TO_JSON(\%TEXT, $upper, $UUID),  $UUID,  "Text is returned as is, whatever the dialect");
+
+    for my $conn ($lower, $upper) {
+        my $case = $conn->dialect->uuid_case;
+        is($T->inflate($_, \%TEXT, $conn), $_, "A $case-case dialect reads text as sent") for $UUID, $UPPER;
+        ok($T->inflate_is_identity(\%TEXT), "so inflate is the identity for a text field");
+    }
+
+    is($T->deflate($UUID,  \%TEXT,   $upper), $UPPER, "A text field gets an upper-case dialect's case");
+    is($T->deflate($UPPER, \%TEXT,   $lower), $UUID,  "and a lower-case dialect's case");
+    is($T->deflate($UPPER, \%BINARY, $upper), $BIN,   "A binary field gets the bytes either way");
+
+    my $key = $T->generate_key_value(\%TEXT, $upper);
+    is($T->deflate($key,                                \%TEXT, $upper), $key,   "A generated key deflates unchanged in its dialect");
+    is($T->deflate($T->inflate($BIN, \%BINARY, $upper), \%TEXT, $upper), $UPPER, "and so does text made from bytes");
+
+    ok($T->validate_raw($UPPER, field => \%TEXT, connection => $upper), "validate_raw() wants the dialect's case");
+    ok(!$T->validate_raw($UUID, field => \%TEXT, connection => $upper), "and refuses the other");
+
+    is($T->canonical_key_value($UPPER), $UUID, "Cache keys stay lower case");
+};
+
+# Test origin: AI
 subtest validate_raw => sub {
     ok($T->validate_raw($BIN,      field => \%BINARY),                            "16 bytes fit a binary field");
     ok(!$T->validate_raw($UUID,    field => \%BINARY),                            "text does not");

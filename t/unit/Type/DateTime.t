@@ -48,6 +48,7 @@ subtest formats => sub {
 
     my $utc = DateTime->new(year => 2024, month => 2, day => 3, hour => 22, time_zone => 'UTC');
     is($T->_format('DateTime::Format::MySQL', 'timestamptz', $utc, '+05:30'), '2024-02-04 03:30:00', "A formatter that writes no offset gets a timestamp with time zone in the session zone");
+    is($T->_format(undef, 'timestamptz', $utc, '+05:30', 1), '2024-02-04 03:30:00', "A local time zone instant is written in the session zone, with no offset");
 };
 
 subtest convert => sub {

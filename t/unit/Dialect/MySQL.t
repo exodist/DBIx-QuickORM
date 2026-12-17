@@ -32,6 +32,12 @@ subtest begin_sql => sub {
     is([$D->begin_sql],                   ['BEGIN'],                                                   "BEGIN without a level");
     is([$D->begin_sql('READ COMMITTED')], ['SET TRANSACTION ISOLATION LEVEL READ COMMITTED', 'BEGIN'], "The next transaction's level, then BEGIN");
     is($D->supports_isolation,            1,                                                           "Levels can be set");
+    like(dies { $D->begin_sql('SNAPSHOT') }, qr/^The MySQL dialect has no 'snapshot' isolation level/, "Another level croaks");
+};
+
+subtest key_hooks => sub {
+    is($D->generated_key_sql('users', 'id'), 'LAST_INSERT_ID()', "The batch reads the key by LAST_INSERT_ID()");
+    like($D->multi_statements_hint, qr/^DBD::MariaDB 1\.23 or later is needed/, "The hint names the driver version");
 };
 
 subtest dialect_choice => sub {

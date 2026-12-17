@@ -151,6 +151,19 @@ L<DBD::MariaDB> 1.23 is the first release that can turn multi-statements on for 
 
 =back
 
+=item $text = $dialect->multi_statements_hint
+
+Returns the reasons multi-statements can fail on MySQL: an old L<DBD::MariaDB>,
+or a host or proxy that refuses them.
+
+    my $hint = $mysql->multi_statements_hint;    # 'DBD::MariaDB 1.23 or later is needed, ...'
+
+=item $sql = $dialect->generated_key_sql($table, $field)
+
+Returns C<LAST_INSERT_ID()>, whatever the table and field.
+
+    my $key = $mysql->generated_key_sql('users', 'id');    # 'LAST_INSERT_ID()'
+
 =item $attrs = $dialect->batch_prepare_attrs
 
 Returns C<< {mariadb_server_prepare => 0} >>, since the server cannot prepare
@@ -422,7 +435,7 @@ sub _upsert_any_key            { 1 }
 sub upsert_read_locks          { 1 }
 sub batch_prepare_attrs        { {mariadb_server_prepare => 0} }
 sub supports_isolation         { 1 }
-sub begin_sql                  { $_[1] ? ("SET TRANSACTION ISOLATION LEVEL $_[1]", 'BEGIN') : ('BEGIN') }
+sub generated_key_sql          { 'LAST_INSERT_ID()' }
 sub having_uses_alias          { 1 }
 sub bind_limit                 { 65535 }
 # also works as a class method, and returns undef there
@@ -487,6 +500,17 @@ sub async_prepare_attrs { {mariadb_async => 1} }
 sub async_ready         { $_[2]->mariadb_async_ready }
 sub async_result        { $_[2]->mariadb_async_result }
 sub cancel_async        { $_[2]->mariadb_async_result }
+
+sub begin_sql {
+    my $self = shift;
+    my ($level) = @_;
+    $self->check_isolation($level);
+    return $level ? ("SET TRANSACTION ISOLATION LEVEL $level", 'BEGIN') : ('BEGIN');
+}
+
+sub multi_statements_hint {
+    return "DBD::MariaDB 1.23 or later is needed, and some hosts and proxies (such as Vitess and PlanetScale) refuse them.";
+}
 
 sub enable_multi_statements {
     my $self = shift;

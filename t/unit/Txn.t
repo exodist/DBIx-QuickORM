@@ -17,13 +17,15 @@ sub orm {
     return DBIx::QuickORM->new(dbh => $dbh, row_class => undef);
 }
 
-# Records the SQL prepared, and fails the statements named in %FAIL.
-my (@SQL, %FAIL);
+# Records the SQL prepared, and fails the statements named in %FAIL. @PREPARED also holds the attributes passed to
+# prepare() and whether AutoCommit was on.
+my (@SQL, @PREPARED, %FAIL);
 my $mock = mock 'DBI::db' => (
     around => [
         prepare => sub {
             my ($orig, $dbh, $sql, @rest) = @_;
-            push @SQL => $sql;
+            push @SQL      => $sql;
+            push @PREPARED => [$sql, $rest[0], $dbh->{AutoCommit}];
             die "$sql refused\n" if $FAIL{$sql};
             return $dbh->$orig($sql, @rest);
         },
@@ -184,6 +186,242 @@ subtest unknown_outcome_empties_every_txn_level => sub {
         ok(!$orm->is_canon(t => $row), "$path: the parent level's row is no longer canon");
         $txn->rollback;
     }
+};
+
+{
+    # A database that opens transactions through the driver and cannot release a savepoint, as Oracle.
+    package TxnT::DriverDialect;
+    use parent -norequire, 'DBIx::QuickORM::Dialect::SQLite';
+    sub driver_transactions   { 1 }
+    sub begin_sql             { () }
+    sub release_savepoint_sql { () }
+}
+
+subtest driver_transactions => sub {
+    require DBIx::QuickORM::Dialect::SQLite;
+    my $dbh = DBI->connect('dbi:SQLite::memory:', '', '', {RaiseError => 1});
+    $dbh->do("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
+    $dbh->do('PRAGMA foreign_keys = ON');
+    $dbh->do('CREATE TABLE kid (id INTEGER PRIMARY KEY, t_id INTEGER REFERENCES t (id) DEFERRABLE INITIALLY DEFERRED)');
+    my $orm   = DBIx::QuickORM->new(dbh => $dbh, row_class => undef, dialect => 'TxnT::DriverDialect');
+    my $count = sub { $dbh->selectrow_array('SELECT COUNT(*) FROM t') };
+
+    @SQL = ();
+    $orm->txn(sub {
+        is($dbh->{AutoCommit}, '', "The driver opened the transaction");
+        $orm->insert(t => {id => 1, v => 'a'});
+        $orm->txn(sub { $orm->insert(t => {id => 2, v => 'b'}); $_[0]->rollback });
+        $orm->txn(sub { $orm->insert(t => {id => 3, v => 'c'}) });
+    });
+    is($dbh->{AutoCommit},                                 1,                                                                                    "and committed it, so the handle commits each statement again");
+    is($count->(),                                         2,                                                                                    "The inner rollback undid only its own row");
+    is([grep { m/SAVEPOINT|BEGIN|COMMIT|ROLLBACK/ } @SQL], ['SAVEPOINT qorm_txn_2', 'ROLLBACK TO SAVEPOINT qorm_txn_2', 'SAVEPOINT qorm_txn_3'], "Only savepoints are SQL, and none is released");
+
+    $orm->txn(sub { $orm->insert(t => {id => 4, v => 'd'}); $_[0]->rollback });
+    is($count->(),         2, "A root rollback goes through the driver");
+    is($dbh->{AutoCommit}, 1, "and ends the transaction");
+
+    {
+        local $@ = "earlier\n";
+        my $txn = $orm->txn;
+        is($@, "earlier\n", "Opening a driver transaction leaves \$@ alone");
+        $txn->rollback;
+    }
+
+    # The deferred foreign key of kid makes the COMMIT itself fail.
+    my $warnings = warnings {
+        like(
+            dies {
+                $orm->txn(sub { $orm->insert(kid => {id => 1, t_id => 99}) })
+            },
+            qr/FOREIGN KEY constraint failed/,
+            "A failed commit croaks"
+        );
+    };
+    is($warnings,                                         [], "without a warning about the rollback after it");
+    is($dbh->{AutoCommit},                                1,  "The handle commits each statement again");
+    is($dbh->selectrow_array('SELECT COUNT(*) FROM kid'), 0,  "and the row is gone");
+    is(scalar(@{$orm->connection->txns}),                 0,  "The transaction is closed");
+};
+
+subtest driver_rollback_fails => sub {
+    my $file = File::Spec->catfile(tempdir(CLEANUP => 1), 'rollback.sqlite');
+    DBI->connect("dbi:SQLite:dbname=$file", '', '', {RaiseError => 1})->do("CREATE TABLE t (id INTEGER PRIMARY KEY)");
+    my $orm = DBIx::QuickORM->new(
+        connect   => sub { DBI->connect("dbi:SQLite:dbname=$file", '', '', {RaiseError => 1, AutoCommit => 1}) },
+        row_class => undef,
+        dialect   => 'TxnT::DriverDialect',
+    );
+
+    my $conn = $orm->connection;
+    $conn->dbh->{Callbacks} = {rollback => sub { die "rollback refused\n" }};
+    warnings {    # quiet the warning about the failed rollback
+        ok(
+            dies {
+                $orm->txn(sub { $orm->insert(t => {id => 1}); die "block error\n" })
+            },
+            "The block fails, and so does the rollback"
+        );
+    };
+    is($conn->pid, 0, "A failed rollback closes the connection");
+
+    my $next = $orm->connection;
+    ok($next != $conn, "The next use opens a new connection");
+    is($next->dbh->{AutoCommit},                              1, "which commits each statement");
+    is($next->dbh->selectrow_array('SELECT COUNT(*) FROM t'), 0, "and the row is not stored");
+};
+
+{
+    # A driver transaction whose level statements run first, with statements after it ends, as SQL Server.
+    package TxnT::BeforeDialect;
+    use parent -norequire, 'TxnT::DriverDialect';
+    sub begin_sql               { ("SELECT 'begin'") }
+    sub begin_sql_before_driver { 1 }
+    sub after_txn_sql           { ("SELECT 'after'") }
+    sub txn_prepare_attrs       { {qorm_txn => 1} }
+
+    # The level statements run after the driver opens the transaction.
+    package TxnT::AfterDialect;
+    use parent -norequire, 'TxnT::DriverDialect';
+    sub begin_sql { ("SELECT 'begin'") }
+}
+
+subtest driver_transaction_statements => sub {
+    my $dbh = DBI->connect('dbi:SQLite::memory:', '', '', {RaiseError => 1});
+    $dbh->do("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
+    my $orm  = DBIx::QuickORM->new(dbh => $dbh, row_class => undef, dialect => 'TxnT::BeforeDialect');
+    my $mine = sub { [map { [@{$_}[0, 1, 2]] } grep { $_->[0] =~ m/^SELECT '/ } @PREPARED] };
+
+    @PREPARED = ();
+    $orm->txn(sub { $orm->insert(t => {id => 1, v => 'a'}) });
+    is(
+        $mine->(),
+        [["SELECT 'begin'", {qorm_txn => 1}, 1], ["SELECT 'after'", {qorm_txn => 1}, 1]],
+        "begin_sql() runs before the driver opens the transaction, after_txn_sql() once it commits, both prepared with txn_prepare_attrs()",
+    );
+
+    @PREPARED = ();
+    $orm->txn(sub { $_[0]->rollback });
+    is($mine->(), [["SELECT 'begin'", {qorm_txn => 1}, 1], ["SELECT 'after'", {qorm_txn => 1}, 1]], "after_txn_sql() also runs after a rollback");
+
+    my $warnings = warnings {
+        local $FAIL{"SELECT 'after'"} = 1;
+        $orm->txn(sub { 1 });
+    };
+    is($warnings,          [match qr/^Running 'SELECT 'after'' after the transaction ended failed: SELECT 'after' refused/], "A failed after_txn_sql() statement only warns");
+    is($dbh->{AutoCommit}, 1,                                                                                                "and the transaction has ended");
+};
+
+{
+    # Sets the level for the session before the driver opens the transaction, and sets it back after, as SQL Server.
+    package TxnT::SessionLevelDialect;
+    use parent -norequire, 'TxnT::BeforeDialect';
+    sub supports_isolation { 1 }
+    sub begin_sql          { $_[1]                              ? ("SELECT 'set $_[1]'") : () }
+    sub after_txn_sql      { $_[1] && $_[1] ne 'READ COMMITTED' ? ("SELECT 'reset'")     : () }
+}
+
+subtest session_level => sub {
+    my $file = File::Spec->catfile(tempdir(CLEANUP => 1), 'level.db');
+    my $orm  = DBIx::QuickORM->new(
+        connect   => sub { DBI->connect("dbi:SQLite:dbname=$file", '', '', {RaiseError => 1, AutoCommit => 1}) },
+        row_class => undef,
+        dialect   => 'TxnT::SessionLevelDialect',
+    );
+    my $sent = sub {
+        @PREPARED = ();
+        $orm->txn(@_, sub { 1 });
+        return [map { $_->[0] =~ m/^SELECT '(.*)'$/ ? $1 : () } @PREPARED];
+    };
+
+    is($sent->(),                            [],                            "A new session is at read committed, so the default level sends no SET");
+    is($sent->(),                            [],                            "nor does a second transaction at it");
+    is($sent->(isolation => 'serializable'), ['set SERIALIZABLE', 'reset'], "Another level is set, and set back after");
+    is($sent->(),                            [],                            "so the default level after it sends no SET");
+    is($sent->(isolation => 'server'),       [],                            "'server' sends none either");
+
+    {
+        local $FAIL{"SELECT 'reset'"} = 1;
+        my $warnings = warnings { $sent->(isolation => 'serializable') };
+        is(scalar(@$warnings), 1, "A failed reset warns");
+    }
+    is($sent->(), ['set READ COMMITTED'], "and leaves the level unknown, so the next transaction sets it");
+    is($sent->(), [],                     "after which it is known again");
+
+    {
+        local $FAIL{"SELECT 'reset'"} = 1;
+        my $again = warnings { $sent->(isolation => 'serializable') };
+        is(scalar(@$again), 1, "Another failed reset warns");
+    }
+    $orm->reconnect;
+    is($sent->(), [], "A new connection starts at read committed again");
+
+    {
+        local $FAIL{"SELECT 'set SERIALIZABLE'"} = 1;
+        like(
+            dies {
+                $orm->txn(isolation => 'serializable', sub { 1 })
+            },
+            qr/refused/,
+            "A failed SET croaks"
+        );
+    }
+    is($sent->(), ['set READ COMMITTED'], "and leaves the level unknown");
+};
+
+subtest driver_begin_fails => sub {
+    my $orm = DBIx::QuickORM->new(
+        connect   => sub { DBI->connect('dbi:SQLite::memory:', '', '', {RaiseError => 1, AutoCommit => 1}) },
+        row_class => undef,
+        dialect   => 'TxnT::AfterDialect',
+    );
+    my $conn = $orm->connection;
+    my $dbh  = $conn->dbh;
+
+    {
+        local $FAIL{"SELECT 'begin'"} = 1;
+        is(
+            dies {
+                $orm->txn(sub { 1 })
+            },
+            "SELECT 'begin' refused\n",
+            "A failed begin_sql() statement rethrows the error"
+        );
+    }
+    is($dbh->{AutoCommit}, 1, "after the driver rolls back, so the handle commits each statement again");
+    ok($conn->pid, "and the connection stays open");
+
+    $dbh->{Callbacks} = {
+        rollback => sub {
+            die "rollback refused\n";
+        }
+    };
+    {
+        local $FAIL{"SELECT 'begin'"} = 1;
+        is(
+            dies {
+                $orm->txn(sub { 1 })
+            },
+            "SELECT 'begin' refused\n",
+            "When the rollback fails too, the begin error is thrown"
+        );
+    }
+    is($conn->pid, 0, "and the connection is closed");
+    ok($orm->connection != $conn, "so the next use opens a new connection");
+};
+
+subtest isolation_error_location => sub {
+    my $orm = orm();
+    my $line;
+    my $err = dies {
+        $line = __LINE__ + 1;
+        $orm->txn(isolation => 'chaos', sub { 1 });
+    };
+    like($err, qr/^The SQLite dialect cannot set a transaction isolation level, and was given 'chaos'\. Use 'server' at \Q$FILE\E line $line\.$/, "An isolation level the dialect lacks croaks at the caller's line");
+
+    $line = __LINE__ + 1;
+    $err  = dies { $orm->connection->txn(isolation => 'serializable') };
+    like($err, qr/ at \Q$FILE\E line $line\.$/, "on the connection too, without a block");
 };
 
 subtest arguments => sub {

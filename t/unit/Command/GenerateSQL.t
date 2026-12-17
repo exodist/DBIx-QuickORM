@@ -92,9 +92,9 @@ subtest usage => sub {
 };
 
 subtest errors => sub {
-    my ($exit, $out, $err) = run_cmd('--dialect', 'oracle', 'GenSQL');
+    my ($exit, $out, $err) = run_cmd('--dialect', 'db2', 'GenSQL');
     is($exit, 1, "An unknown dialect is an error");
-    like($err, qr/Unknown dialect 'oracle'/, "printed to standard error");
+    like($err, qr/Unknown dialect 'db2'/, "printed to standard error");
     is($out, '', "with nothing on standard output");
 
     ($exit, $out, $err) = run_cmd('--dialect', 'sqlite', 'No::Such::ORMClass');

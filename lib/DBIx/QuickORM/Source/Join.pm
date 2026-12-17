@@ -340,10 +340,10 @@ sub from_sql {
     };
     my ($base, @joined) = @{$self->{+COMPONENTS}};
 
-    my $sql = $q->($base->{table}) . ' AS ' . $q->($base->{as});
+    my $sql = $q->($base->{table}) . ' ' . $q->($base->{as});
     for my $c (@joined) {
         my $on = join ' AND ' => map { $q->($c->{from}, $_) . ' = ' . $q->($c->{as}, $c->{link}->{$_}) } sort keys %{$c->{link}};
-        $sql .= ' ' . uc($c->{type}) . ' JOIN ' . $q->($c->{table}) . ' AS ' . $q->($c->{as}) . " ON $on";
+        $sql .= ' ' . uc($c->{type}) . ' JOIN ' . $q->($c->{table}) . ' ' . $q->($c->{as}) . " ON $on";
     }
 
     return ($sql, []);

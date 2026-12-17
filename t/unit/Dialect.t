@@ -24,18 +24,20 @@ subtest for_dbh => sub {
 };
 
 subtest defaults => sub {
-    is($D->name,                                                                                                               'Dialect',                                        "The name is the last part of the class");
-    is($D->new->name,                                                                                                          'Dialect',                                        "on an object too");
-    is($D->dialect_for_dbh(undef),                                                                                             $D,                                               "A dialect is its own choice by default");
-    is($D->quote_char,                                                                                                         '"',                                              "Double quotes");
-    is($D->quote_identifier('users'),                                                                                          '"users"',                                        "Quotes an identifier");
-    is($D->quote_identifier('we"ird'),                                                                                         '"we""ird"',                                      "Doubles a quote inside it");
-    is($D->quote_identifier('0'),                                                                                              '"0"',                                            "A name of 0 works");
-    is([map { $D->$_ } qw/supports_savepoints supports_returning_insert supports_returning_update supports_returning_delete/], [1, 1, 1, 1],                                     "Savepoints and RETURNING everywhere");
-    is($D->supports_second_connection(undef),                                                                                  1,                                                "A second connection reaches the same data by default");
-    is($D->bind_limit,                                                                                                         999,                                              "The lowest bind limit");
-    is($D->byte_limit,                                                                                                         undef,                                            "No byte limit");
-    is([$D->datetime_format],                                                                                                  ['DateTime::Format::Pg', 'DateTime::Format::Pg'], "DateTime::Format::Pg parses and formats dates by default");
+    is($D->name,                                                                                                               'Dialect',                                                         "The name is the last part of the class");
+    is($D->new->name,                                                                                                          'Dialect',                                                         "on an object too");
+    is($D->dialect_for_dbh(undef),                                                                                             $D,                                                                "A dialect is its own choice by default");
+    is($D->quote_char,                                                                                                         '"',                                                               "Double quotes");
+    is($D->quote_identifier('users'),                                                                                          '"users"',                                                         "Quotes an identifier");
+    is($D->quote_identifier('we"ird'),                                                                                         '"we""ird"',                                                       "Doubles a quote inside it");
+    is($D->quote_identifier('0'),                                                                                              '"0"',                                                             "A name of 0 works");
+    is([map { $D->$_ } qw/supports_savepoints supports_returning_insert supports_returning_update supports_returning_delete/], [1, 1, 1, 1],                                                      "Savepoints and RETURNING everywhere");
+    is($D->driver_transactions,                                                                                                0,                                                                 "Transactions are opened and ended with SQL");
+    is([$D->savepoint_sql('s'), $D->release_savepoint_sql('s'), $D->rollback_to_savepoint_sql('s')],                           ['SAVEPOINT s', 'RELEASE SAVEPOINT s', 'ROLLBACK TO SAVEPOINT s'], "Savepoint statements");
+    is($D->supports_second_connection(undef),                                                                                  1,                                                                 "A second connection reaches the same data by default");
+    is($D->bind_limit,                                                                                                         999,                                                               "The lowest bind limit");
+    is($D->byte_limit,                                                                                                         undef,                                                             "No byte limit");
+    is([$D->datetime_format],                                                                                                  ['DateTime::Format::Pg', 'DateTime::Format::Pg'],                  "DateTime::Format::Pg parses and formats dates by default");
 };
 
 subtest text_columns => sub {
@@ -53,8 +55,23 @@ subtest text_columns => sub {
 
 subtest begin_sql => sub {
     is([$D->begin_sql], ['BEGIN'], "A root transaction begins with BEGIN");
-    like(dies { $D->begin_sql('SERIALIZABLE') }, qr/^The Dialect dialect cannot set a transaction isolation level/, "No isolation level by default");
-    is($D->supports_isolation, 0, "and supports_isolation says so");
+    like(dies { $D->begin_sql('SERIALIZABLE') }, qr/^The Dialect dialect cannot set a transaction isolation level, and was given 'serializable'\. Use 'server'/, "No isolation level by default, and the error names the level");
+    is($D->supports_isolation, 0,  "and supports_isolation says so");
+    is([$D->isolation_levels], [], "so it has no levels");
+    ok(lives { $D->check_isolation(undef) }, "No level is always fine");
+};
+
+subtest isolation_levels => sub {
+    my $pg = DBIx::QuickORM::Dialect->for_name('postgresql');
+    is([$pg->isolation_levels],             ['READ UNCOMMITTED', 'READ COMMITTED', 'REPEATABLE READ', 'SERIALIZABLE'], "A dialect with levels has the standard four");
+    is([$pg->begin_sql('REPEATABLE READ')], ['BEGIN ISOLATION LEVEL REPEATABLE READ'],                                 "The base begins at a level it has");
+    like(dies { $pg->begin_sql('SNAPSHOT') }, qr/^The PostgreSQL dialect has no 'snapshot' isolation level\. Use 'read uncommitted', 'read committed', 'repeatable read', 'serializable', or 'server'/, "and croaks for another, naming the level and the database");
+};
+
+subtest key_hooks => sub {
+    is($D->generated_key_sql('users', 'id'), undef, "No generated key expression by default");
+    is($D->insert_selects_key,               0,     "The insert does not select its key by default");
+    is($D->multi_statements_hint,            undef, "No hint by default");
 };
 
 subtest version_number => sub {

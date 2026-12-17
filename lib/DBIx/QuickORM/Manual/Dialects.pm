@@ -14,7 +14,7 @@ __END__
 
 =head1 NAME
 
-DBIx::QuickORM::Manual::Dialects - What differs between PostgreSQL, MySQL, MariaDB, SQLite, and DuckDB.
+DBIx::QuickORM::Manual::Dialects - What differs between the supported databases.
 
 =head1 DESCRIPTION
 
@@ -55,6 +55,10 @@ The capability methods are:
 
 =item * C<supports_isolation()>
 
+=item * C<isolation_levels()>
+
+=item * C<driver_transactions()>
+
 =item * C<supports_async()>
 
 =item * C<supports_second_connection($dbh)>
@@ -70,6 +74,10 @@ The capability methods are:
 =item * C<upsert_read_locks()>
 
 =item * C<bind_limit()>
+
+=item * C<insert_rows_limit()>
+
+=item * C<reruns_failed_statements()>
 
 =back
 
@@ -676,8 +684,9 @@ of more round trips.
 
 =head1 BULK INSERTS
 
-C<insert_many()> puts as many rows in one statement as C<bind_limit()> on the
-dialect allows (L</Bind limits>, L<DBIx::QuickORM::Manual::BulkInsert>).
+C<insert_many()> puts as many rows in one statement as C<bind_limit()> and
+C<insert_rows_limit()> on the dialect allow (L</Bind limits>,
+L<DBIx::QuickORM::Manual::BulkInsert>).
 
 =head1 UPSERT
 

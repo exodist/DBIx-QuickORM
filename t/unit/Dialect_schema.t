@@ -17,9 +17,9 @@ subtest for_name => sub {
     is(DBIx::QuickORM::Dialect->for_name('postgresql', '9.6.3')->server_version,  90603,      "including before 10");
     is(DBIx::QuickORM::Dialect->for_name('mariadb',    '10')->server_version,     10_000_000, "Missing parts are 0");
 
-    like(dies { DBIx::QuickORM::Dialect->for_name('oracle') },                                                                                                               qr/Unknown dialect 'oracle'\. Use one of: duckdb, mariadb, mysql, postgresql, sqlite/, "An unknown name croaks");
-    like(dies { DBIx::QuickORM::Dialect->for_name('mysql', 'new') },                                                                                                         qr/Cannot read the version 'new'/,                                                     "as does an unreadable version");
-    like(dies { DBIx::QuickORM::Dialect::PostgreSQL->new(server_version => DBIx::QuickORM::Dialect->for_name('postgresql', '9.6')->server_version)->identity_sql('t', {}) }, qr/Identity columns need PostgreSQL 10/,                                               "Versions gate features offline too");
+    like(dies { DBIx::QuickORM::Dialect->for_name('db2') },                                                                                                                  qr/Unknown dialect 'db2'\. Use one of: duckdb, mariadb, mysql, postgresql, sqlite/, "An unknown name croaks");
+    like(dies { DBIx::QuickORM::Dialect->for_name('mysql', 'new') },                                                                                                         qr/Cannot read the version 'new'/,                                                  "as does an unreadable version");
+    like(dies { DBIx::QuickORM::Dialect::PostgreSQL->new(server_version => DBIx::QuickORM::Dialect->for_name('postgresql', '9.6')->server_version)->identity_sql('t', {}) }, qr/Identity columns need PostgreSQL 10/,                                            "Versions gate features offline too");
 };
 
 subtest quote_literal => sub {
@@ -48,8 +48,8 @@ subtest dialect_values => sub {
         "dialect_pairs() splits pairs from options"
     );
     like(dies { DBIx::QuickORM::Dialect->dialect_pairs('t', ['x']) }, qr/t takes dialect => \$sql pairs/, "pairs only");
-    like(dies { DBIx::QuickORM::Dialect->dialect_pairs('t', [oracle => 'x']) },             qr/t got 'oracle', which is not a dialect \(postgresql, mysql, mariadb, sqlite, duckdb, any_mysql, any\) at /, "a known dialect key only");
-    like(dies { DBIx::QuickORM::Dialect->dialect_pairs('t', [any    => 'a', any => 'b']) }, qr/t gives 'any' twice/,                                                                                       "each key once");
+    like(dies { DBIx::QuickORM::Dialect->dialect_pairs('t', [db2 => 'x']) },             qr/t got 'db2', which is not a dialect \(postgresql, mysql, mariadb, sqlite, duckdb, any_mysql, any\) at /, "a known dialect key only");
+    like(dies { DBIx::QuickORM::Dialect->dialect_pairs('t', [any => 'a', any => 'b']) }, qr/t gives 'any' twice/,                                                                                    "each key once");
     like(
         dies {
             DBIx::QuickORM::Dialect->dialect_pairs('t', [any => sub { }])

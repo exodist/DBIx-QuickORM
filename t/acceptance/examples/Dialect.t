@@ -137,6 +137,56 @@ is([My::Dialect->datetime_format], ['DateTime::Format::MySQL', 'DateTime::Format
     is(\@pg_binds, ['"orders"', 'id', '"orders"', 'id'], "with the table and field as binds");
 }
 
+# generated_key_sql
+{
+    my $dialect = DBIx::QuickORM::Dialect->for_name('sqlite');
+
+    my $sql = $dialect->generated_key_sql('users', 'id');    # undef
+
+    my $mysql = DBIx::QuickORM::Dialect->for_name('mysql');
+    my $key   = $mysql->generated_key_sql('users', 'id');     # 'LAST_INSERT_ID()'
+
+    is($sql, undef,              "no key expression by default");
+    is($key, 'LAST_INSERT_ID()', "MySQL's");
+}
+
+# insert_selects_key
+{
+    my $dialect = DBIx::QuickORM::Dialect->for_name('sqlite');
+
+    my $own = $dialect->insert_selects_key;                   # 0
+
+    is($own, 0, "the insert does not select its key by default");
+}
+
+# write_count_sql
+{
+    my $dialect = DBIx::QuickORM::Dialect->for_name('sqlite');
+
+    my $sql = $dialect->write_count_sql({triggers => 1});     # undef
+
+    is($sql, undef, "no count query by default");
+}
+
+# multi_statements_hint
+{
+    my $dialect = DBIx::QuickORM::Dialect->for_name('sqlite');
+
+    my $hint = $dialect->multi_statements_hint;               # undef
+
+    is($hint, undef, "no hint by default");
+}
+
+# returning_sql
+{
+    my $dialect = DBIx::QuickORM::Dialect->for_name('postgresql');
+
+    my ($before, $after) = $dialect->returning_sql(insert => ['id', 'name']);
+    # ('', ' RETURNING "id", "name"')
+
+    is([$before, $after], ['', ' RETURNING "id", "name"'], "RETURNING at the end");
+}
+
 # version_number
 {
     my $mariadb = DBIx::QuickORM::Dialect->for_name('mariadb');
@@ -288,6 +338,12 @@ subtest postgresql => sub {
 
             my $bytes = $dialect->byte_limit;                                          # undef on PostgreSQL
 
+            my $rows = $dialect->insert_rows_limit;                                    # undef on PostgreSQL
+
+            my $driver = $dialect->driver_transactions;                                # 0 on PostgreSQL
+
+            my $reruns = $dialect->reruns_failed_statements;                           # 1 on PostgreSQL
+
             my $views = $dialect->supports_temp_views;                                 # 1
 
             my $undone = $dialect->temp_ddl_transactional;                             # 1
@@ -299,6 +355,9 @@ subtest postgresql => sub {
             is($alias,     0,     "having_uses_alias");
             is($max,       65535, "bind_limit");
             is($bytes,     undef, "byte_limit");
+            is($rows,      undef, "insert_rows_limit");
+            is($driver,    0,     "driver_transactions");
+            is($reruns,    1,     "reruns_failed_statements");
             is($views,     1,     "supports_temp_views");
             is($undone,    1,     "temp_ddl_transactional");
         }
@@ -360,6 +419,13 @@ subtest postgresql => sub {
             is(\@mariadb, ['mariadb', 'any_mysql', 'any'], "MariaDB's keys");
         }
 
+        # uuid_case
+        {
+            my $case = $dialect->uuid_case;                                                                           # 'lower'
+
+            is($case, 'lower', "lower case by default");
+        }
+
         # begin_sql
         {
             my @plain = $dialect->begin_sql;                                                                          # ('BEGIN')
@@ -374,10 +440,79 @@ subtest postgresql => sub {
             is(\@steps, ['SET TRANSACTION ISOLATION LEVEL SERIALIZABLE', 'BEGIN'], "MySQL's two statements");
         }
 
+        # lock_hint_sql
+        {
+            my $hint = $dialect->lock_hint_sql;                                                                       # undef
+
+            is($hint, undef, "no lock hint on PostgreSQL");
+        }
+
+        # isolation_levels
+        {
+            my @levels = $dialect->isolation_levels;                                                                  # the four standard levels on PostgreSQL
+
+            is(\@levels, ['READ UNCOMMITTED', 'READ COMMITTED', 'REPEATABLE READ', 'SERIALIZABLE'], "PostgreSQL's levels");
+        }
+
+        # check_isolation
+        {
+            my $sqlite  = DBIx::QuickORM::Dialect->for_name('sqlite');
+            my $dialect = $sqlite;
+
+            like(
+                dies {
+                    $dialect->check_isolation('SERIALIZABLE');    # croaks on SQLite
+                },
+                qr/^The SQLite dialect cannot set a transaction isolation level/,
+                "SQLite has no levels"
+            );
+        }
+
+        # after_txn_sql
+        {
+            my @after = $dialect->after_txn_sql('SERIALIZABLE');    # ()
+
+            is(\@after, [], "nothing after the transaction");
+        }
+
+        # txn_prepare_attrs
+        {
+            my $attrs = $dialect->txn_prepare_attrs;                # undef
+
+            is($attrs, undef, "no prepare attributes");
+        }
+
+        # begin_sql_before_driver
+        {
+            my $first = $dialect->begin_sql_before_driver;          # 0
+
+            is($first, 0, "begin_sql() runs in the transaction");
+        }
+
+        # savepoint_sql, release_savepoint_sql, rollback_to_savepoint_sql
+        {
+            my $open = $dialect->savepoint_sql('qorm_txn_2');                # 'SAVEPOINT qorm_txn_2'
+            my @done = $dialect->release_savepoint_sql('qorm_txn_2');        # ('RELEASE SAVEPOINT qorm_txn_2')
+            my $undo = $dialect->rollback_to_savepoint_sql('qorm_txn_2');    # 'ROLLBACK TO SAVEPOINT qorm_txn_2'
+
+            is($open,  'SAVEPOINT qorm_txn_2',             "savepoint_sql");
+            is(\@done, ['RELEASE SAVEPOINT qorm_txn_2'],   "release_savepoint_sql");
+            is($undo,  'ROLLBACK TO SAVEPOINT qorm_txn_2', "rollback_to_savepoint_sql");
+        }
+
+        # limit_sql
+        {
+            my $page = $dialect->limit_sql(10,    20, 1);                    # 'LIMIT 10 OFFSET 20'
+            my $skip = $dialect->limit_sql(undef, 5,  0);                    # 'LIMIT 9223372036854775807 OFFSET 5'
+
+            is($page, 'LIMIT 10 OFFSET 20',                 "a limit and an offset");
+            is($skip, 'LIMIT 9223372036854775807 OFFSET 5', "an offset alone takes the largest limit");
+        }
+
         # quote_identifier
         {
-            my $users = $dialect->quote_identifier('users');                                                          # "users"
-            my $odd   = $dialect->quote_identifier('say "hi"');                                                       # "say ""hi"""
+            my $users = $dialect->quote_identifier('users');                 # "users"
+            my $odd   = $dialect->quote_identifier('say "hi"');              # "say ""hi"""
 
             is($users, '"users"',      "quoted");
             is($odd,   '"say ""hi"""', "a quote inside is doubled");
@@ -387,14 +522,14 @@ subtest postgresql => sub {
         {
             $dialect->init_session($dbh, 'UTC');
 
-            my ($zone) = $dbh->selectrow_array('SHOW TIME ZONE');                                                     # 'UTC'
+            my ($zone) = $dbh->selectrow_array('SHOW TIME ZONE');            # 'UTC'
 
             is($zone, 'UTC', "the session's time zone");
         }
 
         # namespace
         {
-            my $ns = $dialect->namespace($dbh);                                                                       # 'public'
+            my $ns = $dialect->namespace($dbh);                              # 'public'
 
             is($ns, 'public', "the namespace");
         }
@@ -422,6 +557,17 @@ subtest postgresql => sub {
         }
 
         $dbh->do(q{INSERT INTO users (name) VALUES ('Alice')});
+
+        # write_count
+        {
+            my $users = $orm->db_map->table_ref('users');
+            my $sth   = $dbh->prepare(q{UPDATE users SET name = 'Ann' WHERE name = 'Alice'});
+            $sth->execute;
+            my $count = $dialect->write_count($sth, $users);            # 1
+
+            is($count, 1, "the row count of the write");
+            $dbh->do(q{UPDATE users SET name = 'Alice' WHERE name = 'Ann'});
+        }
 
         # supports_async, async_prepare_attrs, async_ready, async_result, cancel_async
         {

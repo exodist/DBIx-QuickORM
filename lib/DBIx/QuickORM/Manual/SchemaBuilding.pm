@@ -625,7 +625,7 @@ Put key and other scan overrides in the C<view> sub, so they apply over an exist
 
 =over 4
 
-=item * C<setting> - Runs C<SET>, or C<PRAGMA> on SQLite, on the connection that builds the schema. With C<< build_schema => 1 >> that is the ORM's connection, so the setting stays in effect.
+=item * C<setting> - Runs the database's form of C<SET> (L<DBIx::QuickORM::Manual::Dialects/Settings and extensions>) on the connection that builds the schema. With C<< build_schema => 1 >> that is the ORM's connection, so the setting stays in effect.
 
 =item * C<extension> - Runs C<CREATE EXTENSION IF NOT EXISTS> on PostgreSQL, or C<INSTALL> and C<LOAD> on DuckDB. The build croaks on other databases.
 

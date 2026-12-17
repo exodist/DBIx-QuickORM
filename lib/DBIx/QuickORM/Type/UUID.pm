@@ -56,7 +56,11 @@ The field's C<generate> hint changes that (see L<DBIx::QuickORM::Manual::Keys/"G
 
 =item 3.
 
-Any field that is not binary, including a native C<uuid> field, gets the string in lower case, from C<text_form()>.
+The UUIDs the type writes or makes are in the case of the dialect's C<uuid_case()> (L<DBIx::QuickORM::Dialect>), lower case by default.
+
+=item 4.
+
+A field that is not binary, including a native C<uuid> field, reads as the database sends it.
 
 =back
 
@@ -254,8 +258,8 @@ sub matches {
 
 =item $uuid = $type->inflate($raw, \%field, $conn)
 
-For a binary field, returns the lowercase string for the 16 bytes. For any
-other field, returns the text as stored.
+For a binary field, returns the string for the 16 bytes, in the case of the
+connection's dialect. For any other field, returns the text as stored.
 
 B<Arguments:>
 
@@ -271,7 +275,7 @@ $raw - Required: The stored value.
 
 =item 3.
 
-$conn - Optional: Not used.
+$conn - Optional: The L<DBIx::QuickORM::Connection>, whose dialect sets the case. Without it, the string is in lower case.
 
 =back
 
@@ -299,15 +303,18 @@ Croaks if a binary value is not 16 bytes.
 
 sub inflate {
     my $class = shift;
-    my ($raw, $field) = @_;
+    my ($raw, $field, $conn) = @_;
     return $raw unless ($field->{affinity} // '') eq 'binary';
 
     croak "A binary UUID must be 16 bytes, got " . length($raw) . $class->_for_field($field) unless length($raw) == 16;
 
     my $str;
     UUID::unparse_lower($raw, $str);
-    return $str;
+    return $class->_upper($conn) ? uc($str) : $str;
 }
+
+# True when the connection's dialect wants UUIDs in upper case. The connection caches the dialect's uuid_case().
+sub _upper { $_[1] && $_[1]->_uuid_upper }
 
 =pod
 
@@ -315,8 +322,7 @@ sub inflate {
 
 =item $text = $type->TO_JSON(\%field, $conn, $raw)
 
-Converts 16 binary bytes into the lowercase UUID string. Any other value is
-returned unchanged.
+Converts 16 binary bytes into the UUID string, in the case of the connection's dialect. Any other value is returned unchanged.
 
     my $type  = 'DBIx::QuickORM::Type::UUID';
     my $bytes = $type->deflate('0190a6e8-1d2c-7c3b-9f00-123456789abc', {affinity => 'binary'});
@@ -329,7 +335,7 @@ B<NOTES:>
 
 =item 1.
 
-C<TO_JSON()> uses only its last argument, the raw value.
+With three arguments, C<TO_JSON()> takes the case from C<$conn>, the second argument. With only the raw value, it returns lower case.
 
 =back
 
@@ -340,7 +346,8 @@ C<TO_JSON()> uses only its last argument, the raw value.
 sub TO_JSON {
     my $class = shift;
     my $raw   = $_[-1];
-    return length($raw) == 16 ? $class->inflate($raw, {affinity => 'binary'}) : $raw;
+    return $raw unless length($raw) == 16;
+    return $class->inflate($raw, {affinity => 'binary'}, @_ > 2 ? $_[1] : undef);
 }
 
 =pod
@@ -377,7 +384,7 @@ sub inflate_is_identity { ($_[1]->{affinity} // '') ne 'binary' ? 1 : 0 }
 =item $raw = $type->deflate($uuid, \%field, $conn)
 
 For a binary field, returns the 16 bytes. For any other field, returns the
-result of C<text_form()>. By default that is the UUID in lower case.
+result of C<text_form()>, the UUID in the case of the connection's dialect.
 
 B<Arguments:>
 
@@ -393,7 +400,7 @@ $uuid - Required: The UUID string.
 
 =item 3.
 
-$conn - Optional: Not used.
+$conn - Optional: The L<DBIx::QuickORM::Connection>, whose dialect sets the case. Without it, the text is in lower case.
 
 =back
 
@@ -427,11 +434,11 @@ C<deflate()> does not apply the field's C<format> hint. When the ORM writes the 
 
 sub deflate {
     my $class = shift;
-    my ($value, $field) = @_;
+    my ($value, $field, $conn) = @_;
 
     my $binary = ($field->{affinity} // '') eq 'binary';
     croak "'$value' is not a UUID" . $class->_for_field($field) if ref($value) || ($binary && $value !~ $UUID);
-    return $class->text_form($value) unless $binary;
+    return $class->text_form($value, $conn) unless $binary;
 
     my $bin;
     UUID::parse($value, $bin);
@@ -444,7 +451,8 @@ sub deflate {
 
 =item $uuid = $type->generate_key_value(\%field, $conn)
 
-Returns a new version 7 UUID string, made by L<UUID/uuid7>.
+Returns a new version 7 UUID string, made by L<UUID/uuid7>, in the case of
+the connection's dialect.
 
 B<Arguments:>
 
@@ -452,17 +460,26 @@ B<Arguments:>
 
 =item 1.
 
-\%field, $conn - Optional: Not used.
+\%field - Optional: Not used.
+
+=item 2.
+
+$conn - Optional: The L<DBIx::QuickORM::Connection>, whose dialect sets the case. Without it, the string is in lower case.
 
 =back
 
-    my $new = DBIx::QuickORM::Type::UUID->generate_key_value;
+    my $new = DBIx::QuickORM::Type::UUID->generate_key_value;    # lower case
 
 =back
 
 =cut
 
-sub generate_key_value { UUID::uuid7() }
+sub generate_key_value {
+    my $class = shift;
+    my (undef, $conn) = @_;
+    my $uuid = UUID::uuid7();
+    return $class->_upper($conn) ? uc($uuid) : $uuid;
+}
 
 =pod
 
@@ -516,21 +533,26 @@ sub canonical_key_value {
     my $class   = shift;
     my ($value) = @_;
     my $len     = length($value);
-    return $value                                          if $value !~ m/[A-F]/ && $len == 36;
-    return lc($value)                                      if $len == 36;
-    return $class->inflate($value, {affinity => 'binary'}) if $len == 16;
-    return $value;
+    return $value     if $value !~ m/[A-F]/ && $len == 36;
+    return lc($value) if $len == 36;
+    return $value unless $len == 16;
+
+    # Not inflate(), which follows the dialect's case.
+    my $str;
+    UUID::unparse_lower($value, $str);
+    return $str;
 }
 
 =pod
 
 =over 4
 
-=item $text = $type->text_form($uuid)
+=item $text = $type->text_form($uuid, $conn)
 
-Returns the UUID string in lower case. This is the text stored in a field
-that is not binary. C<deflate()> calls it for every text UUID it sends, in writes and
-in query values.
+Returns the UUID string in the case of the connection's dialect, or in lower
+case without a connection. This is the text stored in a field that is not
+binary. C<deflate()> calls it for every text UUID it sends, in writes and in
+query values.
 
 B<Arguments:>
 
@@ -540,26 +562,18 @@ B<Arguments:>
 
 $uuid - Required: A UUID string in any case.
 
+=item 2.
+
+$conn - Optional: The L<DBIx::QuickORM::Connection>, whose dialect sets the case.
+
 =back
 
     my $text = DBIx::QuickORM::Type::UUID->text_form('0190A6E8-1D2C-7C3B-9F00-123456789ABC');
     # '0190a6e8-1d2c-7c3b-9f00-123456789abc'
 
-A subclass that stores upper case overrides it:
-
-    package My::Type::UpperUUID;
-    use parent 'DBIx::QuickORM::Type::UUID';
-    sub text_form { uc $_[1] }
-
-    package main;
-
-    my $orm = DBIx::QuickORM->new(
-        credentials => \%credentials,
-        types       => {users => {uuid => '+My::Type::UpperUUID'}},
-    );
-
-A C<format> hint also changes the stored text, for one field and without a
-subclass. The ORM applies the hint to the value returned by C<text_form()>:
+A subclass may override C<text_form()> to store another form. To change the
+text of one field, give it a C<format> hint. The ORM applies the hint to the
+value returned by C<text_form()>:
 
     my $orm = DBIx::QuickORM->new(
         credentials => \%credentials,
@@ -587,7 +601,7 @@ The row cache keeps keys in lower case whatever C<text_form()> returns, so rows 
 
 =cut
 
-sub text_form { lc $_[1] }
+sub text_form { $_[0]->_upper($_[2]) ? uc($_[1]) : lc($_[1]) }
 
 =pod
 
@@ -613,7 +627,7 @@ $raw - Required: The value to check.
 
 =item * field => \%field - Required: The field's record. Only C<affinity> and C<format> are used.
 
-=item * connection => $conn - Optional: Not used.
+=item * connection => $conn - Optional: The L<DBIx::QuickORM::Connection>, whose dialect sets the case C<text_form()> uses.
 
 =back
 
@@ -635,7 +649,7 @@ sub validate_raw {
     return 0                          if ref $raw;
     return length($raw) == 16 ? 1 : 0 if ($field->{affinity} // '') eq 'binary';
     return 0 unless $raw =~ $UUID;
-    my $want = $class->text_form($raw);
+    my $want = $class->text_form($raw, $params{connection});
     $want = $field->{format}->($want) if $field->{format};
     return $raw eq $want ? 1 : 0;
 }

@@ -229,12 +229,12 @@ sub inflate {
     my $class = shift;
     my ($raw, $field, $conn) = @_;
 
-    my ($parser, undef, $kind) = $class->_facts($field, $conn);
+    my ($parser, undef, $kind, $local) = $class->_facts($field, $conn);
     my $extra = $conn->datetime_parsers;
     my $zone  = $class->_zone($kind, $conn);
 
     return DBIx::QuickORM::Type::DateTime::Lazy->new(
-        sub { $class->_parse($parser, $extra, $kind, $raw, $zone, $field) },
+        sub { $class->_parse($parser, $extra, $class->_local_parse_kind($kind, $local, $raw), $raw, $zone, $field) },
         $kind,
     );
 }
@@ -293,8 +293,8 @@ sub deflate {
     my ($value, $field, $conn) = @_;
     $value = $class->_unwrap($value);
     croak "Expected a DateTime object" . $class->_for_field($field) . ", got '$value'" unless blessed($value) && $value->isa('DateTime');
-    my (undef, $formatter, $kind) = $class->_facts($field, $conn);
-    return $class->_format($formatter, $kind, $value, $class->_zone($kind, $conn));
+    my (undef, $formatter, $kind, $local) = $class->_facts($field, $conn);
+    return $class->_format($formatter, $kind, $value, $class->_zone($kind, $conn), $local);
 }
 
 =pod
@@ -373,11 +373,11 @@ sub canonical_key_value {
     my $class = shift;
     my ($value, $field, $conn) = @_;
 
-    my ($parser, undef, $kind) = $class->_facts($field, $conn);
+    my ($parser, undef, $kind, $local) = $class->_facts($field, $conn);
     my $zone = $class->_zone($kind, $conn);
 
     my $dt = $class->_unwrap($value);
-    $dt = $class->_parse($parser, $conn->datetime_parsers, $kind, $value, $zone, $field) unless $class->is_inflated($dt);
+    $dt = $class->_parse($parser, $conn->datetime_parsers, $class->_local_parse_kind($kind, $local, $value), $value, $zone, $field) unless $class->is_inflated($dt);
     if (defined $zone) {
         $dt = $dt->clone;
         $dt->set_time_zone($zone) if $dt->time_zone->is_floating;
@@ -528,11 +528,25 @@ sub validate_raw {
     my ($raw, %params) = @_;
     return 0 if ref $raw;
 
-    my ($parser, undef, $kind) = $class->_facts(@params{qw/field connection/});
+    my ($parser, undef, $kind, $local) = $class->_facts(@params{qw/field connection/});
+    $kind = $class->_local_parse_kind($kind, $local, $raw);
     $class->_load_datetime;
     my $method = $parser->can("parse_$kind") ? "parse_$kind" : 'parse_datetime';
     local $@;
     return eval { $parser->$method($raw) } ? 1 : 0;
+}
+
+# The parse kind for a value of a field with a local time zone type (Oracle and Exasol TIMESTAMP WITH LOCAL TIME
+# ZONE). The database sends a wall clock with no offset, which is parsed as a plain timestamp and then put in the
+# session zone. parse_timestamptz() would read offset-less text as UTC outside the 32-bit time_t range. Any other
+# value, such as text with an offset, keeps the field's own kind. On Oracle, parse_timestamptz() keeps the offset,
+# and Exasol's parser takes no offsets.
+sub _local_parse_kind {
+    my $class = shift;
+    my ($kind, $local, $value) = @_;
+    return $kind unless $local;
+    return 'timestamp' if !ref($value) && $value =~ m/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:\s+BC)?\z/;
+    return $kind;
 }
 
 sub _unwrap {
@@ -548,10 +562,10 @@ sub _json_datetime {
 
     return ($value->datetime_ref, $value->('kind')) if blessed($value) && $value->isa('DBIx::QuickORM::Type::DateTime::Lazy');
 
-    my ($parser, $extra, $kind, $parse_kind, $zone);
+    my ($parser, $extra, $kind, $local, $parse_kind, $zone);
     if ($field && $conn) {
-        ($parser, undef, $kind) = $class->_facts($field, $conn);
-        ($extra, $parse_kind, $zone) = ($conn->datetime_parsers, $kind, $class->_zone($kind, $conn));
+        ($parser, undef, $kind, $local) = $class->_facts($field, $conn);
+        ($extra, $parse_kind, $zone) = ($conn->datetime_parsers, $class->_local_parse_kind($kind, $local, $value), $class->_zone($kind, $conn));
     }
     else {
         # parse_timestamptz() keeps a given offset. When the text has no offset, it returns a floating time inside the
@@ -566,7 +580,10 @@ sub _json_datetime {
     return ($dt, $kind);
 }
 
-# Keyed by field record: [$dialect, $parser, $formatter, $kind].
+# Keyed by field record: [$dialect, $parser, $formatter, $kind, $local]. $local is true for an instant the database
+# takes as a wall clock of the session zone, with no offset (TIMESTAMP WITH LOCAL TIME ZONE). Such text is parsed as a
+# timestamp, then put in the session zone, because parse_timestamptz() of DateTime::Format::Pg returns UTC, not
+# floating, outside 1901 to 2038.
 fieldhash my %FACTS;
 
 sub _facts {
@@ -575,11 +592,13 @@ sub _facts {
 
     my $dialect = $conn->dialect;
     my $facts   = $FACTS{$field};
-    return @{$facts}[1 .. 3] if $facts && $facts->[0] == $dialect;
+    return @{$facts}[1 .. 4] if $facts && $facts->[0] == $dialect;
 
     my ($parser, $formatter, $instants) = $dialect->datetime_format;
-    $FACTS{$field} = [$dialect, $parser, $formatter, $class->_kind($field, $instants)];
-    return @{$FACTS{$field}}[1 .. 3];
+    my $kind  = $class->_kind($field, $instants);
+    my $local = $kind eq 'timestamptz' && ($field->{type} // '') =~ m/with local time zone$/ ? 1 : 0;
+    $FACTS{$field} = [$dialect, $parser, $formatter, $kind, $local];
+    return @{$FACTS{$field}}[1 .. 4];
 }
 
 sub _kind {
@@ -641,11 +660,12 @@ sub _try_parse {
 
 sub _format {
     my $class = shift;
-    my ($formatter, $kind, $dt, $zone) = @_;
+    my ($formatter, $kind, $dt, $zone, $local) = @_;
 
     $class->_load_datetime;
     $dt = $dt->clone;
-    $dt->set_time_zone($zone) if defined($zone) && $dt->time_zone->is_floating;
+    $dt->set_time_zone($zone) if defined($zone) && ($local || $dt->time_zone->is_floating);
+    $kind = 'timestamp'       if $local;
     return $class->_format_own($kind, $dt) unless $formatter;
 
     my $method = "format_$kind";

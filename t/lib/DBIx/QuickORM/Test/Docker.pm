@@ -1,0 +1,215 @@
+package DBIx::QuickORM::Test::Docker;
+use strict;
+use warnings;
+
+use DBI;
+use POSIX ();
+use Carp qw/croak/;
+use Time::HiRes qw/sleep time/;
+use Test2::Tools::Basic qw/skip_all note/;
+
+use Exporter qw/import/;
+our @EXPORT = qw/docker_db/;
+
+=pod
+
+=encoding UTF-8
+
+=head1 NAME
+
+DBIx::QuickORM::Test::Docker - Start one database server in docker for a dialect's test.
+
+=head1 DESCRIPTION
+
+Dialects with no DBIx::QuickDB driver are tested against a
+server in a docker container, one container per test file. C<docker_db()>
+starts it on a free port of 127.0.0.1, waits until it answers a query, and
+removes it when the test ends.
+
+The test runs only when C<AUTHOR_TESTING> or C<TEST_QORM_DOCKER_DIALECTS> is
+set. It skips when docker does not answer, the DBI driver does not load, a
+client library it needs is missing, or the server does not come up.
+
+=head1 SYNOPSIS
+
+    use Test2::V0;
+    use lib 't/lib';
+    use DBIx::QuickORM::Test::Docker;
+
+    my $db  = docker_db('firebird');    # skip_all unless it can run
+    my $dbh = $db->connect;             # a new handle each call
+    my $orm = DBIx::QuickORM->new(connect => sub { $db->connect });
+
+=head1 EXPORTS
+
+=over 4
+
+=item $db = docker_db($name)
+
+Starts the server for C<$name>, a database this module has settings for. Returns an object with two methods. C<connect()> returns a new
+handle with C<RaiseError> and C<AutoCommit> on. C<name()> returns C<$name>.
+Calls C<skip_all()> when the test cannot run. Each server starts with an empty schema of its
+own.
+
+=back
+
+=head1 NOTES
+
+=over 4
+
+=item 1.
+
+If an image is not present, docker pulls it first, which can take minutes.
+
+=back
+
+=cut
+
+my $PASS = 'Qorm_Test_Pw1';
+
+my %SPEC = (
+);
+
+my @CONTAINERS;
+
+sub docker_db {
+    my ($name) = @_;
+    my $spec = $SPEC{$name} or croak "No docker database '$name'. Known: " . join(', ' => sort keys %SPEC);
+
+    skip_all "Set AUTHOR_TESTING or TEST_QORM_DOCKER_DIALECTS to run the $name tests in docker"
+        unless $ENV{AUTHOR_TESTING} || $ENV{TEST_QORM_DOCKER_DIALECTS};
+    skip_all "$spec->{dbd} does not load: " . ($@ =~ s/\n.*//sr) unless eval "require $spec->{dbd}; 1";
+    my $lib;
+    if ($spec->{lib}) { $lib = $spec->{lib}->() or skip_all "The ODBC driver library for $name is not found" }
+    skip_all "docker is not available" unless `docker info --format '{{.ServerVersion}}' 2>/dev/null` =~ m/\S/;
+
+    $ENV{$_} //= $spec->{env}->{$_} for keys %{$spec->{env} // {}};
+
+    # SQL Server 2025 sometimes crashes as it starts, more often when several start at once, so a server that stops
+    # before it answers gets a new container, up to 3 tries.
+    my ($self, $why);
+    for my $try (1 .. 3) {
+        ($self, $why) = _start($name, $spec, $lib);
+        last if $self;
+    }
+    skip_all $why unless $self;
+
+    if (my $init = $spec->{init}) {
+        my $admin = $self->_dbh(0);
+        $admin->do($_) for @$init;
+        $admin->disconnect;
+    }
+    $self->{ready} = 1;
+    return $self;
+}
+
+# Returns the started server, or undef and why it did not start.
+sub _start {
+    my ($name, $spec, $lib) = @_;
+
+    my $container = "qorm-test-$name-$$-" . int(time * 1000);
+    my @run       = ('docker', 'run', '-d', '--name', $container, '-p', "127.0.0.1::$spec->{port}", @{$spec->{args}}, $spec->{image});
+    my $id        = _capture(@run);
+    skip_all "docker could not start $spec->{image}" unless $id =~ m/\S/;
+    push @CONTAINERS => $container;
+    _trap_signals();
+
+    my ($port) = _capture('docker', 'port', $container, "$spec->{port}/tcp") =~ m/:(\d+)\s*$/m;
+    skip_all "docker gave $container no port" unless $port;
+
+    my $self  = bless {name => $name, spec => $spec, port => $port, lib => $lib}, __PACKAGE__;
+    my $start = time;
+    my $said  = $start;
+    my $err;
+    until ($self->_answers($spec->{init} ? 0 : 1, \$err)) {
+        my $state = _capture('docker', 'inspect', '-f', '{{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}', $container);
+        unless ($state =~ m/^(?:running|created|restarting)\b/) {
+            my $log = join(' | ', split(/\n/, _capture_all('docker', 'logs', '--tail', '5', $container)));
+            _remove($container);
+            return (undef, "The $name server in $container stopped (status, exit code, OOM killed: $state): $err. Last log lines: $log");
+        }
+        skip_all "The $name server did not answer within 300 seconds: $err" if time - $start > 300;
+
+        # A harness kills a test that prints nothing for a while, and a busy machine can take that long to start a server.
+        if (time - $said >= 10) {
+            $said = time;
+            note sprintf("Waiting for the %s server, %d seconds so far", $name, $said - $start);
+        }
+        sleep 0.5;
+    }
+
+    return $self;
+}
+
+sub name { $_[0]->{name} }
+
+sub connect { $_[0]->_dbh(1) }
+
+sub _dbh {
+    my $self = shift;
+    my ($own) = @_;
+    my ($dsn, $user, $pass, $attrs) = $self->{spec}->{dsn}->($self->{port}, $self->{lib}, $own);
+    return DBI->connect($dsn, $user, $pass, {%$attrs, RaiseError => 1, PrintError => 0, AutoCommit => 1});
+}
+
+sub _answers {
+    my $self = shift;
+    my ($own, $err) = @_;
+    my $ok = eval {
+        my $dbh = $self->_dbh($own);
+        $dbh->selectrow_array($self->{spec}->{probe});
+        $dbh->disconnect;
+        1;
+    };
+    $$err = $@ =~ s/\s+/ /gr unless $ok;
+    return $ok;
+}
+
+# Runs a command and returns its output, with stderr as well.
+sub _capture_all {
+    my @cmd = @_;
+    my $pid = open(my $fh, '-|') // return '';
+    unless ($pid) {
+        open(STDERR, '>&', \*STDOUT);
+        exec(@cmd) or POSIX::_exit(127);    # no END blocks in the child
+    }
+    local $/;
+    my $out = <$fh> // '';
+    close($fh);
+    return $out;
+}
+
+sub _capture {
+    my @cmd = @_;
+    open(my $fh, '-|', @cmd) or return '';
+    local $/;
+    my $out = <$fh> // '';
+    close($fh);
+    return $out;
+}
+
+my $PID = $$;
+
+sub _cleanup {
+    return unless $$ == $PID;
+    _remove(shift @CONTAINERS) while @CONTAINERS;
+}
+
+sub _remove {
+    my ($container) = @_;
+    @CONTAINERS = grep { $_ ne $container } @CONTAINERS;
+    _capture('docker', 'rm', '-f', $container) =~ m/\Q$container\E/ or warn "Could not remove the docker container $container\n";
+}
+
+# The handlers go in when the first container starts, so a test that skips keeps its own.
+my $TRAPPED;
+
+sub _trap_signals {
+    return if $TRAPPED++;
+    $SIG{$_} = sub { _cleanup(); exit 1 }
+        for qw/INT TERM HUP/;
+}
+
+END { local $?; _cleanup() }
+
+1;

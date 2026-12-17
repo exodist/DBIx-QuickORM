@@ -49,31 +49,45 @@ use DBIx::QuickORM::Test qw/do_for_all_dbs db_sets/;
         is($attrs, {mariadb_server_prepare => 0}, "prepared without server-side prepare");
     }
 
+    # multi_statements_hint
+    {
+        my $hint = $mysql->multi_statements_hint;             # 'DBD::MariaDB 1.23 or later is needed, ...'
+
+        like($hint, qr/^DBD::MariaDB 1\.23 or later is needed, /, "the driver version comes first");
+    }
+
+    # generated_key_sql
+    {
+        my $key = $mysql->generated_key_sql('users', 'id');    # 'LAST_INSERT_ID()'
+
+        is($key, 'LAST_INSERT_ID()', "the session's last generated key");
+    }
+
     # supports_isolation, supports_async
     {
-        my $levels = $mysql->supports_isolation;              # 1
-        my $async  = $mysql->supports_async;                  # 1
+        my $levels = $mysql->supports_isolation;               # 1
+        my $async  = $mysql->supports_async;                   # 1
 
         is([$levels, $async], [1, 1], "both true");
     }
 
     # begin_sql
     {
-        my @sql = $mysql->begin_sql('SERIALIZABLE');          # ('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE', 'BEGIN')
+        my @sql = $mysql->begin_sql('SERIALIZABLE');           # ('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE', 'BEGIN')
 
         is(\@sql, ['SET TRANSACTION ISOLATION LEVEL SERIALIZABLE', 'BEGIN'], "the level, then BEGIN");
     }
 
     # having_uses_alias
     {
-        my $alias = $mysql->having_uses_alias;                # 1
+        my $alias = $mysql->having_uses_alias;                 # 1
 
         is($alias, 1, "HAVING takes the alias");
     }
 
     # bind_limit
     {
-        my $max = $mysql->bind_limit;                         # 65535
+        my $max = $mysql->bind_limit;                          # 65535
 
         is($max, 65535, "the bind limit");
     }
@@ -82,8 +96,8 @@ use DBIx::QuickORM::Test qw/do_for_all_dbs db_sets/;
     {
         my $dialect = DBIx::QuickORM::Dialect::MySQL->new(DBIx::QuickORM::Dialect::MySQL->_facts('8.4.0', 64 * 1024 * 1024));
 
-        my $bytes = $dialect->byte_limit;                     # 33554432 with a 64 MB packet
-        my $none  = $mysql->byte_limit;                       # undef
+        my $bytes = $dialect->byte_limit;                      # 33554432 with a 64 MB packet
+        my $none  = $mysql->byte_limit;                        # undef
 
         is($bytes, 33554432, "half the packet");
         is($none,  undef,    "none without a connection");

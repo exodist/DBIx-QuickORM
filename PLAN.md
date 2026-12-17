@@ -195,6 +195,12 @@ Not scheduled. Each needs the owner's ruling before work starts.
   (`postgresql`, `mysql`, `mariadb`, `any_mysql`, `any`, ...) coming from
   the dialects instead, so a new dialect needs no change elsewhere. The
   dialect method set then becomes a documented contract.
+- Dialect-owned read-back strategies (owner, 2026-12-16): a way for a
+  dialect to supply a whole read-back entry through a small, stable
+  Connection API, so the MySQL-family `batch` entry, and any future
+  single-dialect strategy, lives in its dialect. Motivating cases: the
+  MySQL batch, SQL Server's `OUTPUT` placement and its `SCOPE_IDENTITY()`
+  key read. See RULINGS.md 2026-12-16.
 - Collapsing join results into nested parent/children structures.
 - Right, full, and cross joins, and joins starting from query sources.
 - Handle `distinct`.

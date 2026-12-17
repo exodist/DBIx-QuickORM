@@ -169,7 +169,7 @@ If the source is a query and the request adds nothing to it, C<select()> returns
 
 =item ($sql, \@binds) = $builder->count($source, $dialect, where => $where, where_builders => \@builders)
 
-Returns a C<SELECT COUNT(*) AS count> for the rows matched by the C<where>.
+Returns a C<SELECT COUNT(*) AS "count"> for the rows matched by the C<where>.
 
 B<Arguments:>
 
@@ -196,7 +196,7 @@ $dialect - Required: A L<DBIx::QuickORM::Dialect>.
 =back
 
     my ($sql, $binds) = $builder->count($users, $dialect, where => {name => 'bob'});
-    # $sql:   SELECT COUNT(*) AS count FROM "users" WHERE ( "name" = ? )
+    # $sql:   SELECT COUNT(*) AS "count" FROM "users" WHERE ( "name" = ? )
     # $binds: [['name', 'bob']]
 
 =item ($sql, \@binds) = $builder->update($source, $dialect, \%values, where => $where, where_builders => \@builders)
@@ -342,10 +342,6 @@ my %SELECT  = map { $_ => 1 } qw/fields where where_builders arrays_as order_by 
 my %WHERE   = map { $_ => 1 } qw/where where_builders arrays_as/;
 my %COMBINE = map { $_ => 1 } qw/op left right/;
 
-# The largest signed 64-bit integer. PostgreSQL, SQLite, DuckDB, and the MySQL family all accept it as a LIMIT, so an
-# offset without a limit can use it.
-my $NO_LIMIT = '9223372036854775807';
-
 sub select {
     my $self = shift;
     my ($source, $dialect, %request) = @_;
@@ -358,13 +354,11 @@ sub select {
 
     my ($fields, $field_binds) = $self->_fields($dialect, $request{fields});
     my $computed = $self->_having_computed($dialect, @request{qw/fields having/});
-    my ($sql, $binds) = $self->_from("SELECT $fields FROM", $source, $dialect, (map { ($_ => $request{$_}) } qw/where where_builders arrays_as group_by having order_by/), computed => $computed);
+    my ($sql, $binds) = $self->_from("SELECT $fields FROM", $source, $dialect, (map { ($_ => $request{$_}) } qw/where where_builders arrays_as group_by having order_by/), computed => $computed, ordered => \my $ordered);
     unshift @$binds => @$field_binds;
 
     my ($limit, $offset) = map { $self->_count_arg($_, $request{$_}) } qw/limit offset/;
-    $limit //= $NO_LIMIT if defined $offset;
-    $sql .= " LIMIT $limit"   if defined $limit;
-    $sql .= " OFFSET $offset" if defined $offset;
+    $sql .= ' ' . $dialect->limit_sql($limit, $offset, $ordered) if defined($limit) || defined($offset);
 
     return ($sql, $binds);
 }
@@ -373,7 +367,7 @@ sub count {
     my $self = shift;
     my ($source, $dialect, %request) = @_;
     $self->_check(count => \%WHERE, \%request);
-    return $self->_from('SELECT COUNT(*) AS count FROM', $source, $dialect, %request);
+    return $self->_from('SELECT COUNT(*) AS ' . $dialect->quote_identifier('count') . ' FROM', $source, $dialect, %request);
 }
 
 sub update {
@@ -602,6 +596,7 @@ sub _from {
         $having =~ s/^ WHERE / HAVING /;
     }
     my ($order, @order_binds) = defined($clauses{order_by}) ? $sqla->where(undef, $clauses{order_by}) : ('');
+    ${$clauses{ordered}} = length($order) ? 1 : 0 if $clauses{ordered};    # an empty order writes no ORDER BY
 
     return ("$sql$having$order", [@$from_binds, @$where_binds, @having_binds, @order_binds]);
 }

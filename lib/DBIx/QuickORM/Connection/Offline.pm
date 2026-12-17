@@ -52,8 +52,9 @@ sub init {
     croak "An offline connection takes no 'dbh'" if $self->{+DBH};
     $self->_init_settings;
     $self->{+RAW_TABLES} //= {};
-    $self->{+DB_MAP} = $self->{+DB_MAP}->shallow_copy;
-    $self->{+DBH}    = bless({}, 'DBIx::QuickORM::Connection::Offline::DBH');
+    $self->{+DB_MAP}     = $self->{+DB_MAP}->shallow_copy;
+    $self->{+UUID_UPPER} = $self->{+DIALECT}->uuid_case eq 'upper' ? 1 : 0;
+    $self->{+DBH}        = bless({}, 'DBIx::QuickORM::Connection::Offline::DBH');
     delete $self->{rescan};
     $self->{+PID} = $$;
 }

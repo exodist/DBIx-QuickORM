@@ -447,7 +447,7 @@ subtest schema => sub {
     like(dies { $t->('DSLT::Mixed',    'table x => sub { schema { 1 }; schema_sql any => "y" };') },          qr/^The table 'x' gives a 'schema' block, so it takes no 'schema_sql'/,                                  "Not with a schema block");
     like(dies { $t->('DSLT::Mixed2',   'table x => sub { schema_sql any => "y"; schema { 1 } };') },          qr/^The table 'x' gives 'schema_sql', so it takes no 'schema' block/,                                    "in either order");
     like(dies { $t->('DSLT::SchTwice', 'table x => sub { schema { 1 }; schema { 2 } };') },                   qr/^The table 'x' gives 'schema' twice/,                                                                 "One schema block per table");
-    like(dies { $t->('DSLT::BadSQL',   'table x => sub { schema_sql oracle => "x" };') },                     qr/got 'oracle', which is not a dialect/,                                                                "schema_sql names known dialects");
+    like(dies { $t->('DSLT::BadSQL',   'table x => sub { schema_sql db2 => "x" };') },                        qr/got 'db2', which is not a dialect/,                                                                   "schema_sql names known dialects");
     like(dies { $t->('DSLT::BadForm',  'table x => sub { schema_sql "x" };') },                               qr/'schema_sql' takes dialect => \$sql pairs/,                                                           "as pairs");
     like(dies { $t->('DSLT::BadDep',   'table x => sub { schema_sql any => "x", depends => "a" };') },        qr/'depends' as an arrayref/,                                                                            "and depends is a list");
     like(dies { $t->('DSLT::BadOpt',   'table x => sub { schema_sql any => "x", after => 1 };') },            qr/got 'after', which is not a dialect .* or an option \(depends\)/,                                     "and takes only depends");
@@ -662,7 +662,7 @@ subtest table_options => sub {
     is($spec->{table_options}, [{any_mysql => 'ROW_FORMAT=COMPRESSED', postgresql => undef}, {mysql => \'ENGINE=InnoDB'}], "table_options adds an entry per call");
 
     like(dies { schema_spec(q{column 'a' => sub { db_type 'int'; table_options any => 'x' }}) }, qr/^'table_options' is for the table\. Call it outside the column/, "table_options croaks inside a column");
-    like(dies { schema_spec(q{column 'a' => {db_type => 'int'}; table_options oracle => 'x'}) }, qr/^table_options\(\) got 'oracle', which is not a dialect/,        "table_options croaks on a key that is not a dialect");
+    like(dies { schema_spec(q{column 'a' => {db_type => 'int'}; table_options db2 => 'x'}) },    qr/^table_options\(\) got 'db2', which is not a dialect/,           "table_options croaks on a key that is not a dialect");
     like(
         dies { load(q{package DSLT::OptsRaw; use DBIx::QuickORM::DSL qw/:table/; table opts_raw => sub { schema_sql any => 'CREATE TABLE opts_raw (a int)'; table_options any_mysql => 'ROW_FORMAT=COMPRESSED' };}) },
         qr/^Call 'table_options' in the table's 'schema' block\. For a table given by 'schema_sql', put the options in that SQL/,

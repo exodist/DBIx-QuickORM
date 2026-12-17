@@ -76,11 +76,11 @@ do_for_pg {
     # count
     {
         my ($sql, $binds) = $builder->count($users, $dialect, where => {name => 'bob'});
-        # $sql:   SELECT COUNT(*) AS count FROM "users" WHERE ( "name" = ? )
+        # $sql:   SELECT COUNT(*) AS "count" FROM "users" WHERE ( "name" = ? )
         # $binds: [['name', 'bob']]
 
-        is($sql,   'SELECT COUNT(*) AS count FROM "users" WHERE ( "name" = ? )', "count: the SQL");
-        is($binds, [['name', 'bob']],                                            "count: the binds");
+        is($sql,   'SELECT COUNT(*) AS "count" FROM "users" WHERE ( "name" = ? )', "count: the SQL");
+        is($binds, [['name', 'bob']],                                              "count: the binds");
     }
 
     # update

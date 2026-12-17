@@ -159,7 +159,7 @@ Writing the tables in code, and getting their SQL.
 
 =item * L<DBIx::QuickORM::Manual::Dialects>
 
-What differs between PostgreSQL, MySQL, MariaDB, SQLite, and DuckDB.
+What differs between the supported databases.
 
 =item * L<DBIx::QuickORM::Manual::Optimizations>
 
