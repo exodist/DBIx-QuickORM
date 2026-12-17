@@ -218,6 +218,10 @@ Outside a transaction, the batch runs in a transaction of its own at the server'
 
 On MySQL and MariaDB, inside a transaction, C<cas_update()> can leave a C<FOR UPDATE> lock on a row it did not change (L<DBIx::QuickORM::Manual::ReadBack/DIALECTS>, note 10).
 
+=item 12.
+
+DuckDB refuses C<UPDATE ... RETURNING> on a row referenced by a foreign key in another table, so C<update()> on that row croaks. Pass C<< read_back => ['load'] >> to update it.
+
 =back
 
 =head1 TRANSACTIONS
