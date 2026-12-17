@@ -1,15 +1,15 @@
 # ARCHITECTURE.md
 
-Authoritative design for the `DBIx::QuickORM` rewrite, MVP stage. Where this
+Authoritative design for the `DBIx::QuickORM` rewrite. Where this
 file and any other project document disagree, this file wins. Flag the
 conflict instead of silently picking one.
 
 Status: decisions the owner has made are stated as rules. Open questions go in
-`PLAN.md` under "Open decisions". Work outside the MVP lives in `PLAN.md`
-under "Possible post-MVP". Recorded rulings, with their evidence, live in
+`PLAN.md` under "Open decisions". Work not yet built lives in `PLAN.md`
+under "TODO". Recorded rulings, with their evidence, live in
 `RULINGS.md`.
 
-This design restarts the MVP from the owner's simplified notes (`RULINGS.md`,
+This design restarted the rewrite from the owner's simplified notes (`RULINGS.md`,
 "The MVP restarts from the simplified `mvp2` design"). The `old*/` trees and
 the first MVP (`mvp/`), both now in the archive beside this repository
 (`AGENTS.md`, "Reference trees"), are prior art only. Code and
@@ -44,7 +44,7 @@ them. None defines behavior here.
   decides for itself how to use them.
 - New development: no legacy callers and no backward compatibility.
 
-In the MVP:
+Built:
 
 - Construction from a handle, a connect sub, or credentials.
 - A scan of the live database into a map.
@@ -54,16 +54,18 @@ In the MVP:
 - Row lookup table with canon checks and a row cache.
 - CRUD operations: insert, bulk insert, fetch, refresh, update (with
   compare-and-swap), delete, follow a foreign key.
-- Types: JSON, UUID, DateTime, chosen at scan time.
+- Types: JSON, UUID, DateTime, Boolean, chosen at scan time.
 - Transactions and savepoints, retry of root transaction blocks, classified
   database errors.
 - Handles over tables or queries, iterators, value markers, `RETURNING` where
   the backend supports it.
 - Joins (flat join rows) and aggregation (`group_by`, `having`, computed
   fields).
-- Async, aside, and forked queries (the last milestone).
+- Async, aside, and forked queries.
+- Temporary tables and views (section 10.9), and schema building (section
+  10.10).
 
-Not in the MVP: row identity (one object per database row: without it, several
+Not built yet (`PLAN.md`, "TODO"): row identity (one object per database row: without it, several
 row objects may track the same row), field aliases and table aliases outside
 joins, collapsing join results into nested structures.
 
@@ -330,7 +332,7 @@ row keeps its table's object (`qorm_table_record`), so it reads its own
 table's fields without the ORM, and a dropped or reused temporary table does
 not change them. A closure keeps a dumped row or map short. The record gains
 its table's `name`. Code references cannot be dumped, so a map written
-out as data (post-MVP) leaves them out, and loading it reattaches them from
+out as data (a `PLAN.md` TODO item) leaves them out, and loading it reattaches them from
 the ORM's arguments (`types`, `type_options`).
 
 ```perl
@@ -1679,13 +1681,13 @@ my @data = $h->data_only->all;          # row_class(undef)
   succeed. A table without a primary key
   croaks. Every key is held at once, so a huge delete costs memory
   (`RULINGS.md`).
-- The MVP modifiers are exactly `where`, `and`, `or`, `order_by`, `limit`,
+- The modifiers are exactly `where`, `and`, `or`, `order_by`, `limit`,
   `offset`, `fields`, `row_class`, `data_only`, `group_by`, `having`,
   `no_cache`, `cache`, `bare`, `where_builders` (section 10.4),
   `arrays_as_in` and `arrays_as_or` (section 10.4), the joins
   (section 10.7), the background modes and `sync` (section 12), plus `count`,
   `temp_table`, and `temp_view` (section 10.9).
-  `distinct` is post-MVP.
+  `distinct` is a `PLAN.md` TODO item.
 - `data_only` is `row_class(undef)`: it takes no argument, and
   `row_class($class)` undoes it. It is the handle form of `data => 1`. It
   does not imply `no_cache`: table rows are still ingested, and each hashref
@@ -1797,7 +1799,7 @@ syntax.
   query ran in. An iterator is a shared query hashref (rows, build, pending,
   error) and its own index. Row objects are built as handed out. A handle's
   iterators share its one query hashref. A streaming mode without `reset` or
-  `last` is post-MVP.
+  `last` is a `PLAN.md` TODO item.
 - The source's results step gives the iterator one builder for the whole
   result set (the row class is resolved once), or an undef build: the rows
   are handed out as they are.
@@ -1847,7 +1849,7 @@ my $raw      = $jrow->data;              # {'orders.id' => ..., 'rep.name' => ..
   `row_class` of undef gives the raw `data` hashref per result row instead.
 - Results are flat, one join row per database row. The lookup table is the
   de-duplication. Collapsing into nested parent/children structures is
-  post-MVP.
+  a `PLAN.md` TODO item.
 
 ### 10.8 Aggregation
 
@@ -2231,7 +2233,7 @@ my $ns = $row->insert_many_fk($other_table, %opts, @fields);
   once per row class per ORM.
 - Rows in the database change only through `update`, `cas_update`, and
   `delete`. Rows not in it change only through `modify` and `insert` (section
-  6.7). No setters and no `save` in the MVP, though a row class written in
+  6.7). No setters and no `save` yet, though a row class written in
   that style is possible.
 - `update` stays simple: it follows `enforce_canon`, so a row that is not
   canon (say, one read before the transaction) croaks, and the message points
@@ -2294,7 +2296,7 @@ my $ns = $row->insert_many_fk($other_table, %opts, @fields);
 
 ## 12. Async, aside, and forked
 
-The last MVP milestone. A Handle modifier (`->async`, `->aside`, `->forked`)
+A Handle modifier (`->async`, `->aside`, `->forked`)
 makes the handle's query pending: `ready` checks it, and `next` or `all` wait
 for it. There is one background query per handle, however many iterators
 `iter` returns. Collecting through any of them collects for all. When the
