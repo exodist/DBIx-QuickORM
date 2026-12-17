@@ -1505,7 +1505,7 @@ The values sent are deflated by their field's type. Croaks if given a reference 
 
 =item 11.
 
-With C<< raw => 1 >>, every value is sent as given. The markers of L<DBIx::QuickORM::Value> (C<raw()>, C<inflated()>, C<binary()>, C<sql()>) override that for one value.
+With C<< raw => 1 >>, every value is sent as given, except objects with C<qorm_deflate()>, which deflate themselves. The markers of L<DBIx::QuickORM::Value> (C<raw()>, C<inflated()>, C<binary()>, C<sql()>) override that for one value.
 
 =item 12.
 
@@ -1543,7 +1543,7 @@ $table - Required: Table name.
 
 =over 4
 
-=item * raw => $bool - Optional: The values are in database form already. Nothing is deflated.
+=item * raw => $bool - Optional: The values are in database form already.
 
 =item * data => $bool - Optional: Return a copy of the row data (a hashref), not a row.
 
