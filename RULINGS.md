@@ -72,6 +72,170 @@ decision, to make only if evidence shows it in use.
 Revisit if: a caller shows a real need for the driver's reconnect under the
 ORM, or DBD::MariaDB changes how it reconnects.
 
+---
+
+## 2026-12-17 — upsert() with update => [] and a row deleted before the read-back
+
+**Ruling: by default, `upsert()` does not resend its statement when the row
+skipped by `DO NOTHING` is deleted before the read-back. It croaks, saying the
+row was already stored but deleted before it could be read back, and that
+nothing was written. A `retry => $count` option resends the statement up to
+`$count` more times on that path only.** The owner: "C2 for default, but add a
+`retry => $count` option to retry up to N times."
+
+*Extended 2026-12-17: the same croak and `retry` apply under `read_back`
+`'load'` and `'load_txn'`, where the native path sends `DO NOTHING` without
+`RETURNING`. When that statement reports 0 rows affected and the read then
+finds no row, `upsert()` croaks with the same message, or resends the
+statement under `retry`. The owner chose "a". This covers PostgreSQL, SQLite
+and DuckDB. The MySQL family writes `pk = pk` on that path, so it is not
+affected.*
+
+*Amended 2026-12-17: a trigger that skips the insert, such as a
+SQLite `RAISE(IGNORE)` trigger or a PostgreSQL `BEFORE INSERT` trigger that
+returns NULL, also gives an empty `RETURNING` or 0 rows affected. So the croak
+names both causes: "upsert() into 'users' found no row by (email) after its
+statement. Either the stored row was deleted before the read-back, or a
+trigger skipped the insert." The POD says that `retry` runs such a trigger
+again on each try. The owner chose "b". The owner's option text said 'trigger
+or rule'. Rules cannot reach this path (PostgreSQL refuses ON CONFLICT on a
+table with INSERT or UPDATE rules), so the message names only a trigger.*
+
+Evidence: under the `'returning'` entry, `INSERT ... ON CONFLICT DO NOTHING
+RETURNING` returns no row when the row is stored, so the ORM reads it in a
+second statement. Under `'load'` and `'load_txn'` the statement reports 0
+rows affected instead. The ORM's `DO UPDATE` has no `WHERE`, so either sign
+means the table got no write and no lock: `DO NOTHING` met a stored row, or a
+trigger skipped the insert.
+Another session can delete the row before the read. The old croak said the
+row was written, which was false. On PostgreSQL and SQLite, `BEFORE INSERT`
+row triggers fire even when `DO NOTHING` skips the row, and each try may use a
+sequence value, so retrying is opt-in.
+
+Rules out: retrying any read-back after a real write (the composed insert or
+update, `'load'` on MySQL, the `upsert_many()` reads), since the write already
+happened, and another session may have acted on it, for example by deleting
+the row.
+
+Implementer choices, not owner rulings:
+
+- `retry` is checked the same way as `txn(retry => $n)`. Undef means 0, and
+  anything other than a whole number of 0 or more croaks.
+- `$row->upsert()` takes `retry` and passes it on. ORM and handle `upsert()`
+  take it through the options they already pass on.
+- `upsert_many()` does not take `retry`: its reads are excluded above.
+  `find_or_insert()` does not either, since it never sends an upsert
+  statement.
+- On the MySQL family, `retry` is accepted but never used, since the
+  statement there always writes `pk = pk`.
+- With an update set, `upsert()` croaks "found no row by (...) after its
+  statement. A trigger may have skipped the insert" when the statement wrote
+  nothing and the read then finds no row. It does not retry. This covers an
+  empty `RETURNING` under `'returning'` and 0 rows affected under `'load'`
+  and `'load_txn'`. Only a trigger can cause either there, since `DO UPDATE`
+  has no `WHERE`. The MySQL family is left out, because it reports 0 rows
+  affected for an unchanged row.
+
+## 2026-12-17 — upsert_many() reads back in the transaction that wrote the rows
+
+**Ruling: every upsert_many() call that returns rows runs the write and its
+read-back in one txn(), even with one batch in autocommit.**
+
+Before this ruling, the native path (RETURNING, an update set, one batch,
+autocommit) ran the IN read for rows missing from RETURNING, and the U2
+single-row reads, after the write had committed, so a read could see another
+writer's version. Wrapping costs a BEGIN and a COMMIT per bulk call outside a
+transaction, not per row. Whether a row is missing is known only after the
+write, so the transaction cannot be opened only when needed. The owner chose
+this over reverting and documenting the gap ("upsert: A"). It matches what
+load_txn already promises.
+
+## 2026-12-16 — Upsert
+
+**Ruling: `upsert()` and `upsert_many()` write by a unique key. They use a
+native statement where the dialect supports one and the composed path
+otherwise. Rows get `upsert()` and `find_or_insert()`. Section 8.6 of
+ARCHITECTURE.md is the spec.**
+
+The owner walked seven items, starting from notes left by the
+`oracle-firebird` branch's agent:
+
+- **Native or composed:** "c, but lets also decide on the shape of our upsert
+  method(s) and where they live". Upsert uses native statements on
+  PostgreSQL, SQLite, DuckDB, and the MySQL family, and the composed path
+  (find, then update or insert) everywhere else.
+- **Shape and place:** "B, snd would it make sense to have a find_or_insert()
+  method added to row objects for vivified rows or others not yet determined
+  to be stored?" `upsert()` exists on the ORM, table handles, and rows, with
+  one `update` option that takes a list of fields, a hashref of values, or
+  `[]`. Rows also get `find_or_insert()`. The `by` option defaults to the
+  primary key and must match the primary key or a unique key.
+- **`find_or_insert()` stays composed:** "a, next". `upsert(update => [])` is
+  the native "insert or leave as is". The MySQL family writes it as
+  `ON DUPLICATE KEY UPDATE pk = pk`, never `INSERT IGNORE`.
+- **MySQL's any-key conflict:** "item 4: A". On the MySQL family the native
+  statement is used only when no unique key other than the `by` key can collide, and
+  the composed path otherwise, since `ON DUPLICATE KEY UPDATE` fires on any
+  unique key and can update the wrong row.
+- **Bulk:** "a". `upsert_many()` exists on the ORM and table handles. It
+  sends batched native statements where it can and goes row by row
+  otherwise. Duplicate `by` values in one call croak on every dialect. Rows
+  come back in input order.
+- **Inserted or updated:** "a, next". Nothing reports whether the row was
+  inserted or updated. No dialect-neutral signal exists without an extra
+  query.
+- **The oracle-firebird branch:** "a, next". The upsert branch starts from
+  master. Whichever of the two merges second wires in that branch's hooks
+  (`returning_sql()`, per-table RETURNING, the read-back lock, generated
+  keys). Native `MERGE` for its dialects is a later follow-up.
+
+Spec choices, not owner rulings:
+
+- When `update` is not given, a conflict changes none of the `by` fields, the
+  primary key, or any key generated by the ORM for the call.
+- `upsert_many()` requires every row to give the same fields. It returns an arrayref of rows in input order and
+  takes `count`, `void`, and `savepoint`.
+- `as_given` and `key_only` are refused in an upsert's `read_back` list.
+- DuckDB takes the composed path for a `DO UPDATE` on a table referenced by another table's foreign key, since DuckDB 2.0 raises a foreign key error
+  there.
+- The MySQL family reads an upsert back through `batch` or a load, never
+  `RETURNING`, since MariaDB's `RETURNING` leaves out unchanged rows.
+- The MySQL any-key check treats a field as able to collide unless it is
+  given as undef, is an omitted `auto_increment` field, or gets an
+  ORM-generated value. The map holds no nullability, so an omitted nullable
+  field counts as able to collide.
+- The ORM never marks an upserted row as inserted, and a single-row `upsert()` reads
+  its row back in void context too, except as U3 below allows.
+
+Follow-up rulings, after the first review (the owner answered five
+items, four of them questions with public-API repros):
+
+- **DuckDB, a referenced row (U1):** "A". On DuckDB, when the composed path
+  updates a table another table references, the read-back skips `returning`
+  and uses `load_txn`, since DuckDB refuses `UPDATE ... RETURNING` on that
+  row. A `read_back` list given to the call is still honored.
+- **Collation in the `upsert_many()` read-back (U2):** "A". Every row still
+  unmatched after the bulk `IN` read gets a single-row read by its `by`
+  values, so the database's comparison decides. The call croaks only if that
+  read also finds nothing. Nothing extra is sent when every row matches.
+- **A primary key set with `sql()` on a conflict (U3):** allowed in void
+  context only: `upsert()` on the ORM or a handle in void context, the
+  Connection with `void => 1`, and `upsert_many()` with `count` or in void
+  context. The row is not read back, and `forget($table)` runs after the
+  write. Elsewhere it croaks, and the message points at void context.
+  `$row->upsert()` always croaks on it.
+- **The MySQL read-back in the race (U4):** "A, with the logic in the
+  dialect". A public dialect method `upsert_read_locks()`, 0 in the base and
+  1 in `Dialect::MySQL` (MariaDB and Percona inherit it), makes the upsert
+  read-back use `FOR UPDATE` under `load` too, and the `upsert_many()` `IN`
+  read-back follows the same rule. Other dialects still read without a lock.
+- **ARCHITECTURE.md (U5):** "yes". Section 8.6 now gives the
+  `supports_upsert()` signature with `\@updates`, the race result for each
+  database, the `count`/`void` behavior of the composed `upsert_many()`, and
+  U1 to U4.
+
+---
+
 ## 2026-12-14 — POD keeps the pointer to AI_AND_LLM_POLICY.md
 
 **Ruling: the AI/LLM section of the `DBIx::QuickORM` POD keeps its closing
