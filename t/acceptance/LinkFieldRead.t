@@ -32,8 +32,10 @@ do_for_all_dbs {
         is($tag->field('owner_code'), 'ann', "insert_fk reads the missing link field and fills it in");
         ok($owner->is_canon, "the row stays canonical");
 
-        # DuckDB refuses updates to rows another table's foreign key references, as the owner now is.
-        ok($owner->update({name => 'Annie'}), "so it can write") unless $set->{family} eq 'DuckDB';
+        # DuckDB refuses UPDATE ... RETURNING on a row referenced by a foreign key in another table, as the owner now is.
+        # 'load' sends a plain UPDATE, which DuckDB accepts.
+        my @read_back = $set->{family} eq 'DuckDB' ? (read_back => ['load']) : ();
+        ok($owner->update({name => 'Annie'}, @read_back), "so it can write");
     };
 };
 

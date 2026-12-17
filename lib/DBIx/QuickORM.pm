@@ -1505,7 +1505,7 @@ The values sent are deflated by their field's type. Croaks if given a reference 
 
 =item 11.
 
-With C<< raw => 1 >>, every value is sent as given. The markers of L<DBIx::QuickORM::Value> (C<raw()>, C<inflated()>, C<binary()>, C<sql()>) override that for one value.
+With C<< raw => 1 >>, every value is sent as given, except objects with C<qorm_deflate()>, which deflate themselves. The markers of L<DBIx::QuickORM::Value> (C<raw()>, C<inflated()>, C<binary()>, C<sql()>) override that for one value.
 
 =item 12.
 
@@ -1543,7 +1543,7 @@ $table - Required: Table name.
 
 =over 4
 
-=item * raw => $bool - Optional: The values are in database form already. Nothing is deflated.
+=item * raw => $bool - Optional: The values are in database form already.
 
 =item * data => $bool - Optional: Return a copy of the row data (a hashref), not a row.
 
@@ -2083,6 +2083,10 @@ If another process inserts the row first, C<find_or_insert()> finds that row. Fo
 =item 2.
 
 Croaks if more than one row matches, or if a C<by> value is undef.
+
+=item 3.
+
+Inside a transaction at C<repeatable read>, C<find_or_insert()> does not see a row that another session inserted after the transaction's snapshot was taken. The insert then fails on the unique key, and C<find_or_insert()> dies with that error (L<DBIx::QuickORM::Manual::Dialects/TRANSACTIONS>).
 
 =back
 

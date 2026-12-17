@@ -344,8 +344,8 @@ do_for_pg {
     {
         my $h = $orm->handle('users')->order_by('name');
 
-        my $first = $h->first;                            # runs the query
-        my $last  = $h->last;                             # same rows, no second query
+        my $first = $h->first;    # runs the query
+        my $last  = $h->last;     # same rows, no second query
 
         is([$first->field('name'), $last->field('name')], ['Alice', 'Bob'], "first and last");
     }

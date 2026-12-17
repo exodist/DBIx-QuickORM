@@ -218,6 +218,10 @@ Outside a transaction, the batch runs in a transaction of its own at the server'
 
 On MySQL and MariaDB, inside a transaction, C<cas_update()> can leave a C<FOR UPDATE> lock on a row it did not change (L<DBIx::QuickORM::Manual::ReadBack/DIALECTS>, note 10).
 
+=item 12.
+
+DuckDB refuses C<UPDATE ... RETURNING> on a row referenced by a foreign key in another table, so C<update()> on that row croaks. Pass C<< read_back => ['load'] >> to update it.
+
 =back
 
 =head1 TRANSACTIONS
@@ -248,7 +252,7 @@ MySQL and MariaDB with C<binlog_format=STATEMENT> refuse writes at C<read commit
 
 =item 4.
 
-MySQL and MariaDB under C<< isolation => 'server' >> run at the server's default, usually C<repeatable read>. At that level, C<find_or_insert()> may miss a row another session committed after its transaction began.
+MySQL and MariaDB under C<< isolation => 'server' >> run at the server's default, usually C<repeatable read>. At that level, C<find_or_insert()> does not see a row that another session inserted after the transaction's snapshot was taken, and dies with the unique key error.
 
 =item 5.
 
