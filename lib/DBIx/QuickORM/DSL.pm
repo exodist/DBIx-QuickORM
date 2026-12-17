@@ -959,7 +959,7 @@ B<Arguments:>
 
 =over 4
 
-=item * dialect => $sql - Required: The SQL for a dialect, keyed C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<firebird>, C<any_mysql> (MySQL and MariaDB), or C<any>.
+=item * dialect => $sql - Required: The SQL for a dialect, keyed C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<oracle>, C<firebird>, C<any_mysql> (MySQL and MariaDB), or C<any>.
 
 =item * depends => \@tables - Optional: The tables referenced by the SQL. They are created first.
 
@@ -1071,7 +1071,7 @@ B<Arguments:>
 
 =over 4
 
-=item * dialect => $sql - Required: For C<schema_header> and C<schema_footer>, the SQL keyed by dialect name (C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<firebird>, C<any_mysql> (MySQL and MariaDB), or C<any>). The entry for the exact dialect is used first, then C<any_mysql>, then C<any>. If a dialect has no entry, or its entry is undef, nothing is added for that dialect.
+=item * dialect => $sql - Required: For C<schema_header> and C<schema_footer>, the SQL keyed by dialect name (C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<oracle>, C<firebird>, C<any_mysql> (MySQL and MariaDB), or C<any>). The entry for the exact dialect is used first, then C<any_mysql>, then C<any>. If a dialect has no entry, or its entry is undef, nothing is added for that dialect.
 
 =back
 
@@ -1110,7 +1110,7 @@ sub schema_footer { _orm_schema_building('schema_footer')->schema_footer(@_); re
 =item view_sql dialect => $query, ..., depends => \@names, columns => \%types
 
 In a view's C<schema> block, sets the view's query for each dialect,
-keyed by dialect name (C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<firebird>, C<any_mysql> (MySQL and MariaDB), or C<any>). The entry for the exact dialect is used first, then C<any_mysql>, then C<any>.
+keyed by dialect name (C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<oracle>, C<firebird>, C<any_mysql> (MySQL and MariaDB), or C<any>). The entry for the exact dialect is used first, then C<any_mysql>, then C<any>.
 
 B<Arguments:>
 
@@ -1231,7 +1231,7 @@ sub column {
 =item db_type \%by_dialect
 
 Sets the column type as the database spells it, or one type per dialect,
-keyed by dialect name (C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<firebird>, C<any_mysql> (MySQL and MariaDB), or C<any>). The entry for the exact dialect is used first, then C<any_mysql>, then C<any>.
+keyed by dialect name (C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<oracle>, C<firebird>, C<any_mysql> (MySQL and MariaDB), or C<any>). The entry for the exact dialect is used first, then C<any_mysql>, then C<any>.
 
     column title => sub { db_type {any_mysql => 'varchar(200)', any => 'text'} };
 
@@ -1575,7 +1575,7 @@ sub add_index {
 =item table_options dialect => $sql, ...
 
 Adds SQL to put after the closing parenthesis of the table's C<CREATE TABLE>,
-keyed by dialect name (C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<firebird>, C<any_mysql> (MySQL and MariaDB), or C<any>). The entry for the exact dialect is used first, then C<any_mysql>, then C<any>. See C<table_options()> in
+keyed by dialect name (C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<oracle>, C<firebird>, C<any_mysql> (MySQL and MariaDB), or C<any>). The entry for the exact dialect is used first, then C<any_mysql>, then C<any>. See C<table_options()> in
 L<DBIx::QuickORM::SchemaBuilder::Table>.
 
 B<Arguments:>

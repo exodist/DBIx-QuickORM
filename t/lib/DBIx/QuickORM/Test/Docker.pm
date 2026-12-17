@@ -21,7 +21,7 @@ DBIx::QuickORM::Test::Docker - Start one database server in docker for a dialect
 
 =head1 DESCRIPTION
 
-The Firebird dialect is tested against a
+The Oracle and Firebird dialects are tested against a
 server in a docker container, one container per test file. C<docker_db()>
 starts it on a free port of 127.0.0.1, waits until it answers a query, and
 removes it when the test ends.
@@ -36,8 +36,8 @@ client library it needs is missing, or the server does not come up.
     use lib 't/lib';
     use DBIx::QuickORM::Test::Docker;
 
-    my $db  = docker_db('firebird');    # skip_all unless it can run
-    my $dbh = $db->connect;             # a new handle each call
+    my $db  = docker_db('oracle');    # skip_all unless it can run
+    my $dbh = $db->connect;           # a new handle each call
     my $orm = DBIx::QuickORM->new(connect => sub { $db->connect });
 
 =head1 EXPORTS
@@ -46,7 +46,7 @@ client library it needs is missing, or the server does not come up.
 
 =item $db = docker_db($name)
 
-Starts the server for C<$name>: C<firebird>. Returns an object with two methods. C<connect()> returns a new
+Starts the server for C<$name>: C<oracle> or C<firebird>. Returns an object with two methods. C<connect()> returns a new
 handle with C<RaiseError> and C<AutoCommit> on. C<name()> returns C<$name>.
 Calls C<skip_all()> when the test cannot run. Each server starts with an empty schema of its
 own.
@@ -59,6 +59,12 @@ own.
 
 =item 1.
 
+Unless C<NLS_LANG> is already set, C<docker_db()> sets it to
+C<AMERICAN_AMERICA.AL32UTF8>. Without it, DBD::Oracle mangles text that is
+not ASCII. DBD::Oracle reads C<NLS_LANG> only on its first connect.
+
+=item 2.
+
 If an image is not present, docker pulls it first, which can take minutes.
 
 =back
@@ -68,6 +74,15 @@ If an image is not present, docker pulls it first, which can take minutes.
 my $PASS = 'Qorm_Test_Pw1';
 
 my %SPEC = (
+    oracle => {
+        dbd   => 'DBD::Oracle',
+        image => 'gvenzl/oracle-free:slim',
+        port  => 1521,
+        args  => ['-e', "ORACLE_PASSWORD=$PASS", '-e', 'APP_USER=qorm', '-e', "APP_USER_PASSWORD=$PASS"],
+        env   => {NLS_LANG => 'AMERICAN_AMERICA.AL32UTF8'},
+        dsn   => sub { ("dbi:Oracle://127.0.0.1:$_[0]/FREEPDB1", 'qorm', $PASS, {}) },
+        probe => 'SELECT 1 FROM dual',
+    },
     firebird => {
         dbd   => 'DBD::Firebird',
         image => 'firebirdsql/firebird:5',

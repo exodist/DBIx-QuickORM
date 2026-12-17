@@ -203,10 +203,10 @@ is([My::Dialect->datetime_format], ['DateTime::Format::MySQL', 'DateTime::Format
 # dialect_keys
 {
     my @keys = DBIx::QuickORM::Dialect->dialect_keys;
-    # ('postgresql', 'mysql', 'mariadb', 'sqlite', 'duckdb', 'firebird',
+    # ('postgresql', 'mysql', 'mariadb', 'sqlite', 'duckdb', 'oracle', 'firebird',
     #  'any_mysql', 'any')
 
-    is(\@keys, ['postgresql', 'mysql', 'mariadb', 'sqlite', 'duckdb', 'firebird', 'any_mysql', 'any'], "the dialect keys");
+    is(\@keys, ['postgresql', 'mysql', 'mariadb', 'sqlite', 'duckdb', 'oracle', 'firebird', 'any_mysql', 'any'], "the dialect keys");
 }
 
 # dialect_pairs
@@ -471,9 +471,10 @@ subtest postgresql => sub {
 
         # session_isolation_level
         {
-            my $start = $dialect->session_isolation_level;    # undef on PostgreSQL
+            my $start = $dialect->session_isolation_level;    # undef on PostgreSQL, 'READ COMMITTED' on Oracle
 
-            is($start, undef, "PostgreSQL's start level is configurable");
+            is($start,                                                               undef,            "PostgreSQL's start level is configurable");
+            is(DBIx::QuickORM::Dialect->for_name('oracle')->session_isolation_level, 'READ COMMITTED', "Oracle starts at read committed");
         }
 
         # session_isolation_sql
@@ -1064,7 +1065,7 @@ subtest postgresql => sub {
 
         my $batch = $dialect->supports_write_read_batch;    # 1 on MySQL
 
-        my $lock = $dialect->supports_select_for_update;    # 1 on PostgreSQL and MySQL
+        my $lock = $dialect->supports_select_for_update;    # 1 on PostgreSQL, MySQL, and Oracle
 
         $dialect->enable_multi_statements($dbh);
 

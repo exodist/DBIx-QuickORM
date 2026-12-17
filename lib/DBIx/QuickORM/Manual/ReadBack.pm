@@ -138,7 +138,7 @@ differ in autocommit.
 
 =item * C<'load'> - The write commits on its own, then the C<SELECT> reads whatever the row holds by then.
 
-=item * C<'load_txn'> - The ORM sends C<BEGIN>, the write, the C<SELECT>, then C<COMMIT>. The C<SELECT> uses C<FOR UPDATE> where the database has it (PostgreSQL and the MySQL family).
+=item * C<'load_txn'> - The ORM sends C<BEGIN>, the write, the C<SELECT>, then C<COMMIT>. The C<SELECT> uses C<FOR UPDATE> where the database has it (PostgreSQL, the MySQL family, and Oracle).
 
 =back
 

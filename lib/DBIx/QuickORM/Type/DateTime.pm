@@ -79,29 +79,33 @@ On MySQL and MariaDB, C<TIMESTAMP> is the type with a time zone, and the type re
 
 =item 6.
 
-If a MySQL or MariaDB C<TIMESTAMP> falls in the hour that repeats when clocks are set back, it may read back an hour off. Keep C<time_zone> at C<UTC> for exact instants.
+On Oracle, C<TIMESTAMP WITH LOCAL TIME ZONE> holds an instant but takes no offset. The type reads and writes it in the ORM's C<time_zone>.
 
 =item 7.
 
-L<DateTime::Format::MySQL> 0.08 ignores an offset after fractional seconds. Pass such a value as a DateTime.
+If a MySQL or MariaDB C<TIMESTAMP> falls in the hour that repeats when clocks are set back, it may read back an hour off. Keep C<time_zone> at C<UTC> for exact instants.
 
 =item 8.
 
-C<time> and C<interval> fields are left alone.
+L<DateTime::Format::MySQL> 0.08 ignores an offset after fractional seconds. Pass such a value as a DateTime.
 
 =item 9.
 
-The type deflates only a DateTime, lazy or not, in writes and in C<where()> alike. A plain string is sent as given.
+C<time> and C<interval> fields are left alone.
 
 =item 10.
 
-If the dialect's parser cannot read the text, the type tries L<DateTime::Format::ISO8601>, then the ORM's C<datetime_parsers>. If no parser can read it, building the DateTime croaks.
+The type deflates only a DateTime, lazy or not, in writes and in C<where()> alike. A plain string is sent as given.
 
 =item 11.
 
-On SQLite, values are written as C<YYYY-MM-DD HH:MM:SS>. A C<.fraction> follows only when the seconds have a fraction. A C<+HH:MM> offset follows only for a timestamp with time zone. A date is written as C<YYYY-MM-DD>.
+If the dialect's parser cannot read the text, the type tries L<DateTime::Format::ISO8601>, then the ORM's C<datetime_parsers>. If no parser can read it, building the DateTime croaks.
 
 =item 12.
+
+On SQLite, values are written as C<YYYY-MM-DD HH:MM:SS>. A C<.fraction> follows only when the seconds have a fraction. A C<+HH:MM> offset follows only for a timestamp with time zone. A date is written as C<YYYY-MM-DD>.
+
+=item 13.
 
 SQLite's C<CURRENT_TIMESTAMP> is UTC whatever the ORM's zone.
 
@@ -119,7 +123,8 @@ Returns the database types whose fields get this type through C<autotype>.
 
     my @types = DBIx::QuickORM::Type::DateTime->base_types;
     # ('date', 'datetime', 'timestamp', 'timestamptz',
-    #  'timestamp without time zone', 'timestamp with time zone')
+    #  'timestamp without time zone', 'timestamp with time zone',
+    #  'timestamp with local time zone')
 
 =item $bool = $type->is_inflated($value)
 
@@ -176,7 +181,7 @@ B<NOTES:>
 
 =item 1.
 
-The column type is C<timestamptz> on PostgreSQL and DuckDB, C<datetime(6)> on MySQL and MariaDB, C<datetime> on SQLite, and C<timestamp with time zone> on Firebird.
+The column type is C<timestamptz> on PostgreSQL and DuckDB, C<datetime(6)> on MySQL and MariaDB, C<datetime> on SQLite, and C<timestamp with time zone> on Firebird and Oracle.
 
 =back
 
@@ -184,9 +189,9 @@ The column type is C<timestamptz> on PostgreSQL and DuckDB, C<datetime(6)> on My
 
 =cut
 
-my %DB_TYPE = (PostgreSQL => 'timestamptz', DuckDB => 'timestamptz', MySQL => 'datetime(6)', MariaDB => 'datetime(6)', SQLite => 'datetime', Firebird => 'timestamp with time zone');
+my %DB_TYPE = (PostgreSQL => 'timestamptz', DuckDB => 'timestamptz', MySQL => 'datetime(6)', MariaDB => 'datetime(6)', SQLite => 'datetime', Firebird => 'timestamp with time zone', Oracle => 'timestamp with time zone');
 
-sub base_types                      { ('date', 'datetime', 'timestamp', 'timestamptz', 'timestamp without time zone', 'timestamp with time zone') }
+sub base_types                      { ('date', 'datetime', 'timestamp', 'timestamptz', 'timestamp without time zone', 'timestamp with time zone', 'timestamp with local time zone') }
 sub is_inflated                     { blessed($_[1]) && ($_[1]->isa('DateTime') || $_[1]->isa('DBIx::QuickORM::Type::DateTime::Lazy')) ? 1 : 0 }
 sub deflate_in_queries              { 1 }
 sub inflated_is_immutable_for_cache { 1 }

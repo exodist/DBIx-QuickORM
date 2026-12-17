@@ -1641,7 +1641,7 @@ When the insert takes more than one statement, either every row goes in or none 
 
 =item 2.
 
-Without C<RETURNING> (MySQL), every row needs its whole primary key, unless you pass C<count> or call it in void context.
+Without C<RETURNING> (the MySQL family and Oracle), every row needs its whole primary key, unless you pass C<count> or call it in void context.
 
 =item 3.
 

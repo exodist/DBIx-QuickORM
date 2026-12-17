@@ -179,7 +179,7 @@ B<Arguments:>
 
 =over 4
 
-=item * dialect => $sql - Required: The SQL for a dialect, keyed C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<firebird>, C<any_mysql> (MySQL and MariaDB), or C<any>.
+=item * dialect => $sql - Required: The SQL for a dialect, keyed C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<oracle>, C<firebird>, C<any_mysql> (MySQL and MariaDB), or C<any>.
 
 =back
 

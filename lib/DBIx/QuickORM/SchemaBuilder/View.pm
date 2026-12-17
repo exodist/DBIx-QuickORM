@@ -111,7 +111,7 @@ B<NOTES:>
 
 =item 1.
 
-The queries are keyed C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<firebird>, C<any_mysql>, or C<any>. The entry for the exact dialect is used first, then C<any_mysql>, then C<any>.
+The queries are keyed C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<oracle>, C<firebird>, C<any_mysql>, or C<any>. The entry for the exact dialect is used first, then C<any_mysql>, then C<any>.
 
 =item 2.
 

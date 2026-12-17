@@ -143,6 +143,10 @@ The column type is C<uuid> on PostgreSQL, SQLite, DuckDB, and MariaDB 10.7 and l
 
 The column type is C<binary(16)> on MySQL, older MariaDB, and Firebird.
 
+=item 3.
+
+The column type is C<varchar2(36)> on Oracle.
+
 =back
 
 =back
@@ -153,9 +157,10 @@ sub db_type_for {
     my $self      = shift;
     my ($dialect) = @_;
     my $name      = $dialect->name;
-    return 'binary(16)' if $name eq 'MySQL';
-    return 'binary(16)' if $name eq 'Firebird';
-    return 'binary(16)' if $name eq 'MariaDB' && ($dialect->server_version // 0) < 10_007_000;
+    return 'binary(16)'   if $name eq 'MySQL';
+    return 'binary(16)'   if $name eq 'Firebird';
+    return 'varchar2(36)' if $name eq 'Oracle';
+    return 'binary(16)'   if $name eq 'MariaDB' && ($dialect->server_version // 0) < 10_007_000;
     return 'uuid';
 }
 

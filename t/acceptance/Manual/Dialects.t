@@ -34,7 +34,7 @@ do_for_pg {
     # ASKING THE DIALECT
     my $dialect = $orm->connection->dialect;
     # 'PostgreSQL', 'MySQL', 'MariaDB', 'SQLite', 'DuckDB',
-    # or 'Firebird'
+    # 'Oracle', or 'Firebird'
     my $name = $dialect->name;
     # 170004 for PostgreSQL 17.4 (its own number), and elsewhere
     # major * 1_000_000 + minor * 1_000 + patch: 8000036 for MySQL 8.0.36
@@ -251,7 +251,7 @@ do_for_all_dbs {
     # OFFSET without LIMIT
     my @offset_sql;
     my $offset_guard = on_execute { push @offset_sql => $_[0] };
-    # ... LIMIT 9223372036854775807 OFFSET 1, or OFFSET 1 ROWS on Firebird
+    # ... LIMIT 9223372036854775807 OFFSET 1, or OFFSET 1 ROWS on Oracle and Firebird
     my @rest = $orm->handle('users')->order_by('id')->offset(1)->all;
     undef $offset_guard;
 

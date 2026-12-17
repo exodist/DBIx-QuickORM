@@ -179,7 +179,7 @@ On MySQL and MariaDB, C<< update => [] >> behaves like a plain C<INSERT> on a da
 
 =item 4.
 
-In a C<REPEATABLE READ> transaction, and on PostgreSQL in a C<SERIALIZABLE> one too, a row that another session inserted after the transaction began can be hidden from C<upsert()>, C<upsert_many()>, and C<find_or_insert()>. The call may then die with one of these errors:
+In a C<REPEATABLE READ> transaction, or a C<SERIALIZABLE> one on PostgreSQL or Oracle, a row that another session inserted after the transaction began can be hidden from C<upsert()>, C<upsert_many()>, and C<find_or_insert()>. The call may then die with one of these errors:
 
 =over 4
 
@@ -187,11 +187,13 @@ In a C<REPEATABLE READ> transaction, and on PostgreSQL in a C<SERIALIZABLE> one 
 
 =item * Error 1020 at C<REPEATABLE READ>, on MariaDB when the C<innodb_snapshot_isolation> setting is on, which it is by default from 11.6.2.
 
-=item * The unique key error from the insert. You get this error on Firebird at C<REPEATABLE READ>.
+=item * The unique key error from the insert. You get this error on Oracle at C<SERIALIZABLE> and Firebird at C<REPEATABLE READ>.
 
 =back
 
 On MySQL and Percona, C<upsert()> and C<upsert_many()> find the row and update it, since they read it back with C<SELECT ... FOR UPDATE>.
+
+On Oracle at C<SERIALIZABLE>, if another session changed the row after the transaction began, the read cannot lock it. The call dies with a serialization failure, ORA-08177.
 
 C<< txn(retry => $n) >> runs the block again after a serialization failure or error 1020. It does not retry the unique key error. If other sessions may insert the same rows at the same time, run the upserts at C<READ COMMITTED>, the ORM's default isolation level on every database that has levels.
 

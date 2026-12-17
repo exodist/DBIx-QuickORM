@@ -9,6 +9,7 @@ use DateTime;
 use DateTime::Format::Strptime;
 use DBIx::QuickORM;
 use DBIx::QuickORM::Type::DateTime;
+use DBIx::QuickORM::Dialect;
 
 my $T = 'DBIx::QuickORM::Type::DateTime';
 
@@ -234,6 +235,32 @@ subtest TO_JSON => sub {
     my $orm = conn();
     $orm->connection->dbh->do(q{INSERT INTO events (id, day, at, at_tz) VALUES (1, '2024-02-03', '2024-02-03T04:05:06Z', '2024-02-03 04:05:06+05:30')});
     is($orm->handle('events')->row_class('DBIx::QuickORM::Row')->fields([qw/id day at at_tz/])->only->TO_JSON, {id => 1, day => '2024-02-03', at => '2024-02-03T04:05:06Z', at_tz => '2024-02-02T22:35:06Z'}, "TO_JSON() on a row returns each value with a zone in UTC");
+};
+
+subtest local_time_zone => sub {
+    my $dialect = DBIx::QuickORM::Dialect->for_name('oracle');
+    my $conn    = mock {} => (add => [dialect => sub { $dialect }, time_zone => sub { 'Asia/Tokyo' }, datetime_parsers => sub { [] }]);
+    my %LTZ     = (affinity => 'string', type => 'timestamp with local time zone');
+
+    # DateTime::Format::Pg reads offset-less text as UTC, not floating, outside 1901 to 2038.
+    for my $year (2026, 2050, 1850) {
+        my $utc = DateTime->new(year => $year, month => 3, day => 4, hour => 5, minute => 6, second => 7, time_zone => 'Asia/Tokyo')->set_time_zone('UTC');
+        my $dt  = $T->inflate("$year-03-04 05:06:07", \%LTZ, $conn)->datetime;
+        is([$dt->hour, $dt->time_zone->name, $dt->epoch],                 [5, 'Asia/Tokyo', $utc->epoch], "$year: the wall clock is read in the session zone");
+        is($T->canonical_key_value("$year-03-04 05:06:07", \%LTZ, $conn), $utc->iso8601 . '.000000000Z',  "$year: the key is its UTC instant");
+        is($T->TO_JSON(\%LTZ, $conn, "$year-03-04 05:06:07"),             $utc->iso8601 . 'Z',            "$year: TO_JSON() gives its UTC instant");
+    }
+
+    is($T->inflate('2050-03-04 05:06:07', \%LTZ, $conn)->('kind'), 'timestamptz', "The lazy value is a timestamp with time zone");
+
+    my $bc = DateTime->new(year => -1849, month => 3, day => 4, hour => 5, minute => 6, second => 7, time_zone => 'Asia/Tokyo')->set_time_zone('UTC');
+    is($T->inflate('1850-03-04 05:06:07 BC', \%LTZ, $conn)->datetime->epoch, $bc->epoch, "A BC wall clock is read in the session zone");
+
+    # Text given with an offset keeps it.
+    is($T->inflate('2026-03-04 05:06:07+02', \%LTZ, $conn)->datetime->epoch,      DateTime->new(year => 2026, month => 3, day => 4, hour => 3, minute => 6, second => 7, time_zone => 'UTC')->epoch, "A given offset is kept by inflate()");
+    is($T->canonical_key_value('2026-03-04 05:06:07.123+05:30:00', \%LTZ, $conn), '2026-03-03T23:36:07.123000000Z',                                                                                  "An offset with seconds is kept too");
+    is($T->canonical_key_value('2026-03-04 05:06:07+02', \%LTZ, $conn),           '2026-03-04T03:06:07.000000000Z',                                                                                  "A given offset is kept for the key");
+    is($T->TO_JSON(\%LTZ, $conn, '2026-03-04 05:06:07+02'),                       '2026-03-04T03:06:07Z',                                                                                            "A given offset is kept by TO_JSON()");
 };
 
 subtest TO_JSON_without_context => sub {

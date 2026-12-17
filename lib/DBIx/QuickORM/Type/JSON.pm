@@ -158,7 +158,7 @@ B<NOTES:>
 
 =item 1.
 
-The column type is C<jsonb> on PostgreSQL 9.4 and later, C<blob sub_type text> on Firebird, and C<json> elsewhere.
+The column type is C<jsonb> on PostgreSQL 9.4 and later, C<blob sub_type text> on Firebird, C<clob> on Oracle, and C<json> elsewhere.
 
 =back
 
@@ -166,7 +166,7 @@ The column type is C<jsonb> on PostgreSQL 9.4 and later, C<blob sub_type text> o
 
 =cut
 
-my %DB_TYPE = (Firebird => 'blob sub_type text');
+my %DB_TYPE = (Firebird => 'blob sub_type text', Oracle => 'clob');
 
 sub base_types           { qw/json jsonb/ }
 sub db_type_for          { my ($n, $v) = ($_[1]->name, $_[1]->server_version // 0); $DB_TYPE{$n} // ($n eq 'PostgreSQL' && $v >= 90400 ? 'jsonb' : 'json') }

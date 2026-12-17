@@ -160,7 +160,7 @@ B<NOTES:>
 
 =item 1.
 
-The supported drivers are L<DBD::Pg>, L<DBD::MariaDB>, L<DBD::SQLite>, L<DBD::DuckDB>, and L<DBD::Firebird>. Croaks for any other driver.
+The supported drivers are L<DBD::Pg>, L<DBD::MariaDB>, L<DBD::SQLite>, L<DBD::DuckDB>, L<DBD::Oracle>, and L<DBD::Firebird>. Croaks for any other driver.
 
 =item 2.
 
@@ -177,6 +177,7 @@ my %DRIVERS = (
     MariaDB  => 'MySQL',
     SQLite   => 'SQLite',
     DuckDB   => 'DuckDB',
+    Oracle   => 'Oracle',
     Firebird => 'Firebird',
 );
 
@@ -211,7 +212,7 @@ B<Arguments:>
 
 =item 1.
 
-$name - Required: C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, or C<firebird>, in any case. It may instead be a dialect class (loaded when missing) or object of your own.
+$name - Required: C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>, C<oracle>, or C<firebird>, in any case. It may instead be a dialect class (loaded when missing) or object of your own.
 
 =item 2.
 
@@ -294,6 +295,7 @@ my %NAMES = (
     mariadb    => 'MariaDB',
     sqlite     => 'SQLite',
     duckdb     => 'DuckDB',
+    oracle     => 'Oracle',
     firebird   => 'Firebird',
 );
 
@@ -407,8 +409,10 @@ C<BEGIN>, C<COMMIT>, and C<ROLLBACK> statements. The default is false.
 
     my $driver = $dialect->driver_transactions;    # 0 on PostgreSQL
 
-When this is true, C<begin_sql()> returns only the statements that set up an
-open transaction, such as setting an isolation level.
+Oracle needs this, because it has no C<BEGIN> statement that works while the
+handle commits each statement. When this is true, C<begin_sql()> returns only
+the statements that set up an open transaction, such as setting an isolation
+level.
 
 =item $bool = $dialect->supports_isolation
 
@@ -442,7 +446,7 @@ B<NOTES:>
 
 =item 1.
 
-A dialect overrides it to add levels or to drop some.
+A dialect overrides it to add levels or to drop some (Oracle has only C<READ COMMITTED> and C<SERIALIZABLE>).
 
 =back
 
@@ -526,7 +530,7 @@ is false. When true, the ORM adds C<FOR UPDATE> to the read-back query under
 the C<'batch'> and C<'load_txn'> entries of C<read_back>, and to the query that
 selects the keys for C<mark_deleted>.
 
-    my $lock = $dialect->supports_select_for_update;    # 1 on PostgreSQL and MySQL
+    my $lock = $dialect->supports_select_for_update;    # 1 on PostgreSQL, MySQL, and Oracle
 
 =item $sql = $dialect->lock_hint_sql
 
@@ -869,7 +873,7 @@ Returns the isolation level a new session starts at, in upper case, or undef
 when it is not known. The default is C<READ COMMITTED> when
 C<supports_isolation()> is true, and undef otherwise.
 
-    my $start = $dialect->session_isolation_level;    # undef on PostgreSQL
+    my $start = $dialect->session_isolation_level;    # undef on PostgreSQL, 'READ COMMITTED' on Oracle
 
 B<NOTES:>
 
@@ -1104,7 +1108,7 @@ B<NOTES:>
 
 =item 1.
 
-C<release_savepoint_sql()> returns a list, which is empty for a database that has no statement to release a savepoint. A savepoint there ends with its transaction.
+C<release_savepoint_sql()> returns a list, which is empty for a database that has no statement to release a savepoint, such as Oracle. A savepoint there ends with its transaction.
 
 =back
 
@@ -2403,7 +2407,7 @@ B<Arguments:>
 Returns the keys a per-database value may use.
 
     my @keys = DBIx::QuickORM::Dialect->dialect_keys;
-    # ('postgresql', 'mysql', 'mariadb', 'sqlite', 'duckdb', 'firebird',
+    # ('postgresql', 'mysql', 'mariadb', 'sqlite', 'duckdb', 'oracle', 'firebird',
     #  'any_mysql', 'any')
 
 B<NOTES:>
@@ -2744,7 +2748,7 @@ sub pick_entry {
     return;
 }
 
-my @DIALECT_KEYS = qw/postgresql mysql mariadb sqlite duckdb firebird any_mysql any/;
+my @DIALECT_KEYS = qw/postgresql mysql mariadb sqlite duckdb oracle firebird any_mysql any/;
 my %DIALECT_KEY  = map { $_ => 1 } @DIALECT_KEYS;
 
 sub dialect_keys { @DIALECT_KEYS }

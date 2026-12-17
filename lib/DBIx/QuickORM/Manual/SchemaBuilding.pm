@@ -432,7 +432,7 @@ You cannot use C<table_options> on a table given as SQL. Put the options in its 
     };
 
 Keys are C<postgresql>, C<mysql>, C<mariadb>, C<sqlite>, C<duckdb>,
-C<firebird>, C<any_mysql> (MySQL and MariaDB), and C<any>. The entry for the exact dialect is used first, then C<any_mysql>, then C<any>.
+C<oracle>, C<firebird>, C<any_mysql> (MySQL and MariaDB), and C<any>. The entry for the exact dialect is used first, then C<any_mysql>, then C<any>.
 
 Collation names per database:
 
