@@ -140,6 +140,11 @@ Not scheduled. Each needs the owner's ruling before work starts.
 - A translator between DBIx::Class and QuickORM rows and simple queries, for
   codebases that use both during a migration. See
   `AI_DOCS/2026-12-17-dbic-translator.md`.
+- A section in DBIx::QuickORM::Manual::Transactions on choosing an isolation
+  level: why the default is read committed, the read-modify-write race it
+  allows, a `FOR UPDATE` read and an `sql()` increment as fixes, and when
+  `txn(isolation => 'repeatable read')` is worth it, such as a report that
+  needs one consistent view.
 - Temporary views on MySQL and MariaDB, for example an ORM-side named view
   used as `FROM (<sql>) AS name`.
 - `ON COMMIT DROP` / `DELETE ROWS` style options for temporary tables, if
