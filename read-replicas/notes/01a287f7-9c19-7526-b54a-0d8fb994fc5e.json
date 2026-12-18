@@ -1,0 +1,28 @@
+{
+   "anchors" : [
+      {
+         "blob" : "64963cb57b50efb4b919d6ca39956018c1642904",
+         "lines" : [
+            [
+               314,
+               319
+            ]
+         ],
+         "path" : "RULINGS.md"
+      },
+      {
+         "blob" : "3e4fd34e079777861f2e2608ca8bd8603674176c",
+         "lines" : [
+            [
+               649,
+               654
+            ]
+         ],
+         "path" : "RULINGS.md"
+      }
+   ],
+   "detail" : "RULINGS.md, \"Read replicas\", Keeping connections up. The owner: \"a server serving many requests that uses a replica for a performance reason will not want to pay the connect cost every time\". ensure_connected() is for worker start-up and the application's own timer. \"A new() flag to pre-connect was rejected, since in a preforking server it would connect in the parent.\"",
+   "kind" : "note",
+   "sentence" : "Owner ruling (2026-12-15): ensure_connected() pre-connects and pings the primary and every replica, and new() gets no pre-connect flag.",
+   "time" : 1797577481
+}

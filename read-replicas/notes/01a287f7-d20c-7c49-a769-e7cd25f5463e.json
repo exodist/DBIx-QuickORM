@@ -1,0 +1,18 @@
+{
+   "anchors": [
+      {
+         "blob": "1e9e7969f0bf7ef4c46876453f59ef252fa2331c",
+         "lines": [
+            [
+               298,
+               340
+            ]
+         ],
+         "path": "t/lib/DBIx/QuickORM/Test.pm"
+      }
+   ],
+   "detail": "Every other database test connects through the unix socket. t/integration/TCP.t (AUTHOR_TESTING) runs PostgreSQL and the MySQL family on a TCP port, and uses a bound but never-listening port as a dead replica, so the driver's real refused-connection error reaches the replica warning and ensure_connected(). QuickDB starts MySQL with --skip-grant-tables, which turns networking off, so _tcp_login() sets a root password, creates a qorm user for 127.0.0.1, and restarts the server. PLAN.md, \"Upstream fixes to adopt\", records the cleanup.",
+   "kind": "note",
+   "sentence": "The TCP test restarts MySQL-family servers without --skip-grant-tables, a workaround PLAN.md says to drop once QuickDB has an option for it.",
+   "time": 1797577495
+}

@@ -1,0 +1,245 @@
+[
+   {
+      "doc_lines" : [
+         [
+            24,
+            31
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            32,
+            35
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            36,
+            82
+         ]
+      ],
+      "name" : "ATTRIBUTES AND METHODS"
+   },
+   {
+      "first_line" : "sub init {",
+      "lines" : [
+         [
+            84,
+            111
+         ]
+      ],
+      "name" : "init"
+   },
+   {
+      "doc_lines" : [
+         [
+            113,
+            122
+         ]
+      ],
+      "first_line" : "sub table     { undef }",
+      "lines" : [
+         [
+            135,
+            135
+         ]
+      ],
+      "name" : "table"
+   },
+   {
+      "doc_lines" : [
+         [
+            113,
+            122
+         ]
+      ],
+      "first_line" : "sub pk        { undef }",
+      "lines" : [
+         [
+            136,
+            136
+         ]
+      ],
+      "name" : "pk"
+   },
+   {
+      "doc_lines" : [
+         [
+            123,
+            126
+         ]
+      ],
+      "first_line" : "sub query_sql { () }",
+      "lines" : [
+         [
+            137,
+            137
+         ]
+      ],
+      "name" : "query_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            127,
+            133
+         ]
+      ],
+      "first_line" : "sub field_records { $_[0]->{+RECORDS} }",
+      "lines" : [
+         [
+            139,
+            139
+         ]
+      ],
+      "name" : "field_records"
+   },
+   {
+      "doc_lines" : [
+         [
+            141,
+            185
+         ]
+      ],
+      "first_line" : "sub extend {",
+      "lines" : [
+         [
+            187,
+            195
+         ]
+      ],
+      "name" : "extend"
+   },
+   {
+      "doc_lines" : [
+         [
+            197,
+            204
+         ]
+      ],
+      "first_line" : "sub tables {",
+      "lines" : [
+         [
+            233,
+            235
+         ]
+      ],
+      "name" : "tables"
+   },
+   {
+      "doc_lines" : [
+         [
+            205,
+            231
+         ]
+      ],
+      "first_line" : "sub component_table {",
+      "lines" : [
+         [
+            237,
+            245
+         ]
+      ],
+      "name" : "component_table"
+   },
+   {
+      "doc_lines" : [
+         [
+            247,
+            281
+         ]
+      ],
+      "first_line" : "sub select_fields {",
+      "lines" : [
+         [
+            283,
+            300
+         ]
+      ],
+      "name" : "select_fields"
+   },
+   {
+      "doc_lines" : [
+         [
+            302,
+            332
+         ]
+      ],
+      "first_line" : "sub from_sql {",
+      "lines" : [
+         [
+            334,
+            351
+         ]
+      ],
+      "name" : "from_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            353,
+            407
+         ]
+      ],
+      "first_line" : "sub results {",
+      "lines" : [
+         [
+            409,
+            477
+         ]
+      ],
+      "name" : "results"
+   },
+   {
+      "first_line" : "sub _check_temps {",
+      "lines" : [
+         [
+            479,
+            488
+         ]
+      ],
+      "name" : "_check_temps"
+   },
+   {
+      "doc_lines" : [
+         [
+            494,
+            498
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            499,
+            506
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            507,
+            514
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            515,
+            524
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

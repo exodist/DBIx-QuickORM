@@ -1,0 +1,12 @@
+{
+   "anchor" : {
+      "note" : "01a287f7-12d0-7524-9046-c525fcbe0737"
+   },
+   "archived" : {
+      "by" : "Claude",
+      "time" : 1797579360
+   },
+   "author" : "Claude",
+   "body" : "Fixed in ecac299d8: writes_croak in t/acceptance/Replicas.t now has cases for upsert() and upsert_many().",
+   "time" : 1797579359
+}

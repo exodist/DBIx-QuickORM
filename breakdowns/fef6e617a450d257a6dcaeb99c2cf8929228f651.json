@@ -1,0 +1,101 @@
+[
+   {
+      "doc_lines" : [
+         [
+            7,
+            14
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            15,
+            26
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            27,
+            42
+         ]
+      ],
+      "name" : "SETTING UP REPLICAS"
+   },
+   {
+      "doc_lines" : [
+         [
+            43,
+            66
+         ]
+      ],
+      "name" : "READING FROM A REPLICA"
+   },
+   {
+      "doc_lines" : [
+         [
+            67,
+            104
+         ]
+      ],
+      "name" : "REPLICAS LAG"
+   },
+   {
+      "doc_lines" : [
+         [
+            105,
+            127
+         ]
+      ],
+      "name" : "WHEN A REPLICA IS DOWN"
+   },
+   {
+      "doc_lines" : [
+         [
+            128,
+            147
+         ]
+      ],
+      "name" : "LOOKUP TABLES"
+   },
+   {
+      "doc_lines" : [
+         [
+            148,
+            152
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            153,
+            160
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            161,
+            168
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            169,
+            178
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

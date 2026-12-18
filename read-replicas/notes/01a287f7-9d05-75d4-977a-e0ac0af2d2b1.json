@@ -1,0 +1,28 @@
+{
+   "anchors" : [
+      {
+         "blob" : "64963cb57b50efb4b919d6ca39956018c1642904",
+         "lines" : [
+            [
+               347,
+               354
+            ]
+         ],
+         "path" : "RULINGS.md"
+      },
+      {
+         "blob" : "3e4fd34e079777861f2e2608ca8bd8603674176c",
+         "lines" : [
+            [
+               682,
+               689
+            ]
+         ],
+         "path" : "RULINGS.md"
+      }
+   ],
+   "detail" : "RULINGS.md, \"Read replicas\", Cache reads. The owner: \"'no_cache' for do not store in cache, and 'ignore_cache'or possibly 'bypass_cache' for do not read from cache\", then chose to include ignore_cache() with read_cache() as its inverse. After review (2026-12-16): \"db => 0 passed to find() overrides the handle's ignore_cache(), since it can only mean read the cache. A find() call given both cache => 0 and db => 0 still croaks, and the message names find(), not refresh_row().\"",
+   "kind" : "note",
+   "sentence" : "Owner ruling (2026-12-15, refined 2026-12-16): ignore_cache() and read_cache() ship now, and db => 0 on find() overrides ignore_cache().",
+   "time" : 1797577481
+}

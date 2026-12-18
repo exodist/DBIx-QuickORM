@@ -1,0 +1,28 @@
+{
+   "anchors" : [
+      {
+         "blob" : "64963cb57b50efb4b919d6ca39956018c1642904",
+         "lines" : [
+            [
+               291,
+               294
+            ]
+         ],
+         "path" : "RULINGS.md"
+      },
+      {
+         "blob" : "3e4fd34e079777861f2e2608ca8bd8603674176c",
+         "lines" : [
+            [
+               626,
+               629
+            ]
+         ],
+         "path" : "RULINGS.md"
+      }
+   ],
+   "detail" : "RULINGS.md, \"Read replicas\", Config shape: \"new() refuses replicas, even replicas => [], when the primary is given as dbh. The owner: \\\"Do not allow replicas when using a dbh, if you want replicas do connections properly\\\"\". The check is the first croak in _setup_replicas().",
+   "kind" : "note",
+   "sentence" : "Owner ruling (2026-12-15, after implementation): new() refuses replicas when the primary is given as dbh, even replicas => [].",
+   "time" : 1797577481
+}

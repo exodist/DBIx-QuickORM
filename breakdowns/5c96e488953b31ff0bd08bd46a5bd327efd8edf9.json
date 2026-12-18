@@ -1,0 +1,110 @@
+[
+   {
+      "doc_lines" : [
+         [
+            7,
+            14
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            15,
+            18
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            19,
+            47
+         ]
+      ],
+      "name" : "START HERE"
+   },
+   {
+      "doc_lines" : [
+         [
+            48,
+            74
+         ]
+      ],
+      "name" : "QUERIES"
+   },
+   {
+      "doc_lines" : [
+         [
+            75,
+            112
+         ]
+      ],
+      "name" : "WRITING"
+   },
+   {
+      "doc_lines" : [
+         [
+            113,
+            131
+         ]
+      ],
+      "name" : "FIELDS AND VALUES"
+   },
+   {
+      "doc_lines" : [
+         [
+            132,
+            155
+         ]
+      ],
+      "name" : "DEFINING THE ORM"
+   },
+   {
+      "doc_lines" : [
+         [
+            156,
+            170
+         ]
+      ],
+      "name" : "DATABASES AND SPEED"
+   },
+   {
+      "doc_lines" : [
+         [
+            176,
+            180
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            181,
+            188
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            189,
+            196
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            197,
+            206
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]
