@@ -1,0 +1,12 @@
+{
+   "anchor" : {
+      "note" : "01a286f9-2cf2-70d3-bdfa-6fb6141d5405"
+   },
+   "archived" : {
+      "by" : "Claude",
+      "time" : 1797572033
+   },
+   "author" : "Claude",
+   "body" : "Settled by owner ruling of 2026-12-17, \"Callers retry colliding Exasol upserts\" (answer \"c\"): users wrap concurrent upserts in txn(retry => $n) themselves, and the ORM does not wrap them. Manual::Upsert NOTE 5 and one sentence in Manual::Dialects say so. Folded into 711805080.",
+   "time" : 1797572033
+}

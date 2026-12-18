@@ -1,0 +1,372 @@
+[
+   {
+      "first_line" : "sub orm {",
+      "lines" : [
+         [
+            14,
+            18
+         ]
+      ],
+      "name" : "main->orm"
+   },
+   {
+      "first_line" : "subtest attributes => sub {",
+      "lines" : [
+         [
+            35,
+            45
+         ]
+      ],
+      "name" : "attributes"
+   },
+   {
+      "first_line" : "subtest sql => sub {",
+      "lines" : [
+         [
+            47,
+            61
+         ]
+      ],
+      "name" : "sql"
+   },
+   {
+      "first_line" : "subtest commit_fails => sub {",
+      "lines" : [
+         [
+            63,
+            73
+         ]
+      ],
+      "name" : "commit_fails"
+   },
+   {
+      "first_line" : "subtest commit_and_rollback_fail => sub {",
+      "lines" : [
+         [
+            75,
+            95
+         ]
+      ],
+      "name" : "commit_and_rollback_fail"
+   },
+   {
+      "first_line" : "subtest rollback_keeps_error => sub {",
+      "lines" : [
+         [
+            97,
+            103
+         ]
+      ],
+      "name" : "rollback_keeps_error"
+   },
+   {
+      "first_line" : "subtest rollback_fails => sub {",
+      "lines" : [
+         [
+            105,
+            145
+         ]
+      ],
+      "name" : "rollback_fails"
+   },
+   {
+      "first_line" : "subtest unknown_outcome_empties_every_txn_level => sub {",
+      "lines" : [
+         [
+            147,
+            189
+         ]
+      ],
+      "name" : "unknown_outcome_empties_every_txn_level"
+   },
+   {
+      "first_line" : "sub driver_transactions   { 1 }",
+      "lines" : [
+         [
+            195,
+            195
+         ]
+      ],
+      "name" : "TxnT::DriverDialect->driver_transactions"
+   },
+   {
+      "first_line" : "sub begin_sql             { () }",
+      "lines" : [
+         [
+            196,
+            196
+         ]
+      ],
+      "name" : "TxnT::DriverDialect->begin_sql"
+   },
+   {
+      "first_line" : "sub release_savepoint_sql { () }",
+      "lines" : [
+         [
+            197,
+            197
+         ]
+      ],
+      "name" : "TxnT::DriverDialect->release_savepoint_sql"
+   },
+   {
+      "first_line" : "subtest driver_transactions => sub {",
+      "lines" : [
+         [
+            200,
+            245
+         ]
+      ],
+      "name" : "driver_transactions"
+   },
+   {
+      "first_line" : "subtest driver_rollback_fails => sub {",
+      "lines" : [
+         [
+            247,
+            272
+         ]
+      ],
+      "name" : "driver_rollback_fails"
+   },
+   {
+      "first_line" : "sub begin_sql               { (\"SELECT 'begin'\") }",
+      "lines" : [
+         [
+            278,
+            278
+         ]
+      ],
+      "name" : "TxnT::BeforeDialect->begin_sql"
+   },
+   {
+      "first_line" : "sub begin_sql_before_driver { 1 }",
+      "lines" : [
+         [
+            279,
+            279
+         ]
+      ],
+      "name" : "TxnT::BeforeDialect->begin_sql_before_driver"
+   },
+   {
+      "first_line" : "sub after_txn_sql           { (\"SELECT 'after'\") }",
+      "lines" : [
+         [
+            280,
+            280
+         ]
+      ],
+      "name" : "TxnT::BeforeDialect->after_txn_sql"
+   },
+   {
+      "first_line" : "sub txn_prepare_attrs       { {qorm_txn => 1} }",
+      "lines" : [
+         [
+            281,
+            281
+         ]
+      ],
+      "name" : "TxnT::BeforeDialect->txn_prepare_attrs"
+   },
+   {
+      "first_line" : "sub begin_sql { (\"SELECT 'begin'\") }",
+      "lines" : [
+         [
+            286,
+            286
+         ]
+      ],
+      "name" : "TxnT::AfterDialect->begin_sql"
+   },
+   {
+      "first_line" : "subtest driver_transaction_statements => sub {",
+      "lines" : [
+         [
+            289,
+            313
+         ]
+      ],
+      "name" : "driver_transaction_statements"
+   },
+   {
+      "first_line" : "sub supports_isolation      { 1 }",
+      "lines" : [
+         [
+            321,
+            321
+         ]
+      ],
+      "name" : "TxnT::DriverLevelDialect->supports_isolation"
+   },
+   {
+      "first_line" : "sub begin_sql_before_driver { 1 }",
+      "lines" : [
+         [
+            322,
+            322
+         ]
+      ],
+      "name" : "TxnT::DriverLevelDialect->begin_sql_before_driver"
+   },
+   {
+      "first_line" : "sub session_isolation_level { 'REPEATABLE READ' }",
+      "lines" : [
+         [
+            323,
+            323
+         ]
+      ],
+      "name" : "TxnT::DriverLevelDialect->session_isolation_level"
+   },
+   {
+      "first_line" : "sub session_isolation_sql   { () }",
+      "lines" : [
+         [
+            324,
+            324
+         ]
+      ],
+      "name" : "TxnT::DriverLevelDialect->session_isolation_sql"
+   },
+   {
+      "first_line" : "sub set_driver_isolation {",
+      "lines" : [
+         [
+            326,
+            331
+         ]
+      ],
+      "name" : "TxnT::DriverLevelDialect->set_driver_isolation"
+   },
+   {
+      "first_line" : "subtest driver_isolation => sub {",
+      "lines" : [
+         [
+            334,
+            362
+         ]
+      ],
+      "name" : "driver_isolation"
+   },
+   {
+      "first_line" : "sub supports_isolation    { 1 }",
+      "lines" : [
+         [
+            368,
+            368
+         ]
+      ],
+      "name" : "TxnT::SessionLevelDialect->supports_isolation"
+   },
+   {
+      "first_line" : "sub begin_sql             { $_[1]                            ? (\"SELECT 'set $_[1]'\")   : () }",
+      "lines" : [
+         [
+            369,
+            369
+         ]
+      ],
+      "name" : "TxnT::SessionLevelDialect->begin_sql"
+   },
+   {
+      "first_line" : "sub after_txn_sql         { $_[1] && $_[2] && $_[1] ne $_[2] ? (\"SELECT 'reset $_[2]'\") : () }",
+      "lines" : [
+         [
+            370,
+            370
+         ]
+      ],
+      "name" : "TxnT::SessionLevelDialect->after_txn_sql"
+   },
+   {
+      "first_line" : "sub session_isolation_sql { (\"SELECT 'session $_[1]'\") }",
+      "lines" : [
+         [
+            371,
+            371
+         ]
+      ],
+      "name" : "TxnT::SessionLevelDialect->session_isolation_sql"
+   },
+   {
+      "first_line" : "sub init_session {",
+      "lines" : [
+         [
+            373,
+            379
+         ]
+      ],
+      "name" : "TxnT::SessionLevelDialect->init_session"
+   },
+   {
+      "first_line" : "sub session_isolation_level { undef }",
+      "lines" : [
+         [
+            384,
+            384
+         ]
+      ],
+      "name" : "TxnT::UnknownLevelDialect->session_isolation_level"
+   },
+   {
+      "first_line" : "subtest session_level => sub {",
+      "lines" : [
+         [
+            387,
+            433
+         ]
+      ],
+      "name" : "session_level"
+   },
+   {
+      "first_line" : "subtest session_baseline => sub {",
+      "lines" : [
+         [
+            435,
+            480
+         ]
+      ],
+      "name" : "session_baseline"
+   },
+   {
+      "first_line" : "subtest driver_begin_fails => sub {",
+      "lines" : [
+         [
+            482,
+            521
+         ]
+      ],
+      "name" : "driver_begin_fails"
+   },
+   {
+      "first_line" : "subtest isolation_error_location => sub {",
+      "lines" : [
+         [
+            523,
+            535
+         ]
+      ],
+      "name" : "isolation_error_location"
+   },
+   {
+      "first_line" : "subtest arguments => sub {",
+      "lines" : [
+         [
+            537,
+            540
+         ]
+      ],
+      "name" : "arguments"
+   },
+   {
+      "first_line" : "subtest program_exit => sub {",
+      "lines" : [
+         [
+            542,
+            556
+         ]
+      ],
+      "name" : "program_exit"
+   }
+]

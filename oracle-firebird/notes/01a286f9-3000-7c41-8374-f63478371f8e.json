@@ -1,0 +1,28 @@
+{
+   "anchors" : [
+      {
+         "blob" : "9eca87e74f6d5730c4cfa7f13d84b60d29c05cd5",
+         "lines" : [
+            [
+               3741,
+               3747
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob" : "46d4b52489fa6a705074539c132ec508e1c1fa98",
+         "lines" : [
+            [
+               3741,
+               3747
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "Found in the review after the rebase onto the upsert merge. SQL Server's supports_returning_*() reads the table's triggers, so a name in place of the record died. _read_back() now resolves the table record before either branch. The docker tests upsert with read_back on every new backend, and the SQL Server trigger check asserts it saw the UPDATE.",
+   "kind" : "self-review",
+   "sentence" : "Review found that an upsert given read_back passed the table name to the RETURNING hooks, which killed SQL Server's.",
+   "time" : 1797560807
+}

@@ -1,0 +1,32 @@
+[
+   {
+      "first_line" : "subtest spec => sub {",
+      "lines" : [
+         [
+            8,
+            24
+         ]
+      ],
+      "name" : "spec"
+   },
+   {
+      "first_line" : "subtest no_enum => sub {",
+      "lines" : [
+         [
+            26,
+            28
+         ]
+      ],
+      "name" : "no_enum"
+   },
+   {
+      "first_line" : "subtest croaks => sub {",
+      "lines" : [
+         [
+            30,
+            38
+         ]
+      ],
+      "name" : "croaks"
+   }
+]

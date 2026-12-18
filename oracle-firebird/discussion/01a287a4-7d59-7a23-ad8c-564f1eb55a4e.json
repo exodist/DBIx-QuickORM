@@ -1,0 +1,12 @@
+{
+   "anchor" : {
+      "note" : "01a286f9-2cc0-77af-bfcb-5d70141ec9ae"
+   },
+   "archived" : {
+      "by" : "Claude",
+      "time" : 1797572033
+   },
+   "author" : "Claude",
+   "body" : "Fixed by owner ruling of 2026-12-17, \"Firebird sets isolation levels through its driver\" (answer \"a\"). The Firebird dialect now maps the ORM's levels to fb_set_tx_param() and defaults to read committed, where upsert() recovers from the race. The race and concurrent checks are real tests now, and race_at records that repeatable read still gives the unique key error. Folded into d619aba4b.",
+   "time" : 1797572033
+}

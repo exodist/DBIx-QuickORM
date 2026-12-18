@@ -1,0 +1,12 @@
+[
+   {
+      "first_line" : "sub version_of { my ($maj, $min, $pat) = $_[0] =~ m/(\\d+)\\.(\\d+)(?:\\.(\\d+))?/; $maj * 1_000_000 + $min * 1_000 + ($pat // 0) }",
+      "lines" : [
+         [
+            25,
+            25
+         ]
+      ],
+      "name" : "main->version_of"
+   }
+]

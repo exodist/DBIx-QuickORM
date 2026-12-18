@@ -1,0 +1,218 @@
+[
+   {
+      "doc_lines" : [
+         [
+            11,
+            18
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            19,
+            27
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            28,
+            93
+         ]
+      ],
+      "name" : "ASKING THE DIALECT"
+   },
+   {
+      "doc_lines" : [
+         [
+            94,
+            164
+         ]
+      ],
+      "name" : "AT A GLANCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            165,
+            238
+         ]
+      ],
+      "name" : "RETURNING"
+   },
+   {
+      "doc_lines" : [
+         [
+            239,
+            274
+         ]
+      ],
+      "name" : "TRANSACTIONS"
+   },
+   {
+      "doc_lines" : [
+         [
+            275,
+            312
+         ]
+      ],
+      "name" : "BACKGROUND QUERIES AND FORKING"
+   },
+   {
+      "doc_lines" : [
+         [
+            313,
+            335
+         ]
+      ],
+      "name" : "TEMPORARY TABLES AND VIEWS"
+   },
+   {
+      "doc_lines" : [
+         [
+            336,
+            385
+         ]
+      ],
+      "name" : "SCANNING"
+   },
+   {
+      "doc_lines" : [
+         [
+            386,
+            414
+         ]
+      ],
+      "name" : "SCHEMA BUILDING"
+   },
+   {
+      "doc_lines" : [
+         [
+            415,
+            453
+         ]
+      ],
+      "name" : "COLUMN TYPES"
+   },
+   {
+      "doc_lines" : [
+         [
+            454,
+            502
+         ]
+      ],
+      "name" : "TIME ZONES"
+   },
+   {
+      "doc_lines" : [
+         [
+            503,
+            532
+         ]
+      ],
+      "name" : "JSON"
+   },
+   {
+      "doc_lines" : [
+         [
+            533,
+            553
+         ]
+      ],
+      "name" : "ERRORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            554,
+            593
+         ]
+      ],
+      "name" : "SQL YOU WRITE"
+   },
+   {
+      "doc_lines" : [
+         [
+            594,
+            684
+         ]
+      ],
+      "name" : "SQL WITH SEVERAL STATEMENTS"
+   },
+   {
+      "doc_lines" : [
+         [
+            685,
+            690
+         ]
+      ],
+      "name" : "BULK INSERTS"
+   },
+   {
+      "doc_lines" : [
+         [
+            691,
+            697
+         ]
+      ],
+      "name" : "UPSERT"
+   },
+   {
+      "doc_lines" : [
+         [
+            698,
+            703
+         ]
+      ],
+      "name" : "DUCKDB"
+   },
+   {
+      "doc_lines" : [
+         [
+            704,
+            1309
+         ]
+      ],
+      "name" : "DIFFERENCES THE ORM HIDES"
+   },
+   {
+      "doc_lines" : [
+         [
+            1310,
+            1314
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            1315,
+            1322
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            1323,
+            1330
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            1331,
+            1340
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

@@ -1,0 +1,122 @@
+[
+   {
+      "first_line" : "subtest select => sub {",
+      "lines" : [
+         [
+            20,
+            47
+         ]
+      ],
+      "name" : "select"
+   },
+   {
+      "first_line" : "subtest aggregate => sub {",
+      "lines" : [
+         [
+            49,
+            75
+         ]
+      ],
+      "name" : "aggregate"
+   },
+   {
+      "first_line" : "subtest where_builders => sub {",
+      "lines" : [
+         [
+            77,
+            94
+         ]
+      ],
+      "name" : "where_builders"
+   },
+   {
+      "first_line" : "subtest repeated_shapes => sub {",
+      "lines" : [
+         [
+            96,
+            130
+         ]
+      ],
+      "name" : "repeated_shapes"
+   },
+   {
+      "first_line" : "subtest count => sub {",
+      "lines" : [
+         [
+            132,
+            136
+         ]
+      ],
+      "name" : "count"
+   },
+   {
+      "first_line" : "subtest update => sub {",
+      "lines" : [
+         [
+            138,
+            146
+         ]
+      ],
+      "name" : "update"
+   },
+   {
+      "first_line" : "subtest delete => sub {",
+      "lines" : [
+         [
+            148,
+            151
+         ]
+      ],
+      "name" : "delete"
+   },
+   {
+      "first_line" : "subtest combine_where => sub {",
+      "lines" : [
+         [
+            153,
+            197
+         ]
+      ],
+      "name" : "combine_where"
+   },
+   {
+      "first_line" : "subtest markers => sub {",
+      "lines" : [
+         [
+            199,
+            222
+         ]
+      ],
+      "name" : "markers"
+   },
+   {
+      "first_line" : "subtest helpers => sub {",
+      "lines" : [
+         [
+            224,
+            240
+         ]
+      ],
+      "name" : "helpers"
+   },
+   {
+      "first_line" : "subtest arrays_as => sub {",
+      "lines" : [
+         [
+            243,
+            266
+         ]
+      ],
+      "name" : "arrays_as"
+   },
+   {
+      "first_line" : "subtest injection_guard => sub {",
+      "lines" : [
+         [
+            269,
+            273
+         ]
+      ],
+      "name" : "injection_guard"
+   }
+]

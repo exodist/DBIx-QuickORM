@@ -1,0 +1,62 @@
+[
+   {
+      "first_line" : "subtest claims => sub {",
+      "lines" : [
+         [
+            12,
+            30
+         ]
+      ],
+      "name" : "claims"
+   },
+   {
+      "first_line" : "subtest inflate => sub {",
+      "lines" : [
+         [
+            32,
+            45
+         ]
+      ],
+      "name" : "inflate"
+   },
+   {
+      "first_line" : "subtest TO_JSON => sub {",
+      "lines" : [
+         [
+            47,
+            52
+         ]
+      ],
+      "name" : "TO_JSON"
+   },
+   {
+      "first_line" : "subtest deflate => sub {",
+      "lines" : [
+         [
+            54,
+            72
+         ]
+      ],
+      "name" : "deflate"
+   },
+   {
+      "first_line" : "subtest is_inflated => sub {",
+      "lines" : [
+         [
+            74,
+            77
+         ]
+      ],
+      "name" : "is_inflated"
+   },
+   {
+      "first_line" : "subtest validate_raw => sub {",
+      "lines" : [
+         [
+            80,
+            84
+         ]
+      ],
+      "name" : "validate_raw"
+   }
+]

@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "7f1e8d14f161c176c91a8f1a6c1b49d029b70566",
+         "lines" : [
+            [
+               216,
+               228
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/Firebird.pm"
+      }
+   ],
+   "detail" : "Owner ruling of 2026-12-17 (RULINGS.md, \"Firebird sets isolation levels through its driver\"): \"the Firebird dialect honors isolation levels. It maps the ORM's levels to DBD::Firebird's fb_set_tx_param(), and defaults to read committed like the other databases.\" The owner chose \"a\" when asked how upsert should handle its race. At snapshot, two processes upserting the same 20 new keys got about 4 unique key errors. At read committed, upsert() recovered. Implementer choices: READ COMMITTED maps to read_committed with record_version, which Firebird 5 runs as READ CONSISTENCY while the server's ReadConsistency setting is on. REPEATABLE READ maps to snapshot, SERIALIZABLE to snapshot_table_stability, and there is no READ UNCOMMITTED. The ORM calls the set_driver_isolation() hook only when begin_sql_before_driver() is true.",
+   "kind" : "note",
+   "sentence" : "Firebird honors isolation levels through fb_set_tx_param(), with read committed as the default.",
+   "time" : 1797572065
+}

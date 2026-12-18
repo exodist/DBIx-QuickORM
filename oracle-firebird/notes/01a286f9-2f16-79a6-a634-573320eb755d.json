@@ -1,0 +1,28 @@
+{
+   "anchors" : [
+      {
+         "blob" : "bfe72ec6366716ba49845329308dbc010fe206da",
+         "lines" : [
+            [
+               992,
+               996
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/SQLServer.pm"
+      },
+      {
+         "blob" : "b1f501800e40e336dfe07c918c0243393d9b3160",
+         "lines" : [
+            [
+               1029,
+               1033
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/SQLServer.pm"
+      }
+   ],
+   "detail" : "Owner rulings of 2026-12-15. SQL Server drops a #table created by a prepared statement when the statement ends, so supporting it needs direct execution through ODBC (item 11). Oracle's global and private temporary tables do not fit the ORM, Firebird 5 has only global ones shared by every connection, and Exasol has none.",
+   "kind" : "note",
+   "sentence" : "Temporary tables and views croak on all four new databases, each naming why.",
+   "time" : 1797560807
+}

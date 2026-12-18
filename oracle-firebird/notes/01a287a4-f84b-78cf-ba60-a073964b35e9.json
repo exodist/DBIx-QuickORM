@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "8e6c19be2a8c638096a678e5a970b2f0b77d4c1f",
+         "lines" : [
+            [
+               881,
+               881
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Manual/Dialects.pm"
+      }
+   ],
+   "detail" : "Owner ruling of 2026-12-17 (RULINGS.md, \"Callers retry colliding Exasol upserts\", answer \"c\"): \"users wrap concurrent upserts on Exasol in txn(retry => $n) themselves. The ORM does not wrap them.\" Two processes upserting the same 20 new keys got 4 transaction collisions without a retry, and none inside txn(retry => 10). This sentence and Manual::Upsert NOTE 5 say so.",
+   "kind" : "note",
+   "sentence" : "On Exasol, callers wrap concurrent upserts in txn(retry => $n) themselves.",
+   "time" : 1797572065
+}

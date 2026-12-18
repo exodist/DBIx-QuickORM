@@ -1,0 +1,28 @@
+{
+   "anchors": [
+      {
+         "blob": "b8712187c594614551eceb61809218cef81b1a1a",
+         "lines": [
+            [
+               127,
+               127
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/Dialect/Firebird.pm"
+      },
+      {
+         "blob": "7f1e8d14f161c176c91a8f1a6c1b49d029b70566",
+         "lines": [
+            [
+               207,
+               207
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/Dialect/Firebird.pm"
+      }
+   ],
+   "detail": "Owner ruling of 2026-12-15 (item 1, \"C for now, we can add minimums if people hit problems\"). Firebird 5.0 is the first version where UPDATE and DELETE return several rows with RETURNING. The docs name the versions tested.",
+   "kind": "note",
+   "sentence": "Oracle keeps a 23ai floor and Firebird a 5.0 floor, and Exasol, SQL Server and DBD::Firebird have no minimum version check.",
+   "time": 1797560807
+}

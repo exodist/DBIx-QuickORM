@@ -1,0 +1,28 @@
+{
+   "anchors" : [
+      {
+         "blob" : "9eca87e74f6d5730c4cfa7f13d84b60d29c05cd5",
+         "lines" : [
+            [
+               3234,
+               3245
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob" : "46d4b52489fa6a705074539c132ec508e1c1fa98",
+         "lines" : [
+            [
+               3234,
+               3245
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "Owner ruling of 2026-12-16 (\"The ORM manages the session's isolation baseline\"). The SET is sent only when the baseline differs from session_isolation_level() on the dialect. PostgreSQL and the MySQL family return undef there, since their servers can be configured to start elsewhere, so they always get it, folded into their session setup with no extra round trip. That was an implementer choice. The owner accepted it on 2026-12-17 (walk item 6, \"A\"). Behavior change for existing users: on MySQL and MariaDB, statements outside transactions now run at read committed, not the server's repeatable read. Changes says so. isolation => 'server' opts out.",
+   "kind" : "note",
+   "sentence" : "The ORM now sets the session's isolation level at connect, so statements outside transactions run at read committed by default.",
+   "time" : 1797560806
+}

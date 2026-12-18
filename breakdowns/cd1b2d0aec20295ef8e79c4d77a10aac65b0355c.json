@@ -1,0 +1,82 @@
+[
+   {
+      "first_line" : "subtest scan => sub {",
+      "lines" : [
+         [
+            62,
+            86
+         ]
+      ],
+      "name" : "scan"
+   },
+   {
+      "first_line" : "subtest crud => sub {",
+      "lines" : [
+         [
+            88,
+            141
+         ]
+      ],
+      "name" : "crud"
+   },
+   {
+      "first_line" : "subtest transactions => sub {",
+      "lines" : [
+         [
+            143,
+            184
+         ]
+      ],
+      "name" : "transactions"
+   },
+   {
+      "first_line" : "subtest error_kinds => sub {",
+      "lines" : [
+         [
+            186,
+            209
+         ]
+      ],
+      "name" : "error_kinds"
+   },
+   {
+      "first_line" : "subtest joins => sub {",
+      "lines" : [
+         [
+            211,
+            222
+         ]
+      ],
+      "name" : "joins"
+   },
+   {
+      "first_line" : "subtest types => sub {",
+      "lines" : [
+         [
+            224,
+            254
+         ]
+      ],
+      "name" : "types"
+   },
+   {
+      "first_line" : "subtest unsupported => sub {",
+      "lines" : [
+         [
+            256,
+            260
+         ]
+      ],
+      "name" : "unsupported"
+   },
+   {
+      "first_line" : "subtest upsert => sub { upsert_checks($db, identity => 'DECIMAL(18,0) IDENTITY PRIMARY KEY', unique => 0, race => 'collides') };",
+      "lines" : [
+         [
+            262,
+            262
+         ]
+      ],
+      "name" : "upsert"
+   }
+]

@@ -1,0 +1,250 @@
+[
+   {
+      "doc_lines" : [
+         [
+            14,
+            21
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            22,
+            27
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            28,
+            70
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            75,
+            78
+         ]
+      ],
+      "name" : "ATTRIBUTES AND METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            79,
+            85
+         ]
+      ],
+      "first_line" : "sub base_types                      { ('boolean', 'bool') }",
+      "lines" : [
+         [
+            103,
+            103
+         ]
+      ],
+      "name" : "base_types"
+   },
+   {
+      "doc_lines" : [
+         [
+            86,
+            91
+         ]
+      ],
+      "first_line" : "sub inflated_is_immutable_for_cache { 1 }",
+      "lines" : [
+         [
+            104,
+            104
+         ]
+      ],
+      "name" : "inflated_is_immutable_for_cache"
+   },
+   {
+      "doc_lines" : [
+         [
+            92,
+            101
+         ]
+      ],
+      "first_line" : "sub deflate_in_queries              { 1 }",
+      "lines" : [
+         [
+            105,
+            105
+         ]
+      ],
+      "name" : "deflate_in_queries"
+   },
+   {
+      "doc_lines" : [
+         [
+            107,
+            150
+         ]
+      ],
+      "first_line" : "sub matches {",
+      "lines" : [
+         [
+            152,
+            157
+         ]
+      ],
+      "name" : "matches"
+   },
+   {
+      "doc_lines" : [
+         [
+            159,
+            191
+         ]
+      ],
+      "first_line" : "sub db_type_for { $_[1]->name =~ m/^(?:MySQL|MariaDB)\\z/ ? 'tinyint(1)' : 'boolean' }",
+      "lines" : [
+         [
+            193,
+            193
+         ]
+      ],
+      "name" : "db_type_for"
+   },
+   {
+      "doc_lines" : [
+         [
+            195,
+            219
+         ]
+      ],
+      "first_line" : "sub is_inflated { defined($_[1]) && ($_[1] eq '1' || $_[1] eq '0') ? 0 : 1 }",
+      "lines" : [
+         [
+            221,
+            221
+         ]
+      ],
+      "name" : "is_inflated"
+   },
+   {
+      "doc_lines" : [
+         [
+            223,
+            271
+         ]
+      ],
+      "first_line" : "sub inflate {",
+      "lines" : [
+         [
+            273,
+            280
+         ]
+      ],
+      "name" : "inflate"
+   },
+   {
+      "doc_lines" : [
+         [
+            282,
+            309
+         ]
+      ],
+      "first_line" : "sub TO_JSON {",
+      "lines" : [
+         [
+            311,
+            315
+         ]
+      ],
+      "name" : "TO_JSON"
+   },
+   {
+      "doc_lines" : [
+         [
+            317,
+            368
+         ]
+      ],
+      "first_line" : "sub deflate {",
+      "lines" : [
+         [
+            370,
+            385
+         ]
+      ],
+      "name" : "deflate"
+   },
+   {
+      "doc_lines" : [
+         [
+            387,
+            413
+         ]
+      ],
+      "first_line" : "sub canonical_key_value {",
+      "lines" : [
+         [
+            415,
+            419
+         ]
+      ],
+      "name" : "canonical_key_value"
+   },
+   {
+      "doc_lines" : [
+         [
+            421,
+            450
+         ]
+      ],
+      "first_line" : "sub validate_raw { defined($_[1]) && !ref($_[1]) && ($_[1] eq '1' || $_[1] eq '0') ? 1 : 0 }",
+      "lines" : [
+         [
+            452,
+            452
+         ]
+      ],
+      "name" : "validate_raw"
+   },
+   {
+      "doc_lines" : [
+         [
+            458,
+            462
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            463,
+            470
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            471,
+            478
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            479,
+            488
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

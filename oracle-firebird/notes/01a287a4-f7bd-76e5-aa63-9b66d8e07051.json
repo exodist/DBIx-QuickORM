@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "3fb1eb53525b35ad930abc1e55eb6a1d37eed20b",
+         "lines" : [
+            [
+               186,
+               221
+            ]
+         ],
+         "path" : "t/integration/Dialect/Firebird.t"
+      }
+   ],
+   "detail" : "Owner ruling of 2026-12-17 (RULINGS.md, \"Under 'server', the ORM leaves Firebird's transaction parameters alone\", answer \"c\"): \"Setting a level with fb_set_tx_param() replaces all of the handle's transaction parameters. isolation => 'server' is the way to manage them yourself: under it, the ORM never calls fb_set_tx_param(), on connecting, at the start of a transaction, or after one, unless a txn() names a level other than repeatable read.\" DBD::Firebird 1.68 cannot change one parameter alone. This docker test sets read committed and a 7 second lock timeout in connect, runs committed, rolled-back and nested transactions under 'server', and reads both back from MON$TRANSACTIONS each time.",
+   "kind" : "note",
+   "sentence" : "Under isolation => 'server', the ORM leaves Firebird's transaction parameters alone.",
+   "time" : 1797572065
+}

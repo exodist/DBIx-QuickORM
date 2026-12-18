@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "f00635ee8120b996b5c1d52c00d5be9304010553",
+         "lines" : [
+            [
+               180,
+               198
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Manual/Upsert.pm"
+      }
+   ],
+   "detail" : "Owner ruling of 2026-12-17 (RULINGS.md, \"Upsert races measured on Oracle and SQL Server at their stricter levels\", answer \"a\"): \"measure the race at Oracle SERIALIZABLE and at SQL Server SNAPSHOT and SERIALIZABLE, document the results per database, and test the measured cases where practical.\" Oracle SERIALIZABLE gives the unique key error, and ORA-08177 when the row already exists, which txn(retry) handles. SQL Server SNAPSHOT gives the unique key error. At SQL Server SERIALIZABLE the key-range lock makes the other insert wait, so the upsert succeeds. Firebird SERIALIZABLE behaves like that once the transaction has read the table, an implementer measurement. Implementer choices: race_at in t/lib/DBIx/QuickORM/Test/Upsert.pm runs the staged race inside txn() at a level. SQL Server and Firebird SERIALIZABLE are not tested, since the other session blocks.",
+   "kind" : "note",
+   "sentence" : "The upsert race was measured on Oracle SERIALIZABLE, SQL Server SNAPSHOT and SERIALIZABLE, and Firebird SERIALIZABLE, and NOTE 4 states each result.",
+   "time" : 1797572065
+}

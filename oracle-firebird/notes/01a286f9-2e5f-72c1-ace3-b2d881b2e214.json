@@ -1,0 +1,28 @@
+{
+   "anchors" : [
+      {
+         "blob" : "bfe72ec6366716ba49845329308dbc010fe206da",
+         "lines" : [
+            [
+               493,
+               522
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/SQLServer.pm"
+      },
+      {
+         "blob" : "b1f501800e40e336dfe07c918c0243393d9b3160",
+         "lines" : [
+            [
+               530,
+               559
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/SQLServer.pm"
+      }
+   ],
+   "detail" : "Owner rulings of 2026-12-15 (item 8) and 2026-12-16 (follow-up items 5 and 7). SQL Server refuses OUTPUT without INTO on a table with an enabled trigger, so the scan marks such tables with triggers => 1. A trigger without SET NOCOUNT ON sends its own counts first, so the write's count comes from @@ROWCOUNT. Only trigger tables pay for it. The merged key reaches last_insert_id() on the statement handle, so Connection.pm keeps one key path. Never @@IDENTITY, as in DBIx::Class.",
+   "kind" : "note",
+   "sentence" : "SQL Server reads rows back with OUTPUT, and tables with a trigger fall back to SCOPE_IDENTITY() and @@ROWCOUNT in the same statement.",
+   "time" : 1797560807
+}

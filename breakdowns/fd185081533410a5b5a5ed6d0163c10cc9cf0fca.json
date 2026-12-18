@@ -1,0 +1,218 @@
+[
+   {
+      "doc_lines" : [
+         [
+            12,
+            19
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            20,
+            25
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            26,
+            84
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            89,
+            92
+         ]
+      ],
+      "name" : "ATTRIBUTES AND METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            93,
+            99
+         ]
+      ],
+      "first_line" : "sub base_types           { qw/json jsonb/ }",
+      "lines" : [
+         [
+            171,
+            171
+         ]
+      ],
+      "name" : "base_types"
+   },
+   {
+      "doc_lines" : [
+         [
+            139,
+            167
+         ]
+      ],
+      "first_line" : "sub db_type_for          { my ($n, $v) = ($_[1]->name, $_[1]->server_version // 0); $DB_TYPE{$n} // ($n eq 'PostgreSQL' && $v >= 90400 ? 'jsonb' : 'json') }",
+      "lines" : [
+         [
+            172,
+            172
+         ]
+      ],
+      "name" : "db_type_for"
+   },
+   {
+      "doc_lines" : [
+         [
+            100,
+            117
+         ]
+      ],
+      "first_line" : "sub is_inflated          { ref($_[1]) ? 1 : undef }",
+      "lines" : [
+         [
+            173,
+            173
+         ]
+      ],
+      "name" : "is_inflated"
+   },
+   {
+      "doc_lines" : [
+         [
+            118,
+            138
+         ]
+      ],
+      "first_line" : "sub inflate_on_each_read { 1 }",
+      "lines" : [
+         [
+            174,
+            174
+         ]
+      ],
+      "name" : "inflate_on_each_read"
+   },
+   {
+      "doc_lines" : [
+         [
+            176,
+            217
+         ]
+      ],
+      "first_line" : "sub matches {",
+      "lines" : [
+         [
+            219,
+            223
+         ]
+      ],
+      "name" : "matches"
+   },
+   {
+      "doc_lines" : [
+         [
+            225,
+            261
+         ]
+      ],
+      "first_line" : "sub inflate {",
+      "lines" : [
+         [
+            263,
+            267
+         ]
+      ],
+      "name" : "inflate"
+   },
+   {
+      "doc_lines" : [
+         [
+            269,
+            295
+         ]
+      ],
+      "first_line" : "sub TO_JSON { ref($_[-1]) ? $_[-1] : $_[0]->inflate($_[-1]) }",
+      "lines" : [
+         [
+            297,
+            297
+         ]
+      ],
+      "name" : "TO_JSON"
+   },
+   {
+      "doc_lines" : [
+         [
+            299,
+            326
+         ]
+      ],
+      "first_line" : "sub deflate {",
+      "lines" : [
+         [
+            328,
+            332
+         ]
+      ],
+      "name" : "deflate"
+   },
+   {
+      "doc_lines" : [
+         [
+            334,
+            363
+         ]
+      ],
+      "first_line" : "sub validate_raw {",
+      "lines" : [
+         [
+            365,
+            371
+         ]
+      ],
+      "name" : "validate_raw"
+   },
+   {
+      "doc_lines" : [
+         [
+            377,
+            381
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            382,
+            389
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            390,
+            397
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            398,
+            407
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

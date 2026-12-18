@@ -1,0 +1,164 @@
+[
+   {
+      "doc_lines" : [
+         [
+            11,
+            18
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            19,
+            28
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            29,
+            85
+         ]
+      ],
+      "name" : "ENTRIES"
+   },
+   {
+      "doc_lines" : [
+         [
+            86,
+            114
+         ]
+      ],
+      "name" : "SETTING THE LIST"
+   },
+   {
+      "doc_lines" : [
+         [
+            115,
+            131
+         ]
+      ],
+      "name" : "ENTRY ORDER"
+   },
+   {
+      "doc_lines" : [
+         [
+            132,
+            162
+         ]
+      ],
+      "name" : "LOAD AND LOAD_TXN"
+   },
+   {
+      "doc_lines" : [
+         [
+            163,
+            200
+         ]
+      ],
+      "name" : "READING THE KEY"
+   },
+   {
+      "doc_lines" : [
+         [
+            201,
+            212
+         ]
+      ],
+      "name" : "VOID INSERTS"
+   },
+   {
+      "doc_lines" : [
+         [
+            213,
+            219
+         ]
+      ],
+      "name" : "FIND_OR_INSERT()"
+   },
+   {
+      "doc_lines" : [
+         [
+            220,
+            229
+         ]
+      ],
+      "name" : "UPSERT()"
+   },
+   {
+      "doc_lines" : [
+         [
+            230,
+            255
+         ]
+      ],
+      "name" : "STORED VALUES AND TRIGGERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            256,
+            313
+         ]
+      ],
+      "name" : "INSERTS THAT REPORT NO ROW"
+   },
+   {
+      "doc_lines" : [
+         [
+            314,
+            326
+         ]
+      ],
+      "name" : "THE MULTI-STATEMENT BATCH"
+   },
+   {
+      "doc_lines" : [
+         [
+            327,
+            405
+         ]
+      ],
+      "name" : "DIALECTS"
+   },
+   {
+      "doc_lines" : [
+         [
+            406,
+            410
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            411,
+            418
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            419,
+            426
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            427,
+            436
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

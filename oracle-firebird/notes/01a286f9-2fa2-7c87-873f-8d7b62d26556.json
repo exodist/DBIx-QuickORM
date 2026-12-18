@@ -1,0 +1,28 @@
+{
+   "anchors" : [
+      {
+         "blob" : "cea1e96543a8fb0b9bd2b16e8a6c84232909c42c",
+         "lines" : [
+            [
+               300,
+               306
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/Exasol.pm"
+      },
+      {
+         "blob" : "6a69090d799dc2664fd44ccc3ccf9e81b3409295",
+         "lines" : [
+            [
+               336,
+               342
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/Exasol.pm"
+      }
+   ],
+   "detail" : "Exasol has no RETURNING and no last-insert-id function. An insert locks its table until the transaction ends, so inside one the counter in EXA_ALL_COLUMNS holds this session's value. Outside one this returns undef, and with the default read_back list the ORM opens a transaction around the insert and the read. The ODBC driver cannot rerun a failed prepared statement, so reruns_failed_statements() is false and such a statement is prepared again.",
+   "kind" : "note",
+   "sentence" : "Exasol reads a generated key from the identity counter, and only inside a transaction.",
+   "time" : 1797560807
+}

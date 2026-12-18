@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "49831ad25571c1187bd744f716e42a03bfb59ba7",
+         "lines" : [
+            [
+               134,
+               163
+            ]
+         ],
+         "path" : "t/lib/DBIx/QuickORM/Test/Docker.pm"
+      }
+   ],
+   "detail" : "Owner ruling of 2026-12-15. Oracle and SQL Server run only in docker on the owner's machines. A Firebird QuickDB driver was built and rejected for lacking a Unix socket, and kept unmerged on a QuickDB branch. Every container is ready within about 8 seconds. The tests run only with AUTHOR_TESTING or TEST_QORM_DOCKER_DIALECTS set, and skip when docker, the driver or a client library is missing.",
+   "kind" : "note",
+   "sentence" : "The new backends are tested in one docker container per test file, not through DBIx::QuickDB.",
+   "time" : 1797560806
+}

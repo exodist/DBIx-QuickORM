@@ -1,0 +1,5 @@
+{
+   "base": "49743c3f51181e91f1c3e5d6c3e06c58884f150c",
+   "head": "615717abd14eff11f3ebbb7bd40dff5a0cb15b41",
+   "title": "oracle-firebird: shared dialect hooks, the isolation baseline, and the Firebird, Oracle, Exasol and SQL Server dialects"
+}

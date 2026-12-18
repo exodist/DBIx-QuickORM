@@ -1,0 +1,77 @@
+{
+   "anchors" : [
+      {
+         "blob" : "b8712187c594614551eceb61809218cef81b1a1a",
+         "lines" : [
+            [
+               123,
+               134
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/Firebird.pm"
+      },
+      {
+         "blob" : "bf659c704d3c2076ef18d4b475a6dbac86ab7fc8",
+         "lines" : [
+            [
+               257,
+               257
+            ]
+         ],
+         "path" : "t/integration/Dialect/Firebird.t"
+      },
+      {
+         "blob" : "c1ebebe36af72fdc3b59e9399f8785b7443a2609",
+         "lines" : [
+            [
+               132,
+               191
+            ]
+         ],
+         "path" : "t/lib/DBIx/QuickORM/Test/Upsert.pm"
+      },
+      {
+         "blob" : "7f1e8d14f161c176c91a8f1a6c1b49d029b70566",
+         "lines" : [
+            [
+               198,
+               203
+            ],
+            [
+               216,
+               227
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/Firebird.pm"
+      },
+      {
+         "blob" : "3fb1eb53525b35ad930abc1e55eb6a1d37eed20b",
+         "lines" : [
+            [
+               309,
+               309
+            ]
+         ],
+         "path" : "t/integration/Dialect/Firebird.t"
+      },
+      {
+         "blob" : "26880bed0e8c57e9327e700d74a97a4e6d44bbba",
+         "lines" : [
+            [
+               173,
+               212
+            ]
+         ],
+         "path" : "t/lib/DBIx/QuickORM/Test/Upsert.pm"
+      }
+   ],
+   "detail" : "Firebird has no isolation levels the ORM can set, so its transactions run at the server default, which is SNAPSHOT. The composed upsert reads the row, inserts it, and after a failed insert reads it again. At SNAPSHOT that second read does not see the row another session just committed, so upsert() rethrows the insert's unique key error. That error is not a serialization failure, so txn(retry => $n) does not run the block again. The docker test marks both race checks TODO (race_todo in t/integration/Dialect/Firebird.t, checks in t/lib/DBIx/QuickORM/Test/Upsert.pm). No owner ruling covers it. Options include a fresh read in its own transaction, treating the unique key error as retriable here, or documenting it like the REPEATABLE READ race in Manual::Upsert NOTE 4.",
+   "kind" : "note",
+   "resolved" : {
+      "color" : "red",
+      "reason" : "Owner ruling 2026-12-17 (\"a\"): Firebird honors isolation levels through fb_set_tx_param(), default read committed, so the race recovers. Race checks are real tests. Folded into d619aba4b.",
+      "time" : 1797572033
+   },
+   "sentence" : "On Firebird, two sessions upserting the same new row at once can die with a unique key error, and txn(retry) does not retry it.",
+   "time" : 1797560806
+}

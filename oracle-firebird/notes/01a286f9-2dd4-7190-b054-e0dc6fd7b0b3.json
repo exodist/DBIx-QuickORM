@@ -1,0 +1,28 @@
+{
+   "anchors" : [
+      {
+         "blob" : "89a85450d601ee816719fac25f93bf4e1a509bbc",
+         "lines" : [
+            [
+               1034,
+               1038
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect.pm"
+      },
+      {
+         "blob" : "fd3e07dcb2340b7068c11204812f62cabaeedbf9",
+         "lines" : [
+            [
+               1070,
+               1074
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect.pm"
+      }
+   ],
+   "detail" : "Owner ruling of 2026-12-16 (\"Dialects own their special cases\"). This commit adds returning_sql(), lock_hint_sql(), per-table supports_returning_*(), write_count_sql(), generated_key_sql(), insert_selects_key(), last_insert_id() given the statement handle, multi_statements_hint(), uuid_case(), and the isolation hooks. The MySQL batch key expression moved out of Connection.pm into the MySQL dialect. A plug-in design that lets a dialect own a whole read-back strategy is a follow-up in PLAN.md, by the same ruling.",
+   "kind" : "note",
+   "sentence" : "Behavior that only one database has lives in its dialect, behind a hook with a base implementation.",
+   "time" : 1797560806
+}

@@ -1,0 +1,172 @@
+[
+   {
+      "first_line" : "subtest for_dbh => sub {",
+      "lines" : [
+         [
+            12,
+            36
+         ]
+      ],
+      "name" : "for_dbh"
+   },
+   {
+      "first_line" : "subtest defaults => sub {",
+      "lines" : [
+         [
+            38,
+            53
+         ]
+      ],
+      "name" : "defaults"
+   },
+   {
+      "first_line" : "subtest text_columns => sub {",
+      "lines" : [
+         [
+            55,
+            66
+         ]
+      ],
+      "name" : "text_columns"
+   },
+   {
+      "first_line" : "subtest begin_sql => sub {",
+      "lines" : [
+         [
+            68,
+            76
+         ]
+      ],
+      "name" : "begin_sql"
+   },
+   {
+      "first_line" : "subtest isolation_levels => sub {",
+      "lines" : [
+         [
+            78,
+            83
+         ]
+      ],
+      "name" : "isolation_levels"
+   },
+   {
+      "first_line" : "subtest key_hooks => sub {",
+      "lines" : [
+         [
+            85,
+            89
+         ]
+      ],
+      "name" : "key_hooks"
+   },
+   {
+      "first_line" : "subtest version_number => sub {",
+      "lines" : [
+         [
+            91,
+            108
+         ]
+      ],
+      "name" : "version_number"
+   },
+   {
+      "first_line" : "subtest namespace_and_release => sub {",
+      "lines" : [
+         [
+            110,
+            119
+         ]
+      ],
+      "name" : "namespace_and_release"
+   },
+   {
+      "first_line" : "subtest scan_cache_key => sub {",
+      "lines" : [
+         [
+            121,
+            131
+         ]
+      ],
+      "name" : "scan_cache_key"
+   },
+   {
+      "first_line" : "subtest binds => sub {",
+      "lines" : [
+         [
+            133,
+            140
+         ]
+      ],
+      "name" : "binds"
+   },
+   {
+      "first_line" : "subtest error_kind => sub {",
+      "lines" : [
+         [
+            142,
+            156
+         ]
+      ],
+      "name" : "error_kind"
+   },
+   {
+      "first_line" : "subtest field_facts => sub {",
+      "lines" : [
+         [
+            158,
+            185
+         ]
+      ],
+      "name" : "field_facts"
+   },
+   {
+      "first_line" : "subtest grouping => sub {",
+      "lines" : [
+         [
+            187,
+            230
+         ]
+      ],
+      "name" : "grouping"
+   },
+   {
+      "first_line" : "subtest scan => sub {",
+      "lines" : [
+         [
+            232,
+            263
+         ]
+      ],
+      "name" : "scan"
+   },
+   {
+      "first_line" : "subtest unsupported => sub {",
+      "lines" : [
+         [
+            265,
+            278
+         ]
+      ],
+      "name" : "unsupported"
+   },
+   {
+      "first_line" : "subtest maybe_enable_multi_statements => sub {",
+      "lines" : [
+         [
+            280,
+            297
+         ]
+      ],
+      "name" : "maybe_enable_multi_statements"
+   },
+   {
+      "first_line" : "subtest upsert => sub {",
+      "lines" : [
+         [
+            299,
+            308
+         ]
+      ],
+      "name" : "upsert"
+   }
+]

@@ -1,0 +1,712 @@
+[
+   {
+      "doc_lines" : [
+         [
+            11,
+            18
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            19,
+            23
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            24,
+            70
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            71,
+            77
+         ]
+      ],
+      "name" : "ATTRIBUTES AND METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            87,
+            93
+         ]
+      ],
+      "first_line" : "sub driver_transactions     { 1 }",
+      "lines" : [
+         [
+            198,
+            198
+         ]
+      ],
+      "name" : "driver_transactions"
+   },
+   {
+      "doc_lines" : [
+         [
+            102,
+            107
+         ]
+      ],
+      "first_line" : "sub supports_isolation      { 1 }",
+      "lines" : [
+         [
+            199,
+            199
+         ]
+      ],
+      "name" : "supports_isolation"
+   },
+   {
+      "doc_lines" : [
+         [
+            108,
+            114
+         ]
+      ],
+      "first_line" : "sub isolation_levels        { ('READ COMMITTED', 'REPEATABLE READ', 'SERIALIZABLE') }",
+      "lines" : [
+         [
+            200,
+            200
+         ]
+      ],
+      "name" : "isolation_levels"
+   },
+   {
+      "doc_lines" : [
+         [
+            115,
+            121
+         ]
+      ],
+      "first_line" : "sub session_isolation_level { 'REPEATABLE READ' }",
+      "lines" : [
+         [
+            201,
+            201
+         ]
+      ],
+      "name" : "session_isolation_level"
+   },
+   {
+      "doc_lines" : [
+         [
+            122,
+            127
+         ]
+      ],
+      "first_line" : "sub session_isolation_sql   { $_[0]->check_isolation($_[1]); return () }",
+      "lines" : [
+         [
+            202,
+            202
+         ]
+      ],
+      "name" : "session_isolation_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            128,
+            134
+         ]
+      ],
+      "first_line" : "sub begin_sql_before_driver { 1 }",
+      "lines" : [
+         [
+            203,
+            203
+         ]
+      ],
+      "name" : "begin_sql_before_driver"
+   },
+   {
+      "doc_lines" : [
+         [
+            176,
+            181
+         ]
+      ],
+      "first_line" : "sub insert_rows_limit       { 1 }",
+      "lines" : [
+         [
+            204,
+            204
+         ]
+      ],
+      "name" : "insert_rows_limit"
+   },
+   {
+      "doc_lines" : [
+         [
+            182,
+            187
+         ]
+      ],
+      "first_line" : "sub bind_limit              { 32767 }",
+      "lines" : [
+         [
+            205,
+            205
+         ]
+      ],
+      "name" : "bind_limit"
+   },
+   {
+      "doc_lines" : [
+         [
+            188,
+            196
+         ]
+      ],
+      "first_line" : "sub supports_temp_views     { 0 }",
+      "lines" : [
+         [
+            206,
+            206
+         ]
+      ],
+      "name" : "supports_temp_views"
+   },
+   {
+      "doc_lines" : [
+         [
+            78,
+            86
+         ]
+      ],
+      "first_line" : "sub unsupported             { $_[0]->_too_old(5_000_000, 'Firebird 5.0', 'RETURNING') }",
+      "lines" : [
+         [
+            207,
+            207
+         ]
+      ],
+      "name" : "unsupported"
+   },
+   {
+      "doc_lines" : [
+         [
+            94,
+            101
+         ]
+      ],
+      "first_line" : "sub begin_sql {",
+      "lines" : [
+         [
+            209,
+            214
+         ]
+      ],
+      "name" : "begin_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            135,
+            175
+         ]
+      ],
+      "first_line" : "sub set_driver_isolation {",
+      "lines" : [
+         [
+            222,
+            228
+         ]
+      ],
+      "name" : "set_driver_isolation"
+   },
+   {
+      "doc_lines" : [
+         [
+            230,
+            244
+         ]
+      ],
+      "first_line" : "sub limit_sql {",
+      "lines" : [
+         [
+            246,
+            250
+         ]
+      ],
+      "name" : "limit_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            252,
+            288
+         ]
+      ],
+      "first_line" : "sub init_session {",
+      "lines" : [
+         [
+            290,
+            298
+         ]
+      ],
+      "name" : "init_session"
+   },
+   {
+      "doc_lines" : [
+         [
+            300,
+            324
+         ]
+      ],
+      "first_line" : "sub text_to_db {",
+      "lines" : [
+         [
+            326,
+            330
+         ]
+      ],
+      "name" : "text_to_db"
+   },
+   {
+      "doc_lines" : [
+         [
+            332,
+            345
+         ]
+      ],
+      "first_line" : "sub namespace {",
+      "lines" : [
+         [
+            347,
+            352
+         ]
+      ],
+      "name" : "namespace"
+   },
+   {
+      "first_line" : "sub _server_version {",
+      "lines" : [
+         [
+            354,
+            359
+         ]
+      ],
+      "name" : "_server_version"
+   },
+   {
+      "doc_lines" : [
+         [
+            361,
+            371
+         ]
+      ],
+      "first_line" : "sub datetime_format { ('DateTime::Format::Pg', __PACKAGE__) }",
+      "lines" : [
+         [
+            405,
+            405
+         ]
+      ],
+      "name" : "datetime_format"
+   },
+   {
+      "doc_lines" : [
+         [
+            372,
+            403
+         ]
+      ],
+      "first_line" : "sub format_date { $_[1]->ymd }",
+      "lines" : [
+         [
+            407,
+            407
+         ]
+      ],
+      "name" : "format_date"
+   },
+   {
+      "doc_lines" : [
+         [
+            372,
+            403
+         ]
+      ],
+      "first_line" : "sub format_timestamp {",
+      "lines" : [
+         [
+            409,
+            414
+         ]
+      ],
+      "name" : "format_timestamp"
+   },
+   {
+      "doc_lines" : [
+         [
+            372,
+            403
+         ]
+      ],
+      "first_line" : "sub format_timestamptz {",
+      "lines" : [
+         [
+            416,
+            421
+         ]
+      ],
+      "name" : "format_timestamptz"
+   },
+   {
+      "doc_lines" : [
+         [
+            423,
+            446
+         ]
+      ],
+      "first_line" : "sub native_error_kinds { \\%NATIVE_KIND }",
+      "lines" : [
+         [
+            456,
+            456
+         ]
+      ],
+      "name" : "native_error_kinds"
+   },
+   {
+      "doc_lines" : [
+         [
+            458,
+            478
+         ]
+      ],
+      "first_line" : "sub error_kind {",
+      "lines" : [
+         [
+            480,
+            488
+         ]
+      ],
+      "name" : "error_kind"
+   },
+   {
+      "doc_lines" : [
+         [
+            490,
+            507
+         ]
+      ],
+      "first_line" : "sub affinity {",
+      "lines" : [
+         [
+            514,
+            520
+         ]
+      ],
+      "name" : "affinity"
+   },
+   {
+      "doc_lines" : [
+         [
+            522,
+            531
+         ]
+      ],
+      "first_line" : "sub identity_sql    { 'GENERATED BY DEFAULT AS IDENTITY' }",
+      "lines" : [
+         [
+            574,
+            574
+         ]
+      ],
+      "name" : "identity_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            532,
+            538
+         ]
+      ],
+      "first_line" : "sub generated_sql   { \"GENERATED ALWAYS AS ($_[1])\" }",
+      "lines" : [
+         [
+            575,
+            575
+         ]
+      ],
+      "name" : "generated_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            548,
+            553
+         ]
+      ],
+      "first_line" : "sub quote_binary    { \"x'\" . uc(unpack('H*', $_[2])) . \"'\" }",
+      "lines" : [
+         [
+            576,
+            576
+         ]
+      ],
+      "name" : "quote_binary"
+   },
+   {
+      "first_line" : "sub create_enum_sql { () }",
+      "lines" : [
+         [
+            577,
+            577
+         ]
+      ],
+      "name" : "create_enum_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            554,
+            561
+         ]
+      ],
+      "first_line" : "sub setting_sql     { \"SET $_[1] \" . $_[0]->_setting_value($_[2]) }",
+      "lines" : [
+         [
+            578,
+            578
+         ]
+      ],
+      "name" : "setting_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            562,
+            572
+         ]
+      ],
+      "first_line" : "sub enum_column {",
+      "lines" : [
+         [
+            580,
+            586
+         ]
+      ],
+      "name" : "enum_column"
+   },
+   {
+      "doc_lines" : [
+         [
+            539,
+            547
+         ]
+      ],
+      "first_line" : "sub fk_action_sql {",
+      "lines" : [
+         [
+            588,
+            593
+         ]
+      ],
+      "name" : "fk_action_sql"
+   },
+   {
+      "first_line" : "sub _column_parts {",
+      "lines" : [
+         [
+            596,
+            605
+         ]
+      ],
+      "name" : "_column_parts"
+   },
+   {
+      "doc_lines" : [
+         [
+            607,
+            636
+         ]
+      ],
+      "first_line" : "sub create_table_sql {",
+      "lines" : [
+         [
+            640,
+            645
+         ]
+      ],
+      "name" : "create_table_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            607,
+            636
+         ]
+      ],
+      "first_line" : "sub create_table_as_sql { croak $NO_TEMP }",
+      "lines" : [
+         [
+            647,
+            647
+         ]
+      ],
+      "name" : "create_table_as_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            607,
+            636
+         ]
+      ],
+      "first_line" : "sub drop_sql            { croak $NO_TEMP }",
+      "lines" : [
+         [
+            648,
+            648
+         ]
+      ],
+      "name" : "drop_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            607,
+            636
+         ]
+      ],
+      "first_line" : "sub scan_temp           { croak $NO_TEMP }",
+      "lines" : [
+         [
+            649,
+            649
+         ]
+      ],
+      "name" : "scan_temp"
+   },
+   {
+      "doc_lines" : [
+         [
+            651,
+            695
+         ]
+      ],
+      "first_line" : "sub tables_sql {",
+      "lines" : [
+         [
+            725,
+            731
+         ]
+      ],
+      "name" : "tables_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            651,
+            695
+         ]
+      ],
+      "first_line" : "sub fields_sql {",
+      "lines" : [
+         [
+            733,
+            745
+         ]
+      ],
+      "name" : "fields_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            651,
+            695
+         ]
+      ],
+      "first_line" : "sub pk_sql {",
+      "lines" : [
+         [
+            747,
+            755
+         ]
+      ],
+      "name" : "pk_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            651,
+            695
+         ]
+      ],
+      "first_line" : "sub unique_sql {",
+      "lines" : [
+         [
+            757,
+            774
+         ]
+      ],
+      "name" : "unique_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            651,
+            695
+         ]
+      ],
+      "first_line" : "sub fk_sql {",
+      "lines" : [
+         [
+            776,
+            787
+         ]
+      ],
+      "name" : "fk_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            793,
+            797
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            798,
+            805
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            806,
+            813
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            814,
+            823
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

@@ -1,0 +1,128 @@
+[
+   {
+      "doc_lines" : [
+         [
+            7,
+            14
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            15,
+            22
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            23,
+            47
+         ]
+      ],
+      "name" : "BLOCK FORM"
+   },
+   {
+      "doc_lines" : [
+         [
+            48,
+            67
+         ]
+      ],
+      "name" : "OBJECT FORM"
+   },
+   {
+      "doc_lines" : [
+         [
+            68,
+            103
+         ]
+      ],
+      "name" : "SAVEPOINTS"
+   },
+   {
+      "doc_lines" : [
+         [
+            104,
+            149
+         ]
+      ],
+      "name" : "A FAILED STATEMENT"
+   },
+   {
+      "doc_lines" : [
+         [
+            150,
+            241
+         ]
+      ],
+      "name" : "ISOLATION"
+   },
+   {
+      "doc_lines" : [
+         [
+            242,
+            282
+         ]
+      ],
+      "name" : "RETRY"
+   },
+   {
+      "doc_lines" : [
+         [
+            283,
+            373
+         ]
+      ],
+      "name" : "CANONICAL ROWS ACROSS TRANSACTIONS"
+   },
+   {
+      "doc_lines" : [
+         [
+            374,
+            403
+         ]
+      ],
+      "name" : "WRITING A ROW THAT YOU READ BEFORE THE TRANSACTION STARTED"
+   },
+   {
+      "doc_lines" : [
+         [
+            409,
+            413
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            414,
+            421
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            422,
+            429
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            430,
+            439
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

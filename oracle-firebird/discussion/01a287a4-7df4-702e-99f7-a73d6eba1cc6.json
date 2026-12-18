@@ -1,0 +1,12 @@
+{
+   "anchor" : {
+      "note" : "01a286f9-2d21-722e-b2fc-9c04f219e41e"
+   },
+   "archived" : {
+      "by" : "Claude",
+      "time" : 1797572034
+   },
+   "author" : "Claude",
+   "body" : "Settled by owner ruling of 2026-12-17, \"Upsert races measured on Oracle and SQL Server at their stricter levels\" (answer \"a\"). Measured in docker: Oracle SERIALIZABLE and SQL Server SNAPSHOT give the unique key error, Oracle can also give ORA-08177, and SQL Server SERIALIZABLE blocks the other insert, so the upsert succeeds. Manual::Upsert NOTE 4 states each case. Folded into 6719b44a0 (Oracle) and 615717abd (SQL Server).",
+   "time" : 1797572034
+}

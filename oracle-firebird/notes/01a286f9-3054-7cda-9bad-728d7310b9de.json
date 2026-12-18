@@ -1,0 +1,28 @@
+{
+   "anchors": [
+      {
+         "blob": "d82062a349345dda5c143a6a01d66fbf60174f8b",
+         "lines": [
+            [
+               1832,
+               1924
+            ]
+         ],
+         "path": "ARCHITECTURE.md"
+      },
+      {
+         "blob": "51f7d773cba27214ea03d87e0ae5d8786d85e5cf",
+         "lines": [
+            [
+               1837,
+               1937
+            ]
+         ],
+         "path": "ARCHITECTURE.md"
+      }
+   ],
+   "detail": "Owner ruling of 2026-12-17 (walk item 7, \"A, leave\"). Section 10.1 and the driver_transactions() and uuid_case() paragraphs describe the end state, so the intermediate commits read ahead of the code they hold.",
+   "kind": "note",
+   "sentence": "Some ARCHITECTURE.md paragraphs in the shared commit already name all four databases, and the owner chose to leave them.",
+   "time": 1797560807
+}
