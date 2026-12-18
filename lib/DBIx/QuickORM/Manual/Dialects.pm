@@ -65,6 +65,10 @@ The capability methods are:
 
 =item * C<having_uses_alias()>
 
+=item * C<supports_upsert(\%table, $map, \@updates)>
+
+=item * C<upsert_read_locks()>
+
 =item * C<bind_limit()>
 
 =back
@@ -252,7 +256,7 @@ MySQL and MariaDB with C<binlog_format=STATEMENT> refuse writes at C<read commit
 
 =item 4.
 
-MySQL and MariaDB under C<< isolation => 'server' >> run at the server's default, usually C<repeatable read>. At that level, C<find_or_insert()> does not see a row that another session inserted after the transaction's snapshot was taken, and dies with the unique key error.
+MySQL and MariaDB under C<< isolation => 'server' >> run at the server's default, usually C<repeatable read>. At that level, C<find_or_insert()> does not see a row that another session inserted after the transaction's snapshot was taken, and dies with the unique key error. C<upsert()> and C<upsert_many()> read the row back with C<SELECT ... FOR UPDATE>, which sees that row. On MariaDB with C<innodb_snapshot_isolation> on, the upsert raises error 1020 instead (L<DBIx::QuickORM::Manual::Upsert/"HOW EACH DATABASE RUNS AN UPSERT">).
 
 =item 5.
 
@@ -674,6 +678,13 @@ of more round trips.
 
 C<insert_many()> puts as many rows in one statement as C<bind_limit()> on the
 dialect allows (L</Bind limits>, L<DBIx::QuickORM::Manual::BulkInsert>).
+
+=head1 UPSERT
+
+C<upsert()> sends C<INSERT ... ON CONFLICT> on PostgreSQL 9.5 and later,
+SQLite, and DuckDB, and C<INSERT ... ON DUPLICATE KEY UPDATE> on MySQL and
+MariaDB. Elsewhere it reads the row first, then updates or inserts it
+(L<DBIx::QuickORM::Manual::Upsert/"HOW EACH DATABASE RUNS AN UPSERT">).
 
 =head1 DUCKDB
 

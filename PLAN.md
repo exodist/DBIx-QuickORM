@@ -63,6 +63,90 @@ adapted to this design, not copied wholesale.
 
 ---
 
+## Upsert
+
+Spec: ARCHITECTURE.md section 8.6, RULINGS.md "2026-12-16 — Upsert". The work
+is on branch `upsert`, cut from master. Each step below is one commit with
+its own tests, its POD and example mirrors (so `t/acceptance/Examples.t`
+passes at every commit), and its Changes bullet:
+
+1. **Single-row upsert on the Connection, the ORM, and table handles.**
+   - `Connection::upsert()`: option checks, the `by` check against the map,
+     and the checks on `update`.
+   - The native path: `supports_upsert()`, `upsert_sql()`, and
+     `upsert_value_sql()` on the dialects, with the version gates, the
+     MySQL and MariaDB value forms, and the DuckDB foreign key rule.
+   - The MySQL any-key check.
+   - The composed path.
+   - The `upsert` kind in `_read_back()` and the read-back rules of section
+     8.6.
+   - ORM `upsert()` through `_primitive()` and the return rule.
+   - The table handle method through `_row_table()`.
+2. **Row methods.** `$row->upsert()` and `$row->find_or_insert()`. Both take
+   the table from the row, croak on a stored row or rolled-back row data,
+   and leave the row stored.
+3. **`upsert_many()`.** The same-fields check, the duplicate-key croak,
+   batches under `bind_limit()` and `byte_limit()`, one transaction for
+   several statements, input-order results with the `IN` read-back,
+   `count`, `void`, and `savepoint`.
+4. **Manual.**
+   - New page `DBIx::QuickORM::Manual::Upsert`, covering `upsert()`,
+     `upsert_many()`, and `find_or_insert()`.
+   - Listed in `Manual.pm` with the writing pages.
+   - Mirrored in `t/acceptance/Manual/Upsert.t` and added to `@COVERED` in
+     `t/acceptance/Examples.t`.
+   - Short cross-references in `Manual::ReadBack`, `Manual::BulkInsert`,
+     `Manual::Dialects`, and `Manual::DBIC`.
+
+Tests, on every database set:
+
+- The insert path and the update path for each `update` form, including
+  `sql()` that reads the stored value through the table name, and `[]`.
+- `by` on the primary key, on a unique key, and on a compound key, and
+  refused for a set that is not a key, for an undef value, and for `sql()`.
+- The default update set leaves the primary key and ORM-generated keys alone
+  (a UUID-keyed table upserted by a unique email), and an empty default set changes nothing on conflict.
+- The MySQL any-key case: a table with two unique keys, where the native
+  statement would update the wrong row, takes the composed path and croaks
+  with a unique-key error, the result PostgreSQL gives.
+- DuckDB: an upsert that updates a row another table references succeeds
+  through the composed path.
+- PostgreSQL 9.3 and 9.4 run the composed path, and a forced composed path
+  (by mocking `supports_upsert()`) runs on every set, on a keyed table and on
+  a keyless table with a unique key.
+- The race: two connections upsert the same new key at once. Both calls
+  succeed, and one row results. The test skips where
+  `supports_second_connection()` is false (DuckDB) and sets a busy timeout on
+  SQLite.
+- Read-back for each entry, including a read under `FOR UPDATE` of a row
+  that `DO NOTHING` skipped, an unchanged row on the MySQL family (row count
+  0), and `as_given` and `key_only` refused.
+- Canon: an upsert that updates a cached row replaces its canon hash, a
+  rollback leaves `refresh()` working, and an update of a primary key field
+  forgets the old cached entry.
+- Row methods on a vivified row and on a deleted row, croaks on a stored row
+  and on rolled-back data, a hashref `update` deflated on a row, and
+  `find_or_insert()` replacing the row's values.
+- `upsert_many()`: rows with different fields croak, a duplicate key croaks,
+  batches past `bind_limit()` (mocked low), input order with `RETURNING` and
+  without, `DO NOTHING` rows read back through `IN`, `count`, `void` (which
+  forgets the table's cached rows), and an empty list.
+
+Follow-up, not fixed:
+
+- **Composed `upsert_many()` generates keys twice.** `upsert_many()` plans
+  every row with `_upsert_plan()`, which calls `_generate_keys()`, to check
+  for duplicate `by` values and pick the path. The composed path then passes
+  the original rows to `upsert()`, which plans them again and generates new
+  keys. The first keys are thrown away, so the only cost is the extra work
+  (one UUID per row on a table with an ORM-generated key). It is not a
+  one-line fix: passing the planned values to `upsert()` needs `raw => 1`,
+  which would also skip deflating a hashref `update`. A fix would let
+  `_upsert_many_composed()` reuse each plan, through a private option on
+  `upsert()` or by calling `_upsert_composed()` with it directly.
+
+---
+
 ## Open decisions
 
 None open.

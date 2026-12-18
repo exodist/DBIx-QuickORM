@@ -66,4 +66,21 @@ DBIx::QuickORM::Dialect->text_from_db($in);
 DBIx::QuickORM::Dialect->text_to_db($out);
 is([$in, utf8::is_utf8($out) ? 1 : 0], ["caf\xc3\xa9", 0], "The base dialect leaves text alone");
 
+subtest upsert => sub {
+    require DBIx::QuickORM::Map;
+    my $map = DBIx::QuickORM::Map->new(
+        tables => {
+            parents  => {pk => ['id'], fields => {id => {}, name => {}}},
+            children => {pk => ['id'], fields => {id => {}, parent_id => {}}, fk => {parents => [{parent_id => 'id'}]}},
+        },
+    );
+    my $duck = DBIx::QuickORM::Dialect->for_name('duckdb');
+    is($duck->supports_upsert($map->table_ref('children'), $map, [['parent_id', 'x']]), 1, "A table nothing references takes the native path");
+    is($duck->supports_upsert($map->table_ref('parents'), $map, [['name', 'x']]),       0, "DO UPDATE on a referenced table does not");
+    is($duck->supports_upsert($map->table_ref('parents'), $map, []),                    1, "DO NOTHING on it does");
+    is($duck->supports_upsert({name => 'v', view => 1}, $map, []),                      0, "A view takes the composed path");
+    is($duck->_update_returning_refused($map->table_ref('parents'), $map),              1, "UPDATE ... RETURNING is refused on a referenced table");
+    is($duck->_update_returning_refused($map->table_ref('children'), $map),             0, "but not on a table nothing references");
+};
+
 done_testing;

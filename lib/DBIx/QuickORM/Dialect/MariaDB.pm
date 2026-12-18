@@ -72,6 +72,13 @@ MariaDB's C<UPDATE ... RETURNING> returns nothing for a row that matched but did
 
 =back
 
+=item $sql = $dialect->upsert_value_sql($field)
+
+Returns C<VALUES(`field`)>, because MariaDB has no row alias. C<upsert_sql()>
+adds no row alias either.
+
+    my $name = $mariadb->upsert_value_sql('name');    # VALUES(`name`)
+
 =item $why = $dialect->unsupported
 
 Returns undef if the server is supported. If the server is older than MariaDB
@@ -128,6 +135,7 @@ sub supports_returning_insert { 1 }
 sub unsupported               { $_[0]->_too_old(10_005_000, 'MariaDB 10.5', 'RETURNING') }
 sub supports_returning_delete { 1 }
 sub db_type_keys              { ('mariadb', 'any_mysql', 'any') }
+sub _upsert_alias             { undef }
 
 # supports_returning_update stays false because of https://jira.mariadb.org/browse/MDEV-41113. With that bug,
 # UPDATE ... RETURNING leaves matched but unchanged rows out of the result and reports 0 affected rows, so a no-op

@@ -85,6 +85,8 @@ L<DBIx::QuickORM::Manual::Values>.
 
 =item * find_or_create: C<find_or_insert()>
 
+=item * update_or_create: C<upsert()> (L<DBIx::QuickORM::Manual::Upsert>)
+
 =item * HashRefInflator: C<data_only()>, C<bare()>
 
 =item * populate: C<insert_many()>
@@ -834,7 +836,7 @@ DBIx::QuickORM never cascades. If you use neither form, deleting a referenced ro
 
 =item 2.
 
-These have no equivalent: C<many_to_many()> (join through the link table instead), C<update_or_create()>, components, and C<resultset_attributes()>.
+These have no equivalent: C<many_to_many()> (join through the link table instead), components, and C<resultset_attributes()>.
 
 =item 3.
 

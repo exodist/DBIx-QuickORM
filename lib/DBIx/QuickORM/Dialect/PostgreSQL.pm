@@ -55,6 +55,14 @@ L<DBIx::QuickORM::Dialect> for the rest, and for the arguments.
 
 =over 4
 
+=item $bool = $dialect->supports_upsert(\%table, $map, \@updates)
+
+Returns true on PostgreSQL 9.5 and later, the first version with
+C<INSERT ... ON CONFLICT>. Returns false for a view.
+
+    my $map    = $orm->connection->db_map;
+    my $native = $dialect->supports_upsert($map->table_ref('users'), $map, []);    # 1 on 9.5 and later
+
 =item $n = $dialect->bind_limit
 
 Returns 65535, the most parameters the wire protocol can number in one
@@ -147,6 +155,7 @@ again, the query returns the value drawn by the trigger.
 =cut
 
 sub supports_isolation         { 1 }
+sub supports_upsert            { !$_[1]->{view} && ($_[0]->server_version // 0) >= 90500 ? 1 : 0 }
 sub supports_select_for_update { 1 }
 sub begin_sql                  { $_[1] ? ("BEGIN ISOLATION LEVEL $_[1]") : ('BEGIN') }
 sub bind_limit                 { 65535 }

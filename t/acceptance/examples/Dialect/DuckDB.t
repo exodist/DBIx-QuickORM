@@ -7,6 +7,7 @@ use Test2::V0;
 
 use lib 't/lib';
 
+use DBIx::QuickORM;
 use DBIx::QuickORM::Dialect;
 use DBIx::QuickORM::Test qw/do_for_all_dbs db_sets/;
 
@@ -80,9 +81,23 @@ local $ENV{QORM_TEST_SETS} = join ',' => @names;
 
     isa_ok($dialect, ['DBIx::QuickORM::Dialect::DuckDB'], "the dialect for DBD::DuckDB");
 
+    # supports_upsert
+    {
+        $dbh->do("CREATE TABLE users (id INTEGER NOT NULL PRIMARY KEY, email VARCHAR(100) UNIQUE, name VARCHAR(100))");
+        $dbh->do("CREATE TABLE posts (id INTEGER NOT NULL PRIMARY KEY, user_id INTEGER REFERENCES users (id), title VARCHAR(100))");
+        my $orm = DBIx::QuickORM->new(dbh => $dbh);
+
+        my $map   = $orm->connection->db_map;
+        my $posts = $duckdb->supports_upsert($map->table_ref('posts'), $map, [['title', 'excluded."title"']]);    # 1
+        my $users = $duckdb->supports_upsert($map->table_ref('users'), $map, [['name',  'excluded."name"']]);     # 0, posts references users
+        my $kept  = $duckdb->supports_upsert($map->table_ref('users'), $map, []);                                 # 1
+
+        is([$posts, $users, $kept], [1, 0, 1], "DO UPDATE only on a table nothing references");
+    }
+
     # supports_second_connection
     {
-        my $shared = $dialect->supports_second_connection($dbh);    # 0
+        my $shared = $dialect->supports_second_connection($dbh);                                                  # 0
 
         is($shared, 0, "no second connection");
     }

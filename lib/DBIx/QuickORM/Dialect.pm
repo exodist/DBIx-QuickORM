@@ -681,6 +681,157 @@ sub quote_identifier {
 
 =pod
 
+=head2 UPSERT
+
+C<upsert()> uses these methods to write a row in one statement. Where
+C<supports_upsert()> returns false, C<upsert()> reads the row first, then
+updates or inserts it.
+
+=over 4
+
+=item $bool = $dialect->supports_upsert(\%table, $map, \@updates)
+
+Returns true if C<upsert()> can write to the table in one statement. The
+default is false.
+
+B<Arguments:>
+
+=over 4
+
+=item 1.
+
+\%table - Required: The table's record from the map.
+
+=item 2.
+
+$map - Required: The L<DBIx::QuickORM::Map>, for the foreign keys of other tables.
+
+=item 3.
+
+\@updates - Required: An arrayref of C<[$field, $sql]> pairs, one per field that a conflict changes. It is empty when a conflict changes nothing.
+
+=back
+
+    my $map    = $orm->connection->db_map;
+    my $native = $dialect->supports_upsert($map->table_ref('users'), $map, [['name', 'excluded."name"']]);    # 1 on PostgreSQL 9.5 and later
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+C<supports_upsert()> returns false for a view on every dialect. It returns true on PostgreSQL from 9.5, and on SQLite from 3.24.
+
+=item 2.
+
+On DuckDB, C<supports_upsert()> returns false when a conflict changes fields of a table that another table's foreign key references, because DuckDB raises a foreign key error for that statement even when no key field changes.
+
+=back
+
+=item $sql = $dialect->upsert_sql(\%table, \@by, \@updates)
+
+Returns the clause that follows C<VALUES (...)> in the C<INSERT>, which says
+what a conflict on the C<\@by> fields changes.
+
+B<Arguments:>
+
+=over 4
+
+=item 1.
+
+\%table - Required: The table's record from the map.
+
+=item 2.
+
+\@by - Required: The fields of the unique key that detects the conflict.
+
+=item 3.
+
+\@updates - Required: An arrayref of C<[$field, $sql]> pairs, sorted by field name. A conflict sets each field to its SQL. If it is empty, a conflict changes nothing.
+
+=back
+
+    my $users = $orm->connection->db_map->table_ref('users');
+    my $sql   = $dialect->upsert_sql($users, ['email'], [['name', $dialect->upsert_value_sql('name')]]);
+    # ON CONFLICT ("email") DO UPDATE SET "name" = excluded."name"
+
+    my $none = $dialect->upsert_sql($users, ['email'], []);    # ON CONFLICT ("email") DO NOTHING
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+On the MySQL family, C<upsert_sql()> returns an C<ON DUPLICATE KEY UPDATE> clause instead. When a conflict changes nothing, the clause sets the first primary key field to itself, or the first C<\@by> field on a table without a primary key.
+
+=back
+
+=item $sql = $dialect->upsert_value_sql($field)
+
+Returns the SQL for the value proposed for C<$field> by the C<INSERT>, for
+use in the C<\@updates> pairs passed to C<upsert_sql()>.
+
+    my $name = $dialect->upsert_value_sql('name');    # excluded."name"
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+MySQL 8.0.19 and later use a row alias, C<_qorm_new.`name`>. Older MySQL and every MariaDB use C<VALUES(`name`)>.
+
+=back
+
+=item $bool = $dialect->upsert_read_locks
+
+Returns true if C<upsert()> and C<upsert_many()> read the row back with
+C<SELECT ... FOR UPDATE> even under the C<read_back> entry C<'load'>. The
+default is false.
+
+    my $locks = $dialect->upsert_read_locks;    # 0
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+C<upsert_read_locks()> returns true on the MySQL family. There, at C<REPEATABLE READ>, a plain C<SELECT> reads the transaction's snapshot, which can lack a row that another session inserted and the upsert left unchanged. A locking read sees the latest committed row.
+
+=item 2.
+
+The read gets C<FOR UPDATE> only if C<supports_select_for_update()> also returns true.
+
+=back
+
+=back
+
+=cut
+
+sub supports_upsert   { 0 }
+sub upsert_value_sql  { 'excluded.' . $_[0]->quote_identifier($_[1]) }
+sub upsert_read_locks { 0 }
+
+# True when the conflict clause fires on a conflict with any unique key, not only the @by key.
+sub _upsert_any_key { 0 }
+
+# True when UPDATE ... RETURNING cannot be used on the table, so the composed upsert reads its update back with
+# load_txn unless the call gave read_back.
+sub _update_returning_refused { 0 }
+
+sub upsert_sql {
+    my $self = shift;
+    my ($t, $by, $updates) = @_;
+    my $target = 'ON CONFLICT (' . join(', ' => map { $self->quote_identifier($_) } @$by) . ')';
+    return "$target DO NOTHING" unless @$updates;
+    return "$target DO UPDATE SET " . join(', ' => map { $self->quote_identifier($_->[0]) . " = $_->[1]" } @$updates);
+}
+
+=pod
+
 =head2 SESSIONS AND HANDLES
 
 =over 4
@@ -1981,7 +2132,7 @@ sub setting_sql {
     return "SET $name = " . $self->_setting_value($value);
 }
 
-sub _setting_value { defined($_[1]) && $_[1] =~ m/^-?\d+(?:\.\d+)?\z/ ? $_[1] : $_[0]->quote_literal($_[1]) }
+sub _setting_value { defined($_[1]) && $_[1] =~ m/^-?[0-9]+(?:\.[0-9]+)?\z/ ? $_[1] : $_[0]->quote_literal($_[1]) }
 
 sub extension_sql { croak "The " . $_[0]->name . " dialect has no extensions" }
 

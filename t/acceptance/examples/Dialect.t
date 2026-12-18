@@ -303,13 +303,47 @@ subtest postgresql => sub {
             is($undone,    1,     "temp_ddl_transactional");
         }
 
+        # supports_upsert
+        {
+            my $map    = $orm->connection->db_map;
+            my $native = $dialect->supports_upsert($map->table_ref('users'), $map, [['name', 'excluded."name"']]);    # 1 on PostgreSQL 9.5 and later
+
+            is($native, $dbh->{pg_server_version} >= 90500 ? 1 : 0, "ON CONFLICT from 9.5");
+        }
+
+        # upsert_sql
+        {
+            my $users = $orm->connection->db_map->table_ref('users');
+            my $sql   = $dialect->upsert_sql($users, ['email'], [['name', $dialect->upsert_value_sql('name')]]);
+            # ON CONFLICT ("email") DO UPDATE SET "name" = excluded."name"
+
+            my $none = $dialect->upsert_sql($users, ['email'], []);                                                   # ON CONFLICT ("email") DO NOTHING
+
+            is($sql,  'ON CONFLICT ("email") DO UPDATE SET "name" = excluded."name"', "DO UPDATE");
+            is($none, 'ON CONFLICT ("email") DO NOTHING',                             "DO NOTHING");
+        }
+
+        # upsert_value_sql
+        {
+            my $name = $dialect->upsert_value_sql('name');                                                            # excluded."name"
+
+            is($name, 'excluded."name"', "the proposed value");
+        }
+
+        # upsert_read_locks
+        {
+            my $locks = $dialect->upsert_read_locks;                                                                  # 0
+
+            is($locks, 0, "the read-back does not lock");
+        }
+
         # datetime_format
         {
-            my ($parser, $formatter) = $dialect->datetime_format;    # DateTime::Format::Pg twice
+            my ($parser, $formatter) = $dialect->datetime_format;                                                     # DateTime::Format::Pg twice
 
             require DateTime::Format::Pg;
             my $when = $parser->parse_timestamp('2026-11-30 12:34:56');
-            my $sent = $formatter->format_timestamp($when);               # '2026-11-30 12:34:56'
+            my $sent = $formatter->format_timestamp($when);                                                           # '2026-11-30 12:34:56'
 
             is([$dialect->datetime_format], ['DateTime::Format::Pg', 'DateTime::Format::Pg'], "the classes, and no instants");
             is($sent,                       '2026-11-30 12:34:56',                            "a value parsed and formatted");
@@ -317,10 +351,10 @@ subtest postgresql => sub {
 
         # db_type_keys
         {
-            my @keys = $dialect->db_type_keys;                            # ('postgresql', 'any')
+            my @keys = $dialect->db_type_keys;                                                                        # ('postgresql', 'any')
 
             my $mariadb = DBIx::QuickORM::Dialect->for_name('mariadb');
-            my @mariadb = $mariadb->db_type_keys;                         # ('mariadb', 'any_mysql', 'any')
+            my @mariadb = $mariadb->db_type_keys;                                                                     # ('mariadb', 'any_mysql', 'any')
 
             is(\@keys, ['postgresql', 'any'], "PostgreSQL's keys");
             is(\@mariadb, ['mariadb', 'any_mysql', 'any'], "MariaDB's keys");
@@ -328,12 +362,12 @@ subtest postgresql => sub {
 
         # begin_sql
         {
-            my @plain = $dialect->begin_sql;                              # ('BEGIN')
-            my @level = $dialect->begin_sql('SERIALIZABLE');              # ('BEGIN ISOLATION LEVEL SERIALIZABLE')
+            my @plain = $dialect->begin_sql;                                                                          # ('BEGIN')
+            my @level = $dialect->begin_sql('SERIALIZABLE');                                                          # ('BEGIN ISOLATION LEVEL SERIALIZABLE')
 
             # MySQL sets the level in a statement of its own
             my $mysql = DBIx::QuickORM::Dialect->for_name('mysql');
-            my @steps = $mysql->begin_sql('SERIALIZABLE');                # ('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE', 'BEGIN')
+            my @steps = $mysql->begin_sql('SERIALIZABLE');                                                            # ('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE', 'BEGIN')
 
             is(\@plain, ['BEGIN'],                                                 "no level");
             is(\@level, ['BEGIN ISOLATION LEVEL SERIALIZABLE'],                    "PostgreSQL's level");
@@ -342,8 +376,8 @@ subtest postgresql => sub {
 
         # quote_identifier
         {
-            my $users = $dialect->quote_identifier('users');              # "users"
-            my $odd   = $dialect->quote_identifier('say "hi"');           # "say ""hi"""
+            my $users = $dialect->quote_identifier('users');                                                          # "users"
+            my $odd   = $dialect->quote_identifier('say "hi"');                                                       # "say ""hi"""
 
             is($users, '"users"',      "quoted");
             is($odd,   '"say ""hi"""', "a quote inside is doubled");
@@ -353,14 +387,14 @@ subtest postgresql => sub {
         {
             $dialect->init_session($dbh, 'UTC');
 
-            my ($zone) = $dbh->selectrow_array('SHOW TIME ZONE');         # 'UTC'
+            my ($zone) = $dbh->selectrow_array('SHOW TIME ZONE');                                                     # 'UTC'
 
             is($zone, 'UTC', "the session's time zone");
         }
 
         # namespace
         {
-            my $ns = $dialect->namespace($dbh);                           # 'public'
+            my $ns = $dialect->namespace($dbh);                                                                       # 'public'
 
             is($ns, 'public', "the namespace");
         }

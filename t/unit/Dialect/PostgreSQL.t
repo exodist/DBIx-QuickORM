@@ -85,4 +85,12 @@ subtest binary_bind_attrs => sub {
     is($D->binary_bind_attrs, {pg_type => DBD::Pg::PG_BYTEA()}, "Binary binds are bytea");
 };
 
+subtest upsert => sub {
+    my $pg = 'DBIx::QuickORM::Dialect';
+    my $t  = {name => 'users', pk => ['id']};
+    is($pg->for_name('postgresql', '9.5')->supports_upsert($t, undef, []), 1, "PostgreSQL 9.5 has ON CONFLICT");
+    is($pg->for_name('postgresql', '9.4')->supports_upsert($t, undef, []), 0, "9.4 does not");
+    is($pg->for_name('postgresql', '17')->supports_upsert({%$t, view => 1}, undef, []), 0, "A view takes the composed path");
+};
+
 done_testing;

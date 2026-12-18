@@ -80,6 +80,11 @@ Temporary tables and views.
 
 C<insert_many()>, which inserts many rows in few statements.
 
+=item * L<DBIx::QuickORM::Manual::Upsert>
+
+C<upsert()>, C<upsert_many()>, and C<find_or_insert()>, which write rows by a
+unique key.
+
 =item * L<DBIx::QuickORM::Manual::Transactions>
 
 Transactions, savepoints, and C<retry>.

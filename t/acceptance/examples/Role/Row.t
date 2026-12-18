@@ -294,6 +294,25 @@ do_for_pg {
         is($draft->is_in_db, 1, "the row is in the database");
     }
 
+    # upsert
+    {
+        my $ann = $orm->vivify(users => {email => 'ann@example.com', name => 'Ann'});
+        $ann->upsert(by => ['email']);
+
+        my $id = $ann->field('id');    # the stored row's id
+
+        ok($id, "the stored row's id");
+        is($ann->is_in_db, 1, "the row is in the database");
+    }
+
+    # find_or_insert
+    {
+        my $bo = $orm->vivify(users => {email => 'bo@example.com', name => 'Bo'});
+        $bo->find_or_insert(by => ['email']);
+
+        is($bo->is_in_db, 1, "inserted, since no row had the email");
+    }
+
     # modify
     {
         my $draft = $orm->vivify(users => {name => 'Draft'});

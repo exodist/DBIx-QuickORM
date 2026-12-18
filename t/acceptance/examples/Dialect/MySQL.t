@@ -7,6 +7,7 @@ use Test2::V0;
 
 use lib 't/lib';
 
+use DBIx::QuickORM;
 use DBIx::QuickORM::Dialect;
 use DBIx::QuickORM::Test qw/do_for_all_dbs db_sets/;
 
@@ -238,9 +239,39 @@ local $ENV{QORM_TEST_SETS} = join ',' => sort keys %family;
         is($class, $want, "the class for the server");
     }
 
+    # supports_upsert, upsert_sql, upsert_value_sql
+    {
+        $dbh->do("CREATE TABLE users (id INTEGER NOT NULL PRIMARY KEY, email VARCHAR(100) UNIQUE, name VARCHAR(100))");
+        $dbh->do("CREATE TABLE posts (id INTEGER NOT NULL PRIMARY KEY, user_id INTEGER REFERENCES users (id), title VARCHAR(100))");
+        my $orm = DBIx::QuickORM->new(dbh => $dbh);
+
+        my $map    = $orm->connection->db_map;
+        my $native = $mysql->supports_upsert($map->table_ref('users'), $map, []);    # 1
+
+        is($native, 1, "ON DUPLICATE KEY UPDATE");
+
+        my $users = $orm->connection->db_map->table_ref('users');
+        my $sql   = $mysql->upsert_sql($users, ['email'], [['name', $mysql->upsert_value_sql('name')]]);
+        # AS _qorm_new ON DUPLICATE KEY UPDATE `name` = _qorm_new.`name`
+
+        my $none = $mysql->upsert_sql($users, ['email'], []);                        # AS _qorm_new ON DUPLICATE KEY UPDATE `id` = `users`.`id`
+
+        is($sql,  'AS _qorm_new ON DUPLICATE KEY UPDATE `name` = _qorm_new.`name`', "the clause");
+        is($none, 'AS _qorm_new ON DUPLICATE KEY UPDATE `id` = `users`.`id`',       "the clause with no updates");
+
+        $dbh->do("DROP TABLE $_") for qw/posts users/;                               # later examples scan the database
+    }
+
+    # upsert_read_locks
+    {
+        my $locks = $mysql->upsert_read_locks;                                       # 1
+
+        is($locks, 1, "the read-back locks");
+    }
+
     # namespace
     {
-        my $ns = $dialect->namespace($dbh);    # the database the DSN selects
+        my $ns = $dialect->namespace($dbh);                                          # the database the DSN selects
 
         is($ns, ($dbh->selectrow_array('SELECT DATABASE()'))[0], "the selected database");
     }

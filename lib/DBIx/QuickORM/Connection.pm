@@ -741,7 +741,7 @@ sub _insert_key_read {
     my $self = shift;
     my ($t, $table, $how, $stmt, $binds, $key, $cached) = @_;
 
-    my $field = $t->{pk}->[0];
+    my $field = ($t->{pk} // [])->[0];
     my ($count, $row);
     if ($how->{multi}) {
         ($count, $row, my $id) = $self->_run_batch($t->{fields}, $stmt->[0], [@$binds, $self->_key_binds($key)], $cached, $key ? undef : [$table, $field]);
@@ -865,6 +865,677 @@ sub _insert_gone {
     $self->_gone($table, $self->_plain($key), $new);
     $self->row_states->mark_inserted($new);    # so a rollback leaves it rolled_back, not live
     return $new;
+}
+
+=pod
+
+=over 4
+
+=item $data = $conn->upsert($table, \%fields)
+
+=item $data = $conn->upsert($table, \%fields, %opts)
+
+Writes a row by a unique key. If no row has the C<by> values, it inserts the
+row. Otherwise it updates the stored row. Returns the row data of the stored
+row, which is now the entry in the lookup table.
+
+B<Arguments:>
+
+=over 4
+
+=item 1.
+
+$table - Required: The table name.
+
+=item 2.
+
+\%fields - Required: The values to insert, including every C<by> field.
+
+=back
+
+=over 4
+
+=item * by => \@fields - Optional: The fields of the primary key or of one unique key, in any order. The default is the primary key.
+
+=item * update => \@fields | \%values | [] - Optional: The fields to change when a row with the C<by> values already exists. An arrayref of field names changes those fields to their values in C<\%fields>. A hashref sets fields to its values, which may be C<sql()>. C<[]> changes nothing. The default is every field in C<\%fields> except the C<by> fields and the primary key.
+
+=item * raw => $bool - Optional: When true, the values are in database form already and are not deflated, except values wrapped in C<inflated()> and objects with C<qorm_deflate()>. This covers the values of a hashref C<update> too.
+
+=item * read_back => \@entries - Optional: Controls how the row gets updated data after the write, for this call only. C<'as_given'> and C<'key_only'> are refused. See L<DBIx::QuickORM::Manual::ReadBack>.
+
+=item * void => $bool - Optional: Return nothing. The row is still read back, unless the C<update> option sets a primary key field with C<sql()>.
+
+=item * retry => $count - Optional: Sends the C<INSERT> again, up to C<$count> more times, when a conflict changes nothing and the row is then not found when read back. Another session may have deleted it, or a trigger may have skipped the insert. On MySQL, Percona and MariaDB, the statement always locks the stored row, so C<retry> never applies there. The default is 0. For more details see L<DBIx::QuickORM/upsert>.
+
+=back
+
+    my $ann = $conn->upsert(users => {email => 'ann@example.com', name => 'Ann'}, by => ['email']);
+
+    # the same email, so this updates the name of the row above
+    my $new = $conn->upsert(users => {email => 'ann@example.com', name => 'Ann B'}, by => ['email']);
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+Croaks before writing in these cases:
+
+=over 4
+
+=item * No fields are given.
+
+=item * The C<by> fields are not the primary key or a unique key.
+
+=item * A C<by> value is missing, undef, or C<sql()>.
+
+=item * The C<update> option includes a C<by> field, or is an empty hashref.
+
+=item * An arrayref C<update> names a field missing from C<\%fields>.
+
+=item * The C<update> option sets a primary key field with C<sql()>, without C<< void => 1 >>.
+
+=item * The C<retry> option is not a whole number of 0 or more.
+
+=back
+
+=item 2.
+
+C<upsert()> reads the stored row back, using the C<by> values to find it, except as item 5 says.
+
+=item 3.
+
+Nothing reports whether the row was inserted or updated.
+
+=item 4.
+
+For a table without a primary key, the returned row data is not added to the lookup table.
+
+=item 5.
+
+With C<< void => 1 >>, the C<update> option may set a primary key field with C<sql()>. The row is then not read back, and the lookup table forgets the table's rows.
+
+=back
+
+=back
+
+=cut
+
+my %UPSERT_ARGS = map { $_ => 1 } qw/by update raw read_back void retry/;
+
+sub upsert {
+    my $self = shift;
+    my ($table, $fields, %params) = @_;
+
+    my $entry      = delete $params{_read_back_entry};                 # resolved by the ORM already, so the list is not walked again
+    my $given_back = defined($entry) || defined($params{read_back});
+    $self->_check_params(upsert => \%UPSERT_ARGS, \%params);
+    my $retry = $params{retry} // 0;
+    confess "'retry' must be a count of retries" unless $retry =~ m/^[0-9]+\z/;
+    my $t = $self->_table($table);
+    if (my $dead = DBIx::QuickORM::RowState->insert_refused($fields)) { croak "Cannot upsert a row: " . $self->_blocked_reason($dead) }
+    my $given = $self->_row_data($fields);
+    confess "upsert() into '$table' needs at least one field" unless %$given;
+
+    my $u = $self->_upsert_plan('upsert', $table, $t, $given, \%params);
+    unless (defined $entry) {
+        ($entry, my $refused) = $self->_read_back(upsert => $t, \%params);
+        croak $refused if $refused;
+    }
+    $u->{entry}      = $entry;
+    $u->{given_back} = $given_back;
+    $u->{retry}      = $retry;
+
+    my ($row, $stored) = $self->_upsert_native_ok($u) ? $self->_upsert_native($u) : $self->_upsert_composed($u);
+    if ($u->{blind}) {
+        $self->lookup->forget($table);    # the row is not read back, so no entry can be trusted
+        return;
+    }
+    $row = $self->_upsert_store($u, $row, $stored);
+    return if $params{void};
+    return $row;
+}
+
+# Checks the options of an upsert and the values of its row, and returns the plan shared by the native and composed paths: the table, the
+# deflated values and their names, the sorted 'by' fields and their values, the update set, and the fields read back.
+sub _upsert_plan {
+    my $self = shift;
+    my ($name, $table, $t, $given, $params) = @_;
+
+    my $by      = $self->_upsert_by($name, $table, $t, $params->{by});
+    my @missing = grep { !exists $given->{$_} } @$by;
+    confess "$name() into '$table' writes by (" . join(', ' => @missing) . "), which the fields do not give" if @missing;
+
+    my $generated = $self->_generate_keys($t, $given);
+    my $values    = {%{$self->_deflate($table, $t, $given, $params->{raw})}, %{$self->_deflate($table, $t, $generated)}};
+    my @bad       = grep { !defined($values->{$_}) || is_sql($values->{$_}) } @$by;
+    confess "$name() into '$table' needs a defined value that is not sql() for each 'by' field: (" . join(', ' => @bad) . ")" if @bad;
+
+    my $updates = $self->_upsert_updates($name, $table, $t, $params->{update}, $given, $by, $params->{raw});
+    my %pk      = map { $_ => 1 } @{$t->{pk} // []};
+    my $blind;
+    for my $update (grep { $pk{$_->[0]} } @$updates) {
+        my $value = $update->[1] ? $values->{$update->[0]} : $update->[2];
+        next unless is_sql($value);
+        $blind = 1;
+        next if $params->{void} || $params->{count};
+        my $where = $name eq 'upsert_many' ? 'with count, with void => 1, or in void context' : 'in void context or with void => 1';
+        confess "$name() into '$table' can set the primary key field '$update->[0]' with sql() on a conflict only $where, since the row is not read back then";
+    }
+
+    my @names = sort keys %$values;
+    my %u     = (
+        t         => $t,
+        table     => $table,
+        values    => $values,
+        names     => \@names,
+        generated => $generated,
+        by        => $by,
+        key       => {map { $_ => $values->{$_} } @$by},
+        updates   => $updates,
+        pk_update => (grep { $pk{$_->[0]} } @$updates) ? 1 : 0,
+        blind     => $blind,
+        back      => $self->_insert_read_back_fields($table, @names, map { $_->[0] } @$updates),
+    );
+    @u{qw/set set_binds marked/} = $self->_upsert_set_sql($updates);
+    return \%u;
+}
+
+# Returns the 'by' fields, sorted. They must be the primary key or one unique key of the table, in any order.
+sub _upsert_by {
+    my $self = shift;
+    my ($name, $table, $t, $by) = @_;
+
+    my $pk = $t->{pk} && @{$t->{pk}} ? $t->{pk} : undef;
+    $by //= $pk // confess "$name() into '$table' needs 'by': the table has no primary key";
+    confess "'by' must be a non-empty arrayref of field names" unless ref($by) eq 'ARRAY' && @$by && !grep { !defined($_) || ref($_) } @$by;
+
+    my $want = join "\0" => sort @$by;
+    my @keys = (($pk ? ($pk) : ()), @{$t->{unique} // []});
+    return [sort @$by] if grep { join("\0" => sort @$_) eq $want } @keys;
+
+    my $known = @keys ? join(', ' => map { '(' . join(', ' => @$_) . ')' } @keys) : 'none';
+    confess "$name() into '$table' needs 'by' to be the primary key or a unique key, and (" . join(', ' => @$by) . ") is neither. The table's keys: $known";
+}
+
+# Returns the update set as [$field, 1] for a field set to the value proposed by the insert, or [$field, 0, $value]
+# for a field set to a value of its own, sorted by field.
+sub _upsert_updates {
+    my $self = shift;
+    my ($name, $table, $t, $update, $given, $by, $raw) = @_;
+
+    my %by = map { $_ => 1 } @$by;
+    unless (defined $update) {
+        my %skip = (%by, map { $_ => 1 } @{$t->{pk} // []});
+        return [map { [$_, 1] } sort grep { !$skip{$_} } keys %$given];
+    }
+
+    my @names;
+    if (ref($update) eq 'ARRAY') {
+        confess "'update' must be an arrayref of field names or a hashref of field names to values" if grep { !defined($_) || ref($_) } @$update;
+        my %seen;
+        @names = sort grep { !$seen{$_}++ } @$update;
+        my @missing = grep { !exists $given->{$_} } @names;
+        confess "$name() into '$table' updates (" . join(', ' => @missing) . "), which the fields do not give" if @missing;
+    }
+    elsif (ref($update) eq 'HASH') {
+        confess "'update' must not be an empty hashref. Pass [] for an upsert that changes nothing on a conflict" unless %$update;
+        @names = sort keys %$update;
+    }
+    else {
+        confess "'update' must be an arrayref of field names or a hashref of field names to values";
+    }
+
+    my @by = grep { $by{$_} } @names;
+    confess "$name() into '$table' reads the row back by its 'by' values, so 'update' cannot change the 'by' field(s): " . join(', ' => @by) if @by;
+    return [map { [$_, 1] } @names]                                                                                                          if ref($update) eq 'ARRAY';
+
+    my $values = $self->_deflate($table, $t, $update, $raw);
+    return [map { [$_, 0, $values->{$_}] } @names];
+}
+
+# Returns the update set as [$field, $sql] pairs for upsert_sql(), their binds, and true when a value is a marker.
+sub _upsert_set_sql {
+    my $self = shift;
+    my ($updates) = @_;
+
+    my $dialect = $self->{+DIALECT};
+    my (@pairs, @binds, $marked);
+    for my $update (@$updates) {
+        my ($field, $proposed, $value) = @$update;
+        if ($proposed) {
+            push @pairs => [$field, $dialect->upsert_value_sql($field)];
+            next;
+        }
+        my ($places, $binds, $mark) = $self->_value_sql({$field => $value}, $field);
+        push @pairs => [$field, $places->[0]];
+        push @binds => @$binds;
+        $marked ||= $mark;
+    }
+
+    return (\@pairs, \@binds, $marked);
+}
+
+# True when the upsert can take the native path. On the MySQL family, the statement fires on a conflict with any
+# unique key, so it is used only when no unique key other than the 'by' key can collide. A key cannot collide when
+# one of its fields is given as undef, is left out and AUTO_INCREMENT, or gets a value generated by the ORM.
+sub _upsert_native_ok {
+    my $self = shift;
+    my ($u) = @_;
+
+    my $dialect = $self->{+DIALECT};
+    my ($t, $values, $generated) = @{$u}{qw/t values generated/};
+    return 0 unless $dialect->supports_upsert($t, $self->_map, $u->{set});
+    return 1 unless $dialect->_upsert_any_key;
+
+    my $fields = $t->{fields};
+    my $want   = join "\0" => @{$u->{by}};
+    for my $key (($t->{pk} && @{$t->{pk}} ? ($t->{pk}) : ()), @{$t->{unique} // []}) {
+        next if join("\0" => sort @$key) eq $want;
+        next if grep { exists($values->{$_}) ? !defined($values->{$_}) || exists($generated->{$_}) : $fields->{$_}->{auto_increment} } @$key;
+        return 0;
+    }
+    return 1;
+}
+
+# Returns the SELECT that reads the row by its 'by' values. With $lock, it adds FOR UPDATE where the dialect has it.
+sub _upsert_read_sql {
+    my $self = shift;
+    my ($u, $lock) = @_;
+    my ($where) = $self->_where_sql($u->{key});
+    return $self->_key_read_sql($u->{table}, $u->{back}, {lock => $lock}, $where);
+}
+
+sub _upsert_read {
+    my $self = shift;
+    my ($u, $sql) = @_;
+    my $fields = $u->{t}->{fields};
+    return $self->_fetch($fields, $self->_run($fields, $sql, [$self->_key_binds($u->{key})], undef, 1))->[0];
+}
+
+# Sends one INSERT with the dialect's conflict clause, then reads the row back by its 'by' values. Under 'returning'
+# the row comes back with the write, or from a SELECT when the statement skipped the row. Under 'batch', 'load_txn'
+# and 'load' the row is read after the write, even when the write reports no row, as MySQL does for an unchanged row.
+# Under 'load' too, the read-back uses FOR UPDATE when upsert_read_locks() returns true. When the update sets the
+# primary key with sql(), the INSERT is sent alone and nothing is read back.
+sub _upsert_native {
+    my $self = shift;
+    my ($u) = @_;
+
+    my ($t, $table, $entry, $names) = @{$u}{qw/t table entry names/};
+    my $how  = $KEY_READ{$entry};
+    my $open = $how && $how->{multi} && !@{$self->{+TXNS}};
+    my ($places, $binds, $marked) = $self->_value_sql($u->{values}, @$names);
+    my $dialect = $self->{+DIALECT};
+    my $insert  = 'INSERT INTO ' . $dialect->quote_identifier($table) . ' (' . join(', ' => map { $dialect->quote_identifier($_) } @$names) . ') VALUES (' . join(', ' => @$places) . ') ' . $dialect->upsert_sql($t, $u->{by}, $u->{set});
+    if ($u->{blind}) {
+        $self->_run($t->{fields}, $insert, [@$binds, @{$u->{set_binds}}]);
+        return;
+    }
+
+    my $shape  = $marked || $u->{marked} ? undef                          : join("\0" => 'upsert', $table, @$names, "\x01", @{$u->{by}}, "\x01", (map { $_->[0] . ($_->[1] ? '=' : '?') } @{$u->{updates}}), "\x01$entry" . ($open ? 'a' : ''));
+    my $cached = defined($shape)         ? $self->{+STATEMENTS}->{$shape} : undef;
+    my $stmt   = $cached // $self->_statement(
+        $shape,
+        sub {
+            my $sql  = $insert;
+            my $read = $self->_upsert_read_sql($u, !$how || $how->{lock} || $dialect->upsert_read_locks);
+            return [$sql . $self->_returning_sql($u->{back}), $read] if $entry eq 'returning';
+            return [$self->_batch_sql($sql, $read, $open), $read] if $how->{multi};
+            return [$sql, $read];
+        }
+    );
+
+    my $fields = $t->{fields};
+    my @binds  = (@$binds, @{$u->{set_binds}});
+    # If the statement wrote nothing (0 rows affected, or an empty RETURNING) and the read then finds no row:
+    #   - With an empty update set (DO NOTHING), either a stored row was skipped and then deleted, or a trigger
+    #     skipped the insert. Send it again, up to the retry count more times, then croak.
+    #   - With an update set, DO UPDATE has no WHERE, so only a trigger can have skipped the insert. Croak.
+    # None of this applies to the MySQL family, which reports 0 rows affected for an unchanged row.
+    my $any_key = $dialect->_upsert_any_key;
+    my $nothing = !@{$u->{updates}} && !$any_key;
+    my $tries   = $u->{retry};
+    while (1) {
+        my ($count, $row);
+        if ($entry eq 'returning') {
+            $row   = $self->_fetch($fields, $self->_run($fields, $stmt->[0], \@binds, undef, defined $shape))->[0];
+            $count = $row ? 1 : 0;
+            $row //= $self->_upsert_read($u, $stmt->[1]);
+        }
+        elsif ($how->{multi}) {
+            (undef, $row) = $self->_run_batch($fields, $stmt->[0], [@binds, $self->_key_binds($u->{key})], defined $shape);
+        }
+        else {
+            ($count, $row) = $self->_run_roundtrip($t, $table, [$stmt->[0], undef, $stmt->[1], []], \@binds, $u->{key}, defined $shape, $how->{lock}, 1);
+        }
+        return $row if $row;
+        last unless defined($count) && $count == 0 && !$any_key;
+        next if $nothing && $tries-- > 0;
+        my $by = join(', ' => @{$u->{by}});
+        confess "upsert() into '$table' found no row by ($by) after its statement. Either the stored row was deleted before the read-back, or a trigger skipped the insert" if $nothing;
+        confess "upsert() into '$table' found no row by ($by) after its statement. A trigger may have skipped the insert";
+    }
+
+    confess "upsert() into '$table' wrote the row, but found no row by (" . join(', ' => @{$u->{by}}) . ") when it read the row back";
+}
+
+# Reads the row by its 'by' values under FOR UPDATE, then updates it, or inserts the row when it is not there. If the
+# insert fails, the row is read again, since another session may have inserted it first. The work runs in a
+# transaction, or in a savepoint when one is open. The insert gets a savepoint of its own. DuckDB has no savepoints,
+# so there the work runs directly in an open transaction. Returns the row, and true when it is stored. When the
+# update sets the primary key with sql(), nothing is read back after the write.
+sub _upsert_composed {
+    my $self = shift;
+    my ($u) = @_;
+
+    my $savepoints = $self->{+DIALECT}->supports_savepoints;
+    my $read       = $self->_upsert_read_sql($u, 1);
+    my $work       = sub {
+        my $found = $self->_upsert_read($u, $read);
+        return $self->_upsert_change($u, $found, $read) if $found;
+
+        my $insert = sub { $self->insert($u->{table}, $u->{values}, raw => 1, void => 1); return };
+        my $ok     = eval { $savepoints ? $self->txn($insert) : $insert->(); 1 };
+        my $err    = $@;
+        unless ($ok) {
+            $found = eval { $self->_upsert_read($u, $read) } or die $err;
+            return $self->_upsert_change($u, $found, $read);
+        }
+
+        return if $u->{blind};
+        return $self->_upsert_read($u, $read) // confess "upsert() into '$u->{table}' inserted the row, but found no row by (" . join(', ' => @{$u->{by}}) . ") when it read the row back";
+    };
+
+    return $work->() if @{$self->{+TXNS}} && !$savepoints;
+    return $self->txn($work);
+}
+
+# Applies the update set to the row found by the composed path. A table with a primary key goes through update_row(),
+# which stores the row. Where the dialect refuses UPDATE ... RETURNING on the table and the call gave no read_back,
+# update_row() reads the row back with load_txn instead. A table without a primary key gets an UPDATE by the 'by'
+# values, then a read. An update that sets the primary key with sql() gets the same UPDATE, but no read.
+sub _upsert_change {
+    my $self = shift;
+    my ($u, $found, $read) = @_;
+
+    my $updates = $u->{updates};
+    return $found unless @$updates;
+
+    my ($t, $table) = @{$u}{qw/t table/};
+    my %changes = map { $_->[0] => ($_->[1] ? $u->{values}->{$_->[0]} : $_->[2]) } @$updates;
+    if ($t->{pk} && @{$t->{pk}} && !$u->{blind}) {
+        $self->lookup->forget($table) if $u->{pk_update};
+        my $entry = $u->{entry};
+        $entry = 'load_txn' if $entry eq 'returning' && !$u->{given_back} && $self->{+DIALECT}->_update_returning_refused($t, $self->_map);
+        my $new = $self->update_row($table, $found, \%changes, raw => 1, enforce_canon => 0, _read_back_entry => $entry);
+        return ($new, 1) if $new;
+        confess "upsert() into '$table' found the row by (" . join(', ' => @{$u->{by}}) . "), but updating it matched no row";
+    }
+
+    my $dialect = $self->{+DIALECT};
+    my @set     = map { $_->[0] } @$updates;
+    my ($places, $set_binds)  = $self->_value_sql(\%changes, @set);
+    my ($where, $where_binds) = $self->_where_sql($u->{key});
+    my $sql = 'UPDATE ' . $dialect->quote_identifier($table) . ' SET ' . join(', ' => map { $dialect->quote_identifier($set[$_]) . " = $places->[$_]" } 0 .. $#set) . " WHERE $where";
+    $self->_run($t->{fields}, $sql, [@$set_binds, @$where_binds]);
+    return if $u->{blind};
+    return $self->_upsert_read($u, $read) // confess "upsert() into '$table' updated the row, but found no row by (" . join(', ' => @{$u->{by}}) . ") when it read the row back";
+}
+
+# Stores the row read back by the upsert, unless update_row() stored it. A table without a primary key gets the row as
+# read. The ORM may not know whether the row was inserted, so it never marks the row inserted.
+sub _upsert_store {
+    my $self = shift;
+    my ($u, $row, $stored) = @_;
+    return $row if $stored;
+    my $t = $u->{t};
+    return $row unless $t->{pk} && @{$t->{pk}};
+    my $lookup = $self->lookup;
+    $lookup->forget($u->{table}) if $u->{pk_update};    # the entry under the old key would stay canon
+    return $lookup->store($u->{table}, $row);
+}
+
+=pod
+
+=over 4
+
+=item \@data = $conn->upsert_many($table, \@rows)
+
+=item \@data = $conn->upsert_many($table, \@rows, %opts)
+
+=item $count = $conn->upsert_many($table, \@rows, count => 1)
+
+Writes many rows by a unique key. For each row, it inserts the row if no
+stored row has the same C<by> values. Otherwise it updates the stored row.
+Returns the row data of the stored rows, in input order.
+
+B<Arguments:>
+
+=over 4
+
+=item 1.
+
+$table - Required: The table name.
+
+=item 2.
+
+\@rows - Required: The rows to write, as hashrefs or rows. Every row gives the same fields, including every C<by> field.
+
+=back
+
+=over 4
+
+=item * by => \@fields - Optional: The fields of the primary key or of one unique key, in any order. The default is the primary key.
+
+=item * update => \@fields | \%values | [] - Optional: The fields to change when a row with the C<by> values already exists. An arrayref names fields to set to each row's own values. A hashref sets fields to its values, the same for every row. C<[]> leaves stored rows unchanged. The default is every given field except the C<by> fields and the primary key.
+
+=item * raw => $bool - Optional: When true, the values are in database form already and are not deflated, except values wrapped in C<inflated()> and objects with C<qorm_deflate()>. This covers the values of a hashref C<update> too.
+
+=item * count => $bool - Optional: Return the number of rows given instead of the rows.
+
+=item * void => $bool - Optional: Return nothing.
+
+=item * savepoint => $bool - Optional: Inside an open transaction, write the rows in a savepoint. The default is 1.
+
+=back
+
+    my $users = $conn->upsert_many(
+        users => [
+            {email => 'ann@example.com', name => 'Ann'},
+            {email => 'bo@example.com',  name => 'Bo'},
+        ],
+        by => ['email'],
+    );
+
+B<NOTES:>
+
+=over 4
+
+=item 1.
+
+Croaks before writing in these cases:
+
+=over 4
+
+=item * The rows give different fields.
+
+=item * Two rows have the same C<by> values.
+
+=item * The C<by> fields are not the primary key or a unique key.
+
+=item * A C<by> value is missing, undef, or C<sql()>.
+
+=item * The C<update> option includes a C<by> field, or is an empty hashref.
+
+=item * An arrayref C<update> names a field missing from the rows.
+
+=item * The C<update> option sets a primary key field with C<sql()>, without C<count> or C<< void => 1 >>.
+
+=back
+
+=item 2.
+
+With C<count> or C<void>, the lookup table forgets the table's rows, since any of them may have been updated.
+
+=item 3.
+
+When the call returns rows, or sends more than one statement, it runs in one transaction.
+
+=item 4.
+
+C<< savepoint => 0 >> is safe only if you roll back the whole transaction when the write fails. Without the savepoint a failure can leave some rows written, and PostgreSQL aborts the transaction.
+
+=back
+
+=back
+
+=cut
+
+my %UPSERT_MANY_ARGS = map { $_ => 1 } qw/by update raw count void savepoint/;
+
+sub upsert_many {
+    my $self = shift;
+    my ($table, $rows, %params) = @_;
+
+    $self->_check_params(upsert_many => \%UPSERT_MANY_ARGS, \%params);
+    my $t = $self->_table($table);
+    confess "upsert_many() needs an arrayref of rows" unless ref($rows) eq 'ARRAY';
+    my $returning = !$params{void} && !$params{count};
+    unless (@$rows) {
+        $self->_upsert_by('upsert_many', $table, $t, $params{by});
+        return $returning ? [] : 0;
+    }
+    if (my $dead = DBIx::QuickORM::RowState->insert_refused(@$rows)) { croak "Cannot upsert_many a row: " . $self->_blocked_reason($dead) }
+
+    my @given = map { $self->_row_data($_) } @$rows;
+    my @names = sort keys %{$given[0]};
+    for my $i (1 .. $#given) {
+        my $v = $given[$i];
+        confess "upsert_many() into '$table' needs the same fields in every row, but the row at index $i differs from the row at index 0" unless keys(%$v) == @names && !grep { !exists $v->{$_} } @names;
+    }
+
+    my @plans = map { $self->_upsert_plan('upsert_many', $table, $t, $_, \%params) } @given;
+    my %seen;
+    for my $i (0 .. $#plans) {
+        my $key = $plans[$i]->{key_string} = $self->_upsert_key($t, $plans[$i]->{by}, $plans[$i]->{values});
+        confess "upsert_many() into '$table' has the rows at index $seen{$key} and $i with the same 'by' values" if exists $seen{$key};
+        $seen{$key} = $i;
+    }
+
+    # Every row gives the same fields, so one path serves them all. If any row fails the MySQL any-key check, every row
+    # is written one at a time with upsert().
+    my $native = !grep { !$self->_upsert_native_ok($_) } @plans;
+    my ($send, $statements) = $native ? $self->_upsert_many_native($t, \@plans, $returning) : $self->_upsert_many_composed($table, \@given, \%params, $returning);
+
+    my $dialect = $self->{+DIALECT};
+    my $own_txn = @{$self->{+TXNS}} ? ($params{savepoint} // 1) && $dialect->supports_savepoints : $statements > 1;
+    my $out     = $own_txn          ? $self->txn($send)                                          : $send->();
+
+    return $out if $returning;
+    $self->lookup->forget($table);
+    return if $params{void};
+    return scalar @$rows;
+}
+
+# The 'by' values of a row as one string, with canonical_key_value() for a field whose type has it, so two forms of
+# one value give the same string.
+sub _upsert_key {
+    my $self = shift;
+    my ($t, $by, $row) = @_;
+
+    my $fields = $t->{fields};
+    return join '' => map {
+        my $type  = $fields->{$_}->{orm_type};
+        my $value = $type && $type->can('canonical_key_value') ? $type->canonical_key_value($row->{$_}, $fields->{$_}, $self) : $row->{$_};
+        length($value) . ":$value";
+    } @$by;
+}
+
+# Returns the code that sends the native statements and reads the rows back, and the number of statements it may send,
+# counting the reads. Each statement holds as many rows as bind_limit() and byte_limit() allow, counting the conflict clause and its binds.
+sub _upsert_many_native {
+    my $self = shift;
+    my ($t, $plans, $returning) = @_;
+
+    my $first   = $plans->[0];
+    my $table   = $first->{table};
+    my @cols    = @{$first->{names}};
+    my $dialect = $self->{+DIALECT};
+    my $sql_ret = $returning && $dialect->supports_returning_insert && $dialect->supports_returning_update;
+    my $into    = 'INSERT INTO ' . $dialect->quote_identifier($table) . ' (' . join(', ' => map { $dialect->quote_identifier($_) } @cols) . ') VALUES ';
+    my $clause  = ' ' . $dialect->upsert_sql($t, $first->{by}, $first->{set});
+    my $ret     = $sql_ret ? $self->_returning_sql($first->{back}) : '';
+    my $extra   = $first->{set_binds};
+
+    my $budget = $dialect->byte_limit;
+    $budget -= length($into) + length($clause) + length($ret) + $self->_row_bytes('', $extra) if defined $budget;
+    my @batches = $self->_batches([map { $_->{values} } @$plans], \@cols, $budget, $dialect->bind_limit - @$extra);
+
+    # Any row missing from RETURNING is read after the write, so a call that returns rows counts one read, which puts
+    # even one batch in a transaction with its reads.
+    my $reads  = $returning ? 1 : 0;
+    my $fields = $t->{fields};
+    my $send   = sub {
+        my @got;
+        for my $batch (@batches) {
+            my ($places, $binds) = @$batch;
+            my $sth = $self->_run($fields, $into . join(', ' => @$places) . $clause . $ret, [@$binds, @$extra]);
+            push @got => @{$self->_fetch($fields, $sth)} if $sql_ret;
+        }
+        return $returning ? $self->_upsert_many_read($t, $plans, \@got) : undef;
+    };
+
+    return ($send, @batches + $reads);
+}
+
+# Matches the rows read back to the input by their 'by' values, reads the rows missing from the RETURNING result with IN queries
+# (with FOR UPDATE when upsert_read_locks() returns true), reads each row still unmatched by its own 'by' values, and
+# stores the rows. Returns them in input order.
+sub _upsert_many_read {
+    my $self = shift;
+    my ($t, $plans, $got) = @_;
+
+    my $first = $plans->[0];
+    my ($table, $by, $back) = @{$first}{qw/table by back/};
+    my %found   = map  { ($self->_upsert_key($t, $by, $_) => $_) } @$got;
+    my @missing = grep { !$found{$_->{key_string}} } @$plans;
+
+    my $dialect = $self->{+DIALECT};
+    my $fields  = $t->{fields};
+    my $per     = int($dialect->bind_limit / @$by) || 1;
+    while (my @chunk = splice(@missing, 0, $per)) {
+        my $match = '(' . join(' AND ' => map { $dialect->quote_identifier($_) . ' = ?' } @$by) . ')';
+        my $where = @$by == 1 ? $dialect->quote_identifier($by->[0]) . ' IN (' . join(', ' => ('?') x @chunk) . ')' : join(' OR ' => ($match) x @chunk);
+        my @binds = map {
+            my $v = $_->{values};
+            map { [$_ => $v->{$_}] } @$by
+        } @chunk;
+        my $sth = $self->_run($fields, $self->_key_read_sql($table, $back, {lock => $dialect->upsert_read_locks}, $where), \@binds);
+        $found{$self->_upsert_key($t, $by, $_)} = $_ for @{$self->_fetch($fields, $sth)};
+    }
+
+    # If the database matched a row under another form of its 'by' values, such as through a case-blind collation, the
+    # Perl match misses it. The row is then read by its own 'by' values, so the database's comparison decides.
+    my $lock = $dialect->upsert_read_locks;
+    my @rows = map { $found{$_->{key_string}} // $self->_upsert_read($_, $self->_upsert_read_sql($_, $lock)) // confess "upsert_many() into '$table' wrote a row, but found no row by (" . join(', ' => @$by) . ") when it read the rows back" } @$plans;
+    return \@rows unless $t->{pk} && @{$t->{pk}};
+
+    my $lookup = $self->lookup;
+    $lookup->forget($table) if $first->{pk_update};    # the entries under the old keys would stay canon
+    return [map { $lookup->store($table, $_) } @rows];
+}
+
+# Returns the code that writes the rows one at a time with upsert(), and a count of two statements per row (a read
+# and a write), so the rows always run in one transaction.
+sub _upsert_many_composed {
+    my $self = shift;
+    my ($table, $given, $params, $returning) = @_;
+
+    my %one = map { exists($params->{$_}) ? ($_ => $params->{$_}) : () } qw/by update raw/;
+    $one{void} = 1 unless $returning;
+    return (sub { [map { $self->upsert($table, $_, %one) } @$given] }, 2 * @$given);
 }
 
 =pod
@@ -1967,7 +2638,7 @@ sub txn {
     $self->_check_params(txn => \%TXN_ARGS, \%params);
     my $caller = $params{caller} // [caller];
     my $retry  = $params{retry}  // 0;
-    confess "'retry' must be a count of retries" unless $retry =~ m/^\d+\z/;
+    confess "'retry' must be a count of retries" unless $retry =~ m/^[0-9]+\z/;
     confess "'retry' needs a block: txn(retry => \$n, sub { ... })"                     if $retry && !$code;
     confess "'retry' is only for a root transaction, and a transaction is already open" if $retry && @{$self->{+TXNS}};
 
@@ -2643,9 +3314,9 @@ sub _value_sql {
 
 sub _batches {
     my $self = shift;
-    my ($values, $names, $budget) = @_;
+    my ($values, $names, $budget, $limit) = @_;
 
-    my $limit   = $self->{+DIALECT}->bind_limit;
+    $limit //= $self->{+DIALECT}->bind_limit;
     my $plain   = '(' . join(', ' => ('?') x @$names) . ')';
     my @batches = ([[], [], 0, 0]);
     for my $row (@$values) {
@@ -2707,7 +3378,7 @@ sub _check_params {
 }
 
 # The ORM checks the options it passes on to these methods first, so the error reports its caller's line.
-my %PARAMS = (insert => \%INSERT_ARGS, insert_many => \%INSERT_MANY_ARGS, update_row => \%UPDATE_ARGS, delete_row => \%DELETE_ARGS, refresh_row => \%REFRESH_ARGS);
+my %PARAMS = (insert => \%INSERT_ARGS, insert_many => \%INSERT_MANY_ARGS, update_row => \%UPDATE_ARGS, delete_row => \%DELETE_ARGS, refresh_row => \%REFRESH_ARGS, upsert => \%UPSERT_ARGS, upsert_many => \%UPSERT_MANY_ARGS);
 
 sub _unknown_params {
     my $self = shift;
@@ -2856,12 +3527,13 @@ sub _batch_sql {
 
 # Runs the write and the read of a statement record from _insert_statement() or update_row() as two statements, for
 # 'load' and 'load_txn'. The read binds $key, or the key returned by the write, or the insert id. It runs only when the
-# write reports a row and a key is known. With $lock, in autocommit both run in a transaction of their own, opened with
-# plain SQL and not tracked as a Txn, so the ORM stores nothing before the COMMIT. If either statement fails, that
-# transaction is rolled back. Returns the write's row count, the row read, and the key read by.
+# write reports a row and a key is known. With $always, it runs whatever the write reports. With $lock, in autocommit both
+# run in a transaction of their own, opened with plain SQL and not tracked as a Txn, so the ORM stores nothing before
+# the COMMIT. If either statement fails, that transaction is rolled back. Returns the write's row count, the row read,
+# and the key read by.
 sub _run_roundtrip {
     my $self = shift;
-    my ($t, $table, $stmt, $binds, $key, $cached, $lock) = @_;
+    my ($t, $table, $stmt, $binds, $key, $cached, $lock, $always) = @_;
 
     my ($write, undef, $read, $ret) = @$stmt;
     my $fields  = $t->{fields};
@@ -2880,13 +3552,13 @@ sub _run_roundtrip {
         else {
             $count = $sth->rows;
         }
-        if ($count > 0) {
+        if ($count > 0 || $always) {
             # Only an insert reaches the insert id. For an update, the read binds the new key, which is already known or
             # comes from RETURNING. If an insert generated no key, this returns no row and no key, because the ORM
             # cannot take the insert back. Under 'load' in autocommit the insert is already committed, and inside a
             # caller's transaction the caller decides. The one exception is 'load_txn' in autocommit, which croaks
             # inside its own transaction and so rolls the insert back.
-            my $field = $t->{pk}->[0];
+            my $field = ($t->{pk} // [])->[0];
             my $id    = $key ? undef : $dialect->last_insert_id($self->{+DBH}, $table, $field);
             $key //= {$field => $id}                                                                                            if $id;
             confess "insert() into '$table' did not give a value for the primary key '$field', and the database generated none" if !$key && $open;
@@ -2969,10 +3641,26 @@ sub _read_back {
 
     my $list = $params->{read_back};
     my $call = defined $list;
-    # both checked when set
+    # both checked when set. An upsert still reads its row back in void context.
     if    (!$call)                                 { $t = $self->_table($t) unless ref $t; $list = $t->{read_back} // $self->{+READ_BACK} }
     elsif (my $bad = $self->_bad_read_back($list)) { return (undef, $bad) }
-    elsif ($params->{void})                        { return (undef, "An insert in void context, or with void => 1, returns no row, so it cannot take 'read_back'. Nothing was written") }
+    elsif ($params->{void} && $method ne 'upsert') { return (undef, "An insert in void context, or with void => 1, returns no row, so it cannot take 'read_back'. Nothing was written") }
+
+    # An upsert reads its row back by its 'by' values, so 'batch', 'load_txn' and 'load' apply without a primary key.
+    # RETURNING applies only where both INSERT and UPDATE have it, since MariaDB's UPDATE RETURNING leaves out a row
+    # that did not change. If no entry in a configured list applies, the upsert uses 'load_txn'.
+    if ($method eq 'upsert') {
+        return (undef, "upsert() reads the stored row back by its 'by' values, so its read_back list cannot name 'as_given' or 'key_only'. Nothing was written")
+            if $call && grep { $_ eq 'as_given' || $_ eq 'key_only' } @$list;
+        my $dialect   = $self->{+DIALECT};
+        my $returning = $dialect->supports_returning_insert && $dialect->supports_returning_update;
+        for my $entry (@$list) {
+            next if $entry eq 'returning' && !$returning;
+            next if $entry eq 'batch'     && !$self->{+BATCH};
+            return $entry eq 'returning' || $KEY_READ{$entry} ? $entry : 'load_txn';
+        }
+        return 'load_txn';
+    }
 
     # The batch reads the row back by its key, so it cannot apply to a table with no primary key. It cannot follow a
     # key set with sql() either: LAST_INSERT_ID() ignores it on an insert, and an update's new key is not known.
