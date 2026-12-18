@@ -1,0 +1,28 @@
+{
+   "anchors" : [
+      {
+         "blob" : "1091a383b15b9157dc860307c1a4bc94ed79648a",
+         "lines" : [
+            [
+               1264,
+               1273
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob" : "590716cba4d0d498fc37c0f4ce3ff383bac9703d",
+         "lines" : [
+            [
+               1289,
+               1298
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "Spec choice, from the owner's ruling that nothing reports inserted or updated. The ORM may not know which happened. After a rollback, refresh() finds the row if it existed before, or marks it deleted. When the update set includes a primary key field, the lookup table forgets the table's rows first, so the entry under the old key does not stay canonical.",
+   "kind" : "note",
+   "sentence" : "The ORM never marks an upserted row as inserted.",
+   "time" : 1797551899
+}

@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "590716cba4d0d498fc37c0f4ce3ff383bac9703d",
+         "lines" : [
+            [
+               973,
+               975
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "Implementer choices, not owner rulings (RULINGS.md lists them under the 2026-12-17 update => [] entry). Undef means 0, and anything other than a whole number of 0 or more croaks. A row's upsert() takes retry and passes it on. upsert_many() does not take it, since its reads follow a real write. find_or_insert() never sends an upsert statement. On the MySQL family retry is accepted but never used, since the statement writes pk = pk. With an update set, a statement that wrote nothing croaks \"A trigger may have skipped the insert\" and never retries, since DO UPDATE has no WHERE.",
+   "kind" : "note",
+   "sentence" : "Implementer choices around retry: it is checked like txn(retry => $n), rows pass it on, and upsert_many() and find_or_insert() do not take it.",
+   "time" : 1797555673
+}

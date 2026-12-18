@@ -1,0 +1,1122 @@
+[
+   {
+      "first_line" : "## 2026-12-17 — multi-statements and the batch are opt-in",
+      "lines" : [
+         [
+            21,
+            47
+         ]
+      ],
+      "name" : "2026-12-17 — multi-statements and the batch are opt-in"
+   },
+   {
+      "first_line" : "## 2026-12-17 — MySQL-family handles always have driver auto-reconnect off",
+      "lines" : [
+         [
+            49,
+            75
+         ]
+      ],
+      "name" : "2026-12-17 — MySQL-family handles always have driver auto-reconnect off"
+   },
+   {
+      "first_line" : "## 2026-12-17 — upsert() with update => [] and a row deleted before the read-back",
+      "lines" : [
+         [
+            77,
+            137
+         ]
+      ],
+      "name" : "2026-12-17 — upsert() with update => [] and a row deleted before the read-back"
+   },
+   {
+      "first_line" : "## 2026-12-17 — upsert_many() reads back in the transaction that wrote the rows",
+      "lines" : [
+         [
+            139,
+            151
+         ]
+      ],
+      "name" : "2026-12-17 — upsert_many() reads back in the transaction that wrote the rows"
+   },
+   {
+      "first_line" : "## 2026-12-16 — Upsert",
+      "lines" : [
+         [
+            153,
+            237
+         ]
+      ],
+      "name" : "2026-12-16 — Upsert"
+   },
+   {
+      "first_line" : "## 2026-12-14 — POD keeps the pointer to AI_AND_LLM_POLICY.md",
+      "lines" : [
+         [
+            239,
+            252
+         ]
+      ],
+      "name" : "2026-12-14 — POD keeps the pointer to AI_AND_LLM_POLICY.md"
+   },
+   {
+      "first_line" : "## 2026-12-14 — DSL keywords take no parentheses in prose",
+      "lines" : [
+         [
+            254,
+            267
+         ]
+      ],
+      "name" : "2026-12-14 — DSL keywords take no parentheses in prose"
+   },
+   {
+      "first_line" : "## 2026-12-13 — in-transaction updates keep the batch read-back",
+      "lines" : [
+         [
+            269,
+            287
+         ]
+      ],
+      "name" : "2026-12-13 — in-transaction updates keep the batch read-back"
+   },
+   {
+      "first_line" : "## 2026-12-13 — a temp table dropped with raw SQL stays a documented limit",
+      "lines" : [
+         [
+            289,
+            302
+         ]
+      ],
+      "name" : "2026-12-13 — a temp table dropped with raw SQL stays a documented limit"
+   },
+   {
+      "first_line" : "## 2026-12-13 — a follow by primary key reads from the row cache",
+      "lines" : [
+         [
+            304,
+            326
+         ]
+      ],
+      "name" : "2026-12-13 — a follow by primary key reads from the row cache"
+   },
+   {
+      "first_line" : "## 2026-12-13 — how the manuals present the lookup tables",
+      "lines" : [
+         [
+            328,
+            345
+         ]
+      ],
+      "name" : "2026-12-13 — how the manuals present the lookup tables"
+   },
+   {
+      "first_line" : "## 2026-12-13 — the Caching manual says when the cache hits",
+      "lines" : [
+         [
+            347,
+            364
+         ]
+      ],
+      "name" : "2026-12-13 — the Caching manual says when the cache hits"
+   },
+   {
+      "first_line" : "## 2026-12-13 — benchmarks run one long-term release of each server",
+      "lines" : [
+         [
+            366,
+            379
+         ]
+      ],
+      "name" : "2026-12-13 — benchmarks run one long-term release of each server"
+   },
+   {
+      "first_line" : "## 2026-12-13 — the bench runs each scenario in a fresh process",
+      "lines" : [
+         [
+            381,
+            387
+         ]
+      ],
+      "name" : "2026-12-13 — the bench runs each scenario in a fresh process"
+   },
+   {
+      "first_line" : "## 2026-12-13 — never croak after a committed write",
+      "lines" : [
+         [
+            389,
+            414
+         ]
+      ],
+      "name" : "2026-12-13 — never croak after a committed write"
+   },
+   {
+      "first_line" : "## 2026-12-13 — the manuals' benchmark tables",
+      "lines" : [
+         [
+            416,
+            444
+         ]
+      ],
+      "name" : "2026-12-13 — the manuals' benchmark tables"
+   },
+   {
+      "first_line" : "## 2026-12-13 — the default read_back reads the stored row",
+      "lines" : [
+         [
+            446,
+            470
+         ]
+      ],
+      "name" : "2026-12-13 — the default read_back reads the stored row"
+   },
+   {
+      "first_line" : "## 2026-12-12 — updates in a transaction keep their lookup",
+      "lines" : [
+         [
+            472,
+            485
+         ]
+      ],
+      "name" : "2026-12-12 — updates in a transaction keep their lookup"
+   },
+   {
+      "first_line" : "## 2026-12-12 — MySQL states the level and BEGIN in one call",
+      "lines" : [
+         [
+            487,
+            500
+         ]
+      ],
+      "name" : "2026-12-12 — MySQL states the level and BEGIN in one call"
+   },
+   {
+      "first_line" : "## 2026-12-12 — stored marks wait for a rollback",
+      "lines" : [
+         [
+            502,
+            539
+         ]
+      ],
+      "name" : "2026-12-12 — stored marks wait for a rollback"
+   },
+   {
+      "first_line" : "## 2026-12-12 — an insert that reports no row does not croak",
+      "lines" : [
+         [
+            541,
+            586
+         ]
+      ],
+      "name" : "2026-12-12 — an insert that reports no row does not croak"
+   },
+   {
+      "first_line" : "## 2026-12-12 — the final read_back entries",
+      "lines" : [
+         [
+            588,
+            619
+         ]
+      ],
+      "name" : "2026-12-12 — the final read_back entries"
+   },
+   {
+      "first_line" : "## 2026-12-12 — ORM option checks on every write, delete_row() refuses odd lists",
+      "lines" : [
+         [
+            621,
+            636
+         ]
+      ],
+      "name" : "2026-12-12 — ORM option checks on every write, delete_row() refuses odd lists"
+   },
+   {
+      "first_line" : "## 2026-12-12 — update-defaults costs accepted, savepoint copies stay writable",
+      "lines" : [
+         [
+            638,
+            657
+         ]
+      ],
+      "name" : "2026-12-12 — update-defaults costs accepted, savepoint copies stay writable"
+   },
+   {
+      "first_line" : "## 2026-12-12 — row data from a rolled-back transaction never writes",
+      "lines" : [
+         [
+            659,
+            704
+         ]
+      ],
+      "name" : "2026-12-12 — row data from a rolled-back transaction never writes"
+   },
+   {
+      "first_line" : "## 2026-12-11 — read_back is an ordered list of entries",
+      "lines" : [
+         [
+            706,
+            820
+         ]
+      ],
+      "name" : "2026-12-11 — read_back is an ordered list of entries"
+   },
+   {
+      "first_line" : "## 2026-12-11 — MySQL-family writes read back through one multi-statement batch",
+      "lines" : [
+         [
+            822,
+            884
+         ]
+      ],
+      "name" : "2026-12-11 — MySQL-family writes read back through one multi-statement batch"
+   },
+   {
+      "first_line" : "## 2026-12-10 — call options say how a write reads back, read_back_fallback covers the rest",
+      "lines" : [
+         [
+            886,
+            1009
+         ]
+      ],
+      "name" : "2026-12-10 — call options say how a write reads back, read_back_fallback covers the rest"
+   },
+   {
+      "first_line" : "## 2026-12-10 — constructors with many options get a CONSTRUCTION section",
+      "lines" : [
+         [
+            1011,
+            1030
+         ]
+      ],
+      "name" : "2026-12-10 — constructors with many options get a CONSTRUCTION section"
+   },
+   {
+      "first_line" : "## 2026-12-09 — rows and types convert to JSON through TO_JSON() on the type",
+      "lines" : [
+         [
+            1032,
+            1067
+         ]
+      ],
+      "name" : "2026-12-09 — rows and types convert to JSON through TO_JSON() on the type"
+   },
+   {
+      "first_line" : "## 2026-12-04 — identity helper names end with a hash of the table and column",
+      "lines" : [
+         [
+            1069,
+            1089
+         ]
+      ],
+      "name" : "2026-12-04 — identity helper names end with a hash of the table and column"
+   },
+   {
+      "first_line" : "## 2026-12-03 — a SQLite trigger-numbered column is read after the insert",
+      "lines" : [
+         [
+            1091,
+            1114
+         ]
+      ],
+      "name" : "2026-12-03 — a SQLite trigger-numbered column is read after the insert"
+   },
+   {
+      "first_line" : "## 2026-12-03 — the SQLite scan leaves out QuickORM's identity helper tables",
+      "lines" : [
+         [
+            1116,
+            1133
+         ]
+      ],
+      "name" : "2026-12-03 — the SQLite scan leaves out QuickORM's identity helper tables"
+   },
+   {
+      "first_line" : "## 2026-12-03 — subquery fields, qorm_deflate() under raw, and strict Boolean values",
+      "lines" : [
+         [
+            1135,
+            1155
+         ]
+      ],
+      "name" : "2026-12-03 — subquery fields, qorm_deflate() under raw, and strict Boolean values"
+   },
+   {
+      "first_line" : "## 2026-12-03 — plain identity numbers SQLite non-key columns with a trigger",
+      "lines" : [
+         [
+            1157,
+            1171
+         ]
+      ],
+      "name" : "2026-12-03 — plain identity numbers SQLite non-key columns with a trigger"
+   },
+   {
+      "first_line" : "## 2026-12-03 — insert_many respects MySQL's packet size, and can skip its savepoint",
+      "lines" : [
+         [
+            1173,
+            1194
+         ]
+      ],
+      "name" : "2026-12-03 — insert_many respects MySQL's packet size, and can skip its savepoint"
+   },
+   {
+      "first_line" : "## 2026-12-03 — arrays as IN, subqueries, typed binds, and qorm_deflate()",
+      "lines" : [
+         [
+            1196,
+            1232
+         ]
+      ],
+      "name" : "2026-12-03 — arrays as IN, subqueries, typed binds, and qorm_deflate()"
+   },
+   {
+      "first_line" : "## 2026-12-03 — the UUID type writes text UUIDs in lower case",
+      "lines" : [
+         [
+            1234,
+            1252
+         ]
+      ],
+      "name" : "2026-12-03 — the UUID type writes text UUIDs in lower case"
+   },
+   {
+      "first_line" : "## 2026-12-03 — first() and last() stay iterator reads, one() and only() fetch one row",
+      "lines" : [
+         [
+            1254,
+            1284
+         ]
+      ],
+      "name" : "2026-12-03 — first() and last() stay iterator reads, one() and only() fetch one row"
+   },
+   {
+      "first_line" : "## 2026-12-03 — disconnect(), reconnect(), and an opt-in idle ping",
+      "lines" : [
+         [
+            1286,
+            1338
+         ]
+      ],
+      "name" : "2026-12-03 — disconnect(), reconnect(), and an opt-in idle ping"
+   },
+   {
+      "first_line" : "## 2026-12-01 — A Boolean type",
+      "lines" : [
+         [
+            1340,
+            1372
+         ]
+      ],
+      "name" : "2026-12-01 — A Boolean type"
+   },
+   {
+      "first_line" : "## 2026-12-01 — Types can deflate plain values in queries",
+      "lines" : [
+         [
+            1374,
+            1401
+         ]
+      ],
+      "name" : "2026-12-01 — Types can deflate plain values in queries"
+   },
+   {
+      "first_line" : "## 2026-12-01 — data_only and data => 1 hand out copies",
+      "lines" : [
+         [
+            1403,
+            1433
+         ]
+      ],
+      "name" : "2026-12-01 — data_only and data => 1 hand out copies"
+   },
+   {
+      "first_line" : "## 2026-12-01 — String errors gain context, never rewritten",
+      "lines" : [
+         [
+            1435,
+            1455
+         ]
+      ],
+      "name" : "2026-12-01 — String errors gain context, never rewritten"
+   },
+   {
+      "first_line" : "## 2026-12-01 — The DSL is never required",
+      "lines" : [
+         [
+            1457,
+            1473
+         ]
+      ],
+      "name" : "2026-12-01 — The DSL is never required"
+   },
+   {
+      "first_line" : "## 2026-12-01 — Documentation is code first, over one shared schema",
+      "lines" : [
+         [
+            1475,
+            1593
+         ]
+      ],
+      "name" : "2026-12-01 — Documentation is code first, over one shared schema"
+   },
+   {
+      "first_line" : "## 2026-12-01 — One-module schemas: tables and views inside the orm block",
+      "lines" : [
+         [
+            1595,
+            1633
+         ]
+      ],
+      "name" : "2026-12-01 — One-module schemas: tables and views inside the orm block"
+   },
+   {
+      "first_line" : "## 2026-11-30 — Documentation example tests are author tests",
+      "lines" : [
+         [
+            1635,
+            1663
+         ]
+      ],
+      "name" : "2026-11-30 — Documentation example tests are author tests"
+   },
+   {
+      "first_line" : "## 2026-11-30 — Minimum MariaDB 10.5 and SQLite 3.35, checked at connect",
+      "lines" : [
+         [
+            1665,
+            1682
+         ]
+      ],
+      "name" : "2026-11-30 — Minimum MariaDB 10.5 and SQLite 3.35, checked at connect"
+   },
+   {
+      "first_line" : "## 2026-11-30 — Every non-trivial documented method gets a code example",
+      "lines" : [
+         [
+            1684,
+            1704
+         ]
+      ],
+      "name" : "2026-11-30 — Every non-trivial documented method gets a code example"
+   },
+   {
+      "first_line" : "## 2026-11-30 — Schema DSL redesign (after the old DSL review)",
+      "lines" : [
+         [
+            1706,
+            1758
+         ]
+      ],
+      "name" : "2026-11-30 — Schema DSL redesign (after the old DSL review)"
+   },
+   {
+      "first_line" : "## 2026-11-30 — Indexes in schema building",
+      "lines" : [
+         [
+            1760,
+            1785
+         ]
+      ],
+      "name" : "2026-11-30 — Indexes in schema building"
+   },
+   {
+      "first_line" : "## 2026-11-30 — The :view tag, and pk on tables",
+      "lines" : [
+         [
+            1787,
+            1805
+         ]
+      ],
+      "name" : "2026-11-30 — The :view tag, and pk on tables"
+   },
+   {
+      "first_line" : "## 2026-11-30 — Elective tables",
+      "lines" : [
+         [
+            1807,
+            1832
+         ]
+      ],
+      "name" : "2026-11-30 — Elective tables"
+   },
+   {
+      "first_line" : "## 2026-11-30 — Views built from handles",
+      "lines" : [
+         [
+            1834,
+            1855
+         ]
+      ],
+      "name" : "2026-11-30 — Views built from handles"
+   },
+   {
+      "first_line" : "## 2026-11-30 — MySQL literals mirror mysql_real_escape_string in Perl",
+      "lines" : [
+         [
+            1857,
+            1881
+         ]
+      ],
+      "name" : "2026-11-30 — MySQL literals mirror mysql_real_escape_string in Perl"
+   },
+   {
+      "first_line" : "## 2026-11-30 — Per-dialect SQL in schema building",
+      "lines" : [
+         [
+            1883,
+            1918
+         ]
+      ],
+      "name" : "2026-11-30 — Per-dialect SQL in schema building"
+   },
+   {
+      "first_line" : "## 2026-11-29 — Schema building",
+      "lines" : [
+         [
+            1920,
+            1962
+         ]
+      ],
+      "name" : "2026-11-29 — Schema building"
+   },
+   {
+      "first_line" : "## 2026-11-29 — Lookup table role, Scoped and Unchecked",
+      "lines" : [
+         [
+            1964,
+            2018
+         ]
+      ],
+      "name" : "2026-11-29 — Lookup table role, Scoped and Unchecked"
+   },
+   {
+      "first_line" : "## 2026-11-29 — Temp tables and views",
+      "lines" : [
+         [
+            2020,
+            2107
+         ]
+      ],
+      "name" : "2026-11-29 — Temp tables and views"
+   },
+   {
+      "first_line" : "## 2026-11-29 — An argument with three states is a named parameter",
+      "lines" : [
+         [
+            2109,
+            2137
+         ]
+      ],
+      "name" : "2026-11-29 — An argument with three states is a named parameter"
+   },
+   {
+      "first_line" : "## 2026-11-28 — cas_update on a hashref may lose the inserted mark",
+      "lines" : [
+         [
+            2139,
+            2157
+         ]
+      ],
+      "name" : "2026-11-28 — cas_update on a hashref may lose the inserted mark"
+   },
+   {
+      "first_line" : "## 2026-11-28 — A database is scanned once per process unless rescan is given",
+      "lines" : [
+         [
+            2159,
+            2189
+         ]
+      ],
+      "name" : "2026-11-28 — A database is scanned once per process unless rescan is given"
+   },
+   {
+      "first_line" : "## 2026-11-28 — Who made row data stop being canonical, canon_status",
+      "lines" : [
+         [
+            2191,
+            2246
+         ]
+      ],
+      "name" : "2026-11-28 — Who made row data stop being canonical, canon_status"
+   },
+   {
+      "first_line" : "## 2026-11-28 — auto_omit replaces leaving JSON out by default",
+      "lines" : [
+         [
+            2248,
+            2291
+         ]
+      ],
+      "name" : "2026-11-28 — auto_omit replaces leaving JSON out by default"
+   },
+   {
+      "first_line" : "## 2026-11-28 — A read lacking fields the canon hash holds replaces it",
+      "lines" : [
+         [
+            2293,
+            2328
+         ]
+      ],
+      "name" : "2026-11-28 — A read lacking fields the canon hash holds replaces it"
+   },
+   {
+      "first_line" : "## 2026-11-28 — data_only keeps the row cache, bare skips it",
+      "lines" : [
+         [
+            2331,
+            2345
+         ]
+      ],
+      "name" : "2026-11-28 — data_only keeps the row cache, bare skips it"
+   },
+   {
+      "first_line" : "## 2026-11-27 — via: follow a key the map does not know",
+      "lines" : [
+         [
+            2347,
+            2371
+         ]
+      ],
+      "name" : "2026-11-27 — via: follow a key the map does not know"
+   },
+   {
+      "first_line" : "## 2026-11-27 — having names computed columns on every database",
+      "lines" : [
+         [
+            2373,
+            2398
+         ]
+      ],
+      "name" : "2026-11-27 — having names computed columns on every database"
+   },
+   {
+      "first_line" : "## 2026-11-27 — insert_fk and insert_many_fk: insert rows linked to a row",
+      "lines" : [
+         [
+            2400,
+            2454
+         ]
+      ],
+      "name" : "2026-11-27 — insert_fk and insert_many_fk: insert rows linked to a row"
+   },
+   {
+      "first_line" : "## 2026-11-25 — Review-flag round: strict transactions, AutoCommit, background queries, SQLite foreign keys",
+      "lines" : [
+         [
+            2456,
+            2534
+         ]
+      ],
+      "name" : "2026-11-25 — Review-flag round: strict transactions, AutoCommit, background queries, SQLite foreign keys"
+   },
+   {
+      "first_line" : "## 2026-11-25 — Errors: no Carp globals; pass the caller frame down",
+      "lines" : [
+         [
+            2536,
+            2578
+         ]
+      ],
+      "name" : "2026-11-25 — Errors: no Carp globals; pass the caller frame down"
+   },
+   {
+      "first_line" : "## 2026-11-25 — Round 4: handles cache their query until clear; \\\"SQL\" in fields",
+      "lines" : [
+         [
+            2580,
+            2648
+         ]
+      ],
+      "name" : "2026-11-25 — Round 4: handles cache their query until clear; \\\"SQL\" in fields"
+   },
+   {
+      "first_line" : "## 2026-11-24 — Yellow-flag walk: insert_many returns an arrayref, row_class_name, handle find_or_insert",
+      "lines" : [
+         [
+            2650,
+            2697
+         ]
+      ],
+      "name" : "2026-11-24 — Yellow-flag walk: insert_many returns an arrayref, row_class_name, handle find_or_insert"
+   },
+   {
+      "first_line" : "## 2026-11-24 — Round 3: row state follows the transaction, a stated isolation level, a three-method lazy DateTime",
+      "lines" : [
+         [
+            2699,
+            2806
+         ]
+      ],
+      "name" : "2026-11-24 — Round 3: row state follows the transaction, a stated isolation level, a three-method lazy DateTime"
+   },
+   {
+      "first_line" : "## 2026-11-24 — Docs-feedback round: row lifecycle, find_or_insert, row_namespace",
+      "lines" : [
+         [
+            2808,
+            2875
+         ]
+      ],
+      "name" : "2026-11-24 — Docs-feedback round: row lifecycle, find_or_insert, row_namespace"
+   },
+   {
+      "first_line" : "## 2026-11-24 — Handles keep no iteration state; iter is always new",
+      "lines" : [
+         [
+            2877,
+            2902
+         ]
+      ],
+      "name" : "2026-11-24 — Handles keep no iteration state; iter is always new"
+   },
+   {
+      "first_line" : "## 2026-11-23 — Performance round: hot paths do their work once",
+      "lines" : [
+         [
+            2904,
+            2962
+         ]
+      ],
+      "name" : "2026-11-23 — Performance round: hot paths do their work once"
+   },
+   {
+      "first_line" : "## 2026-11-23 — Handles can ask for a background mode and fall back",
+      "lines" : [
+         [
+            2964,
+            2982
+         ]
+      ],
+      "name" : "2026-11-23 — Handles can ask for a background mode and fall back"
+   },
+   {
+      "first_line" : "## 2026-11-23 — insert_many always takes a savepoint inside a transaction",
+      "lines" : [
+         [
+            2984,
+            2996
+         ]
+      ],
+      "name" : "2026-11-23 — insert_many always takes a savepoint inside a transaction"
+   },
+   {
+      "first_line" : "## 2026-11-23 — Root transactions take an isolation level",
+      "lines" : [
+         [
+            2998,
+            3021
+         ]
+      ],
+      "name" : "2026-11-23 — Root transactions take an isolation level"
+   },
+   {
+      "first_line" : "## 2026-11-23 — Generated primary key values",
+      "lines" : [
+         [
+            3023,
+            3068
+         ]
+      ],
+      "name" : "2026-11-23 — Generated primary key values"
+   },
+   {
+      "first_line" : "## 2026-11-23 — Field format hints, merged into the field record",
+      "lines" : [
+         [
+            3070,
+            3093
+         ]
+      ],
+      "name" : "2026-11-23 — Field format hints, merged into the field record"
+   },
+   {
+      "first_line" : "## 2026-11-23 — DateTime text: dialect parser, then ISO 8601, then the ORM's parsers",
+      "lines" : [
+         [
+            3095,
+            3122
+         ]
+      ],
+      "name" : "2026-11-23 — DateTime text: dialect parser, then ISO 8601, then the ORM's parsers"
+   },
+   {
+      "first_line" : "## 2026-11-23 — Typed primary key fields are keyed canonically",
+      "lines" : [
+         [
+            3124,
+            3169
+         ]
+      ],
+      "name" : "2026-11-23 — Typed primary key fields are keyed canonically"
+   },
+   {
+      "first_line" : "## 2026-11-23 — A handle's iter is its own iterator; new_iter is independent",
+      "lines" : [
+         [
+            3171,
+            3190
+         ]
+      ],
+      "name" : "2026-11-23 — A handle's iter is its own iterator; new_iter is independent"
+   },
+   {
+      "first_line" : "## 2026-11-23 — update stays simple; cas_update is the explicit compare-and-swap write",
+      "lines" : [
+         [
+            3192,
+            3209
+         ]
+      ],
+      "name" : "2026-11-23 — update stays simple; cas_update is the explicit compare-and-swap write"
+   },
+   {
+      "first_line" : "## 2026-11-23 — Documentation examples are copied into tests",
+      "lines" : [
+         [
+            3211,
+            3242
+         ]
+      ],
+      "name" : "2026-11-23 — Documentation examples are copied into tests"
+   },
+   {
+      "first_line" : "## 2026-11-23 — Dialects are objects holding the server version",
+      "lines" : [
+         [
+            3244,
+            3267
+         ]
+      ],
+      "name" : "2026-11-23 — Dialects are objects holding the server version"
+   },
+   {
+      "first_line" : "## 2026-11-23 — Primary-key arguments take four forms; the lookup table takes raw row data",
+      "lines" : [
+         [
+            3269,
+            3311
+         ]
+      ],
+      "name" : "2026-11-23 — Primary-key arguments take four forms; the lookup table takes raw row data"
+   },
+   {
+      "first_line" : "## 2026-11-23 — insert as_given",
+      "lines" : [
+         [
+            3313,
+            3329
+         ]
+      ],
+      "name" : "2026-11-23 — insert as_given"
+   },
+   {
+      "first_line" : "## 2026-11-23 — One return rule for the row primitives",
+      "lines" : [
+         [
+            3331,
+            3348
+         ]
+      ],
+      "name" : "2026-11-23 — One return rule for the row primitives"
+   },
+   {
+      "first_line" : "## 2026-11-23 — Computed rows are aggregate rows when the ORM uses row objects",
+      "lines" : [
+         [
+            3350,
+            3368
+         ]
+      ],
+      "name" : "2026-11-23 — Computed rows are aggregate rows when the ORM uses row objects"
+   },
+   {
+      "first_line" : "## 2026-11-23 — Computed columns carry field facts; the like-preserving set starts at min and max",
+      "lines" : [
+         [
+            3370,
+            3389
+         ]
+      ],
+      "name" : "2026-11-23 — Computed columns carry field facts; the like-preserving set starts at min and max"
+   },
+   {
+      "first_line" : "## 2026-11-23 — The DSL exports through Importer, by tag",
+      "lines" : [
+         [
+            3391,
+            3410
+         ]
+      ],
+      "name" : "2026-11-23 — The DSL exports through Importer, by tag"
+   },
+   {
+      "first_line" : "## 2026-11-22 — Rows read raw or inflated; cached values are shared only when immutable",
+      "lines" : [
+         [
+            3412,
+            3442
+         ]
+      ],
+      "name" : "2026-11-22 — Rows read raw or inflated; cached values are shared only when immutable"
+   },
+   {
+      "first_line" : "## 2026-11-28 — A type may copy by inflating again, and JSON does",
+      "lines" : [
+         [
+            3444,
+            3465
+         ]
+      ],
+      "name" : "2026-11-28 — A type may copy by inflating again, and JSON does"
+   },
+   {
+      "first_line" : "## 2026-11-22 — A root transaction layers over the cache instead of clearing it",
+      "lines" : [
+         [
+            3467,
+            3493
+         ]
+      ],
+      "name" : "2026-11-22 — A root transaction layers over the cache instead of clearing it"
+   },
+   {
+      "first_line" : "## 2026-11-22 — Joins and aggregates are in the MVP, as sources",
+      "lines" : [
+         [
+            3495,
+            3526
+         ]
+      ],
+      "name" : "2026-11-22 — Joins and aggregates are in the MVP, as sources"
+   },
+   {
+      "first_line" : "## 2026-11-21 — DateTime parsing and formatting use the Format modules",
+      "lines" : [
+         [
+            3528,
+            3546
+         ]
+      ],
+      "name" : "2026-11-21 — DateTime parsing and formatting use the Format modules"
+   },
+   {
+      "first_line" : "## 2026-11-21 — Required arguments are positional, optional ones are named",
+      "lines" : [
+         [
+            3548,
+            3563
+         ]
+      ],
+      "name" : "2026-11-21 — Required arguments are positional, optional ones are named"
+   },
+   {
+      "first_line" : "## 2026-11-21 — Class-based definition through a small block DSL",
+      "lines" : [
+         [
+            3565,
+            3603
+         ]
+      ],
+      "name" : "2026-11-21 — Class-based definition through a small block DSL"
+   },
+   {
+      "first_line" : "## 2026-11-21 — Classified DB errors and root-transaction retry",
+      "lines" : [
+         [
+            3605,
+            3626
+         ]
+      ],
+      "name" : "2026-11-21 — Classified DB errors and root-transaction retry"
+   },
+   {
+      "first_line" : "## 2026-11-21 — Connection stays separate from the ORM; forked children reconnect",
+      "lines" : [
+         [
+            3628,
+            3654
+         ]
+      ],
+      "name" : "2026-11-21 — Connection stays separate from the ORM; forked children reconnect"
+   },
+   {
+      "first_line" : "## 2026-11-21 — Bulk writes: table-wide invalidation, bulk insert in the MVP",
+      "lines" : [
+         [
+            3656,
+            3679
+         ]
+      ],
+      "name" : "2026-11-21 — Bulk writes: table-wide invalidation, bulk insert in the MVP"
+   },
+   {
+      "first_line" : "## 2026-11-21 — Types are chosen at map build; the ORM deflates, rows inflate",
+      "lines" : [
+         [
+            3681,
+            3712
+         ]
+      ],
+      "name" : "2026-11-21 — Types are chosen at map build; the ORM deflates, rows inflate"
+   },
+   {
+      "first_line" : "## 2026-11-21 — The row lookup holds rows weakly outside transactions",
+      "lines" : [
+         [
+            3714,
+            3742
+         ]
+      ],
+      "name" : "2026-11-21 — The row lookup holds rows weakly outside transactions"
+   },
+   {
+      "first_line" : "## 2026-11-21 — The MVP restarts from the simplified `mvp2` design",
+      "lines" : [
+         [
+            3744,
+            3759
+         ]
+      ],
+      "name" : "2026-11-21 — The MVP restarts from the simplified `mvp2` design"
+   },
+   {
+      "first_line" : "## 2026-10-12 — The MVP ships JSON, UUID, and DateTime types",
+      "lines" : [
+         [
+            3761,
+            3776
+         ]
+      ],
+      "name" : "2026-10-12 — The MVP ships JSON, UUID, and DateTime types"
+   },
+   {
+      "first_line" : "## 2026-09-22 — DBD::MariaDB is the only MySQL-family driver",
+      "lines" : [
+         [
+            3778,
+            3799
+         ]
+      ],
+      "name" : "2026-09-22 — DBD::MariaDB is the only MySQL-family driver"
+   },
+   {
+      "first_line" : "## 2026-09-22 — Every backend from the first cut",
+      "lines" : [
+         [
+            3801,
+            3817
+         ]
+      ],
+      "name" : "2026-09-22 — Every backend from the first cut"
+   },
+   {
+      "first_line" : "## 2026-09-22 — The database map is one object",
+      "lines" : [
+         [
+            3819,
+            3845
+         ]
+      ],
+      "name" : "2026-09-22 — The database map is one object"
+   }
+]

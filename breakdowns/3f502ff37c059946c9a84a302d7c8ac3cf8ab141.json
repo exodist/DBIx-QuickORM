@@ -1,0 +1,508 @@
+[
+   {
+      "doc_lines" : [
+         [
+            13,
+            20
+         ]
+      ],
+      "name" : "NAME"
+   },
+   {
+      "doc_lines" : [
+         [
+            21,
+            25
+         ]
+      ],
+      "name" : "DESCRIPTION"
+   },
+   {
+      "doc_lines" : [
+         [
+            26,
+            56
+         ]
+      ],
+      "name" : "SYNOPSIS"
+   },
+   {
+      "doc_lines" : [
+         [
+            57,
+            63
+         ]
+      ],
+      "name" : "ATTRIBUTES AND METHODS"
+   },
+   {
+      "doc_lines" : [
+         [
+            64,
+            79
+         ]
+      ],
+      "first_line" : "sub namespace       { 'main' }",
+      "lines" : [
+         [
+            114,
+            114
+         ]
+      ],
+      "name" : "namespace"
+   },
+   {
+      "doc_lines" : [
+         [
+            80,
+            87
+         ]
+      ],
+      "first_line" : "sub unsupported     { $_[0]->_too_old(3_035_000, 'SQLite 3.35', 'RETURNING') }",
+      "lines" : [
+         [
+            115,
+            115
+         ]
+      ],
+      "name" : "unsupported"
+   },
+   {
+      "doc_lines" : [
+         [
+            88,
+            103
+         ]
+      ],
+      "first_line" : "sub datetime_format { ('DateTime::Format::Pg', undef) }",
+      "lines" : [
+         [
+            116,
+            116
+         ]
+      ],
+      "name" : "datetime_format"
+   },
+   {
+      "doc_lines" : [
+         [
+            104,
+            112
+         ]
+      ],
+      "first_line" : "sub bind_limit      { 32766 }",
+      "lines" : [
+         [
+            117,
+            117
+         ]
+      ],
+      "name" : "bind_limit"
+   },
+   {
+      "doc_lines" : [
+         [
+            119,
+            136
+         ]
+      ],
+      "first_line" : "sub identity_sql { undef }",
+      "lines" : [
+         [
+            301,
+            301
+         ]
+      ],
+      "name" : "identity_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            137,
+            201
+         ]
+      ],
+      "first_line" : "sub create_table_sql {",
+      "lines" : [
+         [
+            306,
+            318
+         ]
+      ],
+      "name" : "create_table_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            202,
+            208
+         ]
+      ],
+      "first_line" : "sub drop_sql {",
+      "lines" : [
+         [
+            320,
+            325
+         ]
+      ],
+      "name" : "drop_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            209,
+            238
+         ]
+      ],
+      "first_line" : "sub identity_helper_table { $_[0]->_identity_helper_name($_[1], $_[2], 'seq') }",
+      "lines" : [
+         [
+            327,
+            327
+         ]
+      ],
+      "name" : "identity_helper_table"
+   },
+   {
+      "doc_lines" : [
+         [
+            239,
+            244
+         ]
+      ],
+      "first_line" : "sub quote_binary    { \"X'\" . unpack('H*', $_[2]) . \"'\" }",
+      "lines" : [
+         [
+            329,
+            329
+         ]
+      ],
+      "name" : "quote_binary"
+   },
+   {
+      "doc_lines" : [
+         [
+            245,
+            250
+         ]
+      ],
+      "first_line" : "sub setting_sql     { \"PRAGMA $_[1] = \" . $_[0]->_setting_value($_[2]) }",
+      "lines" : [
+         [
+            330,
+            330
+         ]
+      ],
+      "name" : "setting_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            269,
+            280
+         ]
+      ],
+      "first_line" : "sub create_enum_sql { () }",
+      "lines" : [
+         [
+            331,
+            331
+         ]
+      ],
+      "name" : "create_enum_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            251,
+            268
+         ]
+      ],
+      "first_line" : "sub rowid_alias {",
+      "lines" : [
+         [
+            333,
+            340
+         ]
+      ],
+      "name" : "rowid_alias"
+   },
+   {
+      "doc_lines" : [
+         [
+            269,
+            280
+         ]
+      ],
+      "first_line" : "sub enum_column {",
+      "lines" : [
+         [
+            342,
+            346
+         ]
+      ],
+      "name" : "enum_column"
+   },
+   {
+      "doc_lines" : [
+         [
+            281,
+            299
+         ]
+      ],
+      "first_line" : "sub add_foreign_key_sql { croak \"SQLite cannot add a foreign key to an existing table, so tables that reference each other cannot be built\" }",
+      "lines" : [
+         [
+            348,
+            348
+         ]
+      ],
+      "name" : "add_foreign_key_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            350,
+            384
+         ]
+      ],
+      "first_line" : "sub init_session {",
+      "lines" : [
+         [
+            386,
+            393
+         ]
+      ],
+      "name" : "init_session"
+   },
+   {
+      "doc_lines" : [
+         [
+            404,
+            428
+         ]
+      ],
+      "first_line" : "sub native_error_kinds { \\%NATIVE_KIND }",
+      "lines" : [
+         [
+            430,
+            430
+         ]
+      ],
+      "name" : "native_error_kinds"
+   },
+   {
+      "doc_lines" : [
+         [
+            432,
+            460
+         ]
+      ],
+      "first_line" : "sub supports_second_connection {",
+      "lines" : [
+         [
+            462,
+            467
+         ]
+      ],
+      "name" : "supports_second_connection"
+   },
+   {
+      "doc_lines" : [
+         [
+            469,
+            491
+         ]
+      ],
+      "first_line" : "sub scan_cache_key {",
+      "lines" : [
+         [
+            493,
+            499
+         ]
+      ],
+      "name" : "scan_cache_key"
+   },
+   {
+      "doc_lines" : [
+         [
+            501,
+            548
+         ]
+      ],
+      "first_line" : "sub tables_sql {",
+      "lines" : [
+         [
+            550,
+            554
+         ]
+      ],
+      "name" : "tables_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            501,
+            548
+         ]
+      ],
+      "first_line" : "sub fields_sql {",
+      "lines" : [
+         [
+            557,
+            575
+         ]
+      ],
+      "name" : "fields_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            501,
+            548
+         ]
+      ],
+      "first_line" : "sub pk_sql {",
+      "lines" : [
+         [
+            577,
+            588
+         ]
+      ],
+      "name" : "pk_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            501,
+            548
+         ]
+      ],
+      "first_line" : "sub unique_sql {",
+      "lines" : [
+         [
+            591,
+            603
+         ]
+      ],
+      "name" : "unique_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            501,
+            548
+         ]
+      ],
+      "first_line" : "sub fk_sql {",
+      "lines" : [
+         [
+            605,
+            615
+         ]
+      ],
+      "name" : "fk_sql"
+   },
+   {
+      "doc_lines" : [
+         [
+            617,
+            642
+         ]
+      ],
+      "first_line" : "sub affinity {",
+      "lines" : [
+         [
+            644,
+            655
+         ]
+      ],
+      "name" : "affinity"
+   },
+   {
+      "first_line" : "sub _server_version {",
+      "lines" : [
+         [
+            657,
+            662
+         ]
+      ],
+      "name" : "_server_version"
+   },
+   {
+      "first_line" : "sub _fills_after_insert {",
+      "lines" : [
+         [
+            665,
+            679
+         ]
+      ],
+      "name" : "_fills_after_insert"
+   },
+   {
+      "first_line" : "sub _counter_trigger_sql {",
+      "lines" : [
+         [
+            681,
+            695
+         ]
+      ],
+      "name" : "_counter_trigger_sql"
+   },
+   {
+      "first_line" : "sub _inline_pk {",
+      "lines" : [
+         [
+            697,
+            705
+         ]
+      ],
+      "name" : "_inline_pk"
+   },
+   {
+      "first_line" : "sub _scope {",
+      "lines" : [
+         [
+            707,
+            726
+         ]
+      ],
+      "name" : "_scope"
+   },
+   {
+      "doc_lines" : [
+         [
+            732,
+            736
+         ]
+      ],
+      "name" : "SOURCE"
+   },
+   {
+      "doc_lines" : [
+         [
+            737,
+            744
+         ]
+      ],
+      "name" : "MAINTAINERS"
+   },
+   {
+      "doc_lines" : [
+         [
+            745,
+            752
+         ]
+      ],
+      "name" : "AUTHORS"
+   },
+   {
+      "doc_lines" : [
+         [
+            753,
+            762
+         ]
+      ],
+      "name" : "COPYRIGHT"
+   }
+]

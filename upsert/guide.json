@@ -1,0 +1,162 @@
+[
+   {
+      "commentary": "This branch adds upsert, which writes a row by a unique key. If no stored row has that key, it inserts one, and otherwise it updates the stored one. There is also a bulk version, and rows that are not stored yet get upsert and find or insert methods of their own.",
+      "target": {}
+   },
+   {
+      "commentary": "Start with the manual page, which shows what a caller writes. The by option names the key to match on, here the email. Notice that the second call finds the stored row and only changes the name.",
+      "highlight": [
+         [
+            28,
+            35
+         ]
+      ],
+      "target": {
+         "block": "UPSERTING A ROW",
+         "path": "lib/DBIx/QuickORM/Manual/Upsert.pm"
+      }
+   },
+   {
+      "commentary": "Every upsert ends up here, whether it came from the ORM, a handle or a row. It plans the write once, then picks one of two paths. Notice that it reads the row back even in void context, so a cached copy of the row never goes stale.",
+      "highlight": [
+         [
+            981,
+            997
+         ]
+      ],
+      "target": {
+         "block": "upsert",
+         "path": "lib/DBIx/QuickORM/Connection.pm"
+      }
+   },
+   {
+      "commentary": "Here is the one case where nothing is read back. If the update sets a primary key with raw SQL, the ORM cannot know the new key. The owner allowed that only in void context, and then the cache forgets the whole table.",
+      "highlight": [
+         [
+            1018,
+            1025
+         ]
+      ],
+      "target": {
+         "block": "_upsert_plan",
+         "path": "lib/DBIx/QuickORM/Connection.pm"
+      }
+   },
+   {
+      "commentary": "This check is for MySQL and MariaDB. Their upsert statement fires on any unique key, so it could update the wrong row. So the native statement is used only when no other key can collide, and the read, then write path covers the rest.",
+      "highlight": [
+         [
+            1130,
+            1139
+         ]
+      ],
+      "target": {
+         "block": "_upsert_native_ok",
+         "path": "lib/DBIx/QuickORM/Connection.pm"
+      }
+   },
+   {
+      "commentary": "This is the native path, one insert with a conflict clause. After it, the row is read back by its key values, never by the insert id. On MySQL and MariaDB that read always locks, so it sees a row another session just inserted.",
+      "highlight": [
+         [
+            1183,
+            1183
+         ]
+      ],
+      "target": {
+         "block": "_upsert_native",
+         "path": "lib/DBIx/QuickORM/Connection.pm"
+      }
+   },
+   {
+      "commentary": "This loop handles a statement that wrote nothing. With update set to nothing, another session can delete the stored row before the read, so the call croaks and names that cause or a skipping trigger. The owner added an opt-in retry count, which resends the statement only in that case.",
+      "highlight": [
+         [
+            1197,
+            1219
+         ]
+      ],
+      "target": {
+         "block": "_upsert_native",
+         "path": "lib/DBIx/QuickORM/Connection.pm"
+      }
+   },
+   {
+      "commentary": "This is the composed path, for databases with no native upsert. It reads the row with a lock, then updates it or inserts it. If the insert fails because another session got there first, it reads the row again and updates that, so both callers succeed.",
+      "highlight": [
+         [
+            1234,
+            1247
+         ]
+      ],
+      "target": {
+         "block": "_upsert_composed",
+         "path": "lib/DBIx/QuickORM/Connection.pm"
+      }
+   },
+   {
+      "commentary": "DuckDB has its own rule. Its native upsert fails with a foreign key error when another table references the row. So an upsert that changes such a row takes the composed path, and reads its update back with a second query.",
+      "highlight": [
+         [
+            131,
+            137
+         ]
+      ],
+      "target": {
+         "block": "supports_upsert",
+         "path": "lib/DBIx/QuickORM/Dialect/DuckDB.pm"
+      }
+   },
+   {
+      "commentary": "This is the bulk version. It croaks before sending anything if rows give different fields or repeat a key. Notice the transaction rule at the end, which the owner set today, so rows are read back in the same transaction that wrote them.",
+      "highlight": [
+         [
+            1414,
+            1434
+         ]
+      ],
+      "target": {
+         "block": "upsert_many",
+         "path": "lib/DBIx/QuickORM/Connection.pm"
+      }
+   },
+   {
+      "commentary": "Rows are matched back to the input in Perl, by their key values. A case-blind collation can match a different spelling, which the Perl match would miss. So any row still unmatched is read on its own, and the database decides.",
+      "highlight": [
+         [
+            1517,
+            1523
+         ]
+      ],
+      "target": {
+         "block": "_upsert_many_read",
+         "path": "lib/DBIx/QuickORM/Connection.pm"
+      }
+   },
+   {
+      "commentary": "Last, rows that are not stored yet, such as vivified rows, get upsert too. Upsert keeps the row's own values, while find or insert keeps the stored ones. Notice that the row version always refuses a primary key set with raw SQL, since it must read the row back.",
+      "highlight": [
+         [
+            1070,
+            1097
+         ]
+      ],
+      "target": {
+         "block": "upsert",
+         "path": "lib/DBIx/QuickORM/Role/Row.pm"
+      }
+   },
+   {
+      "commentary": "The last commit is a small fix found along the way. Number checks like this retry count used a pattern that also matches digits from other scripts, such as Arabic-Indic. Now they accept only ASCII digits, here and in the limit, offset, ping and setting checks.",
+      "highlight": [
+         [
+            2641,
+            2641
+         ]
+      ],
+      "target": {
+         "block": "txn",
+         "path": "lib/DBIx/QuickORM/Connection.pm"
+      }
+   }
+]

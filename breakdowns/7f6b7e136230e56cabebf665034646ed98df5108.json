@@ -1,0 +1,42 @@
+[
+   {
+      "first_line" : "## Build history",
+      "lines" : [
+         [
+            10,
+            64
+         ]
+      ],
+      "name" : "Build history"
+   },
+   {
+      "first_line" : "## Open decisions",
+      "lines" : [
+         [
+            66,
+            74
+         ]
+      ],
+      "name" : "Open decisions"
+   },
+   {
+      "first_line" : "## Upstream fixes to adopt",
+      "lines" : [
+         [
+            76,
+            101
+         ]
+      ],
+      "name" : "Upstream fixes to adopt"
+   },
+   {
+      "first_line" : "## TODO",
+      "lines" : [
+         [
+            103,
+            158
+         ]
+      ],
+      "name" : "TODO"
+   }
+]

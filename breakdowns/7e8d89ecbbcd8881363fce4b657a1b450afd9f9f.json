@@ -1,0 +1,362 @@
+[
+   {
+      "first_line" : "sub matches                         { 0 }",
+      "lines" : [
+         [
+            28,
+            28
+         ]
+      ],
+      "name" : "Upsert::Type::Upper->matches"
+   },
+   {
+      "first_line" : "sub inflate                         { $_[1] }",
+      "lines" : [
+         [
+            29,
+            29
+         ]
+      ],
+      "name" : "Upsert::Type::Upper->inflate"
+   },
+   {
+      "first_line" : "sub deflate                         { defined($_[1]) ? uc($_[1]) : undef }",
+      "lines" : [
+         [
+            30,
+            30
+         ]
+      ],
+      "name" : "Upsert::Type::Upper->deflate"
+   },
+   {
+      "first_line" : "sub is_inflated                     { 1 }",
+      "lines" : [
+         [
+            31,
+            31
+         ]
+      ],
+      "name" : "Upsert::Type::Upper->is_inflated"
+   },
+   {
+      "first_line" : "sub inflated_is_immutable_for_cache { 1 }",
+      "lines" : [
+         [
+            32,
+            32
+         ]
+      ],
+      "name" : "Upsert::Type::Upper->inflated_is_immutable_for_cache"
+   },
+   {
+      "first_line" : "sub matches                         { 0 }",
+      "lines" : [
+         [
+            40,
+            40
+         ]
+      ],
+      "name" : "Upsert::Type::Email->matches"
+   },
+   {
+      "first_line" : "sub inflate                         { $_[1] }",
+      "lines" : [
+         [
+            41,
+            41
+         ]
+      ],
+      "name" : "Upsert::Type::Email->inflate"
+   },
+   {
+      "first_line" : "sub deflate                         { $_[1] }",
+      "lines" : [
+         [
+            42,
+            42
+         ]
+      ],
+      "name" : "Upsert::Type::Email->deflate"
+   },
+   {
+      "first_line" : "sub is_inflated                     { 1 }",
+      "lines" : [
+         [
+            43,
+            43
+         ]
+      ],
+      "name" : "Upsert::Type::Email->is_inflated"
+   },
+   {
+      "first_line" : "sub inflated_is_immutable_for_cache { 1 }",
+      "lines" : [
+         [
+            44,
+            44
+         ]
+      ],
+      "name" : "Upsert::Type::Email->inflated_is_immutable_for_cache"
+   },
+   {
+      "first_line" : "sub canonical_key_value             { lc $_[1] }",
+      "lines" : [
+         [
+            45,
+            45
+         ]
+      ],
+      "name" : "Upsert::Type::Email->canonical_key_value"
+   },
+   {
+      "first_line" : "sub build_schema {",
+      "lines" : [
+         [
+            59,
+            85
+         ]
+      ],
+      "name" : "main->build_schema"
+   },
+   {
+      "first_line" : "sub sql_of {",
+      "lines" : [
+         [
+            88,
+            94
+         ]
+      ],
+      "name" : "main->sql_of"
+   },
+   {
+      "first_line" : "sub native_sent {",
+      "lines" : [
+         [
+            96,
+            98
+         ]
+      ],
+      "name" : "main->native_sent"
+   },
+   {
+      "first_line" : "subtest update_forms => sub {",
+      "lines" : [
+         [
+            113,
+            137
+         ]
+      ],
+      "name" : "update_forms"
+   },
+   {
+      "first_line" : "subtest by_forms => sub {",
+      "lines" : [
+         [
+            139,
+            157
+         ]
+      ],
+      "name" : "by_forms"
+   },
+   {
+      "first_line" : "subtest update_refusals => sub {",
+      "lines" : [
+         [
+            159,
+            170
+         ]
+      ],
+      "name" : "update_refusals"
+   },
+   {
+      "first_line" : "subtest pk_sql => sub {",
+      "lines" : [
+         [
+            172,
+            215
+         ]
+      ],
+      "name" : "pk_sql"
+   },
+   {
+      "first_line" : "subtest default_set_keeps_generated_keys => sub {",
+      "lines" : [
+         [
+            217,
+            223
+         ]
+      ],
+      "name" : "default_set_keeps_generated_keys"
+   },
+   {
+      "first_line" : "subtest any_key => sub {",
+      "lines" : [
+         [
+            225,
+            236
+         ]
+      ],
+      "name" : "any_key"
+   },
+   {
+      "first_line" : "subtest referenced_row => sub {",
+      "lines" : [
+         [
+            238,
+            254
+         ]
+      ],
+      "name" : "referenced_row"
+   },
+   {
+      "first_line" : "subtest native_cases => sub {",
+      "lines" : [
+         [
+            256,
+            274
+         ]
+      ],
+      "name" : "native_cases"
+   },
+   {
+      "first_line" : "subtest deflate => sub {",
+      "lines" : [
+         [
+            276,
+            283
+         ]
+      ],
+      "name" : "deflate"
+   },
+   {
+      "first_line" : "subtest composed => sub {",
+      "lines" : [
+         [
+            285,
+            311
+         ]
+      ],
+      "name" : "composed"
+   },
+   {
+      "first_line" : "subtest old_postgresql => sub {",
+      "lines" : [
+         [
+            313,
+            317
+         ]
+      ],
+      "name" : "old_postgresql"
+   },
+   {
+      "first_line" : "subtest race => sub {",
+      "lines" : [
+         [
+            319,
+            345
+         ]
+      ],
+      "name" : "race"
+   },
+   {
+      "first_line" : "subtest composed_race => sub {",
+      "lines" : [
+         [
+            347,
+            363
+         ]
+      ],
+      "name" : "composed_race"
+   },
+   {
+      "first_line" : "subtest snapshot_read_back => sub {",
+      "lines" : [
+         [
+            365,
+            406
+         ]
+      ],
+      "name" : "snapshot_read_back"
+   },
+   {
+      "first_line" : "subtest read_back => sub {",
+      "lines" : [
+         [
+            408,
+            440
+         ]
+      ],
+      "name" : "read_back"
+   },
+   {
+      "first_line" : "subtest retry => sub {",
+      "lines" : [
+         [
+            442,
+            528
+         ]
+      ],
+      "name" : "retry"
+   },
+   {
+      "first_line" : "subtest skipping_trigger => sub {",
+      "lines" : [
+         [
+            530,
+            557
+         ]
+      ],
+      "name" : "skipping_trigger"
+   },
+   {
+      "first_line" : "subtest canon => sub {",
+      "lines" : [
+         [
+            559,
+            593
+         ]
+      ],
+      "name" : "canon"
+   },
+   {
+      "first_line" : "subtest row_methods => sub {",
+      "lines" : [
+         [
+            595,
+            643
+         ]
+      ],
+      "name" : "row_methods"
+   },
+   {
+      "first_line" : "subtest upsert_many => sub {",
+      "lines" : [
+         [
+            645,
+            713
+         ]
+      ],
+      "name" : "upsert_many"
+   },
+   {
+      "first_line" : "subtest collation => sub {",
+      "lines" : [
+         [
+            715,
+            725
+         ]
+      ],
+      "name" : "collation"
+   },
+   {
+      "first_line" : "subtest handle => sub {",
+      "lines" : [
+         [
+            727,
+            734
+         ]
+      ],
+      "name" : "handle"
+   }
+]

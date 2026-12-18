@@ -1,0 +1,28 @@
+{
+   "anchors" : [
+      {
+         "blob" : "86f4d75701e1db1f058be20e4be8ee0ff4b43997",
+         "lines" : [
+            [
+               7,
+               11
+            ]
+         ],
+         "path" : "Changes"
+      },
+      {
+         "blob" : "cf8fb55100be1183cd114ef6360877779a149f67",
+         "lines" : [
+            [
+               8,
+               12
+            ]
+         ],
+         "path" : "Changes"
+      }
+   ],
+   "detail" : "Owner ruling of 2026-12-17 (item 4, \"A, no new bullets\"). The review fixes folded into their feature commits during consolidation, so the five bullets describe what the branch ends with.",
+   "kind" : "note",
+   "sentence" : "Changes has one bullet per feature commit, describing the end state.",
+   "time" : 1797551899
+}

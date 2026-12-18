@@ -1,0 +1,28 @@
+{
+   "anchors" : [
+      {
+         "blob" : "1091a383b15b9157dc860307c1a4bc94ed79648a",
+         "lines" : [
+            [
+               1404,
+               1409
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob" : "590716cba4d0d498fc37c0f4ce3ff383bac9703d",
+         "lines" : [
+            [
+               1429,
+               1434
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "Owner ruling of 2026-12-17 (\"upsert: A\"). Before it, one native batch in autocommit committed before the reads, so a row missing from RETURNING could be read in another writer's version. The cost is a BEGIN and a COMMIT per bulk call outside a transaction, not per row. Inside an open transaction the call takes a savepoint unless it passes savepoint => 0.",
+   "kind" : "note",
+   "sentence" : "Every upsert_many() that returns rows runs the write and its reads in one transaction.",
+   "time" : 1797551899
+}

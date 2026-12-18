@@ -1,0 +1,28 @@
+{
+   "anchors" : [
+      {
+         "blob" : "1091a383b15b9157dc860307c1a4bc94ed79648a",
+         "lines" : [
+            [
+               1386,
+               1400
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob" : "590716cba4d0d498fc37c0f4ce3ff383bac9703d",
+         "lines" : [
+            [
+               1411,
+               1425
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "Owner ruling (bulk, answer \"a\"): duplicate 'by' values croak on every dialect, and rows come back in input order. Without the check, PostgreSQL would raise an error and MySQL would keep the last row. Keys are compared after deflation, with canonical_key_value() where the type has it. Requiring the same fields in every row is a spec choice, so one statement shape serves the whole call.",
+   "kind" : "note",
+   "sentence" : "upsert_many() croaks before sending anything if rows give different fields or two rows share 'by' values.",
+   "time" : 1797551899
+}

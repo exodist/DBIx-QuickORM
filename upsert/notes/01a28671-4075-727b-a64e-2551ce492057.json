@@ -1,0 +1,33 @@
+{
+   "anchors": [
+      {
+         "blob": "1091a383b15b9157dc860307c1a4bc94ed79648a",
+         "lines": [
+            [
+               1186,
+               1188
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob": "590716cba4d0d498fc37c0f4ce3ff383bac9703d",
+         "lines": [
+            [
+               1192,
+               1219
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail": "Implementer choice, not an owner ruling. Your 2026-12-17 ruling (upsert d) put every upsert_many() that returns rows in one transaction with its reads. The single-row native path under 'returning' still runs the write alone in autocommit. When RETURNING gives no row, which happens for update => [] on a stored row, it reads the row in a second statement. Nothing was written in that case, so the read acts like a find. If another session deletes the row between the two statements, the call croaks with \"wrote the row, but found no row\", though it wrote nothing. Wrapping would cost a BEGIN and a COMMIT on every native upsert. Decide whether this path should match upsert_many().",
+   "kind": "note",
+   "resolved": {
+      "color": "yellow",
+      "reason": "Owner ruled C2 plus a retry option. By default there is no retry, and the croak is accurate: \"found no row by (...) after its statement. Either the stored row was deleted before the read-back, or a trigger skipped the insert\". retry => $count resends only when the statement wrote nothing, which means DO NOTHING with an empty RETURNING or 0 rows affected. The owner extended this to load and load_txn (\"a\"), and had the message name triggers (\"b\"). Folded into 655afe491.",
+      "time": 1797555652
+   },
+   "sentence": "A single-row upsert reads a row that RETURNING skipped in its own statement, outside any transaction, while upsert_many() now reads in the transaction that wrote.",
+   "time": 1797551898
+}

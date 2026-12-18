@@ -1,0 +1,33 @@
+{
+   "anchors": [
+      {
+         "blob": "1091a383b15b9157dc860307c1a4bc94ed79648a",
+         "lines": [
+            [
+               3530,
+               3540
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob": "590716cba4d0d498fc37c0f4ce3ff383bac9703d",
+         "lines": [
+            [
+               3555,
+               3565
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail": "The native path reads the row back through _run_roundtrip() with the new 'always' argument. That code reads the first primary key field from the table record before it knows it needs one. Perl then creates an empty primary key list in the table record of the map, which every connection shares. This is the default on MySQL and MariaDB, since 'returning' does not apply there and the batch is opt-in.\n\nRepro on SQLite, with a keyless table that has a unique email:\n\n    $map->pk('nokey');    # undef\n    $orm->find_or_insert(nokey => {email => 'a@x'});\n    # find_or_insert() needs 'by': the table 'nokey' has no primary key\n    $orm->upsert(nokey => {email => 'a@x', name => 'A'}, by => ['email'], read_back => ['load']);\n    $map->pk('nokey');    # []\n    $orm->find_or_insert(nokey => {email => 'b@x'});\n    # 'by' must be a non-empty arrayref of field names\n\nThe POD of pk() on the map says it returns undef when the table has no primary key. Code that tests the record with a plain truth check now sees a key. Reading the field only when no key was given would fix it. Not fixed here, since the review does not change code.",
+   "kind": "note",
+   "resolved": {
+      "color": "red",
+      "reason": "Fixed in 13ecb1a67 (folded into the upsert() commit): both reads of the first primary key field use ($t->{pk} // [])->[0], so nothing creates pk => [] in the map. New test in t/acceptance/Upsert.t checks db_map->pk('nokey') stays undef after a load read-back. It failed on every database before the fix.",
+      "time": 1797552771
+   },
+   "sentence": "An upsert on a table without a primary key, under load or load_txn, sets that table's primary key to an empty list in the shared map.",
+   "time": 1797551898
+}

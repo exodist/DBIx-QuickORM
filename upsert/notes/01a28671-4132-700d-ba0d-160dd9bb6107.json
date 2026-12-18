@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "623d0837b3ac9770894dad82822b07f67ebe3f1c",
+         "lines" : [
+            [
+               131,
+               149
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect/DuckDB.pm"
+      }
+   ],
+   "detail" : "The composed path is a spec choice: DuckDB 2.0 raises a foreign key error for ON CONFLICT DO UPDATE on such a row, even when no key field changes. The first review found that DuckDB also refuses UPDATE ... RETURNING there, so upsert() with the default read_back failed. Owner ruling U1 (\"A\"): read that update back with load_txn, unless the call gives read_back. Fixed, and a test checks the returned row.",
+   "kind" : "note",
+   "sentence" : "On DuckDB, an upsert that changes fields of a table another table references takes the composed path and reads its update back with load_txn.",
+   "time" : 1797551898
+}

@@ -1,0 +1,28 @@
+{
+   "anchors" : [
+      {
+         "blob" : "41381b72f6d74b4ee3729986f4c49b6b97d727ba",
+         "lines" : [
+            [
+               1758,
+               1773
+            ]
+         ],
+         "path" : "ARCHITECTURE.md"
+      },
+      {
+         "blob" : "b374316bce16290b60c93a863db092d87b25b00c",
+         "lines" : [
+            [
+               1784,
+               1799
+            ]
+         ],
+         "path" : "ARCHITECTURE.md"
+      }
+   ],
+   "detail" : "Owner ruling (\"a, next\"). The hooks are returning_sql(), per-table RETURNING support, the lock in _key_read_sql(), and the generated-key rework. Native MERGE for SQL Server, Oracle, Firebird and Exasol is a later follow-up. Until then those dialects take the composed path. RESUME.md adds one more check: once read-replicas merges, upsert() and upsert_many() on a replica handle must croak like the other writes.",
+   "kind" : "note",
+   "sentence" : "Whichever of upsert and oracle-firebird merges second wires in that branch's hooks.",
+   "time" : 1797551899
+}

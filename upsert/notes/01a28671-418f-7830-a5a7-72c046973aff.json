@@ -1,0 +1,28 @@
+{
+   "anchors" : [
+      {
+         "blob" : "e3e91ace07fdc3b02298cac8c7d8708c1616b53e",
+         "lines" : [
+            [
+               788,
+               816
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect.pm"
+      },
+      {
+         "blob" : "f970236b8835be48747e49f10673af5a0a09626b",
+         "lines" : [
+            [
+               788,
+               816
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Dialect.pm"
+      }
+   ],
+   "detail" : "Found in the first review. At REPEATABLE READ a plain SELECT reads the snapshot. If another session inserted the row and the upsert left it unchanged, upsert() under 'load' and upsert_many() croaked when reading it back. Owner ruling U4 (\"A, with the logic in the dialect\"): a public dialect method, 0 in the base and 1 on MySQL, which MariaDB and Percona inherit. Its POD now says the lock needs supports_select_for_update() too (review round 3).",
+   "kind" : "note",
+   "sentence" : "upsert_read_locks() makes the read-back use FOR UPDATE on the MySQL family, so it sees a row another session inserted.",
+   "time" : 1797551899
+}

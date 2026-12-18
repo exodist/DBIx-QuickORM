@@ -1,0 +1,28 @@
+{
+   "anchors" : [
+      {
+         "blob" : "1091a383b15b9157dc860307c1a4bc94ed79648a",
+         "lines" : [
+            [
+               3622,
+               3638
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob" : "590716cba4d0d498fc37c0f4ce3ff383bac9703d",
+         "lines" : [
+            [
+               3647,
+               3663
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "Spec choices. The row is always read by its 'by' values, so 'batch', 'load_txn' and 'load' also work without a primary key. 'returning' applies only where both INSERT and UPDATE have it, since MariaDB's UPDATE RETURNING leaves out an unchanged row. A single-row upsert reads back in void context too, so a cached copy of an updated row never stays canonical.",
+   "kind" : "note",
+   "sentence" : "An upsert refuses 'as_given' and 'key_only', and a configured list with nothing that applies falls back to load_txn.",
+   "time" : 1797551899
+}
