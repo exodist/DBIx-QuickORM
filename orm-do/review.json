@@ -1,5 +1,0 @@
-{
-   "base": "bf66b71c7e0026a57f72048f22ee9155d50c59e2",
-   "head": "orm-do",
-   "title": "orm-do: do() on the ORM and the Connection, and the multi-statement wording fix"
-}
