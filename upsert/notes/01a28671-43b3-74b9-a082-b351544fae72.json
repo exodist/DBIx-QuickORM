@@ -1,6 +1,0 @@
-{
-   "detail" : "Round 1 found the MySQL REPEATABLE READ read-back croak (U4), the DuckDB UPDATE RETURNING refusal (U1), the collation read-back croak (U2), and the primary key sql() question (U3). The owner ruled on each. Rounds 2 and 3 fixed documentation and croak lists, mostly about void => 1, and the item 5 list of 2026-12-17. The history before squashing is at refs/archive/upsert-pre-consolidate-20261217.",
-   "kind" : "self-review",
-   "sentence" : "Three review rounds ran on this work before it was squashed into six commits.",
-   "time" : 1797551899
-}

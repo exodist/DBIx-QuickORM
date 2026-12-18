@@ -1,5 +1,0 @@
-{
-   "base": "35396c97b878ec8498cb84fed3202147d88dbc90",
-   "head": "f26498e86dd066e1c0e489d844269653fbc21428",
-   "title": "upsert: insert-or-update on the ORM, Connection, handles and rows, plus upsert_many() and upsert_read_locks()"
-}

@@ -1,6 +1,0 @@
-{
-   "detail" : "Cycle 12 found user docs, ARCHITECTURE.md and an older ruling still describing the behavior before the session baseline, and found that PostgreSQL's start level is configurable too, which led to the PostgreSQL override the owner later accepted. History is kept at refs/archive/oracle-firebird-pre-fold2-20261216 (unfolded), refs/archive/oracle-firebird-rebased-unfolded-20261217 and refs/archive/oracle-firebird-review-clean-20261217. The first commit was split into hooks and isolation baseline at the coordinator's request, one Changes bullet each.",
-   "kind" : "self-review",
-   "sentence" : "Fifteen review cycles ran before the first fold, and the rebased branch was reviewed again until clean.",
-   "time" : 1797560807
-}

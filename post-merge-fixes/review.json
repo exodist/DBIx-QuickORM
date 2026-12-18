@@ -1,5 +1,0 @@
-{
-   "base": "6eb4066248732eafe2d145408344d75a70f99722",
-   "head": "05e1e59f51ab489d9300128349011f33acd9f937",
-   "title": "Post-merge fixes: inline the query-deflation check, a Map::Table unit test, infinite DateTime values"
-}

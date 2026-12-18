@@ -1,6 +1,0 @@
-{
-   "detail" : "Owner ruling of 2026-12-15 (\"yes, add SQL Server, skip DB2, Sybase, and Informix\"). Exasol is added because the owner uses it at work, through a private DBD::Exasol, so the dialect relies only on plain DBI calls. CockroachDB, YugabyteDB and TiDB come later as docker tests on the existing dialects (PLAN.md).",
-   "kind" : "note",
-   "sentence" : "The owner added Oracle, SQL Server, Firebird and Exasol, and skipped DB2, Sybase and Informix.",
-   "time" : 1797560806
-}
