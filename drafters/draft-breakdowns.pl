@@ -66,12 +66,25 @@ sub perl_blocks {
     my (%pkgs, @pkg_at);
     my $pkg = 'main';
     my $in_pod = 0;
+    my @block;    # [indent, package outside] of each open "package NAME {" block
     for my $i (0 .. $end - 1) {
         my $l = $lines->[$i];
         if ($l =~ /^=(\w+)/) { $in_pod = $1 ne 'cut'; $pkg_at[$i] = $pkg; next }
-        if (!$in_pod && $l =~ /^\s*package\s+([\w:]+)/) { $pkg = $1; $pkgs{$pkg} = 1 }
+        if (!$in_pod && $l =~ /^(\s*)package\s+([\w:]+)(.*)$/) {
+            my ($ind, $name, $rest) = ($1, $2, $3);
+            $pkgs{$name} = 1;
+            # A block package that does not close on its own line ends at the "}" at its indentation.
+            # One that closes on its own line leaves the package as it was.
+            my $is_block = $rest =~ /^\s*\{/;
+            push @block => [$ind, $pkg] if $is_block && braces($l) > 0;
+            $pkg_at[$i] = $name;
+            $pkg = $name unless $is_block && braces($l) <= 0;
+            next;
+        }
         $pkg_at[$i] = $pkg;
+        if (!$in_pod && @block && $l =~ /^\Q$block[-1][0]\E\}/) { $pkg = (pop @block)->[1] }
     }
+    $pkgs{main} = 1 if grep { $_ eq 'main' } @pkg_at[grep { defined $pkg_at[$_] && $lines->[$_] =~ /^\s*sub\s/ } 0 .. $end - 1];
     my $qualify = keys(%pkgs) > 1;
 
     # Subs with bodies.
