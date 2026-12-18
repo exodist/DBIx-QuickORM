@@ -2132,7 +2132,7 @@ sub setting_sql {
     return "SET $name = " . $self->_setting_value($value);
 }
 
-sub _setting_value { defined($_[1]) && $_[1] =~ m/^-?\d+(?:\.\d+)?\z/ ? $_[1] : $_[0]->quote_literal($_[1]) }
+sub _setting_value { defined($_[1]) && $_[1] =~ m/^-?[0-9]+(?:\.[0-9]+)?\z/ ? $_[1] : $_[0]->quote_literal($_[1]) }
 
 sub extension_sql { croak "The " . $_[0]->name . " dialect has no extensions" }
 

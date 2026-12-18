@@ -66,6 +66,7 @@ do_for_all_dbs {
         is($orm->ping_after,                     undef, "ping_after is off by default");
         is($new->(ping_after => 30)->ping_after, 30,    "and holds what was given");
         like(dies { $new->(ping_after => $_) }, qr/^'ping_after' must be a whole number of seconds/, "ping_after => '$_' croaks") for -1, 'soon', 1.5;
+        like(dies { $new->(ping_after => "\x{663}") }, qr/^'ping_after' must be a whole number of seconds/, "ping_after with a non-ASCII digit croaks");
     };
 
     subtest memory_sqlite => sub {

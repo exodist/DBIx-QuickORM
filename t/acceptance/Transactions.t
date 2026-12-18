@@ -588,6 +588,13 @@ do_for_all_dbs {
             qr/^'retry' must be a count of retries/,
             "and a count"
         );
+        like(
+            dies {
+                $orm->txn(sub { 1 }, retry => "\x{663}")
+            },
+            qr/^'retry' must be a count of retries/,
+            "and only ASCII digits"
+        );
 
         my $outer = $orm->txn;
         like(

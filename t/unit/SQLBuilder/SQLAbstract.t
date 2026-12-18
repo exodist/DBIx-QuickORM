@@ -31,9 +31,10 @@ subtest select => sub {
     is([$b->select($t, $D, limit => 10, offset => 5)], ['SELECT * FROM "users" LIMIT 10 OFFSET 5',                  []], "limit and offset");
     is([$b->select($t, $D, offset => 5)],              ['SELECT * FROM "users" LIMIT 9223372036854775807 OFFSET 5', []], "an offset alone gets the largest limit");
 
-    like(dies { $b->select($t, $D, limit    => -1) },  qr/^'limit' must be a non-negative integer, got '-1'/,  "A negative limit croaks");
-    like(dies { $b->select($t, $D, offset   => 'x') }, qr/^'offset' must be a non-negative integer, got 'x'/,  "and a non-number offset");
-    like(dies { $b->select($t, $D, distinct => 1) },   qr/^Unknown request key\(s\) for select\(\): distinct/, "Unknown request keys croak");
+    like(dies { $b->select($t, $D, limit    => -1) },        qr/^'limit' must be a non-negative integer, got '-1'/,  "A negative limit croaks");
+    like(dies { $b->select($t, $D, offset   => 'x') },       qr/^'offset' must be a non-negative integer, got 'x'/,  "and a non-number offset");
+    like(dies { $b->select($t, $D, limit    => "\x{663}") }, qr/^'limit' must be a non-negative integer/,            "and a non-ASCII digit");
+    like(dies { $b->select($t, $D, distinct => 1) },         qr/^Unknown request key\(s\) for select\(\): distinct/, "Unknown request keys croak");
 
     is([$b->select($q, $D)], ['SELECT id FROM users WHERE id > ?', [[undef, 5]]], "A query source with nothing added runs as written");
     is(

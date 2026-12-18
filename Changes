@@ -1,4 +1,5 @@
 {{$NEXT}}
+    - setting_sql() now quotes a value with a non-ASCII digit, and txn(retry => $n), ping_after, limit and offset croak on such a digit.
     - Inserts under read_back 'as_given' are faster.
     - The columns() documentation in DBIx::QuickORM::AggregateRow now lists every metadata key for a field.
     - The insert() documentation in DBIx::QuickORM now says that raw still deflates values wrapped in inflated() and objects with qorm_deflate().

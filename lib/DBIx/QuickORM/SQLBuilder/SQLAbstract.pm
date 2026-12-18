@@ -699,7 +699,7 @@ sub _count_arg {
     my $self = shift;
     my ($name, $value) = @_;
     return undef                                                 unless defined $value;
-    croak "'$name' must be a non-negative integer, got '$value'" unless $value =~ m/^\d+\z/;
+    croak "'$name' must be a non-negative integer, got '$value'" unless $value =~ m/^[0-9]+\z/;
     return $value;
 }
 

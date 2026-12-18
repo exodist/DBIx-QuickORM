@@ -2638,7 +2638,7 @@ sub txn {
     $self->_check_params(txn => \%TXN_ARGS, \%params);
     my $caller = $params{caller} // [caller];
     my $retry  = $params{retry}  // 0;
-    confess "'retry' must be a count of retries" unless $retry =~ m/^\d+\z/;
+    confess "'retry' must be a count of retries" unless $retry =~ m/^[0-9]+\z/;
     confess "'retry' needs a block: txn(retry => \$n, sub { ... })"                     if $retry && !$code;
     confess "'retry' is only for a root transaction, and a transaction is already open" if $retry && @{$self->{+TXNS}};
 

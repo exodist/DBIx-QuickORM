@@ -3265,7 +3265,7 @@ my %SHAPES = (
     debug          => ['a boolean',                 sub { !ref($_[0]) }],
     lookup         => ['a lookup table class name', sub { $STR->($_[0]) && $_[0] =~ m/^\+?\w+(?:::\w+)*\z/ }],
     time_zone      => ['a time zone name',          $STR],
-    ping_after     => ['a whole number of seconds', sub { !defined($_[0]) || (!ref($_[0]) && $_[0] =~ m/^\d+\z/) }],
+    ping_after     => ['a whole number of seconds', sub { !defined($_[0]) || (!ref($_[0]) && $_[0] =~ m/^[0-9]+\z/) }],
     arrays_as      => ["'in' or 'or'",              sub { defined($_[0]) && !ref($_[0]) && $_[0] =~ m/^(?:in|or)\z/ }],
 
     multi_statements => ["1, 0, or 'auto'", sub { defined($_[0]) && !ref($_[0]) && $_[0] =~ m/^(?:1|0|auto)\z/ }],

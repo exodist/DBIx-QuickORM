@@ -18,8 +18,8 @@ subtest for_name => sub {
     is(DBIx::QuickORM::Dialect->for_name('mariadb',    '10')->server_version,     10_000_000, "Missing parts are 0");
 
     like(dies { DBIx::QuickORM::Dialect->for_name('oracle') },                                                                                                               qr/Unknown dialect 'oracle'\. Use one of: duckdb, mariadb, mysql, postgresql, sqlite/, "An unknown name croaks");
-    like(dies { DBIx::QuickORM::Dialect->for_name('mysql', 'new') },                                                                                                         qr/Cannot read the version 'new'/,                                                "as does an unreadable version");
-    like(dies { DBIx::QuickORM::Dialect::PostgreSQL->new(server_version => DBIx::QuickORM::Dialect->for_name('postgresql', '9.6')->server_version)->identity_sql('t', {}) }, qr/Identity columns need PostgreSQL 10/,                                          "Versions gate features offline too");
+    like(dies { DBIx::QuickORM::Dialect->for_name('mysql', 'new') },                                                                                                         qr/Cannot read the version 'new'/,                                                     "as does an unreadable version");
+    like(dies { DBIx::QuickORM::Dialect::PostgreSQL->new(server_version => DBIx::QuickORM::Dialect->for_name('postgresql', '9.6')->server_version)->identity_sql('t', {}) }, qr/Identity columns need PostgreSQL 10/,                                               "Versions gate features offline too");
 };
 
 subtest quote_literal => sub {
@@ -230,6 +230,7 @@ subtest views => sub {
 subtest orm_level => sub {
     is($D{postgresql}->setting_sql(search_path => 'app'),   q{SET search_path = 'app'},       "A setting, quoted");
     is($D{mysql}->setting_sql(max_heap_table_size => 1024), 'SET max_heap_table_size = 1024', "a number as is");
+    is($D{postgresql}->setting_sql(x => "\x{663}"),         qq{SET x = '\x{663}'},            "a non-ASCII digit, quoted");
     is($D{sqlite}->setting_sql(foreign_keys => 1),          'PRAGMA foreign_keys = 1',        "SQLite's settings are pragmas");
 
     is([$D{postgresql}->extension_sql('pgcrypto')], ['CREATE EXTENSION IF NOT EXISTS "pgcrypto"'], "PostgreSQL adds an extension unless it is there");
