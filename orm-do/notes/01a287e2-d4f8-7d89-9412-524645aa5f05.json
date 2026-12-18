@@ -1,0 +1,43 @@
+{
+   "anchors" : [
+      {
+         "blob" : "148388c3355cb0d77b1be5454906b34ab7b6d769",
+         "lines" : [
+            [
+               2651,
+               2654
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob" : "f6e488012246d8745d6dc9a01bd114be8edd2aec",
+         "lines" : [
+            [
+               2651,
+               2654
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob" : "7b27691490384b76f5340490a82ed5dd993cd7b7",
+         "lines" : [
+            [
+               2618,
+               2621
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      }
+   ],
+   "detail" : "Found while reading, then measured in the SQL Server docker container (DBD::ODBC 1.61). The table things has three rows and an AFTER UPDATE trigger that inserts one audit row, with no SET NOCOUNT ON.\n\n    $orm->do(\"UPDATE things SET name = 'z' WHERE id > 1\");    # 1, but 2 rows changed\n    $orm->do(\"UPDATE things SET name = 'z' WHERE id > 9\");    # 1, but 0 rows changed, so not '0E0'\n    $orm->do(\"UPDATE audit SET note = 'y'\");                  # 3, right (no trigger)\n\ndo() reads $sth->rows, and DBD::ODBC reports the count of the trigger's insert instead. The ORM's own writes avoid this: write_count_sql() on the SQL Server dialect selects @@ROWCOUNT in the write's statement for a table with triggers, and write_count() reads it. do() gets no table, so it cannot know to do that. DBI's own $dbh->do gives the same wrong 1, so do() matches DBI, as its POD promises, but the POD also says it returns the number of rows affected.\n\nOptions: a NOTE on do() saying that on SQL Server a trigger without SET NOCOUNT ON can change the count, or have the SQL Server dialect append a SELECT @@ROWCOUNT to do() SQL, which would change what several statements return. Not fixed here, since the review does not change code.",
+   "kind" : "note",
+   "resolved" : {
+      "color" : "red",
+      "reason" : "Owner ruled C: keep DBI's behavior, no note or rewrite.",
+      "time" : 1797576552
+   },
+   "sentence" : "On SQL Server, do() on a table with a trigger returns the trigger's row count, not the count of the write.",
+   "time" : 1797576119
+}

@@ -1,0 +1,28 @@
+{
+   "anchors" : [
+      {
+         "blob" : "7a68d29831e54c01a793e121a1a896cebc2bb518",
+         "lines" : [
+            [
+               704,
+               706
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Manual/Dialects.pm"
+      },
+      {
+         "blob" : "ed8426bb64587ac8071a758ec44a44b098242143",
+         "lines" : [
+            [
+               2,
+               2
+            ]
+         ],
+         "path" : "Changes"
+      }
+   ],
+   "detail" : "That holds only when multi-statements are on, which they are not by default. The six notes are in Connection.pm (two), Handle.pm, Manual/Dialects.pm (NOTE 8 under SQL YOU WRITE), Value.pm, and WhereBuilder/RawSQL.pm. Four of them also gain SQL Server, which only the Dialects note named before. NOTE 6 of do() in DBIx::QuickORM was written with the new wording in the first commit. Measured during this review in the SQL Server docker container: do(\"UPDATE things SET name = ? WHERE id = ?; UPDATE things SET name = 'w' WHERE id = 3\", 1) ran both statements, binds and all, so naming SQL Server is right. The manual still says QuickORM promises nothing for SQL with several statements on Oracle, SQL Server, Firebird and Exasol, and the notes name no rule for Oracle, Firebird or Exasol. The Changes file has a bullet for the fix.",
+   "kind" : "note",
+   "sentence" : "The second commit fixes six notes that said interpolated SQL can add statements on MySQL, Percona and MariaDB with no condition.",
+   "time" : 1797576133
+}

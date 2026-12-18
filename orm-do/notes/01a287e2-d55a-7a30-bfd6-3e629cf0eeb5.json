@@ -1,0 +1,48 @@
+{
+   "anchors" : [
+      {
+         "blob" : "89d3798528c53ded6446d3e4666a18572da641db",
+         "lines" : [
+            [
+               21,
+               43
+            ]
+         ],
+         "path" : "RULINGS.md"
+      },
+      {
+         "blob" : "7b27691490384b76f5340490a82ed5dd993cd7b7",
+         "lines" : [
+            [
+               2642,
+               2648
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      },
+      {
+         "blob" : "f6e488012246d8745d6dc9a01bd114be8edd2aec",
+         "lines" : [
+            [
+               280,
+               288
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      },
+      {
+         "blob" : "148388c3355cb0d77b1be5454906b34ab7b6d769",
+         "lines" : [
+            [
+               280,
+               288
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM/Connection.pm"
+      }
+   ],
+   "detail" : "RULINGS.md, \"2026-12-17 — do() and the raw handle are not tracked by the ORM\": \"do() does not clear cached rows or otherwise track what its SQL does. The POD of do(), and of dbh() on the Connection, says that the ORM cannot track rows, session settings, or connection state changed through do() or the raw handle. Both may be used, but if they leave the session or connection in a state the ORM does not expect, the ORM may misbehave, and that is the caller's responsibility.\" It rules out clearing cached rows in do() and a tables option naming the tables it changed. NOTES 4 and 5 of do() in DBIx::QuickORM and the new NOTE on dbh() in DBIx::QuickORM::Connection carry it. Unlike bulk_write(), which calls forget() on the lookup table, do() leaves the cache alone.",
+   "kind" : "note",
+   "sentence" : "Owner ruling: the ORM does not track what do() or the raw handle change, and the POD of both says so.",
+   "time" : 1797576119
+}

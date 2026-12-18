@@ -1,0 +1,62 @@
+[
+   {
+      "first_line" : "subtest returns => sub {",
+      "lines" : [
+         [
+            27,
+            31
+         ]
+      ],
+      "name" : "returns"
+   },
+   {
+      "first_line" : "subtest binds => sub {",
+      "lines" : [
+         [
+            33,
+            42
+         ]
+      ],
+      "name" : "binds"
+   },
+   {
+      "first_line" : "subtest errors => sub {",
+      "lines" : [
+         [
+            44,
+            51
+         ]
+      ],
+      "name" : "errors"
+   },
+   {
+      "first_line" : "subtest txn => sub {",
+      "lines" : [
+         [
+            53,
+            73
+         ]
+      ],
+      "name" : "txn"
+   },
+   {
+      "first_line" : "subtest connects => sub {",
+      "lines" : [
+         [
+            75,
+            80
+         ]
+      ],
+      "name" : "connects"
+   },
+   {
+      "first_line" : "subtest async_pending => sub {",
+      "lines" : [
+         [
+            82,
+            91
+         ]
+      ],
+      "name" : "async_pending"
+   }
+]

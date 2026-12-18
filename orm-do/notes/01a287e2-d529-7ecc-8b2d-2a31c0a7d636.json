@@ -1,0 +1,32 @@
+{
+   "anchors" : [
+      {
+         "blob" : "89d3798528c53ded6446d3e4666a18572da641db",
+         "lines" : [
+            [
+               45,
+               69
+            ]
+         ],
+         "path" : "RULINGS.md"
+      },
+      {
+         "blob" : "7b27691490384b76f5340490a82ed5dd993cd7b7",
+         "lines" : [
+            [
+               2654,
+               2656
+            ],
+            [
+               2664,
+               2670
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      }
+   ],
+   "detail" : "RULINGS.md, \"2026-12-17 — do() on the ORM and the Connection, and no prepare()/execute()\": \"add $orm->do($sql, @binds) and $conn->do($sql, @binds), a way to send SQL that returns no rows through the ORM's connection, now and on its own branch. Do not add prepare() or execute() with the same protections. The POD of do() points to handle(\\[$sql, @binds]) for SQL that returns rows, and to $orm->connection->dbh for preparing a statement handle of your own.\" The owner proposed do() while discussing Firebird transaction parameters, as a way to set or reset session options. NOTE 7 of do() in DBIx::QuickORM carries the pointers.",
+   "kind" : "note",
+   "sentence" : "Owner ruling: add do() on the ORM and the Connection, and do not add prepare() or execute().",
+   "time" : 1797576119
+}
