@@ -1,0 +1,28 @@
+{
+   "anchors" : [
+      {
+         "blob" : "64963cb57b50efb4b919d6ca39956018c1642904",
+         "lines" : [
+            [
+               21,
+               29
+            ]
+         ],
+         "path" : "RULINGS.md"
+      },
+      {
+         "blob" : "3e4fd34e079777861f2e2608ca8bd8603674176c",
+         "lines" : [
+            [
+               92,
+               100
+            ]
+         ],
+         "path" : "RULINGS.md"
+      }
+   ],
+   "detail" : "RULINGS.md, \"A replica find() never pings or reconnects the primary\": \"Ruled: the replica path uses the primary's existing Connection as it is, with no ping and no reconnect, and takes the closed-primary path when there is none. Replicas keep reads working during a primary outage, which is when they matter most.\" It came from a repro on fb5a31640 where, with ping_after set, a replica find() croaked \"primary is down\". The code is _primary_as_is() in QuickORM.pm and its use in Handle.pm _replica_find().",
+   "kind" : "note",
+   "sentence" : "Owner ruling (2026-12-17): a replica find() never pings or reconnects the primary.",
+   "time" : 1797577481
+}

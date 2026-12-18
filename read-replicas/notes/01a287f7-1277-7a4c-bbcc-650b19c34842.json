@@ -1,0 +1,87 @@
+{
+   "anchors": [
+      {
+         "blob": "34dd1e6126be66dd1e7da0ce8346853ab3585baf",
+         "lines": [
+            [
+               924,
+               924
+            ],
+            [
+               2905,
+               2907
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/Handle.pm"
+      },
+      {
+         "blob": "403b34778f1e93410e5bb0fd93652ae27e4fcf57",
+         "lines": [
+            [
+               4241,
+               4241
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM.pm"
+      },
+      {
+         "blob": "d5f699aee51a4fb7419a68eafacc33cf4db624ff",
+         "lines": [
+            [
+               101,
+               101
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/Manual/Replicas.pm"
+      },
+      {
+         "blob": "630447ef7075a33020dc5f5dfdb736ced02e8af4",
+         "lines": [
+            [
+               528,
+               529
+            ]
+         ],
+         "path": "ARCHITECTURE.md"
+      },
+      {
+         "blob": "a613dda67c456c2e68e343833949e18de69a0385",
+         "lines": [
+            [
+               924,
+               924
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/Handle.pm"
+      },
+      {
+         "blob": "fef6e617a450d257a6dcaeb99c2cf8929228f651",
+         "lines": [
+            [
+               101,
+               101
+            ]
+         ],
+         "path": "lib/DBIx/QuickORM/Manual/Replicas.pm"
+      },
+      {
+         "blob": "f644c3de8c41dbc5e0d0eceb7feebd37a79f0b4d",
+         "lines": [
+            [
+               533,
+               541
+            ]
+         ],
+         "path": "ARCHITECTURE.md"
+      }
+   ],
+   "detail": "Handle.pm (replica(), note 4), Manual::Replicas (REPLICAS LAG, note 3) and ARCHITECTURE.md 4.6 all say a replica read inside a transaction does not see the transaction's uncommitted writes. Two paths break that.\n\n1. A replica find() that hits the row cache returns a copy of the primary's cached row, which inside a transaction holds the uncommitted update (Handle.pm _replica_find, lines 2905-2907).\n2. When the ORM has replicas => [], or every replica in the strategy is down, the query runs on the primary's own connection, inside the open transaction (QuickORM.pm _replica_connection, line 4241).\n\nRepro on SQLite (one file as primary and replica):\n\n    $orm->txn(sub {\n        $orm->find(users => 1)->update({name => \"uncommitted\"});\n        $orm->handle(\"users\")->replica->find(1)->field(\"name\");             # uncommitted\n        $orm->handle(\"users\")->replica->find(1, cache => 0)->field(\"name\"); # b (committed)\n        # with replicas => [] or every replica dead:\n        ($orm->handle(\"users\")->replica->where({id => 1})->all)[0]->field(\"name\");  # uncommitted\n    });\n\nNothing is corrupted: the rows are still not canon, so no write can trust them. The question is which side changes. The docs could name both exceptions, or the code could skip the row cache for a replica find() inside a transaction (the fallback case is harder, since the primary has only the one session). Owner call.",
+   "kind": "note",
+   "resolved": {
+      "color": "yellow",
+      "reason": "Owner ruled docs only (RULINGS.md, \"Replica reads in a transaction can see its writes in two cases\"). The docs name both exceptions in ecac299d8 and aa282794a.",
+      "time": 1797579359
+   },
+   "sentence": "The docs say a replica read in a transaction never sees its uncommitted writes, but a find() cache hit and a read that falls back to the primary both do.",
+   "time": 1797577446
+}

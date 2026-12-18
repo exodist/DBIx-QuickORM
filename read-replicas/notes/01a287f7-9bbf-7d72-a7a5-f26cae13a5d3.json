@@ -1,0 +1,28 @@
+{
+   "anchors" : [
+      {
+         "blob" : "64963cb57b50efb4b919d6ca39956018c1642904",
+         "lines" : [
+            [
+               295,
+               300
+            ]
+         ],
+         "path" : "RULINGS.md"
+      },
+      {
+         "blob" : "3e4fd34e079777861f2e2608ca8bd8603674176c",
+         "lines" : [
+            [
+               630,
+               635
+            ]
+         ],
+         "path" : "RULINGS.md"
+      }
+   ],
+   "detail" : "RULINGS.md, \"Read replicas\": \"No DSL. Replicas are new() arguments only, like the primary's connection forms.\" And: \"Same dialect. Every replica uses the primary's dialect, and connecting a replica that uses another driver croaks. Exasol and similar stores are data warehouses, not replicas.\" DSL override() now refuses replicas and replica_assignment, and _connect_like() confesses on a driver mismatch.",
+   "kind" : "note",
+   "sentence" : "Owner ruling (2026-12-15): no DSL for replicas, and every replica uses the primary's dialect.",
+   "time" : 1797577481
+}

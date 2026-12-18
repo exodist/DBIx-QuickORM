@@ -1,0 +1,18 @@
+{
+   "anchors" : [
+      {
+         "blob" : "403b34778f1e93410e5bb0fd93652ae27e4fcf57",
+         "lines" : [
+            [
+               2856,
+               2862
+            ]
+         ],
+         "path" : "lib/DBIx/QuickORM.pm"
+      }
+   ],
+   "detail" : "$orm->do() calls $self->connection->do, which is the primary slot. There is no do() on a handle. upsert() and upsert_many() on a handle go through _primitive() and _row_table(), so a replica handle croaks before any SQL is built (checked on SQLite through the public API). On the ORM they take no handle, so they use the primary. update() and delete() on a handle go through _bulk_table(), which also refuses a replica. The ORM-level upsert, insert and update paths call $self->connection directly. Only _send(), count() and replica find() pick a replica connection.",
+   "kind" : "note",
+   "sentence" : "Checked after the rebase: do() and the upsert family from master always write on the primary, and nothing routes a write to a replica.",
+   "time" : 1797577494
+}

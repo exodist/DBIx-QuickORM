@@ -1,0 +1,28 @@
+{
+   "anchors" : [
+      {
+         "blob" : "64963cb57b50efb4b919d6ca39956018c1642904",
+         "lines" : [
+            [
+               355,
+               367
+            ]
+         ],
+         "path" : "RULINGS.md"
+      },
+      {
+         "blob" : "3e4fd34e079777861f2e2608ca8bd8603674176c",
+         "lines" : [
+            [
+               690,
+               702
+            ]
+         ],
+         "path" : "RULINGS.md"
+      }
+   ],
+   "detail" : "RULINGS.md, \"Read replicas\". Lag: \"No lag checks and no read-your-writes routing, and neither is planned.\" The owner: \"Document to only use replica when lag is accepted and that the only protections are you need to refresh or use cas_update\". \"No ORM-wide default to read from replicas. Every replica read has a replica() call in the code that makes it.\" \"Scoped and Unchecked get documentation only.\" The undo was renamed from primary() to no_replica() \"so _primary can mean the bridged system-of-record ORM in the warehouse design.\"",
+   "kind" : "note",
+   "sentence" : "Owner ruling (2026-12-15): no lag checks, no ORM-wide replica default, docs only for Scoped and Unchecked, and the undo is no_replica().",
+   "time" : 1797577481
+}

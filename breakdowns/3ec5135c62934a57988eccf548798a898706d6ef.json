@@ -1,0 +1,162 @@
+[
+   {
+      "first_line" : "sub orm { DBIx::QuickORM->new(credentials => {%creds}, @_) }",
+      "lines" : [
+         [
+            18,
+            18
+         ]
+      ],
+      "name" : "main->orm"
+   },
+   {
+      "first_line" : "subtest shapes => sub {",
+      "lines" : [
+         [
+            20,
+            68
+         ]
+      ],
+      "name" : "shapes"
+   },
+   {
+      "first_line" : "subtest credentials => sub {",
+      "lines" : [
+         [
+            70,
+            98
+         ]
+      ],
+      "name" : "credentials"
+   },
+   {
+      "first_line" : "sub dbh { DBI->connect($dsn, '', '', {RaiseError => 1, AutoCommit => 1, PrintError => 0}) }",
+      "lines" : [
+         [
+            100,
+            100
+         ]
+      ],
+      "name" : "main->dbh"
+   },
+   {
+      "first_line" : "subtest recovery => sub {",
+      "lines" : [
+         [
+            102,
+            121
+         ]
+      ],
+      "name" : "recovery"
+   },
+   {
+      "first_line" : "subtest failed_pings => sub {",
+      "lines" : [
+         [
+            123,
+            144
+         ]
+      ],
+      "name" : "failed_pings"
+   },
+   {
+      "first_line" : "subtest find_with_primary_down => sub {",
+      "lines" : [
+         [
+            146,
+            184
+         ]
+      ],
+      "name" : "find_with_primary_down"
+   },
+   {
+      "first_line" : "subtest background_with_primary_down => sub {",
+      "lines" : [
+         [
+            186,
+            202
+         ]
+      ],
+      "name" : "background_with_primary_down"
+   },
+   {
+      "first_line" : "subtest find_with_separate_primary => sub {",
+      "lines" : [
+         [
+            204,
+            224
+         ]
+      ],
+      "name" : "find_with_separate_primary"
+   },
+   {
+      "first_line" : "subtest find_typed_key => sub {",
+      "lines" : [
+         [
+            226,
+            232
+         ]
+      ],
+      "name" : "find_typed_key"
+   },
+   {
+      "first_line" : "sub matches                         { 0 }",
+      "lines" : [
+         [
+            238,
+            238
+         ]
+      ],
+      "name" : "QORMT::Prefixed->matches"
+   },
+   {
+      "first_line" : "sub inflate                         { $_[1] =~ s/^x//r }",
+      "lines" : [
+         [
+            239,
+            239
+         ]
+      ],
+      "name" : "QORMT::Prefixed->inflate"
+   },
+   {
+      "first_line" : "sub deflate                         { \"x$_[1]\" }",
+      "lines" : [
+         [
+            240,
+            240
+         ]
+      ],
+      "name" : "QORMT::Prefixed->deflate"
+   },
+   {
+      "first_line" : "sub canonical_key_value             { $_[1] }",
+      "lines" : [
+         [
+            241,
+            241
+         ]
+      ],
+      "name" : "QORMT::Prefixed->canonical_key_value"
+   },
+   {
+      "first_line" : "sub is_inflated                     { 1 }",
+      "lines" : [
+         [
+            242,
+            242
+         ]
+      ],
+      "name" : "QORMT::Prefixed->is_inflated"
+   },
+   {
+      "first_line" : "sub inflated_is_immutable_for_cache { 1 }",
+      "lines" : [
+         [
+            243,
+            243
+         ]
+      ],
+      "name" : "QORMT::Prefixed->inflated_is_immutable_for_cache"
+   }
+]

@@ -1,0 +1,12 @@
+{
+   "anchor" : {
+      "note" : "01a287f7-1277-7a4c-bbcc-650b19c34842"
+   },
+   "archived" : {
+      "by" : "Claude",
+      "time" : 1797579359
+   },
+   "author" : "Claude",
+   "body" : "Owner ruled option a, docs only (RULINGS.md, \"Replica reads in a transaction can see its writes in two cases\"). The Handle.pm replica() POD (note 5), ARCHITECTURE.md 4.6 and Manual::Replicas (note 3) now say a replica read normally does not see the uncommitted writes, and name the two exceptions: a find() that hits the row cache, and a fallback to the primary. In ecac299d8 and aa282794a.",
+   "time" : 1797579359
+}
